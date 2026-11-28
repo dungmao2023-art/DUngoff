@@ -709,8 +709,15 @@ void TileView::mousePressEvent(QMouseEvent* e) {
 }
 void TileView::mouseReleaseEvent(QMouseEvent* e) {
     flushDragMove(); // final queued position must reach engine before release
-    if(m_dragStarted&&!m_nativeFillDrag&&m_pressButtons&&toTwips(e->position().toPoint())!=m_lastDragTwips){
-        sendMouse(LOK_MOUSEEVENT_MOUSEMOVE,e,1);
+    if(m_dragStarted&&!m_nativeFillDrag&&m_pressButtons){
+        QPoint end=e->position().toPoint();
+        if(m_isCalc){const auto header=headerSize();end.setX(qMax(end.x(),header.x()));end.setY(qMax(end.y(),header.y()));}
+        const auto finalTwips=toTwips(end);
+        if(finalTwips!=m_lastDragTwips){
+            m_doc->postMouse(LOK_MOUSEEVENT_MOUSEMOVE,finalTwips.x(),finalTwips.y(),1,m_pressButtons,toLokModifiers(e->modifiers()));
+            m_lastDragTwips=finalTwips;
+            ++m_finalDragDispatches;
+        }
     }
     m_dragStarted=false;
     sendMouse(LOK_MOUSEEVENT_MOUSEBUTTONUP, e, m_clickCount);

@@ -32,6 +32,7 @@ public:
     unsigned visibleAreaDispatches() const { return m_visibleAreaDispatches; }
     unsigned coalescedDragDispatches() const { return m_dragDispatches; }
     unsigned mouseUpDispatches() const { return m_mouseUpDispatches; }
+    unsigned finalDragDispatches() const { return m_finalDragDispatches; }
     bool hasCellCursor() const { return m_hasCell; }
     QRect caretViewRect() const;        // con trỏ chữ trong toạ độ viewport (rỗng nếu chưa có)
     QString selectedCellRange(bool verifyGesture = false); // chỉ trả về địa chỉ khi khớp hình học vùng engine và header
@@ -88,6 +89,7 @@ private:
     bool m_dragStarted=false;
     QPoint m_lastDragTwips;
     unsigned m_dragDispatches=0;
+    unsigned m_finalDragDispatches=0;
     static QRect parseRect(const QString& s, bool* ok = nullptr);
     static QVector<QRect> parseRects(const QString& s);
 
