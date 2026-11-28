@@ -59,6 +59,7 @@ public:
     void stepPart(int delta);  // chuyển trang/slide trước (-1) hoặc sau (+1)
     // Bản sao có lề mới (mở trong thẻ mới): nhớ tệp gốc thật để tự lưu/phục hồi và "Lưu thành" không đụng tệp gốc.
     void setCopyOrigin(const QString& originalPath);
+    void setPptWorkingCopy(const QString& originalPath) { m_pptWorkingCopy=true;setCopyOrigin(originalPath); }
 
 signals:
     void titleChanged();
@@ -68,6 +69,8 @@ signals:
     void templateCopyRequested(const QString& path);
     // Open a persisted output as a regular editable document, not a temporary recovery copy.
     void openSavedPresentationRequested(const QString& path);
+    // Synchronous: the patched temporary package lives until this returns.
+    void applyPresentationRequested(const QString& path,int part,int animationExpectation);
     // Yêu cầu MainWindow mở tệp `patchedPath` (bản sao đã vá) trong thẻ mới; tệp tạm được xoá sau khi tín hiệu trả về.
     void openCopyRequested(const QString& patchedPath, const QString& originalPath, const QString& displayName);
 
@@ -117,6 +120,7 @@ private:
     bool m_lastMod = false;
     QHash<QString, QString> m_states;
     QStringList m_documentFonts;
+    bool m_pptWorkingCopy = false;
     bool m_pptNotes = false;
     bool m_pptMaster = false;
     int m_beforeMasterPart = 0;

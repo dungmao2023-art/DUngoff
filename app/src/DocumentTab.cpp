@@ -1017,7 +1017,7 @@ void DocumentTab::autosaveTick() {
 
 QString DocumentTab::activeFilePath() const {
     if (!m_savedPath.isEmpty()) return m_savedPath;
-    if (m_doc->isNew()) return {};
+    if (m_pptWorkingCopy || m_doc->isNew()) return {};
     return fromPath(m_doc->originalPath());
 }
 

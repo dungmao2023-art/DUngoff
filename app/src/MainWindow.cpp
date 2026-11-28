@@ -6,6 +6,7 @@
 #include "ppt/PptActions.h"
 
 #include "DocumentTab.h"
+#include "ppt/PptEffectVerification.h"
 #include "SavePathPolicy.h"
 #include "EngineHost.h"
 #include "recovery/RecoveryDialog.h"
@@ -1087,6 +1088,46 @@ void MainWindow::addTab(DocumentTab* tab) {
     connect(tab, &DocumentTab::savedTo, this, &MainWindow::addRecent);
     connect(tab, &DocumentTab::templateCopyRequested, this, &MainWindow::openPath);
     connect(tab, &DocumentTab::openSavedPresentationRequested, this, &MainWindow::openPath, Qt::QueuedConnection);
+    connect(tab,&DocumentTab::applyPresentationRequested,this,[this,tab](const QString& path,int part,int expectation){
+        if(tab!=current()||tab->kind()!=DocKind::Presentation||tab->readOnly())return;
+        QString error;
+        auto candidate=EngineHost::instance().open(path,&error);
+        auto fail=[&](const QString& reason){
+            QMessageBox::warning(this,tr("Chưa áp dụng hiệu ứng"),reason+tr("\nBản đang soạn vẫn giữ nguyên."));
+        };
+        if(!candidate||candidate->readOnly()||!candidate->featureLoss().empty()||candidate->partCount()!=tab->document()->partCount()){
+            fail(error.isEmpty()?tr("Engine không mở hoặc không bảo toàn được bản làm việc."):error);return;
+        }
+        candidate->waitInputIdle();
+        const auto info=QByteArray::fromStdString(candidate->presentationInfo());
+        if(ppteffect::slide(info,part).isEmpty()||
+           (expectation>0&&!ppteffect::hasAnimation(info,part))||
+           (expectation<0&&ppteffect::hasAnimation(info,part))){
+            fail(tr("Engine không xác nhận được hoạt ảnh hoặc slide."));return;
+        }
+        // Check a real engine export/reopen, before changing the visible editor.
+        QTemporaryDir check;
+        std::string saveError;
+        if(!check.isValid()||!candidate->saveRecoveryCopy(toPath(check.filePath("roundtrip.pptx")),&saveError)){
+            fail(tr("Không xác minh được bản lưu: %1").arg(qs(saveError)));return;
+        }
+        auto reopened=EngineHost::instance().open(check.filePath("roundtrip.pptx"),&error);
+        if(!reopened||reopened->partCount()!=candidate->partCount()||
+           !ppteffect::equivalent(info,QByteArray::fromStdString(reopened->presentationInfo()),candidate->partCount())){
+            fail(tr("Hiệu ứng chưa được engine bảo toàn khi lưu và mở lại."));return;
+        }
+        reopened.reset();
+        const QString original=tab->activeFilePath();
+        QString name=tab->title();if(name.endsWith(QStringLiteral(" •")))name.chop(2);
+        candidate->setRecoveredOrigin(toPath(original),ss(name+tr(" - hiệu ứng")));
+        candidate->markModified();
+        candidate->setPart(qBound(0,part,candidate->partCount()-1));
+        auto* working=new DocumentTab(std::move(candidate));
+        working->setPptWorkingCopy(original);
+        working->setZoom(tab->zoom());
+        addTab(working);
+        statusBar()->showMessage(tr("Đã áp dụng vào bản làm việc. Ctrl+S để lưu; tab trước vẫn giữ nguyên."),8000);
+    });
     // Bản sao có lề mới (Word, Windows): mở trong thẻ mới, thẻ cũ giữ nguyên.
     connect(tab, &DocumentTab::openCopyRequested, this, [this](const QString& path, const QString& original, const QString& name) {
         QString err;
