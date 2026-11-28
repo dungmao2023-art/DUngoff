@@ -10,11 +10,15 @@
 #include <QTabBar>
 #include <QMenu>
 #include <QAction>
+#include <QScrollArea>
+#include <QScrollBar>
+#include "../../app/src/Theme.h"
 #include <cstdio>
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
     Ribbon r;
+    r.setStyleSheet(theme::styleSheet());
     const QStringList ids = r.commandIds();
     printf("Số mã lệnh trên ribbon: %d\n", int(ids.size()));
     int fail = 0;
@@ -114,7 +118,8 @@ int main(int argc, char** argv) {
         }
         bool slideNew=false, animation=false, show=false, compactBold=false;
         const bool office=k==dung::DocKind::Text||k==dung::DocKind::Spreadsheet;
-        bool largePaste=false,numberDrop=false,styleGallery=false;
+        bool largePaste=false,numberDrop=false,styleGallery=false,fly=false,masterClose=false;
+        r.resize(720,190);r.show();app.processEvents();
         for (auto* b : r.findChildren<QToolButton*>(QStringLiteral("RibbonButton"))) {
             ++built;
             if (b->icon().isNull() || b->icon().pixmap(QSize(22, 22)).isNull()) ++noIcon;
@@ -126,19 +131,23 @@ int main(int argc, char** argv) {
             }
             const QString id=b->property("commandId").toString();
             if(office&&id==QLatin1String("paste")) {
-                largePaste=b->toolButtonStyle()==Qt::ToolButtonTextUnderIcon&&b->height()>=70&&b->menu()&&b->menu()->actions().size()==2;
+                largePaste=b->toolButtonStyle()==Qt::ToolButtonTextUnderIcon&&b->width()>=100&&b->height()>=80&&b->menu()&&b->menu()->actions().size()==2;
                 if(largePaste){QString emitted;const auto c=QObject::connect(&r,&Ribbon::appAction,&r,[&](const QString& id){emitted=id;});
                     b->menu()->actions().last()->trigger();if(emitted!=QLatin1String("pasteText"))++fail;QObject::disconnect(c);}
             }
             if(id==QLatin1String(".uno:NumberFormatStandard"))numberDrop=b->menu()&&b->menu()->actions().size()>=4;
-            if(id==QLatin1String("word:style1"))styleGallery=b->toolButtonStyle()==Qt::ToolButtonTextOnly&&b->text().contains(QLatin1String("AaBbCc"));
+            if(id==QLatin1String("word:style1"))styleGallery=b->toolButtonStyle()==Qt::ToolButtonTextOnly&&b->width()>=112&&b->text().contains(QLatin1String("AaBbCc"));
+            if(id==QLatin1String("ppt.animationFly"))fly=true;
+            if(id==QLatin1String("ppt.masterClose"))masterClose=true;
             if(id==QLatin1String(".uno:InsertPage"))slideNew=labeled;
             if(id==QLatin1String("ppt.animationCopy"))animation=labeled;
             if(id==QLatin1String("ppt.showHere"))show=labeled;
             if(id==QLatin1String(".uno:Bold"))compactBold=!labeled;
         }
+        if(office){bool overflow=false;for(auto* sc:r.findChildren<QScrollArea*>(QStringLiteral("RibbonScroll")))if(sc->isVisible()&&sc->horizontalScrollBar()->maximum()>0)overflow=true;
+            if(!overflow){printf("[LỖI] ribbon hẹp không có cuộn ngang\n");++fail;}}
         if(office&&(!largePaste||!compactBold||(k==dung::DocKind::Spreadsheet&&!numberDrop)||(k==dung::DocKind::Text&&!styleGallery))){printf("[LỖI] thiếu bố cục Ribbon Office\n");++fail;}
-        if(k==dung::DocKind::Presentation&&(!slideNew||!animation||!show||!compactBold)){
+        if(k==dung::DocKind::Presentation&&(!slideNew||!animation||!show||!compactBold||!fly||!masterClose)){
             printf("[LỖI] PowerPoint thiếu nhãn thao tác chính hoặc phông chữ không gọn\n");++fail;
         }
     }

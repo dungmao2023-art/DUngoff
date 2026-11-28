@@ -24,6 +24,9 @@
 #include <QMenu>
 #include <QAction>
 #include <QFont>
+#include <QFontMetrics>
+#include <QSizePolicy>
+#include <QLayout>
 #include <QVBoxLayout>
 
 using dung::DocKind;
@@ -39,7 +42,7 @@ Ribbon::Ribbon(QWidget* parent) : QWidget(parent) {
     m_tabs->setDrawBase(false);
     m_tabs->setExpanding(false);
     m_pages = new QStackedWidget(this);
-    m_pages->setFixedHeight(112);
+    m_pages->setFixedHeight(142);
     v->addWidget(m_tabs);
     v->addWidget(m_pages);
     connect(m_tabs, &QTabBar::currentChanged, m_pages, &QStackedWidget::setCurrentIndex);
@@ -336,18 +339,29 @@ QList<Ribbon::Tab> Ribbon::tabsFor(DocKind kind, bool ro) const {
                     {QStringLiteral("ppt.showSignature"), tr("Độc quyền"), 0xE768, QStringLiteral("▶"), false},
 
                 }}}},
-            {tr("Hoạt ảnh"), {{tr("Xuất PPTX"), {
+            {tr("Hoạt ảnh"), {{tr("Hiệu ứng vào / ra"), {
+                {QStringLiteral("ppt.animationAppear"), tr("Xuất hiện"), 0xE7B8, QStringLiteral("▷"), false},
+                {QStringLiteral("ppt.animationFade"), tr("Mờ dần"), 0xE7B8, QStringLiteral("▷"), false},
+                {QStringLiteral("ppt.animationFly"), tr("Bay vào"), 0xE7B8, QStringLiteral("▷"), false},
+                {QStringLiteral("ppt.animationZoom"), tr("Phóng to"), 0xE7B8, QStringLiteral("▷"), false},
+            }}, {tr("Hoạt ảnh nâng cao"), {
                 {QStringLiteral("ppt.animationCopy"), tr("Bảng hoạt ảnh"), 0xE7B8, QStringLiteral("▷"), false},
                 {QStringLiteral("ppt.clearAnimationCopy"), tr("Xóa hoạt ảnh"), 0xE74D, QStringLiteral("×"), false},
             }}}},
-            {tr("Chuyển cảnh"), {{tr("Xuất PPTX"), {
-                {QStringLiteral("ppt.transitionNote"), tr("Đặt chuyển cảnh"), 0xE7B8, QStringLiteral("▷"), false},
+            {tr("Chuyển cảnh"), {{tr("Hiệu ứng chuyển slide"), {
+                {QStringLiteral("ppt.transitionFade"), tr("Mờ dần"), 0xE7B8, QStringLiteral("▷"), false},
+                {QStringLiteral("ppt.transitionPush"), tr("Đẩy"), 0xE7B8, QStringLiteral("▷"), false},
+                {QStringLiteral("ppt.transitionWipe"), tr("Quét"), 0xE7B8, QStringLiteral("▷"), false},
+                {QStringLiteral("ppt.transitionDissolve"), tr("Hòa tan"), 0xE7B8, QStringLiteral("▷"), false},
+            }}, {tr("Tùy chỉnh"), {
+                {QStringLiteral("ppt.transitionNote"), tr("Tốc độ / tự chuyển"), 0xE7B8, QStringLiteral("▷"), false},
             }}}},
             {tr("Thiết kế"), {{tr("Bố cục"), {
                 {QStringLiteral(".uno:AssignLayout#{\"WhatLayout\":{\"type\":\"long\",\"value\":\"0\"}}"), tr("Tiêu đề"), 0xE8A1, QStringLiteral("T"), false},
                 {QStringLiteral(".uno:AssignLayout#{\"WhatLayout\":{\"type\":\"long\",\"value\":\"20\"}}"), tr("Trống"), 0xE7C3, QStringLiteral("□"), false},
             }}, {tr("Slide Master"), {
-                {QStringLiteral("ppt.masterView"), tr("Slide Master"), 0xE8A1, QStringLiteral("▧"), false},
+                {QStringLiteral("ppt.masterView"), tr("Mở Slide Master"), 0xE8A1, QStringLiteral("▧"), false},
+                {QStringLiteral("ppt.masterClose"), tr("Đóng Master"), 0xE711, QStringLiteral("×"), false},
                 {QStringLiteral("ppt.masterBackground"), tr("Đổi nền master (bản sao)"), 0xE8A1, QStringLiteral("▧"), false},
             }}, {tr("Thuộc tính chữ"), {
                 {QStringLiteral("ppt.fontSize"), tr("Cỡ tùy chỉnh"), 0xE8E9, QStringLiteral("Aa"), false},
@@ -371,14 +385,17 @@ QList<Ribbon::Tab> Ribbon::tabsFor(DocKind kind, bool ro) const {
 QWidget* Ribbon::buildPage(const Tab& t) {
     auto* scroll = new QScrollArea;
     scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setWidgetResizable(true);
+    scroll->setObjectName(QStringLiteral("RibbonScroll"));
+    scroll->setWidgetResizable(false); // preserve natural group widths; overflow scrolls
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll->setStyleSheet(QStringLiteral("QScrollArea{background:transparent;} QScrollArea > QWidget > QWidget{background:transparent;}"));
-    scroll->horizontalScrollBar()->setFixedHeight(6);
+    scroll->horizontalScrollBar()->setFixedHeight(11);
+    scroll->horizontalScrollBar()->setSingleStep(36);
     auto* page = new QWidget;
     auto* h = new QHBoxLayout(page);
-    h->setContentsMargins(0, 4, 0, 0);
+    h->setContentsMargins(6, 5, 6, 3);
+    h->setSizeConstraint(QLayout::SetFixedSize);
     h->setSpacing(6);
     auto groups=t.groups;
     const bool presentation=m_lastKind==int(DocKind::Presentation);
@@ -388,9 +405,10 @@ QWidget* Ribbon::buildPage(const Tab& t) {
         const Group& g = groups[gi];
         auto* gw = new QWidget(page);
         gw->setProperty("ribbonGroup",g.title);
+        gw->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Preferred);
         auto* gv = new QVBoxLayout(gw);
         gv->setContentsMargins(0, 0, 0, 0);
-        gv->setSpacing(0);
+        gv->setSpacing(3);
         const bool fontGroup=g.title==tr("Phông chữ")&&!m_lastReadOnly &&
             (m_lastKind==int(DocKind::Text)||m_lastKind==int(DocKind::Spreadsheet)||m_lastKind==int(DocKind::Presentation));
         if(fontGroup) {
@@ -470,8 +488,14 @@ QWidget* Ribbon::buildPage(const Tab& t) {
                 else if(b.id==QLatin1String("word:back")||b.id==QLatin1String("xl:fillColor"))iconColor=QColor("#A77712");
                 else if(b.id==QLatin1String("xl:insertChart")||b.id==QLatin1String("xl:createPivot")||b.id==QLatin1String(".uno:DataFilterAutoFilter"))iconColor=QColor("#23754B");
             }
-            tb->setIcon(dung::ui::icon(dung::ui::iconNameForCommand(b.id), iconColor));
-            tb->setIconSize(bigPaste?QSize(32,32):office?QSize(19,19):QSize(22,22));
+            const int iconSide=bigPaste?32:office?20:22;
+            QIcon buttonIcon;
+            const auto iconName=dung::ui::iconNameForCommand(b.id);
+            for(int dpr:{1,2,3}){
+                buttonIcon.addPixmap(dung::ui::pixmap(iconName,iconColor,iconSide,dpr),QIcon::Normal);
+                buttonIcon.addPixmap(dung::ui::pixmap(iconName,dung::ui::disabledIconColor(),iconSide,dpr),QIcon::Disabled);
+            }
+            tb->setIcon(buttonIcon);tb->setIconSize(QSize(iconSide,iconSide));
             tb->setText(b.label);
             tb->setToolTip(b.label);
             tb->setAccessibleName(b.label);
@@ -483,12 +507,12 @@ QWidget* Ribbon::buildPage(const Tab& t) {
                 connect(normal,&QAction::triggered,this,[this]{emit appAction(QStringLiteral("paste"));});
                 connect(plain,&QAction::triggered,this,[this]{emit appAction(QStringLiteral("pasteText"));});
                 tb->setMenu(menu);tb->setPopupMode(QToolButton::MenuButtonPopup);
-                tb->setFixedSize(74,78);
+                tb->ensurePolished();tb->setFixedSize(qMax(100,tb->sizeHint().width()+18),88);
             }else if(styles){
                 tb->setText(QStringLiteral("AaBbCc\n")+b.label);
                 QFont f=tb->font();f.setBold(b.id!=QLatin1String("word:style0"));tb->setFont(f);
                 tb->setStyleSheet(QStringLiteral("QToolButton#RibbonButton{background:#FFFFFF;border:1px solid #D9E1EB;border-radius:3px;color:#263D58;padding:4px;} QToolButton#RibbonButton:hover{background:#E8F0FF;border-color:#2864BA;}"));
-                tb->setFixedSize(78,72);
+                tb->ensurePolished();tb->setFixedSize(qMax(112,tb->fontMetrics().horizontalAdvance(b.label)+24),80);
             }else if(numberMenu){
                 tb->setText(tr("Định dạng số"));
                 auto* menu=new QMenu(tb);
@@ -498,11 +522,11 @@ QWidget* Ribbon::buildPage(const Tab& t) {
                     connect(action,&QAction::triggered,this,[this,id=format.id]{auto b=m_buttons.value(id);if(b&&b->isEnabled())emit unoCommand(id);});
                 }
                 tb->setMenu(menu);tb->setPopupMode(QToolButton::MenuButtonPopup);
-                tb->ensurePolished();tb->setFixedSize(qMax(120,tb->sizeHint().width()+8),28);
+                tb->ensurePolished();tb->setFixedSize(qMax(160,tb->fontMetrics().horizontalAdvance(tb->text())+62),30);
             }else if(labeled){
                 tb->ensurePolished();
-                tb->setFixedSize(qMax(78,tb->sizeHint().width()+8),office?24:29);
-            }else tb->setFixedSize(office?29:32,office?24:29);
+                tb->setFixedSize(qMax(tb->sizeHint().width()+12,tb->fontMetrics().horizontalAdvance(b.label)+iconSide+24),29);
+            }else {tb->ensurePolished();tb->setFixedSize(34,30);}
             const QString id = b.id;
             connect(tb, &QToolButton::clicked, this, [this, id, tb] {
                 if (id.startsWith(QLatin1String(".uno:"))) {
@@ -526,6 +550,7 @@ QWidget* Ribbon::buildPage(const Tab& t) {
         lbl->setObjectName(QStringLiteral("GroupLabel"));
         lbl->setAlignment(Qt::AlignHCenter);
         gv->addWidget(lbl);
+        gv->activate();gw->setMinimumWidth(qMax(gv->sizeHint().width(),lbl->sizeHint().width()+8));
         h->addWidget(gw);
         if (gi + 1 < groups.size()) {
             auto* sep = new QFrame(page);
@@ -534,7 +559,7 @@ QWidget* Ribbon::buildPage(const Tab& t) {
             h->addWidget(sep);
         }
     }
-    h->addStretch(1);
+    h->activate();page->adjustSize();
     scroll->setWidget(page);
     return scroll;
 }

@@ -98,12 +98,12 @@ QTabBar#RibbonTabs::tab {
 QTabBar#RibbonTabs::tab:selected { color: @ACC@; border-bottom: 2px solid @ACC@; font-weight: 700; }
 QTabBar#RibbonTabs::tab:hover { color: @ACC@; }
 QToolButton#RibbonButton {
-  background: transparent; border: 1px solid transparent; border-radius: 5px; padding: 2px; font-size: 11px; min-width: 0px; color: #3D4F78;
+  background: transparent; border: 1px solid transparent; border-radius: 5px; padding: 2px; font-size: 12px; color: #3D4F78;
 }
 QToolButton#RibbonButton:hover { background: @ACCBG@; border-color: @ACCBD@; }
 QToolButton#RibbonButton:checked { background: @ACCBG2@; border-color: @ACC@; }
 QToolButton#RibbonButton:disabled { color: #A9B4CA; }
-QLabel#GroupLabel { color: #8A97B4; font-size: 10px; padding-top: 2px; }
+QLabel#GroupLabel { color: #8A97B4; font-size: 11px; padding-top: 2px; }
 QFrame#GroupSep { color: #E6EDF7; }
 )");
     // Màu nhấn mặc định (xanh Word); Ribbon ghi đè theo thuộc tính kind bằng các khối bên dưới.
