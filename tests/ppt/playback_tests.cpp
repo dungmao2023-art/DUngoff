@@ -220,7 +220,7 @@ int main(int argc,char** argv){
     // The working-copy path must not depend on volatile engine pointer IDs.
     const auto metadata=QByteArray::fromStdString(doc->presentationInfo());
     if(!metadata.isEmpty()){
-        const auto roundtrip=out+"/animation-roundtrip.pptx";
+        const auto roundtrip=temp.filePath("animation-roundtrip.pptx");
         std::string saveError;
         if(!doc->saveRecoveryCopy(pathOf(roundtrip),&saveError)){
             std::cerr<<"FAIL effect snapshot "<<saveError<<std::endl;return 1;
