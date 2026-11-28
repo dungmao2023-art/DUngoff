@@ -1133,6 +1133,7 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         auto* working=new DocumentTab(std::move(candidate));
         working->setPptWorkingCopy(original);
         working->setZoom(tab->zoom());
+        working->showAnimationPane(tab->animationPaneOpen());
         const int index=m_tabs->indexOf(tab);
         if(index<0){delete working;tab->document()->activateView();return;}
         // The signal is synchronous; keep the old sender alive until the

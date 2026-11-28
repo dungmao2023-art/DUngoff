@@ -62,6 +62,8 @@ public:
     void setPptWorkingCopy(const QString& originalPath) { m_pptWorkingCopy=true;setCopyOrigin(originalPath); }
     QString pptWorkingOrigin() const { return !m_savedPath.isEmpty()?m_savedPath:(m_pptWorkingCopy?m_recOrigin:activeFilePath()); }
     void setEffectHistoryPaused(bool paused);
+    void showAnimationPane(bool open=true);
+    bool animationPaneOpen() const;
 
 signals:
     void titleChanged();
@@ -84,6 +86,8 @@ private:
     void onEngineEvent(int type, const QString& payload);
     void tryFormulaPick(int part,const std::string& sheet,unsigned generation,int retries);
     void rebuildParts();
+    void refreshAnimationPane();
+    void scheduleAnimationPaneRefresh();
     void refreshPdfComparison();
     void excelSheetMenu(const QPoint& pos);  // excel/ExcelUi.cpp
     bool doSave(const QString& path, bool confirmedReplace);
@@ -106,6 +110,11 @@ private:
     QPushButton* m_pptAddSlide = nullptr;
     QPushButton* m_pptDuplicateSlide = nullptr;
     QTimer* m_slideRefresh = nullptr;
+    QWidget* m_animationPane = nullptr;
+    QPushButton* m_animationToggle = nullptr;
+    QListWidget* m_animationList = nullptr;
+    QLabel* m_animationSummary = nullptr;
+    QTimer* m_animationRefresh = nullptr;
     QSet<int> m_pendingThumbnails;
     QWidget* m_pdfComparison = nullptr;
     QLabel* m_pdfOriginalImage = nullptr;
