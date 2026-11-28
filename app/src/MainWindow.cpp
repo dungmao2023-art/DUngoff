@@ -1054,7 +1054,7 @@ QColor kindColor(dung::DocKind k) {
 }
 }  // namespace
 
-void MainWindow::addTab(DocumentTab* tab) {
+void MainWindow::addTab(DocumentTab* tab,int position) {
     tab->setSaveConflictCheck([this,tab](const QString& path) {
         QStringList others;
         for(int i=0;i<m_tabs->count();++i) {
@@ -1069,10 +1069,7 @@ void MainWindow::addTab(DocumentTab* tab) {
         auto* t = qobject_cast<DocumentTab*>(m_tabs->widget(i));
         if (t && kindRank(t->document()->kind()) <= rank) pos = i + 1;
     }
-    const int idx = m_tabs->insertTab(pos, tab, tab->title());
-    m_tabs->tabBar()->setTabTextColor(idx, kindColor(tab->document()->kind()));
-    m_tabs->setTabToolTip(idx, tab->activeFilePath().isEmpty() ? tab->title()
-                                                        : QDir::toNativeSeparators(tab->activeFilePath()));
+    const int idx=insertDocumentTab(tab,position<0?pos:position);
     connect(tab, &DocumentTab::titleChanged, this, [this, tab] {
         const int i = m_tabs->indexOf(tab);
         if (i >= 0) {
@@ -1086,6 +1083,9 @@ void MainWindow::addTab(DocumentTab* tab) {
         if (tab == current()) m_ribbon->setCommandState(c, v);
     });
     connect(tab, &DocumentTab::savedTo, this, &MainWindow::addRecent);
+    connect(tab,&DocumentTab::savedTo,this,[this,tab](const QString& path){
+        if(path.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive))discardEffectHistory(tab);
+    });
     connect(tab, &DocumentTab::templateCopyRequested, this, &MainWindow::openPath);
     connect(tab, &DocumentTab::openSavedPresentationRequested, this, &MainWindow::openPath, Qt::QueuedConnection);
     connect(tab,&DocumentTab::applyPresentationRequested,this,[this,tab](const QString& path,int part,int expectation){
@@ -1133,8 +1133,20 @@ void MainWindow::addTab(DocumentTab* tab) {
         auto* working=new DocumentTab(std::move(candidate));
         working->setPptWorkingCopy(original);
         working->setZoom(tab->zoom());
-        addTab(working);
-        statusBar()->showMessage(tr("Đã áp dụng vào bản làm việc. Ctrl+S để lưu; tab trước vẫn giữ nguyên."),8000);
+        const int index=m_tabs->indexOf(tab);
+        if(index<0){delete working;tab->document()->activateView();return;}
+        // The signal is synchronous; keep the old sender alive until the
+        // action has returned. Only one previous working version is retained.
+        discardEffectHistory(tab);
+        working->document()->activateView();
+        tab->setEffectHistoryPaused(true);
+        m_groupChanging=true;
+        m_tabs->removeTab(index);
+        tab->hide();
+        m_groupChanging=false;
+        m_effectPrevious.insert(working,tab);
+        addTab(working,index);
+        statusBar()->showMessage(tr("Đã áp dụng trên tab hiện tại. Quay lại hiệu ứng trước trong ribbon Hoạt ảnh; Ctrl+S để lưu."),8000);
     });
     // Bản sao có lề mới (Word, Windows): mở trong thẻ mới, thẻ cũ giữ nguyên.
     connect(tab, &DocumentTab::openCopyRequested, this, [this](const QString& path, const QString& original, const QString& name) {
@@ -1159,10 +1171,48 @@ void MainWindow::addTab(DocumentTab* tab) {
     onCurrentTabChanged();
 }
 
+int MainWindow::insertDocumentTab(DocumentTab* tab,int position){
+    const int idx=m_tabs->insertTab(position,tab,tab->title());
+    m_tabs->tabBar()->setTabTextColor(idx,kindColor(tab->document()->kind()));
+    m_tabs->setTabToolTip(idx,tab->activeFilePath().isEmpty()?tab->title():QDir::toNativeSeparators(tab->activeFilePath()));
+    return idx;
+}
+
+void MainWindow::discardEffectHistory(DocumentTab* tab){
+    if(auto* previous=m_effectPrevious.take(tab)){
+        delete previous;
+        tab->document()->activateView();
+    }
+}
+
+void MainWindow::revertPresentationEffect(DocumentTab* tab){
+    if(!tab||tab->kind()!=DocKind::Presentation)return;
+    auto* previous=m_effectPrevious.value(tab,nullptr);
+    if(!previous){statusBar()->showMessage(tr("Không có bản hiệu ứng trước để quay lại."),4000);return;}
+    if(QMessageBox::question(this,tr("Quay lại hiệu ứng trước"),
+       tr("Khôi phục phiên bản trước lần áp dụng hiệu ứng gần nhất? Các chỉnh sửa sau lần áp dụng đó sẽ bị bỏ. Tệp đã lưu không thay đổi."),
+       QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+    const int index=m_tabs->indexOf(tab);
+    if(index<0||!previous->document()->activateView())return;
+    m_effectPrevious.remove(tab);
+    m_groupChanging=true;
+    m_tabs->removeTab(index);
+    tab->hide();
+    delete tab;
+    previous->document()->activateView();
+    previous->setEffectHistoryPaused(false);
+    const int restored=insertDocumentTab(previous,index);
+    m_groupChanging=false;
+    selectDocumentTab(restored);
+    showDocuments();
+    statusBar()->showMessage(tr("Đã quay lại phiên bản trước hiệu ứng."),5000);
+}
+
 bool MainWindow::closeTab(int index) {
     auto* t = qobject_cast<DocumentTab*>(m_tabs->widget(index));
     if (!t) return true;
     if (!t->maybeClose()) return false;
+    discardEffectHistory(t);
     m_tabs->removeTab(index);
     delete t; // giải phóng tài liệu trong engine và xoá bản làm việc tạm
     if (m_tabs->count() == 0) showHome();
@@ -1184,6 +1234,7 @@ void MainWindow::onCurrentTabChanged() {
     auto* t = current();
     // All open documents stay visible; the application tabs switch to the desired kind.
     if (!t) { refreshStatus(); return; }
+    t->document()->activateView();
     m_ribbon->setKind(t->kind(), t->readOnly());
     m_ribbon->setDocumentFonts(t->documentFontFamilies());
     m_ribbon->resetStates(t->states());
@@ -1300,6 +1351,7 @@ void MainWindow::onAppAction(const QString& id) {
         TableToolsDialog::run(this, tab, path);
     }
     else if (!docVisible) return;
+    else if (id == QLatin1String("ppt.revertEffect")) revertPresentationEffect(t);
     else if (handlePptAction(t, id)) {}
     else if (id == QLatin1String("pdfPrev")) t->stepPart(-1);
     else if (id == QLatin1String("pdfNext")) t->stepPart(1);

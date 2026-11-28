@@ -60,7 +60,8 @@ public:
     // Bản sao có lề mới (mở trong thẻ mới): nhớ tệp gốc thật để tự lưu/phục hồi và "Lưu thành" không đụng tệp gốc.
     void setCopyOrigin(const QString& originalPath);
     void setPptWorkingCopy(const QString& originalPath) { m_pptWorkingCopy=true;setCopyOrigin(originalPath); }
-    QString pptWorkingOrigin() const { return m_pptWorkingCopy?m_recOrigin:activeFilePath(); }
+    QString pptWorkingOrigin() const { return !m_savedPath.isEmpty()?m_savedPath:(m_pptWorkingCopy?m_recOrigin:activeFilePath()); }
+    void setEffectHistoryPaused(bool paused);
 
 signals:
     void titleChanged();
@@ -122,6 +123,7 @@ private:
     QHash<QString, QString> m_states;
     QStringList m_documentFonts;
     bool m_pptWorkingCopy = false;
+    bool m_effectHistoryPaused = false;
     bool m_pptNotes = false;
     bool m_pptMaster = false;
     int m_beforeMasterPart = 0;

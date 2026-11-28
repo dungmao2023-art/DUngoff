@@ -347,6 +347,7 @@ QList<Ribbon::Tab> Ribbon::tabsFor(DocKind kind, bool ro) const {
             }}, {tr("Hoạt ảnh nâng cao"), {
                 {QStringLiteral("ppt.animationCopy"), tr("Bảng hoạt ảnh"), 0xE7B8, QStringLiteral("▷"), false},
                 {QStringLiteral("ppt.clearAnimationCopy"), tr("Xóa hoạt ảnh"), 0xE74D, QStringLiteral("×"), false},
+                {QStringLiteral("ppt.revertEffect"), tr("Quay lại hiệu ứng"), 0xE7A7, QStringLiteral("↶"), false},
             }}}},
             {tr("Chuyển cảnh"), {{tr("Hiệu ứng chuyển slide"), {
                 {QStringLiteral("ppt.transitionFade"), tr("Mờ dần"), 0xE7B8, QStringLiteral("▷"), false},

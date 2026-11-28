@@ -979,7 +979,13 @@ void DocumentTab::dropRecovery() {
     if (m_hasAdopted) { recovery::discardEntry(m_adopted); m_hasAdopted = false; }
 }
 
+void DocumentTab::setEffectHistoryPaused(bool paused) {
+    m_effectHistoryPaused=paused;
+    if(m_autosave){if(paused)m_autosave->stop();else m_autosave->start();}
+}
+
 void DocumentTab::autosaveTick() {
+    if(m_effectHistoryPaused)return;
     auto& rs = recovery::Session::instance();
     if (!rs.active() || !m_doc || m_doc->readOnly() || !m_doc->modified()) {
         m_autosaveDeferrals=0;
