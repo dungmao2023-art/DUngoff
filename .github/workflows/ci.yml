@@ -793,6 +793,18 @@ jobs:
           Remove-Item Env:DUNG_REQUIRE_NATIVE_ENTRANCE
           $test.Refresh()
           if ($null -eq $test.ExitCode -or $test.ExitCode -ne 0 -or !(Select-String -Path report/windows-ppt-playback.log -SimpleMatch 'PASS actual entrance click/back')) { exit 1 }
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $env:DUNG_LO_PROGRAM = "$PWD/build/lo/engine/program"
+          $env:DUNG_PPT_EFFECT_TEST_SOURCE = "$PWD/smoke-ppt/ppt-playback-input.pptx"
+          $env:DUNG_PPT_EFFECT_TEST_DIR = "$PWD/report"
+          $app = Get-ChildItem build/out -Recurse -Filter DungOffice.exe | Select-Object -First 1
+          if (-not $app) { throw "Missing app for effect UI lifecycle" }
+          $uiTest = Start-Process $app.FullName -PassThru
+          if (-not $uiTest.WaitForExit(120000)) { Stop-Process $uiTest -Force; throw "Effect lifecycle timeout" }
+          Get-Content report/ppt-effect-lifecycle.log
+          Remove-Item Env:DUNG_PPT_EFFECT_TEST_SOURCE,Env:DUNG_PPT_EFFECT_TEST_DIR,Env:DUNG_LO_PROGRAM,Env:QT_QPA_PLATFORM
+          $uiTest.Refresh()
+          if ($null -eq $uiTest.ExitCode -or $uiTest.ExitCode -ne 0) { throw "Effect UI lifecycle failed" }
           $p = Start-Process build/out/dung-smoketest.exe -ArgumentList @("--program", "$PWD/build/lo/engine/program", "--ppt", "fixtures/mau-trinh-chieu.pptx", "--out", "$PWD/smoke-ppt") -PassThru -NoNewWindow -RedirectStandardOutput report/windows-ppt.log -RedirectStandardError report/windows-ppt.err.log
           if (-not $p.WaitForExit(420000)) { Stop-Process $p -Force; Write-Host "::error::PowerPoint test timeout"; exit 1 }
           Get-Content report/windows-ppt.log

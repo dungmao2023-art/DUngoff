@@ -14,6 +14,7 @@
 #include <QIcon>
 #include <QStatusBar>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QTimer>
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -33,6 +34,21 @@ int main(int argc, char* argv[]) {
     f.setPointSizeF(9.5);
     QApplication::setFont(f);
     app.setStyleSheet(theme::styleSheet());
+
+    // Native PowerPoint UI regression, isolated from production settings/recovery.
+    if(qEnvironmentVariableIsSet("DUNG_PPT_EFFECT_TEST_SOURCE")){
+        QStandardPaths::setTestModeEnabled(true);
+        qputenv("DUNG_NO_ENGINE","1");
+        int rc=0;
+        {
+            MainWindow w;
+            rc=w.checkPptEffectLifecycle(qEnvironmentVariable("DUNG_PPT_EFFECT_TEST_SOURCE"),qEnvironmentVariable("DUNG_PPT_EFFECT_TEST_DIR"));
+        }
+#ifdef Q_OS_WIN
+        if(dung::liveDocumentCount()==0)TerminateProcess(GetCurrentProcess(),rc?5:0);
+#endif
+        return rc?5:0;
+    }
 
     // Independent lifecycle regression test, no engine or real document modifications.
     if (qEnvironmentVariableIsSet("DUNG_FLOAT_TEST_DIR")) {

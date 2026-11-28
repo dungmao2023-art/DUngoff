@@ -4,6 +4,8 @@
 #include <LibreOfficeKit/LibreOfficeKitEnums.h>
 #include <functional>
 #include "ppt/PptActions.h"
+#include "ppt/PptTransition.h"
+#include <QListWidget>
 
 #include "DocumentTab.h"
 #include "ppt/PptEffectVerification.h"
@@ -1434,6 +1436,93 @@ void MainWindow::dropEvent(QDropEvent* e) {
 #include <QGuiApplication>
 #include <QPixmap>
 #include <QTextStream>
+
+int MainWindow::checkPptEffectLifecycle(const QString& source,const QString& dir) {
+    if(!QDir().mkpath(dir))return 1;
+    QFile file(QDir(dir).filePath("ppt-effect-lifecycle.log"));
+    if(!file.open(QIODevice::WriteOnly|QIODevice::Text))return 1;
+    QTextStream log(&file);
+    int failures=0;
+    auto check=[&](bool ok,const QString& message){
+        log<<(ok?"PASS ":"FAIL ")<<message<<'\n';log.flush();if(!ok)++failures;return ok;
+    };
+    // This test runs only with synthetic input and never writes the original.
+    QTemporaryDir temp;
+    const auto fingerprint=ppttransition::sourceFingerprint(source);
+    QString err;
+    const auto shapes=ppttransition::slideShapes(source,1,&err);
+    if(!check(temp.isValid()&&!fingerprint.isEmpty()&&!shapes.isEmpty(),"Valid synthetic source"))return 1;
+    ppttransition::AnimationOptions effect;
+    effect.shapeId=shapes.first().id;effect.fade=true;effect.durationMs=1000;
+    const auto animated=temp.filePath("animated.pptx"),transition=temp.filePath("transition.pptx");
+    if(!check(ppttransition::createAnimationCopy(source,animated,1,effect,fingerprint).ok,"Create native animated fixture"))return 1;
+    if(!check(ppttransition::createCopy(animated,transition,1,{},ppttransition::sourceFingerprint(animated)).ok,"Create second effect fixture"))return 1;
+    const auto neighbourPath=temp.filePath("neighbour.pptx");
+    if(!check(QFile::copy(source,neighbourPath),"Create distinct neighbour deck"))return 1;
+    auto firstDoc=EngineHost::instance().open(source,&err),neighbourDoc=EngineHost::instance().open(neighbourPath,&err);
+    if(!check(firstDoc&&neighbourDoc&&!firstDoc->readOnly(),"Open two real engine documents"))return 1;
+    auto* original=new DocumentTab(std::move(firstDoc));
+    auto* neighbour=new DocumentTab(std::move(neighbourDoc));
+    addTab(original);addTab(neighbour);
+    selectDocumentTab(m_tabs->indexOf(original));
+    show();showDocuments();
+    original->setZoom(125);original->showAnimationPane();
+    QApplication::processEvents();
+    const int index=m_tabs->indexOf(original);
+    const auto zoom=original->zoom();
+    QPointer<DocumentTab> originalGuard(original),neighbourGuard(neighbour);
+    QTimer dialogs;
+    bool allowRevert=false;
+    connect(&dialogs,&QTimer::timeout,this,[&]{
+        if(auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){
+            if(allowRevert&&box->standardButtons().testFlag(QMessageBox::Yes)){
+                if(auto* yes=box->button(QMessageBox::Yes))yes->click();
+            }else{
+                ++failures;log<<"FAIL unexpected dialog: "<<box->windowTitle()<<'\n';log.flush();box->reject();
+            }
+        }
+    });
+    dialogs.start(20);
+    emit original->applyPresentationRequested(animated,0,1);
+    auto* first=current();
+    const bool applied=check(first&&first!=original&&m_tabs->count()==2&&m_tabs->indexOf(first)==index&&
+          originalGuard&&neighbourGuard&&m_effectPrevious.value(first)==original,
+          "Apply replaces current tab without changing tab count or neighbour");
+    if(applied){
+        check(first->zoom()==zoom&&first->animationPaneOpen()&&first->document()->modified(),
+              "Zoom, Animation Pane and dirty state preserved");
+        QElapsedTimer timer;timer.start();
+        auto* inventory=first->findChild<QListWidget*>("PptAnimationInventory");
+        while(inventory&&inventory->count()==0&&timer.elapsed()<3000){
+            QEventLoop loop;QTimer::singleShot(50,&loop,&QEventLoop::quit);loop.exec();
+        }
+        check(inventory&&inventory->count()==1,"Real Animation Pane shows the applied effect");
+        QPointer<DocumentTab> firstGuard(first);
+        emit first->applyPresentationRequested(transition,0,0);
+        auto* second=current();
+        const bool again=check(second&&second!=first&&m_tabs->count()==2&&m_tabs->indexOf(second)==index&&
+           !originalGuard&&firstGuard&&m_effectPrevious.value(second)==first,
+           "Second application retains exactly one previous version");
+        if(again){
+            allowRevert=true;
+            onAppAction(QStringLiteral("ppt.revertEffect"));
+            allowRevert=false;
+            check(firstGuard&&current()==firstGuard.data()&&m_tabs->count()==2&&m_effectPrevious.isEmpty(),
+                  "Ribbon revert restores previous version in same tab");
+        }
+    }
+    check(neighbourGuard&&m_tabs->indexOf(neighbourGuard.data())>=0,"Other deck remains open");
+    check(ppttransition::sourceFingerprint(source)==fingerprint,"Original PPTX byte-identical");
+    dialogs.stop();
+    // Test-only cleanup; synthetic documents need no save prompt.
+    while(m_tabs->count()){
+        auto* tab=qobject_cast<DocumentTab*>(m_tabs->widget(0));
+        discardEffectHistory(tab);m_tabs->removeTab(0);delete tab;
+    }
+    check(m_effectPrevious.isEmpty(),"All history released");
+    log<<"Failures: "<<failures<<'\n';log.flush();
+    return failures;
+}
 
 int MainWindow::checkFloatLifecycle(const QString& dir) {
     if (!QDir().mkpath(dir)) return 1;

@@ -28,6 +28,7 @@ public:
     // Chế độ chụp giao diện (kiểm thử): lưu PNG các trang ở nhiều cỡ cửa sổ + nhật ký kiểm tra chồng/cắt chữ.
     int captureShots(const QString& dir);
     int checkFloatLifecycle(const QString& dir);
+    int checkPptEffectLifecycle(const QString& source,const QString& dir);
 
 protected:
     void closeEvent(QCloseEvent* e) override;
