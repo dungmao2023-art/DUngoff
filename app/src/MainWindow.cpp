@@ -1160,7 +1160,8 @@ void MainWindow::refreshStatus() {
         } else if (m_stack->currentWidget() != m_home) k.clear();
         m_top->setActive(k);
     }
-    m_status->setText(docs ? t->statusText() : (m_stack->currentWidget() == m_donate ? tr("Ủng hộ tự nguyện") : m_stack->currentWidget() == m_templates ? tr("Thư viện mẫu") : m_stack->currentWidget() == m_toolbox ? tr("Công cụ") : m_stack->currentWidget() == m_feedback ? tr("Góp ý") : tr("Trang chủ")));
+    const QString status=docs ? t->statusText() : (m_stack->currentWidget() == m_donate ? tr("Ủng hộ tự nguyện") : m_stack->currentWidget() == m_templates ? tr("Thư viện mẫu") : m_stack->currentWidget() == m_toolbox ? tr("Công cụ") : m_stack->currentWidget() == m_feedback ? tr("Góp ý") : tr("Trang chủ"));
+    if(m_status->text()!=status)m_status->setText(status);
     m_toolLabel->setVisible(docs);
     m_saveLabel->setVisible(docs);
     if (docs) {

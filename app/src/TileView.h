@@ -25,6 +25,7 @@ public:
 
     // ---- Dành cho kiểm thử/chẩn đoán ----
     bool hasCaret() const { return m_hasCaret; }
+    bool interactionActive() const { return m_pressButtons!=0 || m_dragPending; }
     bool renderPending() const { return !m_deferredPaint.isEmpty() || m_tilePaintTimer.isActive(); }
     int peakTilesPerPaint() const { return m_peakTilesPerPaint; }
     int cachedTileCount() const { return int(m_tiles.size()); }
@@ -84,6 +85,8 @@ private:
     QPoint m_dragTwips;
     int m_dragButtons=0,m_dragModifiers=0;
     bool m_dragPending=false;
+    bool m_dragStarted=false;
+    QPoint m_lastDragTwips;
     unsigned m_dragDispatches=0;
     static QRect parseRect(const QString& s, bool* ok = nullptr);
     static QVector<QRect> parseRects(const QString& s);

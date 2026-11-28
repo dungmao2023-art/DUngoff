@@ -60,7 +60,7 @@ TileView::TileView(dung::Document* doc, QWidget* parent)
     m_dragTimer.setTimerType(Qt::PreciseTimer);
     connect(&m_dragTimer,&QTimer::timeout,this,&TileView::flushDragMove);
     m_tilePaintTimer.setSingleShot(true);
-    m_tilePaintTimer.setInterval(8);
+    m_tilePaintTimer.setInterval(12);
     connect(&m_tilePaintTimer,&QTimer::timeout,this,[this] {
         const auto region=m_deferredPaint;
         m_deferredPaint=QRegion();
@@ -73,7 +73,7 @@ TileView::TileView(dung::Document* doc, QWidget* parent)
         // refresh while typing or dragging; explicit target verification still
         // calls requestHeaders() immediately.
         if(!isVisible())return;
-        if(!m_doc->inputIdleFor(80)){m_headerTimer.start();return;}
+        if(interactionActive()||!m_doc->inputIdleFor(120)){m_headerTimer.start();return;}
         requestHeaders();
     });
     m_synthTimer.setSingleShot(true);
@@ -155,7 +155,7 @@ void TileView::setZoom(int percent) {
 
 void TileView::resetForPartChange() {
     m_visibleAreaSent=false;
-    clearDragMove();
+    clearDragMove();m_dragStarted=false;m_pressButtons=0;
     m_hasCell = false; m_cellCursor = QRect(); m_rows.clear(); m_cols.clear(); m_pickValid = false; m_pickComplete = false;
     m_tiles.clear(); m_dirtyTiles.clear(); m_deferredPaint=QRegion(); m_tilePaintTimer.stop();
     m_selection.clear();
@@ -186,6 +186,7 @@ void TileView::updateScrollBars() {
 
 void TileView::sendVisibleArea() {
     if(!isVisible())return;
+    if(interactionActive()){m_areaTimer.start();return;}
     const QPoint h = headerSize();
     const double tpp = twipsPerPx();
     const int x = (int)(horizontalScrollBar()->value() * tpp), y = (int)(verticalScrollBar()->value() * tpp);
@@ -300,6 +301,9 @@ void TileView::paintEvent(QPaintEvent* ev) {
     QElapsedTimer frameBudget;
     frameBudget.start();
     int rendered=0;
+    const bool interactive=interactionActive()||!m_doc->inputIdleFor(32);
+    const int tileBudget=interactive?1:4;
+    const int timeBudget=interactive?5:12;
     QRegion deferred;
     // ---- Tile ----
     p.save();
@@ -316,7 +320,7 @@ void TileView::paintEvent(QPaintEvent* ev) {
             const quint64 key = (quint64(tx) << 32) | quint64(ty);
             auto it = m_tiles.find(key);
             if(it==m_tiles.end() || m_dirtyTiles.contains(key)) {
-                if(rendered>0&&(rendered>=4||frameBudget.elapsed()>=12)) {
+                if(rendered>0&&(rendered>=tileBudget||frameBudget.elapsed()>=timeBudget)) {
                     deferred |= QRegion(target.intersected(content));
                 } else {
                     QImage img(kTilePx,kTilePx,QImage::Format_ARGB32_Premultiplied);
@@ -569,12 +573,16 @@ void TileView::handleEvent(int type, const QString& payload) {
         }
         break;
     }
-    case LOK_CALLBACK_CELL_CURSOR:
+    case LOK_CALLBACK_CELL_CURSOR: {
+        const auto old=selectionPaintRegion();
+        const auto oldCursor=m_cellCursor;
+        const bool oldValid=m_hasCell;
         {
             const caretgeom::Parsed pc = caretgeom::parseCursorPayload(payload);
             m_hasCell = pc.valid;
             m_cellCursor = pc.valid ? pc.rect : QRect();
         }
+        if(oldCursor==m_cellCursor&&oldValid==m_hasCell)break;
         if (m_hasCell) {
             // Tự cuộn để ô đang chọn luôn nhìn thấy
             const QRect v = toView(m_cellCursor);
@@ -584,8 +592,9 @@ void TileView::handleEvent(int type, const QString& payload) {
             if (v.bottom() > viewport()->height()) verticalScrollBar()->setValue(verticalScrollBar()->value() + v.bottom() - viewport()->height() + 20);
             else if (v.top() < h.y()) verticalScrollBar()->setValue(verticalScrollBar()->value() - (h.y() - v.top()) - 20);
         }
-        viewport()->update();
+        viewport()->update(old|selectionPaintRegion());
         break;
+    }
     case LOK_CALLBACK_TEXT_SELECTION: {
         const auto next=parseRects(payload);
         if(next==m_selection)break;
@@ -665,6 +674,7 @@ void TileView::sendMouse(int type, QMouseEvent* e, int count) {
 
 void TileView::mousePressEvent(QMouseEvent* e) {
     flushDragMove();
+    m_dragStarted=false;
     m_nativeFillDrag=false;
     if(m_isCalc&&e->button()==Qt::LeftButton&&!(m_hasCaret&&m_caretVisible)&&!m_autoFillArea.isEmpty()&&
        m_autoFillArea.contains(toTwips(e->position().toPoint()))&&
@@ -699,6 +709,10 @@ void TileView::mousePressEvent(QMouseEvent* e) {
 }
 void TileView::mouseReleaseEvent(QMouseEvent* e) {
     flushDragMove(); // final queued position must reach engine before release
+    if(m_dragStarted&&!m_nativeFillDrag&&m_pressButtons&&toTwips(e->position().toPoint())!=m_lastDragTwips){
+        sendMouse(LOK_MOUSEEVENT_MOUSEMOVE,e,1);
+    }
+    m_dragStarted=false;
     sendMouse(LOK_MOUSEEVENT_MOUSEBUTTONUP, e, m_clickCount);
     m_pressButtons=0;
     m_clickCount = 1;
@@ -752,19 +766,28 @@ void TileView::flushDragMove() {
     const UiTiming timing("drag");
     ++m_dragDispatches;
     m_doc->postMouse(LOK_MOUSEEVENT_MOUSEMOVE,pos.x(),pos.y(),1,buttons,modifiers);
+    m_lastDragTwips=pos;
 }
 
 void TileView::mouseMoveEvent(QMouseEvent* e) {
     if(e->buttons()==Qt::NoButton){flushDragMove();return;}
-    // Writer can drag selected text or anchored objects. Preserve its
-    // complete move path rather than assuming every drag is selection.
-    if(m_isCalc&&!m_pressButtons)return;
-    const bool simple=m_isCalc&&!m_nativeFillDrag&&m_pickValid&&
+    // Coalesce ordinary pointer moves across Writer/Calc/Impress to
+    // a short frame interval. First movement and final endpoint are delivered.
+    // Preserve every native fill or modifier-assisted movement.
+    if(!m_pressButtons)return;
+    const bool simple=!m_nativeFillDrag&&(!m_isCalc||m_pickValid)&&
         e->buttons()==Qt::LeftButton&&e->modifiers()==Qt::NoModifier;
     const QPoint pos=e->position().toPoint(),h=headerSize();
     if(!simple||(m_isCalc&&(pos.x()<h.x()||pos.y()<h.y()))) {
         flushDragMove();
         sendMouse(LOK_MOUSEEVENT_MOUSEMOVE,e,1);
+        m_lastDragTwips=toTwips(pos);m_dragStarted=true;
+        return;
+    }
+    if(!m_dragStarted){
+        m_dragStarted=true;
+        sendMouse(LOK_MOUSEEVENT_MOUSEMOVE,e,1);
+        m_lastDragTwips=toTwips(pos);
         return;
     }
     m_dragTwips=toTwips(pos);

@@ -413,7 +413,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 if(m_pptNotes||m_pptMaster||m_pendingThumbnails.isEmpty())return;
                 // Defer thumbnail work while typing or dragging; one slide per tick.
                 if(!isVisible()||!m_slides->isVisible())return; // resumed when navigator/tab becomes visible
-                if(!m_doc->inputIdleFor(150)) {
+                if((m_view&&m_view->interactionActive())||!m_doc->inputIdleFor(200)) {
                     m_slideRefresh->start(250);
                     return;
                 }
@@ -663,7 +663,13 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
             [this] { return qs(m_doc->selectionAs("text/plain;charset=utf-8")); },
             [this] { return m_doc&&m_doc->inputIdleFor(250); });
         addTool(m_rangeTools, tr("Vùng dữ liệu"));
-        connect(m_excelTools, &QTabWidget::currentChanged, this, [this](int) { notifyDocumentRangeTools(m_rangeTools); });
+        m_rangeRefresh=new QTimer(this);m_rangeRefresh->setSingleShot(true);m_rangeRefresh->setInterval(75);
+        connect(m_rangeRefresh,&QTimer::timeout,this,[this]{
+            if(!m_rangeTools||!m_rangeTools->isVisible())return;
+            if(m_view->interactionActive()||!m_doc->inputIdleFor(80)){m_rangeRefresh->start();return;}
+            notifyDocumentRangeTools(m_rangeTools);
+        });
+        connect(m_excelTools, &QTabWidget::currentChanged, this, [this](int) { if(m_rangeRefresh)m_rangeRefresh->start(); });
         // Handle is on the document-facing edge of the right panel.
         auto* toggle = panelHandle(panelBar, false, tr("Tôi muốn"), QStringLiteral("ExcelPanelHandle"));
         panelActions->addWidget(toggle);
@@ -671,6 +677,7 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
         initCollapsed(m_excelTools);
         connect(toggle, &QPushButton::clicked, this, [this, toggle] {
             slidePanel(m_excelTools, !panelExpanded(m_excelTools), 340, toggle, false, tr("Tôi muốn"));
+            if(panelExpanded(m_excelTools)&&m_rangeRefresh)m_rangeRefresh->start();
         });
     }
     if (m_doc->kind() == DocKind::Text && !m_doc->readOnly()) {
@@ -1040,11 +1047,13 @@ QString DocumentTab::statusText() const {
 
 void DocumentTab::hideEvent(QHideEvent* event) {
     if(m_slideRefresh)m_slideRefresh->stop();
+    if(m_rangeRefresh)m_rangeRefresh->stop();
     QWidget::hideEvent(event);
 }
 
 void DocumentTab::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
+    if(m_rangeRefresh&&m_rangeTools&&m_rangeTools->isVisible())m_rangeRefresh->start();
     if(m_slideRefresh&&!m_pptNotes&&!m_pptMaster&&!m_pendingThumbnails.isEmpty())m_slideRefresh->start(40);
     // Re-evaluate the latest page after the stacked document becomes visible.
     if(m_pdfComparison&&!m_pdfComparison->isHidden())
@@ -1104,9 +1113,10 @@ void DocumentTab::tryFormulaPick(int part,const std::string& sheet,unsigned gene
 
 void DocumentTab::onEngineEvent(int type, const QString& payload) {
     m_view->handleEvent(type, payload);
-    if (m_rangeTools && (type == LOK_CALLBACK_CELL_ADDRESS || type == LOK_CALLBACK_CELL_SELECTION_AREA ||
-        type == LOK_CALLBACK_CELL_FORMULA || type == LOK_CALLBACK_SET_PART))
-        notifyDocumentRangeTools(m_rangeTools);
+    if (m_rangeRefresh && m_rangeTools && m_rangeTools->isVisible() &&
+        (type == LOK_CALLBACK_CELL_ADDRESS || type == LOK_CALLBACK_CELL_SELECTION_AREA ||
+         type == LOK_CALLBACK_CELL_FORMULA || type == LOK_CALLBACK_SET_PART))
+        m_rangeRefresh->start();
     if(type==LOK_CALLBACK_INVALIDATE_TILES && m_slideRefresh && !m_pptNotes&&!m_pptMaster) {
         m_pendingThumbnails.insert(m_slides->currentRow());
         if(isVisible())m_slideRefresh->start(250);
@@ -1145,6 +1155,7 @@ void DocumentTab::onEngineEvent(int type, const QString& payload) {
             value = payload.mid(eq + 1);
         }
         if (cmd.isEmpty()) break;
+        if(m_states.contains(cmd)&&m_states.value(cmd)==value)break;
         m_states.insert(cmd, value);
         if (cmd == QLatin1String(".uno:ModifiedStatus")) emit titleChanged();
         emit commandStateChanged(cmd, value);
