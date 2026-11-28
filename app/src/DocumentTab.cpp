@@ -1414,8 +1414,10 @@ bool DocumentTab::doSave(const QString& path, bool confirmedReplace) {
             QMessageBox::warning(this,tr("Chưa lưu được"),tr("Không xác minh được bản PPTX: %1").arg(qs(saveError)));return false;
         }
         auto reopened=EngineHost::instance().open(check.filePath("validate.pptx"),&openError);
-        if(!reopened||!reopened->featureLoss().empty()||reopened->partCount()!=m_doc->partCount()||
-           !ppteffect::equivalent(metadata,QByteArray::fromStdString(reopened->presentationInfo()),m_doc->partCount())){
+        const bool preserved=reopened&&reopened->featureLoss().empty()&&reopened->partCount()==m_doc->partCount()&&
+           ppteffect::equivalent(metadata,QByteArray::fromStdString(reopened->presentationInfo()),m_doc->partCount());
+        reopened.reset();
+        if(!m_doc->activateView()||!preserved){
             QMessageBox::warning(this,tr("Chưa lưu được"),tr("Engine chưa bảo toàn được hiệu ứng. Tệp đích chưa bị thay đổi."));return false;
         }
     }

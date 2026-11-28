@@ -239,7 +239,11 @@ int main(int argc,char** argv){
            !ppteffect::equivalent(metadata,QByteArray::fromStdString(reopened->presentationInfo()),doc->partCount())){
             std::cerr<<"FAIL effect roundtrip metadata"<<std::endl;return 1;
         }
-        std::cout<<"PASS effect save/reopen metadata"<<std::endl;
+        reopened.reset();
+        if(!doc->activateView()){std::cerr<<"FAIL restore original presentation view"<<std::endl;return 1;}
+        long width=0,height=0;doc->documentSize(width,height);
+        if(width<=0||height<=0){std::cerr<<"FAIL original presentation geometry after roundtrip"<<std::endl;return 1;}
+        std::cout<<"PASS effect save/reopen metadata and restore active view"<<std::endl;
     }
     const bool supported=doc->supportsSlideLayers();
     std::cout<<"Native layer ABI: "<<supported<<std::endl;

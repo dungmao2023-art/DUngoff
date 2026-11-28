@@ -1093,6 +1093,8 @@ void MainWindow::addTab(DocumentTab* tab) {
         QString error;
         auto candidate=EngineHost::instance().open(path,&error);
         auto fail=[&](const QString& reason){
+            candidate.reset();
+            tab->document()->activateView();
             QMessageBox::warning(this,tr("Chưa áp dụng hiệu ứng"),reason+tr("\nBản đang soạn vẫn giữ nguyên."));
         };
         if(!candidate||candidate->readOnly()||!candidate->featureLoss().empty()||candidate->partCount()!=tab->document()->partCount()){
@@ -1114,9 +1116,13 @@ void MainWindow::addTab(DocumentTab* tab) {
         auto reopened=EngineHost::instance().open(check.filePath("roundtrip.pptx"),&error);
         if(!reopened||reopened->partCount()!=candidate->partCount()||
            !ppteffect::equivalent(info,QByteArray::fromStdString(reopened->presentationInfo()),candidate->partCount())){
+            reopened.reset();
             fail(tr("Hiệu ứng chưa được engine bảo toàn khi lưu và mở lại."));return;
         }
         reopened.reset();
+        if(!candidate->activateView()){
+            fail(tr("Không khôi phục được khung nhìn PowerPoint."));return;
+        }
         const QString original=tab->pptWorkingOrigin();
         QString name=tab->title();if(name.endsWith(QStringLiteral(" •")))name.chop(2);
         if(name.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive))name.chop(5);

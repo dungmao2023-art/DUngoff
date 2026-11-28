@@ -136,8 +136,10 @@ static QString choosePptxSource(DocumentTab* tab,std::unique_ptr<QTemporaryDir>&
     const auto metadata=QByteArray::fromStdString(doc->presentationInfo());
     QString readError;
     auto check=EngineHost::instance().open(path,&readError);
-    if(!check||check->partCount()!=doc->partCount()||!check->featureLoss().empty()||
-       !ppteffect::equivalent(metadata,QByteArray::fromStdString(check->presentationInfo()),doc->partCount())){
+    const bool preserved=check&&check->partCount()==doc->partCount()&&check->featureLoss().empty()&&
+       ppteffect::equivalent(metadata,QByteArray::fromStdString(check->presentationInfo()),doc->partCount());
+    check.reset();
+    if(!doc->activateView()||!preserved){
         QMessageBox::warning(tab,QObject::tr("Bảo toàn hiệu ứng"),QObject::tr("Không xác minh được hiệu ứng khi tạo bản làm việc từ slide đang mở. Chưa thay đổi tài liệu."));
         return {};
     }
