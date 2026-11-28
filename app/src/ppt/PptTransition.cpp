@@ -252,7 +252,8 @@ AnimScan scanAnimation(const QString& text) {
     return out;
 }
 }
-QList<Shape> slideShapes(const QString& source, int slide1, QString* error) {
+QList<Shape> slideShapes(const QString& source, int slide1, QString* error,bool* hasTiming) {
+    if (hasTiming)*hasTiming=false;
     if (error) error->clear();
     QString e;
     const auto order = slideEntries(source, &e);
@@ -262,10 +263,11 @@ QList<Shape> slideShapes(const QString& source, int slide1, QString* error) {
     const QString text = QString::fromUtf8(xml);
     if (text.toUtf8() != xml) { if (error) *error = QStringLiteral("Chỉ hỗ trợ XML UTF-8."); return {}; }
     const auto scan = scanAnimation(text);
-    if (!scan.error.isEmpty() || scan.hasTiming) {
+    if (!scan.error.isEmpty() || (scan.hasTiming&&!hasTiming)) {
         if (error) *error = scan.error.isEmpty() ? QStringLiteral("Slide đã có animation/timing; chưa hỗ trợ sửa hoặc ghép hiệu ứng.") : scan.error;
         return {};
     }
+    if(hasTiming)*hasTiming=scan.hasTiming;
     if (scan.shapes.isEmpty() && error) *error = QStringLiteral("Không có hộp chữ, hình, ảnh, bảng, biểu đồ hoặc nhóm đối tượng cấp ngoài có thể tạo hiệu ứng.");
     return scan.shapes;
 }
@@ -411,6 +413,15 @@ Result clearAnimationXml(const QByteArray& xml,QByteArray* output){
     const auto after=scanAnimation(text);
     if(!after.error.isEmpty()||after.hasTiming||after.shapes.size()!=before.shapes.size())return fail(QStringLiteral("XML sau xóa timing không qua kiểm tra."));
     *output=text.toUtf8();return {true,{}};
+}
+Result replaceAnimationSequenceXml(const QByteArray& xml,const QList<AnimationOptions>& effects,QByteArray* output){
+    if(!output)return fail(QStringLiteral("Thiếu bộ đệm đầu ra."));
+    QByteArray cleared,patched;
+    const auto clear=clearAnimationXml(xml,&cleared);
+    if(!clear.ok)return clear;
+    const auto change=patchAnimationSequenceXml(cleared,effects,&patched);
+    if(!change.ok)return change;
+    *output=patched;return {true,{}};
 }
 Result patchAnimationXml(const QByteArray& xml, const AnimationOptions& o, QByteArray* output) {
     return patchAnimationSequenceXml(xml, {o}, output);
@@ -743,6 +754,10 @@ Result createClearAnimationCopy(const QString& source,const QString& destination
 }
 Result createAnimationCopy(const QString& source, const QString& destination, int slide1, const AnimationOptions& options,const QByteArray& expectedSource) {
     return createAnimationSequenceCopy(source, destination, slide1, {options},expectedSource);
+}
+Result createReplaceAnimationSequenceCopy(const QString& source,const QString& destination,int slide1,const QList<AnimationOptions>& effects,const QByteArray& expectedSource){
+    if(expectedSource.isEmpty())return fail(QStringLiteral("Thiếu dấu kiểm tra tệp nguồn."));
+    return createPatchedCopy(source,destination,slide1,[&](const QByteArray& xml,QByteArray* out){return replaceAnimationSequenceXml(xml,effects,out);},expectedSource);
 }
 Result createAnimationSequenceCopy(const QString& source, const QString& destination, int slide1, const QList<AnimationOptions>& effects,const QByteArray& expectedSource) {
     return createPatchedCopy(source, destination, slide1, [&](const QByteArray& xml, QByteArray* out) { return patchAnimationSequenceXml(xml, effects, out); },expectedSource);

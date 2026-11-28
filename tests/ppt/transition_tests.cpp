@@ -234,6 +234,16 @@ int main(int argc, char** argv) {
     check(!timing.hasError() && unique && ids.size()==11,"all timing nodes unique, XML well formed");
     check(!patchAnimationSequenceXml(twoShapes,{first,first},&out).ok,"reject duplicate entrance target");
     check(!patchAnimationSequenceXml(sequence,{first,second},&out).ok,"reject existing timing");
+    QByteArray replacement,baseline,replacementCleared;
+    check(replaceAnimationSequenceXml(sequence,{first,second},&replacement).ok&&
+          patchAnimationSequenceXml(twoShapes,{first,second},&baseline).ok&&replacement==baseline&&
+          clearAnimationXml(replacement,&replacementCleared).ok&&replacementCleared==twoShapes,
+          "explicit replacement preserves slide bytes outside timing");
+    const QByteArray unchanged=replacement;
+    check(!replaceAnimationSequenceXml(sequence,{first,first},&replacement).ok&&replacement==unchanged,
+          "invalid replacement leaves output unchanged");
+    check(!replaceAnimationSequenceXml(twoShapes,{first,second},&replacement).ok&&replacement==unchanged,
+          "replacement requires existing timing");
     check(!patchAnimationSequenceXml(twoShapes,{},&out).ok,"reject empty sequence");
     QByteArray threeShapes=twoShapes;
     threeShapes.replace("</p:spTree>","<p:sp><p:nvSpPr><p:cNvPr id=\"44\" name=\"Third\"/></p:nvSpPr></p:sp></p:spTree>");
@@ -334,6 +344,18 @@ int main(int argc, char** argv) {
             if (!animation.ok) std::cerr << animation.error.toStdString() << '\n';
             check(animation.ok && slideEntries(animDest,&error)==entries,"actual PPTX animation copy");
             check(slideShapes(animDest,1,&error).isEmpty() && !error.isEmpty(),"reject adding to existing timing");
+            bool hasTiming=false;
+            const auto existing=slideShapes(animDest,1,&error,&hasTiming);
+            check(hasTiming&&existing.size()==shapes.size()&&!existing.isEmpty()&&existing.first().id==shapes.first().id,
+                  "explicit animated-slide shape inventory");
+            const auto replaceDest=temp.filePath("replaced-animation.pptx");
+            const auto originalAnimatedHash=sourceFingerprint(animDest);
+            AnimationOptions replacementEffect=anim;replacementEffect.fade=true;replacementEffect.durationMs=800;
+            check(!createReplaceAnimationSequenceCopy(animDest,replaceDest,1,{replacementEffect},QByteArray()).ok&&!QFile::exists(replaceDest),
+                  "replacement requires fingerprint");
+            check(createReplaceAnimationSequenceCopy(animDest,replaceDest,1,{replacementEffect},originalAnimatedHash).ok&&
+                  slideEntries(replaceDest,&error)==entries&&sourceFingerprint(animDest)==originalAnimatedHash,
+                  "explicit replacement copy retains source and slide order");
             const auto clearDest=temp.filePath("cleared-animation.pptx");
             const auto clearedCopy=createClearAnimationCopy(animDest,clearDest,1);
             check(clearedCopy.ok&&slideEntries(clearDest,&error)==entries&&!slideShapes(clearDest,1,&error).isEmpty(),"actual PPTX clear and enumerate again");

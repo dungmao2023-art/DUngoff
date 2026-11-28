@@ -655,7 +655,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         connect(preview,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.preview"));});
         layout->addWidget(preview);
         if(!m_doc->readOnly()){
-            auto* add=new QPushButton(tr("Thêm hoạt ảnh…"),m_animationPane);
+            auto* add=new QPushButton(tr("Tạo / thay hoạt ảnh…"),m_animationPane);
             connect(add,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationCopy"));});
             layout->addWidget(add);
         }
