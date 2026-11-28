@@ -759,6 +759,7 @@ std::unique_ptr<Document> Engine::open(const fs::path& original, std::string* er
         raw->m_kind = kindFromLok(d->getDocumentType());
         d->registerCallback(&Document::lokCallback, raw);
         d->initializeForRendering(nullptr);
+        raw->m_viewId = d->getView();
     });
     return doc;
 }
@@ -793,6 +794,7 @@ std::unique_ptr<Document> Engine::createNew(DocKind kind, std::string* error) {
     onEngine([&] {
         d->registerCallback(&Document::lokCallback, raw);
         d->initializeForRendering(nullptr);
+        raw->m_viewId = d->getView();
     });
     return doc;
 }
@@ -877,6 +879,13 @@ bool Document::saveRecoveryCopy(const fs::path& dest, std::string* error) {
 
 int Document::partCount() { return onEngine([&] { return m_doc->getParts(); }); }
 int Document::currentPart() { return onEngine([&] { return m_doc->getPart(); }); }
+bool Document::activateView() {
+    if(m_viewId<0)return false;
+    return onEngine([&]{
+        m_doc->setView(m_viewId);
+        return m_doc->getView()==m_viewId;
+    });
+}
 void Document::setPart(int part) { onEngine([&] { m_doc->setPart(part); }); }
 std::string Document::partName(int part) {
     char* s = onEngine([&] { return m_doc->getPartName(part); });

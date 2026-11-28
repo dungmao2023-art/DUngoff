@@ -21,6 +21,7 @@
 #include <QScrollArea>
 #include <QTabWidget>
 #include "ppt/SlideThumbs.h"
+#include "ppt/PptEffectVerification.h"
 #include "recovery/RecoveryStore.h"
 
 #include <LibreOfficeKit/LibreOfficeKitEnums.h>
@@ -1017,7 +1018,7 @@ void DocumentTab::autosaveTick() {
 
 QString DocumentTab::activeFilePath() const {
     if (!m_savedPath.isEmpty()) return m_savedPath;
-    if (m_doc->isNew()) return {};
+    if (m_pptWorkingCopy || m_doc->isNew()) return {};
     return fromPath(m_doc->originalPath());
 }
 
@@ -1399,6 +1400,27 @@ bool DocumentTab::doSave(const QString& path, bool confirmedReplace) {
     }
 
     if (!checkSaveConflict(path)) return false;
+    // Effect-bearing working copies must pass a fresh roundtrip after any
+    // subsequent edits, not only when initially opened.
+    if(m_pptWorkingCopy&&!isPdf){
+        if(!path.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive)){
+            QMessageBox::warning(this,tr("Bảo toàn hiệu ứng"),tr("Hãy lưu bản hoạt ảnh dưới định dạng PPTX."));return false;
+        }
+        m_doc->waitInputIdle();
+        const auto metadata=QByteArray::fromStdString(m_doc->presentationInfo());
+        QTemporaryDir check;
+        std::string saveError;QString openError;
+        if(!check.isValid()||!m_doc->saveRecoveryCopy(toPath(check.filePath("validate.pptx")),&saveError)){
+            QMessageBox::warning(this,tr("Chưa lưu được"),tr("Không xác minh được bản PPTX: %1").arg(qs(saveError)));return false;
+        }
+        auto reopened=EngineHost::instance().open(check.filePath("validate.pptx"),&openError);
+        const bool preserved=reopened&&reopened->featureLoss().empty()&&reopened->partCount()==m_doc->partCount()&&
+           ppteffect::equivalent(metadata,QByteArray::fromStdString(reopened->presentationInfo()),m_doc->partCount());
+        reopened.reset();
+        if(!m_doc->activateView()||!preserved){
+            QMessageBox::warning(this,tr("Chưa lưu được"),tr("Engine chưa bảo toàn được hiệu ứng. Tệp đích chưa bị thay đổi."));return false;
+        }
+    }
     QApplication::setOverrideCursor(Qt::WaitCursor);
     const dung::SaveResult r = m_doc->saveAs(toPath(path), opts);
     QApplication::restoreOverrideCursor();
@@ -1438,7 +1460,14 @@ bool DocumentTab::saveAs() {
         filters << qs(f->label) + QStringLiteral(" (*.") + qs(f->ext) + QLatin1Char(')');
         nativeExtensions << qs(f->ext);
     }
-    const QString suggested = m_savedPath.isEmpty() ? fromPath(m_doc->suggestSaveAsPath()) : m_savedPath;
+    QString suggested = m_savedPath.isEmpty() ? fromPath(m_doc->suggestSaveAsPath()) : m_savedPath;
+    if(m_pptWorkingCopy&&m_savedPath.isEmpty()){
+        const QFileInfo origin(m_recOrigin);
+        const QString dir=m_recOrigin.isEmpty()?QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation):origin.absolutePath();
+        QString name=qs(m_doc->displayName());
+        if(name.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive))name.chop(5);
+        suggested=QDir(dir.isEmpty()?QDir::homePath():dir).filePath(name+QStringLiteral(".pptx"));
+    }
     QString selected = filters.first();
     const QString picked = QFileDialog::getSaveFileName(this, tr("Lưu thành"), suggested,
         filters.join(QStringLiteral(";;")), &selected, QFileDialog::DontConfirmOverwrite);

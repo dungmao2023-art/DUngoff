@@ -2,6 +2,7 @@
 // Exercise the actual SlideShow widget with a real PPTX and native Impress renderer.
 #include "SlideShow.h"
 #include "PptTransition.h"
+#include "PptEffectVerification.h"
 #include <QApplication>
 #include <QCoreApplication>
 #include <QTemporaryDir>
@@ -216,6 +217,34 @@ int main(int argc,char** argv){
     doc->setClientView(512,512,7680,7680,0,0,7680,7680);
     doc->waitInputIdle(350,4000);
     std::cout<<"Native animation metadata: "<<doc->presentationInfo()<<std::endl;
+    // The working-copy path must not depend on volatile engine pointer IDs.
+    const auto metadata=QByteArray::fromStdString(doc->presentationInfo());
+    {
+        const QByteArray a=R"({"slides":[{"index":0,"animations":{"root":{"id":"1","children":[{"targetElement":"a"},{"targetElement":"a"}]}}}]})";
+        const QByteArray b=R"({"slides":[{"index":0,"animations":{"root":{"id":"2","children":[{"targetElement":"b"},{"targetElement":"b"}]}}}]})";
+        const QByteArray bad=R"({"slides":[{"index":0,"animations":{"root":{"id":"3","children":[{"targetElement":"b"},{"targetElement":"c"}]}}}]})";
+        const QByteArray empty=R"({"slides":[{"index":0,"animations":{"root":{"nodeType":"TimingRoot","children":[]}}}]})";
+        if(!ppteffect::equivalent(a,b,1)||ppteffect::equivalent(a,bad,1)||ppteffect::hasAnimation(empty,0)||!ppteffect::hasAnimation(a,0)){
+            std::cerr<<"FAIL effect metadata identity verification"<<std::endl;return 1;
+        }
+    }
+    if(!metadata.isEmpty()){
+        const auto roundtrip=temp.filePath("animation-roundtrip.pptx");
+        std::string saveError;
+        if(!doc->saveRecoveryCopy(pathOf(roundtrip),&saveError)){
+            std::cerr<<"FAIL effect snapshot "<<saveError<<std::endl;return 1;
+        }
+        auto reopened=engine->open(pathOf(roundtrip),&err);
+        if(!reopened||!ppteffect::hasAnimation(metadata,0)||
+           !ppteffect::equivalent(metadata,QByteArray::fromStdString(reopened->presentationInfo()),doc->partCount())){
+            std::cerr<<"FAIL effect roundtrip metadata"<<std::endl;return 1;
+        }
+        reopened.reset();
+        if(!doc->activateView()){std::cerr<<"FAIL restore original presentation view"<<std::endl;return 1;}
+        long width=0,height=0;doc->documentSize(width,height);
+        if(width<=0||height<=0){std::cerr<<"FAIL original presentation geometry after roundtrip"<<std::endl;return 1;}
+        std::cout<<"PASS effect save/reopen metadata and restore active view"<<std::endl;
+    }
     const bool supported=doc->supportsSlideLayers();
     std::cout<<"Native layer ABI: "<<supported<<std::endl;
     const bool requireNative=qEnvironmentVariableIsSet("DUNG_REQUIRE_NATIVE_ENTRANCE");

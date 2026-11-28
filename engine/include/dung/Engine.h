@@ -117,6 +117,8 @@ public:
     int partCount();
     int currentPart();
     void setPart(int part);
+    // Restore this document's LOK view after another document was opened/closed.
+    bool activateView();
     std::string partName(int part);
 
     // Kích thước tài liệu (đơn vị twip, 1/1440 inch) của phần hiện tại.
@@ -205,6 +207,7 @@ private:
 
     Engine* m_engine = nullptr;
     std::unique_ptr<lok::Document> m_doc;
+    int m_viewId = -1;
     DocKind m_kind = DocKind::Other;
     bool m_readOnly = false;
     // Engine Windows (headless) không tự báo LOK_CALLBACK_INVALIDATE_TILES sau khi gõ/ra lệnh.
