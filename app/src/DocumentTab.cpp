@@ -659,7 +659,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             connect(add,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationCopy"));});
             layout->addWidget(add);
         }
-        auto* note=new QLabel(tr("Danh sách đọc từ engine. Xem trước dùng trình chiếu hiện có; chưa chỉnh thứ tự hoặc thời lượng trực tiếp tại đây."),m_animationPane);
+        auto* note=new QLabel(tr("Danh sách đọc từ engine. Số đối tượng là thứ tự xuất hiện trong danh sách hoạt ảnh; thời lượng hiển thị là thời lượng hành vi dài nhất mà engine cung cấp. Chưa chỉnh trực tiếp tại đây."),m_animationPane);
         note->setWordWrap(true);layout->addWidget(note);
         m_animationToggle=panelHandle(panelBar,false,tr("Hoạt ảnh"),QStringLiteral("PptAnimationPanelHandle"));
         panelActions->addWidget(m_animationToggle);middle->addWidget(m_animationPane);m_animationPane->hide();
@@ -1191,7 +1191,15 @@ void DocumentTab::refreshAnimationPane(){
         if(trigger=="OnClick")trigger=tr("Khi nhấp");
         else if(trigger=="WithPrevious")trigger=tr("Cùng hiệu ứng trước");
         else if(trigger=="AfterPrevious")trigger=tr("Sau hiệu ứng trước");
-        auto* item=new QListWidgetItem(QStringLiteral("%1. %2\n%3%4").arg(++index).arg(label,trigger,effect.target.isEmpty()?QString():QStringLiteral(" · ")+effect.target),m_animationList);
+        QString target=effect.target;
+        if(target.isEmpty()&&effect.targetNumber>0)target=tr("Đối tượng hoạt ảnh %1").arg(effect.targetNumber);
+        QString details=trigger;
+        if(!target.isEmpty())details+=(details.isEmpty()?QString():QStringLiteral(" · "))+target;
+        if(effect.durationMs>=0){
+            const auto duration=effect.durationMs<=1?tr("Tức thời"):tr("%1 giây").arg(effect.durationMs/1000.0,0,'f',2);
+            details+=(details.isEmpty()?QString():QStringLiteral(" · "))+duration;
+        }
+        auto* item=new QListWidgetItem(QStringLiteral("%1. %2\n%3").arg(++index).arg(label,details),m_animationList);
         item->setToolTip(effect.preset+QStringLiteral(" · ")+effect.category);
     }
 }
