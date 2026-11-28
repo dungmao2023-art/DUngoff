@@ -47,6 +47,19 @@ inline bool equivalent(const QByteArray& before,const QByteArray& after,int coun
     return true;
 }
 inline bool hasAnimation(const QByteArray& info,int part){
-    return !slide(info,part).value("animations").toObject().value("root").toObject().isEmpty();
+    const auto root=slide(info,part).value("animations").toObject().value("root").toObject();
+    // A TimingRoot/MainSequence with no concrete effect is not animation.
+    auto hasTarget=[](auto&& self,const QJsonValue& node,int depth)->bool{
+        if(depth>64)return false;
+        if(node.isObject()){
+            const auto obj=node.toObject();
+            if(!obj.value("targetElement").toString().isEmpty())return true;
+            for(auto it=obj.begin();it!=obj.end();++it)if(self(self,it.value(),depth+1))return true;
+        }else if(node.isArray()){
+            for(const auto& child:node.toArray())if(self(self,child,depth+1))return true;
+        }
+        return false;
+    };
+    return hasTarget(hasTarget,root,0);
 }
 }

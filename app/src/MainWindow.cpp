@@ -1117,9 +1117,11 @@ void MainWindow::addTab(DocumentTab* tab) {
             fail(tr("Hiệu ứng chưa được engine bảo toàn khi lưu và mở lại."));return;
         }
         reopened.reset();
-        const QString original=tab->activeFilePath();
+        const QString original=tab->pptWorkingOrigin();
         QString name=tab->title();if(name.endsWith(QStringLiteral(" •")))name.chop(2);
-        candidate->setRecoveredOrigin(toPath(original),ss(name+tr(" - hiệu ứng")));
+        if(name.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive))name.chop(5);
+        if(!name.endsWith(tr(" - hiệu ứng")))name+=tr(" - hiệu ứng");
+        candidate->setRecoveredOrigin(toPath(original),ss(name));
         candidate->markModified();
         candidate->setPart(qBound(0,part,candidate->partCount()-1));
         auto* working=new DocumentTab(std::move(candidate));

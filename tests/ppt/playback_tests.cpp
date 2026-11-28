@@ -219,6 +219,15 @@ int main(int argc,char** argv){
     std::cout<<"Native animation metadata: "<<doc->presentationInfo()<<std::endl;
     // The working-copy path must not depend on volatile engine pointer IDs.
     const auto metadata=QByteArray::fromStdString(doc->presentationInfo());
+    {
+        const QByteArray a=R"({"slides":[{"index":0,"animations":{"root":{"id":"1","children":[{"targetElement":"a"},{"targetElement":"a"}]}}}]})";
+        const QByteArray b=R"({"slides":[{"index":0,"animations":{"root":{"id":"2","children":[{"targetElement":"b"},{"targetElement":"b"}]}}}]})";
+        const QByteArray bad=R"({"slides":[{"index":0,"animations":{"root":{"id":"3","children":[{"targetElement":"b"},{"targetElement":"c"}]}}}]})";
+        const QByteArray empty=R"({"slides":[{"index":0,"animations":{"root":{"nodeType":"TimingRoot","children":[]}}}]})";
+        if(!ppteffect::equivalent(a,b,1)||ppteffect::equivalent(a,bad,1)||ppteffect::hasAnimation(empty,0)||!ppteffect::hasAnimation(a,0)){
+            std::cerr<<"FAIL effect metadata identity verification"<<std::endl;return 1;
+        }
+    }
     if(!metadata.isEmpty()){
         const auto roundtrip=temp.filePath("animation-roundtrip.pptx");
         std::string saveError;

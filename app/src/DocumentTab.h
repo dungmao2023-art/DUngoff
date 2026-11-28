@@ -60,6 +60,7 @@ public:
     // Bản sao có lề mới (mở trong thẻ mới): nhớ tệp gốc thật để tự lưu/phục hồi và "Lưu thành" không đụng tệp gốc.
     void setCopyOrigin(const QString& originalPath);
     void setPptWorkingCopy(const QString& originalPath) { m_pptWorkingCopy=true;setCopyOrigin(originalPath); }
+    QString pptWorkingOrigin() const { return m_pptWorkingCopy?m_recOrigin:activeFilePath(); }
 
 signals:
     void titleChanged();

@@ -5,6 +5,7 @@
 #include "../EngineHost.h"
 #include "SlideShow.h"
 #include "PptTransition.h"
+#include "PptEffectVerification.h"
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -119,8 +120,7 @@ static void armShape(DocumentTab* tab, const char* uno) {
 static QString choosePptxSource(DocumentTab* tab,std::unique_ptr<QTemporaryDir>& snapshot){
     if(!tab||tab->readOnly())return {};
     auto* doc=tab->document();doc->waitInputIdle();
-    const QFileInfo f(tab->activeFilePath());
-    if(f.isFile()&&f.isReadable()&&f.suffix().compare("pptx",Qt::CaseInsensitive)==0&&!doc->modified())return f.absoluteFilePath();
+    // Always use the active in-memory document, never an external file that may have changed.
     if(!doc->featureLoss().empty()){
         QMessageBox::warning(tab,QObject::tr("Bảo toàn tài liệu"),QObject::tr("Tài liệu có thành phần chưa bảo toàn khi xuất PPTX. Hãy lưu bản sao đã xác nhận trước khi thêm hiệu ứng."));return {};
     }
@@ -132,6 +132,14 @@ static QString choosePptxSource(DocumentTab* tab,std::unique_ptr<QTemporaryDir>&
     std::string error;
     if(!doc->saveRecoveryCopy(std::filesystem::u8path(path.toUtf8().toStdString()),&error)){
         QMessageBox::warning(tab,QObject::tr("Chuẩn bị slide"),QObject::tr("Không đọc được nội dung đang soạn: %1").arg(QString::fromStdString(error)));return {};
+    }
+    const auto metadata=QByteArray::fromStdString(doc->presentationInfo());
+    QString readError;
+    auto check=EngineHost::instance().open(path,&readError);
+    if(!check||check->partCount()!=doc->partCount()||!check->featureLoss().empty()||
+       !ppteffect::equivalent(metadata,QByteArray::fromStdString(check->presentationInfo()),doc->partCount())){
+        QMessageBox::warning(tab,QObject::tr("Bảo toàn hiệu ứng"),QObject::tr("Không xác minh được hiệu ứng khi tạo bản làm việc từ slide đang mở. Chưa thay đổi tài liệu."));
+        return {};
     }
     return path;
 }
