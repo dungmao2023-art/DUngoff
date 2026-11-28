@@ -63,7 +63,7 @@ QWidget#TopBar { background: white; }
 QWidget#TopRow { background: white; border-bottom: 1px solid #E6EDF7; }
 QPushButton#TopTab {
   background: transparent; border: none; border-bottom: 3px solid transparent; border-radius: 0;
-  padding: 0 14px; font-size: 13px; font-weight: 600; color: #6B7A99;
+  padding: 0 12px; font-size: 13px; font-weight: 600; color: #6B7A99;
 }
 QPushButton#TopTab:hover { color: #17294D; }
 QPushButton#TopTab[active="true"] { color: #2864BA; border-bottom: 3px solid #2864BA; }

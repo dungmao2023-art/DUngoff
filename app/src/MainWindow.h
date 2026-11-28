@@ -58,7 +58,6 @@ private:
     void showToolbox();
     void onCurrentTabChanged();
     void selectDocumentTab(int index);
-    void refreshDocumentGroups();
     void onAppAction(const QString& id);
     void addRecent(const QString& path);
     QStringList recent() const;
@@ -75,7 +74,6 @@ private:
     QWidget* m_feedback = nullptr;
     Ribbon* m_ribbon;
     QTabWidget* m_tabs;
-    QComboBox* m_docGroup = nullptr;
     bool m_groupChanging = false;
     QLabel* m_status;
     QLabel* m_roLabel;

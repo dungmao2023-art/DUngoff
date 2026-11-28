@@ -189,32 +189,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     m_tabs->setDocumentMode(true);
     m_tabs->tabBar()->setElideMode(Qt::ElideRight); // tên dài cắt phần cuối, giữ phần đầu
     m_tabs->tabBar()->setUsesScrollButtons(true);
-    auto* groupRow = new QHBoxLayout;
-    groupRow->setContentsMargins(8, 3, 8, 3);
-    groupRow->addWidget(new QLabel(tr("Tài liệu:"), m_docArea));
-    m_docGroup = new QComboBox(m_docArea);
-    for (const auto& name : {tr("Word"), tr("Excel"), tr("PowerPoint"), tr("PDF"), tr("Khác"), tr("Tất cả")}) m_docGroup->addItem(name);
-    groupRow->addWidget(m_docGroup); groupRow->addStretch(1);
-    dv->addLayout(groupRow);
     dv->addWidget(m_ribbon);
     dv->addWidget(m_tabs, 1);
-    connect(m_docGroup, &QComboBox::currentIndexChanged, this, [this](int group) {
-        if (m_groupChanging) return;
-        int match = -1;
-        if (group == 5) { refreshDocumentGroups(); return; }
-        for (int n = 0; n < m_tabs->count(); ++n) {
-            auto* tab = qobject_cast<DocumentTab*>(m_tabs->widget(n));
-            if (!tab) continue;
-            const auto k = tab->kind();
-            const int rank = k == DocKind::Text ? 0 : k == DocKind::Spreadsheet ? 1 : k == DocKind::Presentation ? 2 : k == DocKind::Drawing ? 3 : 4;
-            if (rank == group) { match = n; break; }
-        }
-        if (match >= 0) selectDocumentTab(match);
-        else {
-            QSignalBlocker block(m_docGroup); m_docGroup->setCurrentIndex(5); refreshDocumentGroups();
-            statusBar()->showMessage(tr("Chưa có tài liệu thuộc nhóm này."), 4000);
-        }
-    });
     m_stack->addWidget(m_home);
     m_stack->addWidget(m_docArea);
     m_donate = buildDonatePage();
@@ -1154,24 +1130,10 @@ void MainWindow::selectDocumentTab(int index) {
     m_groupChanging = false;
     onCurrentTabChanged();
 }
-void MainWindow::refreshDocumentGroups() {
-    if (!m_docGroup || m_groupChanging) return;
-    m_groupChanging = true;
-    const int group = m_docGroup->currentIndex();
-    for (int n = 0; n < m_tabs->count(); ++n) {
-        auto* tab = qobject_cast<DocumentTab*>(m_tabs->widget(n));
-        m_tabs->setTabVisible(n, group == 5 || n == m_tabs->currentIndex() || (tab && kindRank(tab->kind()) == group));
-    }
-    m_groupChanging = false;
-}
 void MainWindow::onCurrentTabChanged() {
     if (m_groupChanging) return;
     auto* t = current();
-    if (t && m_docGroup && m_docGroup->currentIndex() != 5) {
-        QSignalBlocker b(m_docGroup);
-        m_docGroup->setCurrentIndex(kindRank(t->kind()));
-    }
-    refreshDocumentGroups();
+    // All open documents stay visible; the application tabs switch to the desired kind.
     if (!t) { refreshStatus(); return; }
     m_ribbon->setKind(t->kind(), t->readOnly());
     m_ribbon->setDocumentFonts(t->documentFontFamilies());
