@@ -137,6 +137,32 @@ void runDoc(dung::Engine& eng, const QString& label, const QString& path, bool w
           label+": thông báo resize trùng hình học không gọi lại engine");
 
 
+    if(wantCaret&&!wantCell){
+        // Test the actual Qt -> TileView -> engine path for Writer and Impress.
+        // Use a short canvas gesture on the disposable test document, with the
+        // release deliberately beyond the last reported mouse move.
+        const QPoint start(vp->width()/2,vp->height()-45);
+        const auto moves=view.coalescedDragDispatches(),ends=view.finalDragDispatches(),ups=view.mouseUpDispatches();
+        QElapsedTimer timing;timing.start();
+        QMouseEvent down(QEvent::MouseButtonPress,start,vp->mapToGlobal(start),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+        QApplication::sendEvent(vp,&down);
+        check(view.interactionActive(),label+": bắt đầu kéo được ghi nhận");
+        for(int i=1;i<=30;++i){
+            const auto pos=start+QPoint(i,-i/3);
+            QMouseEvent move(QEvent::MouseMove,pos,vp->mapToGlobal(pos),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
+            QApplication::sendEvent(vp,&move);
+        }
+        const auto finish=start+QPoint(40,-14);
+        QMouseEvent up(QEvent::MouseButtonRelease,finish,vp->mapToGlobal(finish),Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
+        QApplication::sendEvent(vp,&up);
+        check(!view.interactionActive()&&view.coalescedDragDispatches()==moves+1&&
+            view.finalDragDispatches()==ends+1&&view.mouseUpDispatches()==ups+1,
+            label+": gộp 30 move, giữ điểm cuối khác move cuối và mouse-up đúng một lần",
+            QString("dispatch=%1 ms").arg(timing.elapsed()));
+        pump(400);
+        check(waitFor([&]{return !view.renderPending();},8000),label+": hoàn tất vẽ sau kéo");
+    }
+
     if (wantCell) {
         click(vp, QPoint(120, 60));
         bool ok = waitFor([&] { return view.hasCellCursor(); }, 8000);

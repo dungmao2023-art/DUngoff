@@ -237,7 +237,7 @@ public:
     QPixmap scaledPixmap(const QSize& size, QIcon::Mode mode, QIcon::State, qreal scale) override {
         return render(size, mode, scale);
     }
-    QSize actualSize(const QSize& size, QIcon::Mode, QIcon::State) override { return size; }
+    QSize actualSize(const QSize& size, QIcon::Mode, QIcon::State) override { const int side=qMin(size.width(),size.height());return QSize(side,side); }
     QIconEngine* clone() const override { return new DungIconEngine(m_name, m_color); }
     QString key() const override { return QStringLiteral("dung-icon"); }
 private:

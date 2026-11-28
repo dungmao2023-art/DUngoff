@@ -49,6 +49,10 @@
 #include <QListWidgetItem>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QTemporaryDir>
+#include <QStandardPaths>
+#include <memory>
+#include <filesystem>
 
 // QListWidget may implement InternalMove by moving rows or by insert/remove.
 // Synchronize once after the complete drag operation, not from intermediate model signals.
@@ -111,36 +115,31 @@ static void armShape(DocumentTab* tab, const char* uno) {
     QToolTip::showText(QCursor::pos(), hint, tab->view());
 }
 
-// Saved-copy tools start from the current file, not a second file picker.
-static QString choosePptxSource(DocumentTab* tab){
-    QPointer<DocumentTab> safe(tab);
-    auto* doc=tab->document();
-    doc->waitInputIdle();
-    auto validFile=[](const QString& path){
-        const QFileInfo f(path);return f.isFile()&&f.isReadable()&&f.suffix().compare("pptx",Qt::CaseInsensitive)==0;
-    };
-    const auto current=tab->activeFilePath();
-    if(validFile(current)&&!doc->modified())return current;
-    QMessageBox box(QMessageBox::Question,QObject::tr("Chuẩn bị bản trình chiếu"),
-        QObject::tr("Cần bản PPTX đã lưu để tạo bản sao có hiệu ứng hoặc sơ đồ. Lưu nội dung đang soạn trước để không bỏ sót thay đổi."),
-        QMessageBox::Cancel,tab);
-    auto* save=box.addButton(QObject::tr("Lưu PPTX…"),QMessageBox::AcceptRole);
-    auto* other=box.addButton(QObject::tr("Chọn tệp đã lưu…"),QMessageBox::ActionRole);
-    box.setDefaultButton(save);
-    box.exec();
-    if(!safe||safe->document()!=doc)return {};
-    if(box.clickedButton()==save){
-        if(!safe->saveAs()||!safe||safe->document()!=doc)return {};
-        const auto saved=safe->activeFilePath();
-        if(validFile(saved))return saved;
-        QMessageBox::information(safe,QObject::tr("Định dạng PPTX"),QObject::tr("Hãy chọn định dạng PowerPoint (.pptx) khi lưu. Chưa tạo bản sao."));
-        return {};
+// Start from the active deck, including unsaved edits, without mandatory Save As.
+static QString choosePptxSource(DocumentTab* tab,std::unique_ptr<QTemporaryDir>& snapshot){
+    if(!tab||tab->readOnly())return {};
+    auto* doc=tab->document();doc->waitInputIdle();
+    const QFileInfo f(tab->activeFilePath());
+    if(f.isFile()&&f.isReadable()&&f.suffix().compare("pptx",Qt::CaseInsensitive)==0&&!doc->modified())return f.absoluteFilePath();
+    if(!doc->featureLoss().empty()){
+        QMessageBox::warning(tab,QObject::tr("Bảo toàn tài liệu"),QObject::tr("Tài liệu có thành phần chưa bảo toàn khi xuất PPTX. Hãy lưu bản sao đã xác nhận trước khi thêm hiệu ứng."));return {};
     }
-    if(box.clickedButton()==other){
-        const auto chosen=QFileDialog::getOpenFileName(safe,QObject::tr("Chọn PPTX đã lưu"),current,QObject::tr("PowerPoint (*.pptx)"));
-        return safe&&safe->document()==doc&&validFile(chosen)?chosen:QString();
+    snapshot=std::make_unique<QTemporaryDir>();
+    if(!snapshot->isValid()){
+        QMessageBox::warning(tab,QObject::tr("Chuẩn bị slide"),QObject::tr("Không tạo được thư mục tạm. Kiểm tra dung lượng và quyền ghi."));return {};
     }
-    return {};
+    const auto path=snapshot->filePath(QStringLiteral("current.pptx"));
+    std::string error;
+    if(!doc->saveRecoveryCopy(std::filesystem::u8path(path.toUtf8().toStdString()),&error)){
+        QMessageBox::warning(tab,QObject::tr("Chuẩn bị slide"),QObject::tr("Không đọc được nội dung đang soạn: %1").arg(QString::fromStdString(error)));return {};
+    }
+    return path;
+}
+static QString suggestedPptxOutput(DocumentTab* tab,const QString& suffix){
+    const QFileInfo current(tab->activeFilePath());
+    const auto directory=current.isFile()?current.absolutePath():QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    const auto base=current.isFile()?current.completeBaseName():QObject::tr("Bản trình chiếu");
+    return QDir(directory.isEmpty()?QDir::homePath():directory).filePath(base+suffix+QStringLiteral(".pptx"));
 }
 // A successful copy is a normal saved file. Reuse MainWindow::openPath
 // (deduplication, recent files and error handling) and leave source untouched.
@@ -158,15 +157,18 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
     if (!id.startsWith(QLatin1String("ppt."))) return false;
     if (!tab || tab->kind() != dung::DocKind::Presentation) return true;
     dung::Document* d = tab->document();
+    std::unique_ptr<QTemporaryDir> snapshot;
+    const bool animationQuick=id.startsWith(QLatin1String("ppt.animation"));
+    const bool transitionQuick=id.startsWith(QLatin1String("ppt.transition"));
     if(id==QLatin1String("ppt.masterView")){
         tab->setPptMasterMode(true);return true;
     }
-    if(id==QLatin1String("ppt.normal")&&tab->pptMasterMode()){
+    if(id==QLatin1String("ppt.masterClose")||(id==QLatin1String("ppt.normal")&&tab->pptMasterMode())){
         tab->setPptMasterMode(false);return true;
     }
     if(tab->pptMasterMode()&&(id==QLatin1String("ppt.show")||id==QLatin1String("ppt.showHere")||
        id==QLatin1String("ppt.preview")||id==QLatin1String("ppt.showTimed")||id==QLatin1String("ppt.showSignature")||id==QLatin1String("ppt.deleteSlide")||
-       id==QLatin1String("ppt.notes")||id==QLatin1String("ppt.goto")||id==QLatin1String("ppt.animationCopy")||
+       id==QLatin1String("ppt.notes")||id==QLatin1String("ppt.goto")||animationQuick||transitionQuick||
        id==QLatin1String("ppt.clearAnimationCopy")||id==QLatin1String("ppt.transitionNote")||id==QLatin1String("ppt.masterBackground"))){
         QMessageBox::information(tab,QObject::tr("Slide Master"),QObject::tr("Chọn Trang chiếu để dùng thao tác này."));return true;
     }
@@ -485,7 +487,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
     } else if (id == QLatin1String("ppt.diagramCopy")) {
         if(tab->pptMasterMode()||tab->pptNotesMode())return true;
         QPointer<DocumentTab> safe(tab);
-        const auto source=choosePptxSource(tab);
+        const auto source=choosePptxSource(tab,snapshot);
         if(source.isEmpty()||!safe||safe->document()!=d)return true;
         const auto fingerprint=ppttransition::sourceFingerprint(source);
         QString error;const auto slides=ppttransition::slideEntries(source,&error);
@@ -541,7 +543,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         refresh();
         if(dialog.exec()!=QDialog::Accepted||!safe||safe->document()!=d)return true;
         const QFileInfo f(source);
-        const auto dest=QFileDialog::getSaveFileName(tab,QObject::tr("Lưu sơ đồ"),f.absolutePath()+"/"+f.completeBaseName()+" - so do.pptx",QObject::tr("PowerPoint (*.pptx)"));
+        const auto dest=QFileDialog::getSaveFileName(tab,QObject::tr("Lưu sơ đồ"),suggestedPptxOutput(tab,QStringLiteral(" - so do")),QObject::tr("PowerPoint (*.pptx)"));
         if(dest.isEmpty())return true;
         const auto result=ppttransition::createDiagramCopy(source,dest,page->value(),options(),fingerprint);
         if(result.ok)reportPptxCopy(tab,dest,QObject::tr("Mở bản mới để chỉnh sửa từng hình. Tệp nguồn giữ nguyên."));
@@ -618,7 +620,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
             QObject::tr("Đổi nền của master trong PPTX đã lưu, xuất bản sao mới. Slide/layout có nền riêng sẽ không đổi. "
                         "Nền cũ của master được thay bằng màu đơn sắc trong bản sao; không chỉnh hình hoặc placeholder master. Tiếp tục?"),
             QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes) return true;
-        const QString source=choosePptxSource(tab);
+        const QString source=choosePptxSource(tab,snapshot);
         if (source.isEmpty()) return true;
         const auto expectedSource=ppttransition::sourceFingerprint(source);
         if(expectedSource.isEmpty()){
@@ -635,13 +637,13 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         const auto color=QColorDialog::getColor(Qt::white,tab,QObject::tr("Màu nền master"));
         if (!color.isValid()) return true;
         const QFileInfo src(source);
-        const QString dest=QFileDialog::getSaveFileName(tab,QObject::tr("Lưu PPTX mới"),src.absolutePath()+QLatin1Char('/')+src.completeBaseName()+QStringLiteral(" - master.pptx"),QObject::tr("PowerPoint (*.pptx)"));
+        const QString dest=QFileDialog::getSaveFileName(tab,QObject::tr("Lưu PPTX mới"),suggestedPptxOutput(tab,QStringLiteral(" - master")),QObject::tr("PowerPoint (*.pptx)"));
         if (dest.isEmpty()) return true;
         const auto result=ppttransition::createMasterBackgroundCopy(source,dest,entry,color.name(QColor::HexRgb).mid(1),expectedSource);
         if (!result.ok) QMessageBox::warning(tab,QObject::tr("Slide Master"),result.error);
         else reportPptxCopy(tab,dest,QObject::tr("Đã đổi nền master trong bản mới. Nguồn giữ nguyên."));
     } else if(id==QLatin1String("ppt.clearAnimationCopy")){
-        const QString source=choosePptxSource(tab);
+        const QString source=choosePptxSource(tab,snapshot);
         if(source.isEmpty())return true;
         const auto expectedSource=ppttransition::sourceFingerprint(source);
         if(expectedSource.isEmpty()){
@@ -660,13 +662,13 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
             QObject::tr("Slide %1–%2: xóa toàn bộ timing, kể cả hiệu ứng phức tạp và trigger. Slide không có timing được giữ nguyên. Nội dung slide và chuyển cảnh được giữ; chỉ tạo bản PPTX mới. Tiếp tục?").arg(page).arg(last),
             QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return true;
         const QFileInfo src(source);
-        const QString dest=QFileDialog::getSaveFileName(tab,QObject::tr("Lưu PPTX mới"),src.absolutePath()+QLatin1Char('/')+src.completeBaseName()+QStringLiteral(" - xoa hoat anh.pptx"),QObject::tr("PowerPoint (*.pptx)"));
+        const QString dest=QFileDialog::getSaveFileName(tab,QObject::tr("Lưu PPTX mới"),suggestedPptxOutput(tab,QStringLiteral(" - xoa hoat anh")),QObject::tr("PowerPoint (*.pptx)"));
         if(dest.isEmpty())return true;
         const auto result=ppttransition::createClearAnimationRangeCopy(source,dest,page,last,expectedSource);
         if(!result.ok)QMessageBox::warning(tab,QObject::tr("Xóa hoạt ảnh"),result.error);
         else reportPptxCopy(tab,dest,QObject::tr("Đã xóa hoạt ảnh trên slide %1–%2 trong bản mới.").arg(page).arg(last));
-    } else if (id == QLatin1String("ppt.animationCopy")) {
-        const QString source = choosePptxSource(tab);
+    } else if (animationQuick) {
+        const QString source = choosePptxSource(tab,snapshot);
         if (source.isEmpty()) return true;
         const auto expectedSource=ppttransition::sourceFingerprint(source);
         if(expectedSource.isEmpty()){
@@ -677,9 +679,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         QString error;
         const auto slides = ppttransition::slideEntries(source, &error);
         if (slides.isEmpty()) { QMessageBox::warning(tab, QObject::tr("Hoạt ảnh"), error); return true; }
-        bool ok = false;
-        const int page = QInputDialog::getInt(tab, QObject::tr("Hoạt ảnh"), QObject::tr("Slide cần tạo hiệu ứng:"), qBound(1,d->currentPart()+1,int(slides.size())),1,int(slides.size()),1,&ok);
-        if (!ok) return true;
+        const int page=qBound(1,d->currentPart()+1,int(slides.size()));
         const auto shapes = ppttransition::slideShapes(source, page, &error);
         if (shapes.isEmpty()) { QMessageBox::warning(tab, QObject::tr("Hoạt ảnh"), error); return true; }
         QDialog dialog(tab); dialog.setWindowTitle(QObject::tr("Bảng hoạt ảnh · Slide %1").arg(page)); dialog.resize(660, 530);
@@ -709,7 +709,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             QObject::tr("Ô bàn cờ"),QObject::tr("Tách đôi"),QObject::tr("Bay từ trái"),
             QObject::tr("Bay từ phải"),QObject::tr("Bay từ trên"),QObject::tr("Bay từ dưới"),QObject::tr("Phóng to / thu nhỏ")};
         for(const auto& name:effectNames)effect->addItem(name);
-        effect->setCurrentIndex(1);
+        effect->setCurrentIndex(id==QLatin1String("ppt.animationAppear")?0:id==QLatin1String("ppt.animationFly")?10:id==QLatin1String("ppt.animationZoom")?14:1);
         auto* direction=new QComboBox;
         direction->addItems({QObject::tr("Xuất hiện"),QObject::tr("Biến mất")});
         auto effectIndex=[](const ppttransition::AnimationOptions& o){
@@ -1011,13 +1011,13 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         refresh(-1);
         if (dialog.exec()!=QDialog::Accepted || effects.isEmpty()) return true;
         const QFileInfo src(source);
-        const QString dest = QFileDialog::getSaveFileName(tab,QObject::tr("Lưu PPTX mới"),src.absolutePath()+QLatin1Char('/')+src.completeBaseName()+QStringLiteral(" - hoat anh.pptx"),QObject::tr("PowerPoint (*.pptx)"));
+        const QString dest = QFileDialog::getSaveFileName(tab,QObject::tr("Lưu PPTX mới"),suggestedPptxOutput(tab,QStringLiteral(" - hoat anh")),QObject::tr("PowerPoint (*.pptx)"));
         if (dest.isEmpty()) return true;
         const auto result=ppttransition::createAnimationSequenceCopy(source,dest,page,effects,expectedSource);
         if (!result.ok) QMessageBox::warning(tab,QObject::tr("Hoạt ảnh"),result.error);
         else reportPptxCopy(tab,dest,QObject::tr("Bản mới có %1 hiệu ứng. Hãy xem thử trình chiếu; các kiểu chưa được hỗ trợ trong ứng dụng cần kiểm tra bằng PowerPoint. Nguồn giữ nguyên.").arg(effects.size()));
-    } else if (id == QLatin1String("ppt.transitionNote")) {
-         const QString source = choosePptxSource(tab);
+    } else if (transitionQuick) {
+         const QString source = choosePptxSource(tab,snapshot);
         if (source.isEmpty()) return true;
         const auto expectedSource=ppttransition::sourceFingerprint(source);
         if(expectedSource.isEmpty()){
@@ -1028,7 +1028,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         QString error;
         const auto slides = ppttransition::slideEntries(source, &error);
         if (slides.isEmpty()) { QMessageBox::warning(tab, QObject::tr("Chuyển cảnh"), error); return true; }
-        QDialog dialog(tab); dialog.setWindowTitle(QObject::tr("Chuyển cảnh — xuất PPTX mới"));
+        QDialog dialog(tab); dialog.setWindowTitle(QObject::tr("Chuyển cảnh · Slide hiện tại"));
         auto* root = new QVBoxLayout(&dialog);
         auto* form = new QFormLayout;
         auto* page = new QSpinBox; page->setRange(1, slides.size()); page->setValue(qBound(1, d->currentPart()+1, int(slides.size())));
@@ -1043,7 +1043,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         effect->addItems({QObject::tr("Không hiệu ứng"), QObject::tr("Mờ dần"), QObject::tr("Đẩy sang trái"), QObject::tr("Quét sang trái"), QObject::tr("Hòa tan"),
             QObject::tr("Đẩy sang phải"),QObject::tr("Đẩy lên trên"),QObject::tr("Đẩy xuống dưới"),
             QObject::tr("Quét sang phải"),QObject::tr("Quét lên trên"),QObject::tr("Quét xuống dưới")});
-        effect->setCurrentIndex(1);
+        effect->setCurrentIndex(id==QLatin1String("ppt.transitionPush")?2:id==QLatin1String("ppt.transitionWipe")?3:id==QLatin1String("ppt.transitionDissolve")?4:1);
         auto* speed = new QComboBox; speed->addItems({QObject::tr("Chậm"), QObject::tr("Vừa"), QObject::tr("Nhanh")}); speed->setCurrentIndex(1);
         auto* click = new QCheckBox(QObject::tr("Chuyển khi bấm chuột")); click->setChecked(true);
         auto* seconds = new QSpinBox; seconds->setRange(0, 600); seconds->setSpecialValueText(QObject::tr("Tắt tự chuyển"));
@@ -1097,13 +1097,13 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         QObject::connect(effect,&QComboBox::currentIndexChanged,&dialog,[&](int){play();});
         QObject::connect(speed,&QComboBox::currentIndexChanged,&dialog,[&](int){play();});
         sample->setPixmap(QPixmap::fromImage(before));
-        auto* note = new QLabel(QObject::tr("Xuất chuyển cảnh vào bản PPTX mới, tối đa 100 slide mỗi lần. Xem thử trên hình minh họa; tốc độ thực tế phụ thuộc ứng dụng trình chiếu. Tệp nguồn giữ nguyên.")); note->setWordWrap(true); root->addWidget(note);
+        auto* note = new QLabel(QObject::tr("Chọn hiệu ứng rồi áp dụng. Chỉ hỏi nơi lưu bản kết quả một lần; nội dung đang soạn và tệp gốc được giữ nguyên. Tối đa 100 slide mỗi lần.")); note->setWordWrap(true); root->addWidget(note);
         auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel); root->addWidget(bb);
         QObject::connect(bb, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
         QObject::connect(bb, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
         if (dialog.exec() != QDialog::Accepted) return true;
         const QFileInfo src(source);
-        const QString dest = QFileDialog::getSaveFileName(tab, QObject::tr("Lưu bản PPTX mới"), src.absolutePath() + QLatin1Char('/') + src.completeBaseName() + QStringLiteral(" - chuyen canh.pptx"), QObject::tr("PowerPoint (*.pptx)"));
+        const QString dest = QFileDialog::getSaveFileName(tab, QObject::tr("Lưu bản PPTX mới"), suggestedPptxOutput(tab,QStringLiteral(" - chuyen canh")), QObject::tr("PowerPoint (*.pptx)"));
         if (dest.isEmpty()) return true;
         ppttransition::Options o; o.effect = ppttransition::Effect(effect->currentIndex()); o.speed = speed->currentIndex(); o.onClick = click->isChecked(); o.autoAdvanceMs = seconds->value()*1000;
         const auto result = ppttransition::createRangeCopy(source,dest,page->value(),rangeEnd->value(),o,expectedSource);

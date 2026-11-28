@@ -14,6 +14,7 @@
 
 #include "EngineHost.h"
 #include "Theme.h"
+#include "ui/Icons.h"
 #include "TileView.h"
 #include "DataAssistWidgets.h"
 #include "tools/dataassist/ExcelBridge.h"
@@ -78,9 +79,9 @@ void slidePanel(QWidget* panel, bool open, int fullWidth, QPushButton* handle,
     panel->setProperty("panelExpanded", open);
     if (handle) {
         handle->setChecked(open);
-        const QString arrow = left == open ? QStringLiteral("‹") : QStringLiteral("›");
-        handle->setText(label.isEmpty() ? arrow : arrow + QLatin1Char('\n') + label);
-        handle->setToolTip(open ? QObject::tr("Thu gọn") : QObject::tr("Mở rộng"));
+        QString clean=label;clean.replace(QLatin1Char('\n'),QLatin1Char(' '));
+        handle->setText(clean);
+        handle->setToolTip(open ? QObject::tr("Thu gọn bảng %1").arg(clean) : QObject::tr("Mở bảng %1").arg(clean));
     }
     auto* animation = panel->findChild<QVariantAnimation*>(QStringLiteral("PanelWidthAnimation"), Qt::FindDirectChildrenOnly);
     if (!animation) {
@@ -111,19 +112,24 @@ void slidePanel(QWidget* panel, bool open, int fullWidth, QPushButton* handle,
 QPushButton* panelHandle(QWidget* rail, bool left, const QString& label, const QString& name) {
     auto* button = new QPushButton(rail);
     button->setObjectName(name);
-    const QString arrow = left ? QStringLiteral("›") : QStringLiteral("‹");
-    button->setText(label.isEmpty() ? arrow : arrow + QLatin1Char('\n') + label);
-    button->setAccessibleName(name == QLatin1String("TemplatePanelHandle")
-        ? QObject::tr("Mở hoặc ẩn kho mẫu") : QObject::tr("Mở hoặc ẩn Tôi muốn"));
+    Q_UNUSED(left);
+    QString clean=label;clean.replace(QLatin1Char('\n'),QLatin1Char(' '));
+    button->setText(clean);
+    const bool templates=name==QLatin1String("TemplatePanelHandle");
+    const bool design=name==QLatin1String("PptDesignPanelHandle");
+    button->setIcon(dung::ui::icon(templates?QStringLiteral("template"):design?QStringLiteral("shape"):QStringLiteral("sum"),theme::kBlueDark));
+    button->setIconSize(QSize(17,17));
+    button->setAccessibleName(QObject::tr("Mở hoặc ẩn bảng %1").arg(clean));
     button->setToolTip(button->accessibleName());
     button->setCheckable(true);
-    button->setFixedSize(label.isEmpty() ? 26 : 46, label.isEmpty() ? 64 : 78);
+    button->setFixedHeight(31);
+    button->setMinimumWidth(templates?86:110);
     button->setCursor(Qt::PointingHandCursor);
     button->setFocusPolicy(Qt::TabFocus);
     button->setStyleSheet(QStringLiteral(R"(
-QPushButton { background:#E8F0FF; color:#2864BA; border:1px solid #DCE5F2; border-radius:8px; font-weight:700; padding:2px; }
+QPushButton { background:white; color:#2864BA; border:1px solid #DCE5F2; border-radius:6px; font-weight:600; padding:4px 10px; text-align:left; }
 QPushButton:hover, QPushButton:focus { background:#DCE9FF; border-color:#2864BA; }
-QPushButton:checked { background:#2864BA; color:white; border-color:#2864BA; }
+QPushButton:checked { background:#DCE9FF; color:#174581; border-color:#2864BA; }
 )"));
     return button;
 }
@@ -196,13 +202,8 @@ DocumentTab::DocumentTab(std::unique_ptr<dung::Document> doc, QWidget* parent)
         m_nameBox = new QLineEdit(fb);
         m_nameBox->setFixedWidth(90);
         m_nameBox->setToolTip(tr("Nhập ô hoặc vùng trong sheet hiện tại (B12, A1:C5), rồi Enter"));
-        auto* fx = new QPushButton(tr("ƒx · Tôi muốn"), fb);
-        fx->setToolTip(tr("Mở hoặc thu gọn trợ lý công thức"));
-        fx->setEnabled(!m_doc->readOnly());
-        connect(fx, &QPushButton::clicked, this, [this] {
-            if (m_excelTools) slidePanel(m_excelTools, !panelExpanded(m_excelTools), 340,
-                findChild<QPushButton*>(QStringLiteral("ExcelPanelHandle")), false, tr("Tôi\nmuốn"));
-        });
+        auto* fx = new QLabel(QStringLiteral("ƒx"), fb);
+        fx->setToolTip(tr("Thanh công thức"));
         fx->setObjectName(QStringLiteral("Fx"));
         m_formula = new QLineEdit(fb);
         m_formula->setPlaceholderText(tr("Nội dung hoặc công thức của ô"));
@@ -275,6 +276,12 @@ DocumentTab::DocumentTab(std::unique_ptr<dung::Document> doc, QWidget* parent)
         });
     }
 
+    // Compact horizontal panel controls above the canvas, no side rails.
+    auto* panelBar=new QWidget(this);
+    panelBar->setObjectName(QStringLiteral("DocumentPanelBar"));
+    auto* panelActions=new QHBoxLayout(panelBar);panelActions->setContentsMargins(9,4,9,4);panelActions->setSpacing(6);
+    panelBar->setStyleSheet(QStringLiteral("QWidget#DocumentPanelBar{background:#F4F8FF;}"));
+    v->addWidget(panelBar);
     // ---- Vùng tài liệu (+ danh sách trang chiếu bên trái cho PowerPoint/PDF) ----
     auto* middle = new QHBoxLayout;
     middle->setSpacing(0);
@@ -376,14 +383,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         connect(use, &QPushButton::clicked, this, create);
         connect(list, &QListWidget::itemDoubleClicked, this, create);
         middle->addWidget(templates);
-        auto* rail = new QWidget(this);
-        auto* rv = new QVBoxLayout(rail);
-        rv->setContentsMargins(0, 0, 0, 0);
-        rv->addStretch(1);
-        auto* toggle = panelHandle(rail, true, tr("Mẫu"), QStringLiteral("TemplatePanelHandle"));
-        rv->addWidget(toggle);
-        rv->addStretch(1);
-        middle->addWidget(rail);
+        auto* toggle = panelHandle(panelBar, true, tr("Mẫu"), QStringLiteral("TemplatePanelHandle"));
+        panelActions->addWidget(toggle);
         initCollapsed(templates);
         connect(toggle, &QPushButton::clicked, this, [=] {
             const bool open = !panelExpanded(templates);
@@ -391,6 +392,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             slidePanel(templates, open, 228, toggle, true, tr("Mẫu"));
         });
     }
+    panelActions->addStretch(1);
+    if (ext.isEmpty())panelBar->hide();
     if (m_doc->kind() == DocKind::Presentation || m_doc->kind() == DocKind::Drawing) {
         m_slides = new QListWidget(this);
         m_slides->setFixedWidth(150);
@@ -410,7 +413,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 if(m_pptNotes||m_pptMaster||m_pendingThumbnails.isEmpty())return;
                 // Defer thumbnail work while typing or dragging; one slide per tick.
                 if(!isVisible()||!m_slides->isVisible())return; // resumed when navigator/tab becomes visible
-                if(!m_doc->inputIdleFor(150)) {
+                if((m_view&&m_view->interactionActive())||!m_doc->inputIdleFor(200)) {
                     m_slideRefresh->start(250);
                     return;
                 }
@@ -617,18 +620,16 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         }
         layout->addStretch(1);
         panel->setWidget(body);
-        auto* rail=new QWidget(this);
-        auto* rv=new QVBoxLayout(rail);rv->setContentsMargins(0,0,0,0);rv->addStretch(1);
-        auto* toggle=panelHandle(rail,false,tr("Thiết\nkế"),QStringLiteral("PptDesignPanelHandle"));
+        auto* toggle=panelHandle(panelBar,false,tr("Thiết kế"),QStringLiteral("PptDesignPanelHandle"));
         toggle->setAccessibleName(tr("Mở hoặc ẩn bảng thiết kế nhanh"));
         toggle->setToolTip(toggle->accessibleName());
         toggle->setStyleSheet(QStringLiteral("QPushButton{background:#FCEDE6;color:#A94728;border:1px solid #E7C6B8;border-radius:7px;font-weight:600;} QPushButton:checked{background:#C45530;color:white;}"));
-        rv->addWidget(toggle);rv->addStretch(1);
-        middle->addWidget(rail);middle->addWidget(panel);
+        panelActions->addWidget(toggle);
+        middle->addWidget(panel);
         panel->setFixedWidth(252);panel->hide();
         connect(toggle,&QPushButton::toggled,this,[panel,toggle](bool open){
             panel->setVisible(open);
-            toggle->setText(open?QObject::tr("›\nThiết\nkế"):QObject::tr("‹\nThiết\nkế"));
+            toggle->setText(QObject::tr("Thiết kế"));
             toggle->setToolTip(open?QObject::tr("Thu gọn bảng thiết kế"):QObject::tr("Mở bảng thiết kế"));
         });
     }
@@ -662,20 +663,21 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
             [this] { return qs(m_doc->selectionAs("text/plain;charset=utf-8")); },
             [this] { return m_doc&&m_doc->inputIdleFor(250); });
         addTool(m_rangeTools, tr("Vùng dữ liệu"));
-        connect(m_excelTools, &QTabWidget::currentChanged, this, [this](int) { notifyDocumentRangeTools(m_rangeTools); });
+        m_rangeRefresh=new QTimer(this);m_rangeRefresh->setSingleShot(true);m_rangeRefresh->setInterval(75);
+        connect(m_rangeRefresh,&QTimer::timeout,this,[this]{
+            if(!m_rangeTools||!m_rangeTools->isVisible())return;
+            if(m_view->interactionActive()||!m_doc->inputIdleFor(80)){m_rangeRefresh->start();return;}
+            notifyDocumentRangeTools(m_rangeTools);
+        });
+        connect(m_excelTools, &QTabWidget::currentChanged, this, [this](int) { if(m_rangeRefresh)m_rangeRefresh->start(); });
         // Handle is on the document-facing edge of the right panel.
-        auto* rail = new QWidget(this);
-        auto* rv = new QVBoxLayout(rail);
-        rv->setContentsMargins(0, 0, 0, 0);
-        rv->addStretch(1);
-        auto* toggle = panelHandle(rail, false, tr("Tôi\nmuốn"), QStringLiteral("ExcelPanelHandle"));
-        rv->addWidget(toggle);
-        rv->addStretch(1);
-        middle->addWidget(rail);
+        auto* toggle = panelHandle(panelBar, false, tr("Tôi muốn"), QStringLiteral("ExcelPanelHandle"));
+        panelActions->addWidget(toggle);
         middle->addWidget(m_excelTools);
         initCollapsed(m_excelTools);
         connect(toggle, &QPushButton::clicked, this, [this, toggle] {
-            slidePanel(m_excelTools, !panelExpanded(m_excelTools), 340, toggle, false, tr("Tôi\nmuốn"));
+            slidePanel(m_excelTools, !panelExpanded(m_excelTools), 340, toggle, false, tr("Tôi muốn"));
+            if(panelExpanded(m_excelTools)&&m_rangeRefresh)m_rangeRefresh->start();
         });
     }
     if (m_doc->kind() == DocKind::Text && !m_doc->readOnly()) {
@@ -799,20 +801,14 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
         action(tr("Kiểm tra tài liệu"), "word:inspect");
         av->addStretch(1);
         assistant->setWidget(body);
-        auto* rail = new QWidget(this);
-        auto* rv = new QVBoxLayout(rail);
-        rv->setContentsMargins(0, 0, 0, 0);
-        rv->addStretch(1);
-        auto* toggle = panelHandle(rail, false, tr("Tôi\nmuốn"), QStringLiteral("WordPanelHandle"));
-        rv->addWidget(toggle);
-        rv->addStretch(1);
-        middle->addWidget(rail);
+        auto* toggle = panelHandle(panelBar, false, tr("Tôi muốn"), QStringLiteral("WordPanelHandle"));
+        panelActions->addWidget(toggle);
         middle->addWidget(assistant);
         initCollapsed(assistant);
         connect(toggle, &QPushButton::clicked, this, [=] {
             const bool open=!panelExpanded(assistant);
             if(open)loadLayouts();
-            slidePanel(assistant, open, 282, toggle, false, tr("Tôi\nmuốn"));
+            slidePanel(assistant, open, 282, toggle, false, tr("Tôi muốn"));
         });
     }
     if (m_pdfCompareButton) {
@@ -884,7 +880,7 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
 void DocumentTab::showExcelTools(int page) {
     if (!m_excelTools || readOnly()) return;
     m_excelTools->setCurrentIndex(page);
-    slidePanel(m_excelTools, true, 340, findChild<QPushButton*>(QStringLiteral("ExcelPanelHandle")), false, tr("Tôi\nmuốn"));
+    slidePanel(m_excelTools, true, 340, findChild<QPushButton*>(QStringLiteral("ExcelPanelHandle")), false, tr("Tôi muốn"));
     if (page == 1 && m_rangeTools) notifyDocumentRangeTools(m_rangeTools);
 }
 
@@ -1051,11 +1047,13 @@ QString DocumentTab::statusText() const {
 
 void DocumentTab::hideEvent(QHideEvent* event) {
     if(m_slideRefresh)m_slideRefresh->stop();
+    if(m_rangeRefresh)m_rangeRefresh->stop();
     QWidget::hideEvent(event);
 }
 
 void DocumentTab::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
+    if(m_rangeRefresh&&m_rangeTools&&m_rangeTools->isVisible())m_rangeRefresh->start();
     if(m_slideRefresh&&!m_pptNotes&&!m_pptMaster&&!m_pendingThumbnails.isEmpty())m_slideRefresh->start(40);
     // Re-evaluate the latest page after the stacked document becomes visible.
     if(m_pdfComparison&&!m_pdfComparison->isHidden())
@@ -1115,9 +1113,10 @@ void DocumentTab::tryFormulaPick(int part,const std::string& sheet,unsigned gene
 
 void DocumentTab::onEngineEvent(int type, const QString& payload) {
     m_view->handleEvent(type, payload);
-    if (m_rangeTools && (type == LOK_CALLBACK_CELL_ADDRESS || type == LOK_CALLBACK_CELL_SELECTION_AREA ||
-        type == LOK_CALLBACK_CELL_FORMULA || type == LOK_CALLBACK_SET_PART))
-        notifyDocumentRangeTools(m_rangeTools);
+    if (m_rangeRefresh && m_rangeTools && m_rangeTools->isVisible() &&
+        (type == LOK_CALLBACK_CELL_ADDRESS || type == LOK_CALLBACK_CELL_SELECTION_AREA ||
+         type == LOK_CALLBACK_CELL_FORMULA || type == LOK_CALLBACK_SET_PART))
+        m_rangeRefresh->start();
     if(type==LOK_CALLBACK_INVALIDATE_TILES && m_slideRefresh && !m_pptNotes&&!m_pptMaster) {
         m_pendingThumbnails.insert(m_slides->currentRow());
         if(isVisible())m_slideRefresh->start(250);
@@ -1156,6 +1155,7 @@ void DocumentTab::onEngineEvent(int type, const QString& payload) {
             value = payload.mid(eq + 1);
         }
         if (cmd.isEmpty()) break;
+        if(m_states.contains(cmd)&&m_states.value(cmd)==value)break;
         m_states.insert(cmd, value);
         if (cmd == QLatin1String(".uno:ModifiedStatus")) emit titleChanged();
         emit commandStateChanged(cmd, value);
@@ -1244,13 +1244,13 @@ void DocumentTab::cut() {
     m_doc->command(".uno:Cut");
 }
 
-void DocumentTab::paste() {
+void DocumentTab::paste(bool plainText) {
     if (!m_doc || m_doc->readOnly()) return;
     const QMimeData* mime = QApplication::clipboard()->mimeData();
     if (!mime) return;
     // Capture both representations before calling the engine: clipboard
     // ownership may change during the first paste attempt.
-    const QString html = mime->hasHtml() ? mime->html() : QString();
+    const QString html = !plainText && mime->hasHtml() ? mime->html() : QString();
     const QString text = mime->hasText() ? mime->text() : QString();
     m_doc->waitInputIdle();
     bool ok = false;

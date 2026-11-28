@@ -26,7 +26,7 @@ TopBar::TopBar(QWidget* parent) : QWidget(parent) {
     auto* row1 = new QWidget(this);
     row1->setObjectName(QStringLiteral("TopRow"));
     row1->setAttribute(Qt::WA_StyledBackground, true);
-    row1->setFixedHeight(66);
+    row1->setFixedHeight(48);
     auto* h = new QHBoxLayout(row1);
     h->setContentsMargins(10, 0, 10, 0);
     h->setSpacing(3);
@@ -40,7 +40,7 @@ TopBar::TopBar(QWidget* parent) : QWidget(parent) {
         b->setProperty("active", false);
         b->setCursor(Qt::PointingHandCursor);
         b->setFocusPolicy(Qt::NoFocus);
-        b->setFixedHeight(66);
+        b->setFixedHeight(48);
         const QString k = QString::fromLatin1(kKinds[i]);
         connect(b, &QPushButton::clicked, this, [this, k] { emit tabClicked(k); });
         h->addWidget(b);
@@ -63,18 +63,7 @@ TopBar::TopBar(QWidget* parent) : QWidget(parent) {
     m_ready = new QLabel(tr("Sẵn sàng"), row1);
     m_ready->setObjectName(QStringLiteral("TopReady"));
     m_ready->hide();
-    auto control=[&](QStyle::StandardPixmap iconId,const QString& tooltip,const QString& colors,auto action){
-        auto* b=new QPushButton(row1);b->setFixedSize(28,28);b->setIcon(style()->standardIcon(iconId));
-        b->setIconSize(QSize(14,14));b->setToolTip(tooltip);b->setAccessibleName(tooltip);
-        b->setFocusPolicy(Qt::NoFocus);b->setCursor(Qt::PointingHandCursor);
-        b->setStyleSheet(QStringLiteral("QPushButton{border:1px solid #CBD8EC;border-radius:5px;background:%1;} QPushButton:hover{background:%2;}").arg(colors.section('|',0,0),colors.section('|',1,1)));
-        connect(b,&QPushButton::clicked,this,action);h->addWidget(b);
-    };
-    control(QStyle::SP_TitleBarMinButton,tr("Thu nhỏ cửa sổ"),QStringLiteral("#E8F0FF|#CEDFFF"),[this]{window()->showMinimized();});
-    control(QStyle::SP_TitleBarMaxButton,tr("Phóng to / Khôi phục"),QStringLiteral("#E3F5EC|#C9E8D7"),[this]{
-        if(window()->isMaximized())window()->showNormal();else window()->showMaximized();
-    });
-    control(QStyle::SP_TitleBarCloseButton,tr("Đóng Dũng Office"),QStringLiteral("#FBE8E8|#F4CACA"),[this]{window()->close();});
+    // The native Windows title bar owns minimize/maximize/close.
     v->addWidget(row1);
 }
 

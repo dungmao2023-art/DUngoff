@@ -63,7 +63,7 @@ QWidget#TopBar { background: white; }
 QWidget#TopRow { background: white; border-bottom: 1px solid #E6EDF7; }
 QPushButton#TopTab {
   background: transparent; border: none; border-bottom: 3px solid transparent; border-radius: 0;
-  padding: 0 14px; font-size: 13px; font-weight: 600; color: #6B7A99;
+  padding: 0 12px; font-size: 13px; font-weight: 600; color: #6B7A99;
 }
 QPushButton#TopTab:hover { color: #17294D; }
 QPushButton#TopTab[active="true"] { color: #2864BA; border-bottom: 3px solid #2864BA; }
@@ -98,12 +98,12 @@ QTabBar#RibbonTabs::tab {
 QTabBar#RibbonTabs::tab:selected { color: @ACC@; border-bottom: 2px solid @ACC@; font-weight: 700; }
 QTabBar#RibbonTabs::tab:hover { color: @ACC@; }
 QToolButton#RibbonButton {
-  background: transparent; border: 1px solid transparent; border-radius: 5px; padding: 2px; font-size: 11px; min-width: 0px; color: #3D4F78;
+  background: transparent; border: 1px solid transparent; border-radius: 5px; padding: 2px; font-size: 12px; color: #3D4F78;
 }
 QToolButton#RibbonButton:hover { background: @ACCBG@; border-color: @ACCBD@; }
 QToolButton#RibbonButton:checked { background: @ACCBG2@; border-color: @ACC@; }
 QToolButton#RibbonButton:disabled { color: #A9B4CA; }
-QLabel#GroupLabel { color: #8A97B4; font-size: 10px; padding-top: 2px; }
+QLabel#GroupLabel { color: #8A97B4; font-size: 11px; padding-top: 2px; }
 QFrame#GroupSep { color: #E6EDF7; }
 )");
     // Màu nhấn mặc định (xanh Word); Ribbon ghi đè theo thuộc tính kind bằng các khối bên dưới.
