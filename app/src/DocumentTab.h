@@ -71,7 +71,7 @@ public:
     QString pptWorkingOrigin() const { return !m_savedPath.isEmpty()?m_savedPath:(m_pptWorkingCopy?m_recOrigin:activeFilePath()); }
     void setEffectHistoryPaused(bool paused);
     void showPptIntent(int group=-1);
-    bool showNativeTextSelection();
+    bool showNativeTextSelection(bool browseSlide=false);
     bool hasPendingNativeTextDrafts() const {return property("nativeTextPending").toBool();}
     void clearAppliedNativeTextDrafts();
     void restorePptWorkspaceFrom(const DocumentTab* previous);
