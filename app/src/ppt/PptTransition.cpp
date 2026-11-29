@@ -838,7 +838,7 @@ Result scanNativeGeometry(const QString& text,QList<GeometrySpan>* output){
     const QString a=QStringLiteral("http://schemas.openxmlformats.org/drawingml/2006/main");
     QXmlStreamReader r(text);QList<GeometrySpan> result;QSet<unsigned> ids;
     int depth=0,common=0,tree=0,shape=0,nv=0,props=0,xfrm=0;
-    bool root=false,unsupported=false;GeometrySpan current;
+    bool root=false,unsupported=false,childOffset=false,childExtent=false;GeometrySpan current;
     auto readPair=[&](int index,const QString& key1,const QString& key2,qint64& v1,qint64& v2){
         const auto end=r.characterOffset();
         if(end<=0||end>text.size()||text.at(end-1)!=QLatin1Char('>'))return false;
@@ -863,24 +863,39 @@ Result scanNativeGeometry(const QString& text,QList<GeometrySpan>* output){
             if(depth==1){root=ns==P&&n==QLatin1String("sld");if(!root)return fail(QStringLiteral("Không phải XML slide."));}
             if(depth==2&&ns==P&&n==QLatin1String("cSld"))common=depth;
             if(common&&depth==common+1&&ns==P&&n==QLatin1String("spTree"))tree=depth;
-            if(tree&&depth==tree+1&&ns==P&&(n==QLatin1String("sp")||n==QLatin1String("pic"))){
-                shape=depth;current={};current.object.kind=n.toString();unsupported=false;
+            if(tree&&depth==tree+1&&ns==P&&(n==QLatin1String("sp")||n==QLatin1String("pic")||n==QLatin1String("grpSp"))){
+                shape=depth;current={};current.object.kind=n.toString();unsupported=false;childOffset=false;childExtent=false;
             }
-            if(shape&&depth==shape+1&&ns==P&&(n==QLatin1String("nvSpPr")||n==QLatin1String("nvPicPr")))nv=depth;
+            if(shape&&depth==shape+1&&ns==P&&(n==QLatin1String("nvSpPr")||n==QLatin1String("nvPicPr")||n==QLatin1String("nvGrpSpPr")))nv=depth;
             if(nv&&depth==nv+1&&ns==P&&n==QLatin1String("cNvPr")){
                 bool ok=false;auto id=r.attributes().value(QLatin1String("id")).toUInt(&ok);
                 if(!ok||!id||current.object.shapeId||ids.contains(id))return fail(QStringLiteral("ID đối tượng không duy nhất."));
                 ids.insert(id);current.object.shapeId=id;current.object.name=r.attributes().value(QLatin1String("name")).toString();
             }
-            if(shape&&depth==shape+1&&ns==P&&n==QLatin1String("spPr"))props=depth;
+            if(shape&&depth==shape+1&&ns==P&&(n==QLatin1String("spPr")||n==QLatin1String("grpSpPr")))props=depth;
             if(props&&depth==props+1&&ns==a&&n==QLatin1String("xfrm"))xfrm=depth;
             if(xfrm&&depth==xfrm+1&&ns==a){
                 if(n==QLatin1String("off")&&!readPair(0,QStringLiteral("x"),QStringLiteral("y"),current.object.x,current.object.y))unsupported=true;
                 if(n==QLatin1String("ext")&&!readPair(2,QStringLiteral("cx"),QStringLiteral("cy"),current.object.w,current.object.h))unsupported=true;
+                if(current.object.kind==QLatin1String("grpSp")&&(n==QLatin1String("chOff")||n==QLatin1String("chExt"))){
+                    const auto attributes=r.attributes();bool first=false,second=false;
+                    if(n==QLatin1String("chOff")){
+                        attributes.value(QLatin1String("x")).toLongLong(&first);
+                        attributes.value(QLatin1String("y")).toLongLong(&second);
+                        if(childOffset||!first||!second)unsupported=true;
+                        childOffset=true;
+                    }else{
+                        const auto w=attributes.value(QLatin1String("cx")).toLongLong(&first);
+                        const auto h=attributes.value(QLatin1String("cy")).toLongLong(&second);
+                        if(childExtent||!first||!second||w<=0||h<=0)unsupported=true;
+                        childExtent=true;
+                    }
+                }
             }
         }else if(r.isEndElement()){
             if(depth==nv)nv=0;if(depth==props)props=0;if(depth==xfrm)xfrm=0;
             if(depth==shape){
+                if(current.object.kind==QLatin1String("grpSp")&&(!childOffset||!childExtent))unsupported=true;
                 if(!unsupported&&current.object.shapeId&&current.start[0]>=0&&current.start[1]>=0&&current.start[2]>=0&&current.start[3]>=0&&validGeometry(current.object)){
                     if(result.size()>=10000)return fail(QStringLiteral("Quá nhiều đối tượng."));
                     result.append(current);
@@ -930,15 +945,21 @@ Result scanNativeText(const QString& text,QList<TextRunSpan>* spans){
     const QString a=QStringLiteral("http://schemas.openxmlformats.org/drawingml/2006/main");
     QXmlStreamReader r(text);QList<TextRunSpan> found;QSet<unsigned> ids;
     int depth=0,common=0,tree=0,shape=0,nv=0,body=0,paragraph=0,run=0,leaf=0;
+    QList<int> groups;
     bool root=false;unsigned id=0;QString name;TextRunSpan current;
     while(!r.atEnd()){
         r.readNext();if(r.isDTD())return fail(QStringLiteral("Không hỗ trợ DTD."));
         if(r.isStartElement()){
-            ++depth;const auto ns=r.namespaceUri(),n=r.name();
+            if(++depth>64)return fail(QStringLiteral("XML lồng quá sâu."));
+            const auto ns=r.namespaceUri(),n=r.name();
             if(depth==1){root=ns==P&&n==QLatin1String("sld");if(!root)return fail(QStringLiteral("Không phải XML slide."));}
             if(depth==2&&ns==P&&n==QLatin1String("cSld"))common=depth;
             if(common&&depth==common+1&&ns==P&&n==QLatin1String("spTree"))tree=depth;
-            if(tree&&depth==tree+1&&ns==P&&n==QLatin1String("sp")){shape=depth;id=0;name.clear();}
+            const int container=groups.isEmpty()?tree:groups.last();
+            if(container&&depth==container+1&&ns==P){
+                if(n==QLatin1String("grpSp"))groups.append(depth);
+                else if(n==QLatin1String("sp")){shape=depth;id=0;name.clear();}
+            }
             if(shape&&depth==shape+1&&ns==P&&n==QLatin1String("nvSpPr"))nv=depth;
             if(nv&&depth==nv+1&&ns==P&&n==QLatin1String("cNvPr")){
                 bool ok=false;const unsigned value=r.attributes().value(QLatin1String("id")).toUInt(&ok);
@@ -966,7 +987,9 @@ Result scanNativeText(const QString& text,QList<TextRunSpan>* spans){
                 found.append(current);leaf=0;
             }
             if(depth==run)run=0;if(depth==paragraph)paragraph=0;if(depth==body)body=0;
-            if(depth==nv)nv=0;if(depth==shape)shape=0;if(depth==tree)tree=0;if(depth==common)common=0;
+            if(depth==nv)nv=0;if(depth==shape)shape=0;
+            if(!groups.isEmpty()&&depth==groups.last())groups.removeLast();
+            if(depth==tree)tree=0;if(depth==common)common=0;
             --depth;
         }
     }
