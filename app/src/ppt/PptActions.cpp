@@ -417,6 +417,40 @@ bool resizePptSelection(DocumentTab* tab,int expectedPart,const QString& expecte
     if(target.tab&&target.tab->document()==d&&target.tab->view())target.tab->view()->setFocus();
     return true; // command submitted, actual geometry is refreshed from callback
 }
+void applyNativeCanvasTransform(DocumentTab* tab,int part,const QString& payload,int handle,int dx,int dy,int angle){
+    if(!tab||tab->kind()!=dung::DocKind::Presentation||tab->readOnly()||tab->pptNotesMode()||tab->pptMasterMode()||
+       tab->property("pptActionBusy").toBool()||!tab->document())return;
+    auto* d=tab->document();d->waitInputIdle();
+    if(d->currentPart()!=part||QString::fromStdString(d->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION))!=payload)return;
+    const auto warn=[&](const QString& why){
+        QMessageBox::information(tab,QObject::tr("Chỉnh trực tiếp giữ Morph"),why+QObject::tr("\nChưa thay đổi tài liệu. Dùng Vị trí và kích thước giữ Morph để chọn chính xác đối tượng."));
+    };
+    if(!d->canSaveImportedPptx()){warn(QObject::tr("Bản đang sửa không còn đồng bộ với PPTX gốc."));return;}
+    const auto bounds=pptintent::graphicBounds(payload);
+    if(!bounds.isValid()){warn(QObject::tr("Không xác minh được vùng chọn."));return;}
+    const auto source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
+    const auto fingerprint=ppttransition::sourceFingerprint(source);
+    QString error;ft::ZipReader zip;
+    const auto entries=ppttransition::slideEntries(source,&error);
+    if(fingerprint.isEmpty()||part<0||part>=entries.size()||!zip.open(source,&error)){warn(QObject::tr("Không đọc được PPTX gốc."));return;}
+    QByteArray xml;const auto* item=zip.find(entries[part]);
+    QList<ppttransition::NativeGeometry> objects;
+    if(!item||!zip.read(*item,&xml,&error,32LL*1024*1024)||!ppttransition::nativeGeometry(xml,&objects).ok){
+        warn(QObject::tr("Không đọc được đối tượng."));return;
+    }
+    const int index=ppttransition::suggestNativeGeometry(objects,bounds.x(),bounds.y(),bounds.width(),bounds.height());
+    if(index<0){warn(QObject::tr("Vùng chọn không khớp duy nhất một đối tượng chưa xoay."));return;}
+    auto changed=objects[index];
+    if(!ppttransition::nativeCanvasTransform(objects[index],handle,dx,dy,angle,&changed)){
+        warn(QObject::tr("Thao tác vượt giới hạn hình học hoặc làm lật đối tượng."));return;
+    }
+    QTemporaryDir output;if(!output.isValid()){warn(QObject::tr("Không tạo được thư mục tạm."));return;}
+    const auto dest=output.filePath(QStringLiteral("native-canvas.pptx"));
+    const auto result=ppttransition::createNativeGeometryCopy(source,dest,part+1,objects[index],changed,fingerprint);
+    if(!result.ok){warn(result.error);return;}
+    // MainWindow replaces the working tab synchronously only after validation.
+    emit tab->applyPresentationRequested(dest,part,0);
+}
 bool handlePptAction(DocumentTab* tab, const QString& id) {
     if (!id.startsWith(QLatin1String("ppt."))) return false;
     if (!tab || tab->kind() != dung::DocKind::Presentation) return true;
