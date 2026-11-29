@@ -37,7 +37,12 @@ SlideShow::SlideShow(dung::Document* doc, int startPart, QWidget* parent, bool f
     m_transitionTimer.setTimerType(Qt::PreciseTimer);
     m_transitionTimer.setInterval(16);
     connect(&m_transitionTimer,&QTimer::timeout,this,[this]{
-        if(m_transitionClock.elapsed()>=m_transitionPlan.durationMs){stopTransition();restartAdvance();}
+        if(m_transitionClock.elapsed()>=m_transitionPlan.durationMs){
+            if(m_morphPlayback)setProperty("nativeMorphCompleted",true);
+            if(m_automaticPlayback&&m_pptxEntranceScene.valid())
+                setProperty("nativePptxEntranceCompleted",true);
+            stopTransition();restartAdvance();
+        }
         update();
     });
     setAttribute(Qt::WA_DeleteOnClose);
@@ -271,6 +276,8 @@ void SlideShow::render() {
     resetEntrance();
     m_img = QImage();
     setProperty("nativePptxEntranceCount",0);
+    setProperty("nativePptxEntranceCompleted",false);
+    setProperty("nativeMorphCompleted",false);
     setProperty("nativeMorphActive",false);
     setProperty("presentedSlide",m_part+1);
     if(m_w<=0||m_h<=0)m_doc->documentSize(m_w,m_h);
