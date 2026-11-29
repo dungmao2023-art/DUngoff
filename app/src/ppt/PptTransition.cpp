@@ -1070,6 +1070,100 @@ Result patchNativeGeometry(const QByteArray& xml,const NativeGeometry& expected,
         return fail(QStringLiteral("Đối tượng ngoài vùng sửa bị thay đổi."));
     *output=text.toUtf8();return {true,{}};
 }
+namespace {
+struct LayerSpan { NativeLayer layer; qsizetype start=-1,end=-1; };
+Result scanNativeLayers(const QString& text,QList<LayerSpan>* output){
+    if(!output||text.size()>32*1024*1024)return fail(QStringLiteral("XML slide quá lớn."));
+    QXmlStreamReader r(text);QList<LayerSpan> result;QSet<unsigned> ids;
+    int depth=0,common=0,tree=0,shape=0,nv=0;
+    bool root=false,seenTree=false,seenExt=false;LayerSpan current;
+    while(!r.atEnd()){
+        r.readNext();
+        if(r.isDTD())return fail(QStringLiteral("Không hỗ trợ DTD."));
+        if(r.isStartElement()){
+            if(++depth>64)return fail(QStringLiteral("XML lồng quá sâu."));
+            const auto ns=r.namespaceUri(),n=r.name();
+            if(depth==1){root=ns==P&&n==QLatin1String("sld");if(!root)return fail(QStringLiteral("Không phải XML slide."));}
+            if(depth==2&&ns==P&&n==QLatin1String("cSld"))common=depth;
+            if(common&&depth==common+1&&ns==P&&n==QLatin1String("spTree")){
+                if(seenTree)return fail(QStringLiteral("Cây đối tượng không duy nhất."));
+                tree=depth;seenTree=true;
+            }
+            if(tree&&depth==tree+1){
+                if(ns!=P)return fail(QStringLiteral("Có lớp đối tượng chưa hỗ trợ."));
+                if(n==QLatin1String("nvGrpSpPr")||n==QLatin1String("grpSpPr")){
+                    if(!result.isEmpty()||seenExt)return fail(QStringLiteral("Thứ tự cây đối tượng không hợp lệ."));
+                }else if(n==QLatin1String("extLst"))seenExt=true;
+                else{
+                    if(seenExt||(n!=QLatin1String("sp")&&n!=QLatin1String("pic")&&n!=QLatin1String("grpSp")&&
+                       n!=QLatin1String("cxnSp")&&n!=QLatin1String("graphicFrame")))
+                        return fail(QStringLiteral("Có lớp đối tượng chưa hỗ trợ."));
+                    const auto end=r.characterOffset();
+                    const auto start=end>0&&end<=text.size()?text.lastIndexOf(QLatin1Char('<'),end-1):-1;
+                    if(start<0||text.at(end-1)!=QLatin1Char('>'))return fail(QStringLiteral("Không xác định được lớp."));
+                    shape=depth;current={};current.start=start;current.layer.kind=n.toString();
+                }
+            }
+            if(shape&&depth==shape+1&&ns==P&&
+               (n==QLatin1String("nvSpPr")||n==QLatin1String("nvPicPr")||n==QLatin1String("nvGrpSpPr")||
+                n==QLatin1String("nvCxnSpPr")||n==QLatin1String("nvGraphicFramePr")))nv=depth;
+            if(nv&&depth==nv+1&&ns==P&&n==QLatin1String("cNvPr")){
+                bool ok=false;const auto id=r.attributes().value(QLatin1String("id")).toUInt(&ok);
+                if(!ok||!id||current.layer.shapeId||ids.contains(id))return fail(QStringLiteral("ID lớp không duy nhất."));
+                current.layer.shapeId=id;current.layer.name=r.attributes().value(QLatin1String("name")).toString();ids.insert(id);
+            }
+        }else if(r.isEndElement()){
+            if(depth==nv)nv=0;
+            if(depth==shape){
+                current.end=r.characterOffset();
+                if(!current.layer.shapeId||current.end<=current.start||current.end>text.size()||
+                   text.at(current.end-1)!=QLatin1Char('>')||result.size()>=10000)return fail(QStringLiteral("Lớp không hợp lệ."));
+                result.append(current);shape=0;
+            }
+            if(depth==tree)tree=0;if(depth==common)common=0;--depth;
+        }
+    }
+    if(r.hasError()||!root||!seenTree)return fail(QStringLiteral("XML slide không hợp lệ."));
+    *output=std::move(result);return {true,{}};
+}
+}
+Result nativeLayers(const QByteArray& xml,QList<NativeLayer>* layers){
+    if(!layers)return fail(QStringLiteral("Thiếu danh sách lớp."));
+    const auto text=QString::fromUtf8(xml);if(text.toUtf8()!=xml)return fail(QStringLiteral("Chỉ hỗ trợ XML UTF-8."));
+    QList<LayerSpan> spans;const auto result=scanNativeLayers(text,&spans);if(!result.ok)return result;
+    QList<NativeLayer> list;for(const auto& span:spans)list.append(span.layer);
+    *layers=std::move(list);return {true,{}};
+}
+Result patchNativeLayerOrder(const QByteArray& xml,unsigned shapeId,unsigned adjacentId,int direction,QByteArray* output){
+    if(!output||!shapeId||!adjacentId||(direction!=1&&direction!=-1))return fail(QStringLiteral("Lệnh đổi lớp không hợp lệ."));
+    QString text=QString::fromUtf8(xml);if(text.toUtf8()!=xml)return fail(QStringLiteral("Chỉ hỗ trợ XML UTF-8."));
+    QList<LayerSpan> spans;const auto result=scanNativeLayers(text,&spans);if(!result.ok)return result;
+    int index=-1;for(int i=0;i<spans.size();++i)if(spans[i].layer.shapeId==shapeId)index=i;
+    if(index<0||index+direction<0||index+direction>=spans.size()||spans[index+direction].layer.shapeId!=adjacentId)
+        return fail(QStringLiteral("Lớp đã thay đổi hoặc không còn lớp liền kề."));
+    const int first=qMin(index,index+direction),second=first+1;
+    const auto a=spans[first],b=spans[second];
+    if(a.end>b.start)return fail(QStringLiteral("Vùng XML bị chồng."));
+    const auto firstXml=text.mid(a.start,a.end-a.start),secondXml=text.mid(b.start,b.end-b.start);
+    const auto gap=text.mid(a.end,b.start-a.end);
+    if(!gap.trimmed().isEmpty())return fail(QStringLiteral("Có dữ liệu xen giữa hai lớp; chưa đổi thứ tự."));
+    const QString original=text;
+    text.replace(a.start,b.end-a.start,secondXml+gap+firstXml);
+    QList<LayerSpan> after;
+    if(!scanNativeLayers(text,&after).ok||after.size()!=spans.size())return fail(QStringLiteral("Không xác minh được lớp mới."));
+    for(int i=0;i<after.size();++i){
+        const int old=i==first?second:i==second?first:i;
+        if(after[i].layer.shapeId!=spans[old].layer.shapeId||
+           text.mid(after[i].start,after[i].end-after[i].start)!=original.mid(spans[old].start,spans[old].end-spans[old].start))
+            return fail(QStringLiteral("Nội dung lớp bị thay đổi."));
+    }
+    *output=text.toUtf8();return {true,{}};
+}
+Result createNativeLayerOrderCopy(const QString& source,const QString& destination,int slide1,unsigned shapeId,unsigned adjacentId,int direction,const QByteArray& expectedSource){
+    return createPatchedCopy(source,destination,slide1,[&](const QByteArray& xml,QByteArray* out){
+        return patchNativeLayerOrder(xml,shapeId,adjacentId,direction,out);
+    },expectedSource);
+}
 Result planNativeAlignment(const QList<NativeGeometry>& objects,NativeAlignment alignment,QList<NativeGeometryEdit>* edits){
     if(!edits||objects.size()<2||objects.size()>32)return fail(QStringLiteral("Chọn từ 2 đến 32 đối tượng."));
     QSet<unsigned> ids;
