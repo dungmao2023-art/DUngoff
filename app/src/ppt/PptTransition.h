@@ -85,6 +85,10 @@ inline bool nativeInspectorResize(const NativeGeometry& original,qint64 widthTwi
     auto changed=original;changed.w=widthTwips*635;changed.h=heightTwips*635;
     *out=changed;return true;
 }
+struct NativeLayer {unsigned shapeId=0;QString name,kind;};
+Result nativeLayers(const QByteArray& xml,QList<NativeLayer>* layers);
+Result patchNativeLayerOrder(const QByteArray& xml,unsigned shapeId,unsigned adjacentId,int direction,QByteArray* output);
+Result createNativeLayerOrderCopy(const QString& source,const QString& destination,int slide1,unsigned shapeId,unsigned adjacentId,int direction,const QByteArray& expectedSource={});
 struct NativeGeometryEdit {NativeGeometry expected,replacement;};
 enum class NativeAlignment {Left,Center,Right,Top,Middle,Bottom};
 Result planNativeAlignment(const QList<NativeGeometry>& objects,NativeAlignment alignment,QList<NativeGeometryEdit>* edits);
