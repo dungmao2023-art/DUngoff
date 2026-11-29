@@ -142,6 +142,10 @@ public:
     bool supportsSlideLayers();
     std::string presentationInfo();
     bool renderSlideLayers(int part,const std::string& hash,int width,int height,SlideLayers& result);
+    // Read-only render of an already-created temporary PPTX, on this engine.
+    // Always restore this document's view before returning.
+    bool withScratchPresentation(const fs::path& path,
+                                 const std::function<bool(Document&)>& render);
     // Báo engine vùng đang hiển thị và tỉ lệ zoom (giúp Calc tính đúng con trỏ, tiêu đề hàng/cột).
     void setClientView(int pxTileW, int pxTileH, int twipTileW, int twipTileH,
                        int visX, int visY, int visW, int visH);
