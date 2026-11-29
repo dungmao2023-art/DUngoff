@@ -728,7 +728,8 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         const int page=qBound(1,d->currentPart()+1,int(slides.size()));
         const auto shapes = ppttransition::slideShapes(source, page, &error);
         if (shapes.isEmpty()) { QMessageBox::warning(tab, QObject::tr("Animation"), error); return true; }
-        QDialog dialog(tab); dialog.setWindowTitle(QObject::tr("Bảng Animation · Slide %1").arg(page)); dialog.resize(660, 530);
+        tab->showAnimationPane(true);
+        QDialog dialog(tab); dialog.setWindowTitle(QObject::tr("Thêm Animation · Slide %1").arg(page)); dialog.resize(640, 530);
         dialog.setStyleSheet(QStringLiteral(R"(
 QDialog{background:#F4F8FF;} QListWidget{background:white;border:1px solid #DCE5F2;border-radius:8px;padding:5px;}
 QListWidget::item{padding:10px;border-radius:5px;} QListWidget::item:selected{background:#FDF0EA;color:#C45530;}
@@ -737,7 +738,7 @@ QPushButton:hover{background:#FDF0EA;border-color:#C45530;} QPushButton:disabled
 QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
 )"));
         auto* root = new QVBoxLayout(&dialog);
-        auto* heading = new QLabel(QObject::tr("1. Chọn đối tượng · 2. Chọn hiệu ứng · 3. Sắp thứ tự"), &dialog);
+        auto* heading = new QLabel(QObject::tr("Chọn đối tượng và hiệu ứng, rồi bấm Áp dụng"), &dialog);
         heading->setStyleSheet(QStringLiteral("font-weight:700;font-size:15px;color:#17294D;")); root->addWidget(heading);
         auto* form = new QFormLayout;
         auto* shape = new QComboBox;
@@ -988,9 +989,10 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                     .arg(i+1).arg(shape->itemText(ix)).arg(direction->itemText(o.exit?1:0)+QStringLiteral(" · ")+effect->itemText(effectIndex(o)))
                     .arg(trigger->itemText(int(o.trigger)),time));
             }
-            bb->button(QDialogButtonBox::Ok)->setEnabled(result.ok);
+            bb->button(QDialogButtonBox::Ok)->setEnabled(effects.isEmpty()||result.ok);
+            bb->button(QDialogButtonBox::Ok)->setText(effects.isEmpty()?QObject::tr("Áp dụng hiệu ứng này"):QObject::tr("Áp dụng %1 hiệu ứng").arg(effects.size()));
             drawTimeline();
-            note->setText(effects.isEmpty()?QObject::tr("Thêm hiệu ứng; dòng đầu phải là khi nhấp chuột."):
+            note->setText(effects.isEmpty()?QObject::tr("Bấm Áp dụng hiệu ứng này nếu chỉ cần một hiệu ứng. Dùng + Thêm để soạn nhiều hiệu ứng trước khi áp dụng."):
                 result.ok?QObject::tr("Timeline dự kiến theo từng lần nhấp. Mỗi đối tượng có tối đa một hiệu ứng vào rồi một hiệu ứng ra, không chồng thời gian. Chưa phát thử trực tiếp; kiểm tra trong PowerPoint sau khi xuất."):result.error);
         };
         auto refresh = [&](int row) {
@@ -1062,10 +1064,14 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         QObject::connect(remove,&QPushButton::clicked,&dialog,[&] {const int row=list->currentRow();if(row>=0){effects.removeAt(row);refresh(qMin(row,int(effects.size())-1));}});
         QObject::connect(bb,&QDialogButtonBox::accepted,&dialog,[&]{
             if(!syncOrder()){QMessageBox::warning(&dialog,QObject::tr("Animation"),QObject::tr("Thứ tự chưa hợp lệ; chưa xuất."));return;}
+            // A single-effect action should not require adding an intermediate row.
+            const bool single=effects.isEmpty();
+            QList<ppttransition::AnimationOptions> candidate=effects;
+            if(single)candidate.append(read());
             QList<ppttransition::AnimationTiming> plan;
-            const auto valid=ppttransition::planAnimation(effects,&plan);
+            const auto valid=ppttransition::planAnimation(candidate,&plan);
             if(!valid.ok){refresh(list->currentRow());note->setText(valid.error);return;}
-            dialog.accept();
+            effects=candidate;dialog.accept();
         }); QObject::connect(bb,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         refresh(-1);
         if (dialog.exec()!=QDialog::Accepted || effects.isEmpty()) return true;

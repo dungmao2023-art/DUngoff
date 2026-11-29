@@ -45,6 +45,7 @@
 #include <QMenu>
 #include <QAction>
 #include <QPainter>
+#include <QFontMetrics>
 #include <QColor>
 #include <QIcon>
 #include <QJsonDocument>
@@ -74,6 +75,39 @@
 using dung::DocKind;
 
 namespace {
+// Responsive timeline row. The horizontal scale is shared within each
+// click group; never display an invented start time for unknown metadata.
+class AnimationTimelineRow final:public QWidget {
+public:
+    AnimationTimelineRow(QString label,QString details,int start,int end,int scale,bool exit,QWidget* parent=nullptr)
+        :QWidget(parent),m_label(std::move(label)),m_details(std::move(details)),m_start(start),m_end(end),m_scale(qMax(1,scale)),m_exit(exit){
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAccessibleName(m_label+QStringLiteral(" · ")+m_details);
+    }
+protected:
+    void paintEvent(QPaintEvent*)override{
+        QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
+        const int w=qMax(1,width()-16);
+        const QColor foreground=palette().color(QPalette::Text);
+        p.setPen(foreground);auto f=p.font();f.setBold(true);p.setFont(f);
+        p.drawText(QRect(8,3,w,19),Qt::AlignLeft|Qt::AlignVCenter,QFontMetrics(f).elidedText(m_label,Qt::ElideRight,w));
+        f.setBold(false);f.setPointSizeF(qMax(8.0,f.pointSizeF()-1));p.setFont(f);
+        p.setPen(palette().color(QPalette::PlaceholderText));
+        p.drawText(QRect(8,23,w,18),Qt::AlignLeft|Qt::AlignVCenter,QFontMetrics(f).elidedText(m_details,Qt::ElideRight,w));
+        if(m_start<0||m_end<m_start)return;
+        const QRectF track(8,46,w,8);
+        p.setPen(Qt::NoPen);p.setBrush(QColor("#E2E8F0"));p.drawRoundedRect(track,4,4);
+        const qreal x=track.left()+track.width()*m_start/m_scale;
+        const qreal end=track.left()+track.width()*m_end/m_scale;
+        const qreal left=qMin(x,track.right()-3);
+        p.setBrush(m_exit?QColor("#C65B36"):QColor("#15836D"));
+        p.drawRoundedRect(QRectF(left,46,qMin(track.right()-left,qMax(qreal(3),end-left)),8),4,4);
+    }
+private:
+    QString m_label,m_details;
+    int m_start,m_end,m_scale;
+    bool m_exit;
+};
 // Panel target state is independent of visibility. Keep the engine canvas stable
 // and make repeated toggle clicks resolve immediately.
 bool panelExpanded(QWidget* panel) {
@@ -1018,29 +1052,41 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         auto* layout=new QVBoxLayout(m_animationPane);layout->setContentsMargins(10,10,10,10);layout->setSpacing(8);
         auto* heading=new QLabel(tr("Animation"),m_animationPane);
         heading->setStyleSheet(QStringLiteral("font-size:16px;font-weight:700;color:#A94728;"));
-        layout->addWidget(heading);
+        auto* titleRow=new QHBoxLayout;titleRow->addWidget(heading,1);
+        auto* close=new QToolButton(m_animationPane);close->setText(QStringLiteral("×"));close->setToolTip(tr("Đóng bảng Animation"));
+        close->setAccessibleName(tr("Đóng bảng Animation"));connect(close,&QToolButton::clicked,this,[this]{showAnimationPane(false);});
+        titleRow->addWidget(close);layout->addLayout(titleRow);
+        auto* toolbar=new QHBoxLayout;
+        auto* preview=new QPushButton(tr("▶ Xem trước"),m_animationPane);
+        preview->setToolTip(tr("Phát slide hiện tại bằng trình chiếu thật"));
+        connect(preview,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.preview"));});
+        toolbar->addWidget(preview,1);layout->addLayout(toolbar);
+        if(!m_doc->readOnly()){
+            auto* addRow=new QHBoxLayout;
+            m_animationAdd=new QPushButton(tr("+ Vào"),m_animationPane);
+            m_animationExit=new QPushButton(tr("+ Ra"),m_animationPane);
+            m_animationAdd->setObjectName(QStringLiteral("PptAnimationAddEntrance"));
+            m_animationExit->setObjectName(QStringLiteral("PptAnimationAddExit"));
+            m_animationAdd->setToolTip(tr("Chọn đối tượng và hiệu ứng xuất hiện"));
+            m_animationExit->setToolTip(tr("Chọn đối tượng và hiệu ứng biến mất"));
+            connect(m_animationAdd,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationCopy"));});
+            connect(m_animationExit,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationExitEffect.1"));});
+            addRow->addWidget(m_animationAdd,1);addRow->addWidget(m_animationExit,1);layout->addLayout(addRow);
+        }
         m_animationSummary=new QLabel(m_animationPane);m_animationSummary->setWordWrap(true);layout->addWidget(m_animationSummary);
+        auto* timelineTitle=new QLabel(tr("Thứ tự phát · Timeline"),m_animationPane);
+        timelineTitle->setStyleSheet(QStringLiteral("font-weight:600;"));layout->addWidget(timelineTitle);
+        auto* legend=new QLabel(tr("Xanh: vào  ·  Cam: ra\nThời gian tính trong mỗi lần nhấp."),m_animationPane);
+        legend->setWordWrap(true);layout->addWidget(legend);
         m_animationList=new QListWidget(m_animationPane);m_animationList->setObjectName(QStringLiteral("PptAnimationInventory"));
         m_animationList->setWordWrap(true);m_animationList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         layout->addWidget(m_animationList,1);
-        auto* preview=new QPushButton(tr("Xem trước slide"),m_animationPane);
-        connect(preview,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.preview"));});
-        layout->addWidget(preview);
         if(!m_doc->readOnly()){
-            auto* add=new QPushButton(tr("Thêm Animation…"),m_animationPane);
-            connect(add,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationCopy"));});
-            layout->addWidget(add);
+            auto* clear=new QPushButton(tr("Xóa Animation…"),m_animationPane);
+            connect(clear,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.clearAnimationCopy"));});
+            layout->addWidget(clear);
         }
-        if(!m_doc->readOnly()){
-            auto* intents=new QPushButton(tr("Tôi muốn… · Chọn cách tạo Animation"),m_animationPane);
-            connect(intents,&QPushButton::clicked,this,[this]{
-                if(auto* b=findChild<QPushButton*>(QStringLiteral("PptLibraryPanelHandle")))b->setChecked(true);
-                if(auto* f=findChild<QCheckBox*>(QStringLiteral("PptIntentFollowSelection")))f->setChecked(false);
-                if(auto* c=findChild<QComboBox*>(QStringLiteral("PptIntentCategory")))c->setCurrentIndex(1);
-            });
-            layout->addWidget(intents);
-        }
-        auto* note=new QLabel(tr("Danh sách hiện tại chỉ xem. Chọn Tôi muốn để tìm hiệu ứng theo mục đích."),m_animationPane);
+        auto* note=new QLabel(tr("Chọn + Vào hoặc + Ra để soạn hiệu ứng. Bảng này hiển thị hiệu ứng đã lưu; chỉnh trực tiếp hiệu ứng cũ chưa được hỗ trợ."),m_animationPane);
         note->setWordWrap(true);layout->addWidget(note);
         m_animationToggle=rightTab(tr("Animation"),QStringLiteral("PptAnimationPanelHandle"),QStringLiteral("play"));
         pptPanes->addWidget(m_animationPane);m_animationPane->hide();
@@ -1647,19 +1693,31 @@ void DocumentTab::scheduleAnimationPaneRefresh(){
 void DocumentTab::refreshAnimationPane(){
     if(!m_animationList||!animationPaneOpen()||!isVisible())return;
     if(m_pptMaster||m_pptNotes){
-        m_animationList->clear();m_animationSummary->setText(tr("Trở về chế độ slide thường để xem Animation."));return;
+        m_animationInventoryKey.clear();m_animationList->clear();m_animationSummary->setText(tr("Trở về chế độ slide thường để xem Animation."));
+        if(m_animationAdd)m_animationAdd->setEnabled(false);
+        if(m_animationExit)m_animationExit->setEnabled(false);
+        return;
     }
     if(m_view->interactionActive()||!m_doc->inputIdleFor(200)){m_animationRefresh->start();return;}
     const int part=m_doc->currentPart();
     const auto info=QByteArray::fromStdString(m_doc->presentationInfo());
     const auto slide=ppteffect::slide(info,part);
     const auto inventory=pptpane::inspect(slide);
+    const bool existing=ppteffect::hasAnimation(info,part)||!inventory.effects.isEmpty();
+    if(m_animationAdd)m_animationAdd->setEnabled(!existing);
+    if(m_animationExit)m_animationExit->setEnabled(!existing);
+    const auto key=QByteArray::number(part)+':'+QJsonDocument(slide.value("animations").toObject()).toJson(QJsonDocument::Compact)+ (inventory.available?":available":":unknown");
+    if(key==m_animationInventoryKey)return;
+    m_animationInventoryKey=key;
     m_animationList->clear();
     if(!inventory.available){m_animationSummary->setText(tr("Engine chưa cung cấp danh sách Animation cho slide này."));return;}
     if(inventory.effects.isEmpty()){
         m_animationSummary->setText(ppteffect::hasAnimation(info,part)?tr("Slide %1 · Có timing chưa phân loại").arg(part+1):tr("Slide %1 · Chưa có Animation").arg(part+1));return;
     }
     m_animationSummary->setText(tr("Slide %1 · %2 hiệu ứng%3").arg(part+1).arg(inventory.effects.size()).arg(inventory.truncated?tr(" (giới hạn hiển thị)"):QString()));
+    QHash<int,int> groupScale;
+    for(const auto& effect:inventory.effects)if(effect.clickGroup>0&&effect.endMs>=0)
+        groupScale[effect.clickGroup]=qMax(groupScale.value(effect.clickGroup,1000),effect.endMs);
     int index=0;
     for(const auto& effect:inventory.effects){
         QString label=effect.preset;
@@ -1667,6 +1725,11 @@ void DocumentTab::refreshAnimationPane(){
         else if(label=="ooo-entrance-fade-in")label=tr("Mờ dần");
         else if(label=="ooo-entrance-fly-in")label=tr("Bay vào");
         else if(label=="ooo-entrance-zoom")label=tr("Phóng to");
+        else if(label=="ooo-exit-disappear")label=tr("Biến mất");
+        else if(label=="ooo-exit-fade-out")label=tr("Mờ dần ra");
+        else if(label=="ooo-exit-fly-out")label=tr("Bay ra");
+        else if(label.contains("wipe"))label=tr("Quét");
+        else if(label.contains("circle"))label=tr("Vòng tròn");
         QString trigger=effect.trigger;
         if(trigger=="OnClick")trigger=tr("Khi nhấp");
         else if(trigger=="WithPrevious")trigger=tr("Cùng hiệu ứng trước");
@@ -1679,8 +1742,18 @@ void DocumentTab::refreshAnimationPane(){
             const auto duration=effect.durationMs<=1?tr("Tức thời"):tr("%1 giây").arg(effect.durationMs/1000.0,0,'f',2);
             details+=(details.isEmpty()?QString():QStringLiteral(" · "))+duration;
         }
-        auto* item=new QListWidgetItem(QStringLiteral("%1. %2\n%3").arg(++index).arg(label,details),m_animationList);
-        item->setToolTip(effect.preset+QStringLiteral(" · ")+effect.category);
+        const auto title=QStringLiteral("%1. %2").arg(++index).arg(label);
+        const bool known=effect.startMs>=0&&effect.endMs>=effect.startMs;
+        if(known)details=tr("Nhấp %1 · %2–%3 s").arg(effect.clickGroup)
+            .arg(effect.startMs/1000.0,0,'f',2).arg(effect.endMs/1000.0,0,'f',2)+QStringLiteral(" · ")+details;
+        else details+=QStringLiteral(" · ")+tr("Chưa rõ vị trí thời gian");
+        auto* item=new QListWidgetItem(m_animationList);
+        item->setData(Qt::AccessibleTextRole,title+QStringLiteral(" · ")+details);
+        item->setSizeHint(QSize(0,known?62:47));
+        item->setToolTip(title+QStringLiteral("\n")+details+QStringLiteral("\n")+effect.preset);
+        auto* row=new AnimationTimelineRow(title,details,effect.startMs,effect.endMs,groupScale.value(effect.clickGroup,1000),
+            effect.category.compare(QStringLiteral("Exit"),Qt::CaseInsensitive)==0||effect.preset.startsWith("ooo-exit-"),m_animationList);
+        m_animationList->setItemWidget(item,row);
     }
 }
 void DocumentTab::onEngineEvent(int type, const QString& payload) {

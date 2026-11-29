@@ -5,6 +5,7 @@
 #include "recovery/RecoveryStore.h"
 
 #include <QHash>
+#include <QByteArray>
 #include <QStringList>
 #include <QSet>
 #include <QWidget>
@@ -121,6 +122,9 @@ private:
     QPushButton* m_animationToggle = nullptr;
     QListWidget* m_animationList = nullptr;
     QLabel* m_animationSummary = nullptr;
+    QByteArray m_animationInventoryKey;
+    QPushButton* m_animationAdd = nullptr;
+    QPushButton* m_animationExit = nullptr;
     QTimer* m_animationRefresh = nullptr;
     QTimer* m_pptIntentRefresh = nullptr;
     int m_pptIntentGroup = -1;

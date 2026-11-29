@@ -341,6 +341,13 @@ int main(int argc,char** argv){
             std::cerr<<"FAIL animation pane duration and target inventory"<<std::endl;return 1;
         }
         std::cout<<"PASS animation pane duration and target inventory"<<std::endl;
+        const auto timelineSlide=QJsonDocument::fromJson(R"({"animations":{"root":{"nodeName":"Par","nodeType":"TimingRoot","children":[{"nodeName":"Seq","nodeType":"MainSequence","children":[{"nodeName":"Par","begin":"OnNext","children":[{"nodeName":"Par","begin":"0.4s","children":[{"nodeName":"Par","nodeType":"OnClick","begin":"0s","presetId":"ooo-entrance-fade-in","children":[{"nodeName":"Set","begin":"0s","dur":"0.001s","targetElement":"a"},{"nodeName":"TransitionFilter","begin":"0s","dur":"0.75s","targetElement":"a"}]}]}]},{"nodeName":"Par","begin":"OnNext","children":[{"nodeName":"Par","begin":"0s","presetId":"ooo-exit-disappear","children":[{"nodeName":"Set","begin":"indefinite","dur":"0.001s","targetElement":"a"}]}]}]}]}}})").object();
+        const auto timeline=pptpane::inspect(timelineSlide);
+        if(timeline.effects.size()!=2||timeline.effects[0].clickGroup!=1||timeline.effects[0].startMs!=400||timeline.effects[0].endMs!=1150||
+           timeline.effects[1].clickGroup!=2||timeline.effects[1].startMs!=-1||timeline.effects[1].endMs!=-1){
+            std::cerr<<"FAIL persistent animation timeline timing/unknown offset"<<std::endl;return 1;
+        }
+        std::cout<<"PASS persistent animation timeline timing and unknown offset safety"<<std::endl;
     }
     {
         const QByteArray a=R"({"slides":[{"index":0,"animations":{"root":{"id":"1","children":[{"targetElement":"a"},{"targetElement":"a"}]}}}]})";
