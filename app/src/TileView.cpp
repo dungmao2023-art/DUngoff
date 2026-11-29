@@ -940,6 +940,13 @@ void TileView::mouseDoubleClickEvent(QMouseEvent* e) {
     if(e->button()==Qt::LeftButton&&e->modifiers()==Qt::NoModifier&&graphicHandleAt(e->position().toPoint())){
         mousePressEvent(e);return;
     }
+    if(e->button()==Qt::LeftButton&&e->modifiers()==Qt::NoModifier&&nativeMorphCanvas()&&graphicSelectionContains(e->position().toPoint())){
+        // A selected native object must not enter the lossy engine text
+        // editor on double-click. Keep its selection until the queued action.
+        cancelGraphicDrag();clearDragMove();m_ignoreGraphicRelease=true;m_pressButtons=0;
+        emit nativeTextEditRequested(m_doc->currentPart(),m_graphicPayload);
+        e->accept();return;
+    }
     flushDragMove();
     setFocus();
     restartBlink();
