@@ -668,7 +668,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         connect(resizeWidth,qOverload<double>(&QDoubleSpinBox::valueChanged),resizeBox,[changePartner,resizeHeight](double value){changePartner(resizeHeight,value,true);});
         connect(resizeHeight,qOverload<double>(&QDoubleSpinBox::valueChanged),resizeBox,[changePartner,resizeWidth](double value){changePartner(resizeWidth,value,false);});
         connect(applySize,&QPushButton::clicked,this,[this,resizeBox,resizeWidth,resizeHeight,lockRatio]{
-            if(!m_doc||!m_view||m_view->interactionActive()||m_pptNotes||m_pptMaster||m_rebuildingParts)return;
+            if(!m_doc||!m_view||m_view->interactionActive()||m_pptNotes||m_pptMaster||m_rebuildingParts||
+               resizeBox->isHidden()||resizeBox->property("graphic").toString().isEmpty())return;
             resizeWidth->interpretText();resizeHeight->interpretText();
             const double ratio=resizeBox->property("ratio").toDouble();
             if(lockRatio->isChecked()&&ratio>0&&qAbs(resizeWidth->value()/resizeHeight->value()/ratio-1)>.02){
@@ -1286,16 +1287,18 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                     tr("Chưa xác định được loại đối tượng · chọn nhóm thủ công"));
                 const auto graphic=QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION));
                 const auto bounds=(group==4||group==5)?pptintent::graphicBounds(graphic):QRect();
-                geometry->setVisible(bounds.isValid()&&!host->isHidden()&&handle->isChecked());
+                const bool showGeometry=(category->currentIndex()==0||category->currentIndex()==4||
+                    category->currentIndex()==5||follow->isChecked())&&search->text().trimmed().isEmpty();
+                geometry->setVisible(showGeometry&&bounds.isValid()&&!host->isHidden()&&handle->isChecked());
                 if(bounds.isValid()){
                     const double cm=2.54/1440.0;
-                    geometry->setText(tr("Rộng %1 × cao %2 cm\\nX %3 · Y %4 cm (vùng chọn)")
+                    geometry->setText(tr("Rộng %1 × cao %2 cm\nX %3 · Y %4 cm (vùng chọn)")
                         .arg(bounds.width()*cm,0,'f',2).arg(bounds.height()*cm,0,'f',2)
                         .arg(bounds.x()*cm,0,'f',2).arg(bounds.y()*cm,0,'f',2));
                 }else geometry->clear();
                 const double cm=2.54/1440.0;
                 const bool resizeVisible=bounds.isValid()&&bounds.width()*cm>=.1&&bounds.height()*cm>=.1&&
-                    bounds.width()*cm<=100&&bounds.height()*cm<=100&&!host->isHidden()&&handle->isChecked();
+                    bounds.width()*cm<=100&&bounds.height()*cm<=100&&showGeometry&&!host->isHidden()&&handle->isChecked();
                 resizeBox->setVisible(resizeVisible);
                 if(resizeVisible){
                     const int part=m_doc->currentPart();
@@ -1937,8 +1940,15 @@ void DocumentTab::refreshAnimationPane(){
 }
 void DocumentTab::onEngineEvent(int type, const QString& payload) {
     m_view->handleEvent(type, payload);
-    if(type==LOK_CALLBACK_GRAPHIC_SELECTION&&m_pptIntentRefresh&&isVisible())
-        m_pptIntentRefresh->start();
+    if((type==LOK_CALLBACK_GRAPHIC_SELECTION||type==LOK_CALLBACK_SET_PART)&&m_pptIntentRefresh){
+        // Invalidate the previous edit target immediately, before the
+        // debounced refresh. Even equal geometry can be a different object.
+        if(auto* editor=findChild<QWidget*>(QStringLiteral("PptIntentResizeBox"))){
+            editor->setProperty("graphic",QString());
+            editor->hide();
+        }
+        if(isVisible())m_pptIntentRefresh->start();
+    }
     if(type==LOK_CALLBACK_CONTEXT_CHANGED&&m_pptIntentRefresh){
         m_pptIntentGroup=pptintent::categoryForContext(payload);
         if(isVisible()&&m_view->hasFocus())m_pptIntentRefresh->start();
