@@ -101,10 +101,61 @@ inline QVector<MorphPair> morphPaintOrder(const QVector<MorphPair>& pairs,qreal 
     });
     return result;
 }
+// Normalize changed textures to a shared local extent once, preserving
+// transparent overflow and each endpoint's flip. During playback blend
+// premultiplied channels additively and composite the result just once.
+struct MorphTexturePair {
+    MorphSprite source,destination;
+    bool valid() const {return source.valid()&&destination.valid()&&source.image.size()==destination.image.size()&&source.localRect==destination.localRect;}
+};
+inline QRectF flippedMorphRect(QRectF rect,bool h,bool v){
+    if(h)rect.moveLeft(1-rect.right());
+    if(v)rect.moveTop(1-rect.bottom());
+    return rect;
+}
+inline MorphTexturePair prepareMorphTexturePair(const MorphSprite& a,const MorphSprite& b,
+                                                bool ah,bool av,bool bh,bool bv){
+    if(!a.valid()||!b.valid())return {};
+    const auto ar=flippedMorphRect(a.localRect,ah,av),br=flippedMorphRect(b.localRect,bh,bv);
+    const auto extent=ar.united(br);
+    if(!extent.isValid()||!std::isfinite(extent.width())||!std::isfinite(extent.height()))return {};
+    const double rw=qMax(double(a.image.width())/ar.width(),double(b.image.width())/br.width())*extent.width();
+    const double rh=qMax(double(a.image.height())/ar.height(),double(b.image.height())/br.height())*extent.height();
+    if(!std::isfinite(rw)||!std::isfinite(rh)||rw<=0||rh<=0)return {};
+    const double scale=qMin(1.0,1024.0/qMax(rw,rh));
+    const QSize size(qBound(1,qRound(rw*scale),1024),qBound(1,qRound(rh*scale),1024));
+    auto normalize=[&](const MorphSprite& sprite,const QRectF& rect,bool h,bool v){
+        QImage image(size,QImage::Format_ARGB32_Premultiplied);
+        if(image.isNull())return MorphSprite{};
+        image.fill(Qt::transparent);
+        QPainter p(&image);p.setRenderHint(QPainter::SmoothPixmapTransform);
+        const QRectF dest((rect.x()-extent.x())/extent.width()*size.width(),
+                          (rect.y()-extent.y())/extent.height()*size.height(),
+                          rect.width()/extent.width()*size.width(),rect.height()/extent.height()*size.height());
+        p.drawImage(dest,h||v?sprite.image.mirrored(h,v):sprite.image);p.end();
+        return MorphSprite{image,extent};
+    };
+    return {normalize(a,ar,ah,av),normalize(b,br,bh,bv)};
+}
+inline MorphSprite blendMorphTextures(const MorphTexturePair& pair,qreal t){
+    if(!pair.valid())return {};
+    if(t<=0)return pair.source;
+    if(t>=1)return pair.destination;
+    QImage blend(pair.source.image.size(),QImage::Format_ARGB32_Premultiplied);
+    if(blend.isNull())return {};
+    blend.fill(Qt::transparent);
+    QPainter p(&blend);
+    p.setCompositionMode(QPainter::CompositionMode_Plus);
+    p.setOpacity(1-t);p.drawImage(0,0,pair.source.image);
+    p.setOpacity(t);p.drawImage(0,0,pair.destination.image);
+    p.end();
+    return {blend,pair.source.localRect};
+}
 // Compare large images and sort layer order just once per transition.
 struct MorphPaintPlan {
     QVector<MorphPair> sourceOrder,destinationOrder;
     QSet<int> sameSpriteDestinations;
+    QHash<int,MorphTexturePair> changedTextures;
     bool sameBackground=false;
     bool valid=false;
 };
@@ -112,6 +163,7 @@ inline MorphPaintPlan prepareMorphPaint(const MorphScene& from,const MorphScene&
     MorphPaintPlan plan;
     if(!from.valid()||!to.valid()||from.pageEmu!=to.pageEmu)return plan;
     QSet<int> usedFrom,usedTo;
+    qint64 blendBytes=0;
     for(const auto& pair:pairs){
         if(pair.from< -1||pair.to< -1||(pair.from<0&&pair.to<0)||
            pair.from>=from.objects.size()||pair.to>=to.objects.size())return {};
@@ -122,6 +174,13 @@ inline MorphPaintPlan prepareMorphPaint(const MorphScene& from,const MorphScene&
             const auto& old=from.sprites[pair.from];const auto& next=to.sprites[pair.to];
             if(old.localRect==next.localRect&&a.flipH==b.flipH&&a.flipV==b.flipV&&old.image==next.image)
                 plan.sameSpriteDestinations.insert(pair.to);
+            else if(from.visible[pair.from]&&to.visible[pair.to]){
+                auto textures=prepareMorphTexturePair(old,next,a.flipH,a.flipV,b.flipH,b.flipV);
+                if(!textures.valid())return {};
+                blendBytes+=qint64(textures.source.image.width())*textures.source.image.height()*8;
+                if(blendBytes>64LL*1024*1024)return {};
+                plan.changedTextures.insert(pair.to,std::move(textures));
+            }
         }
     }
     if(usedFrom.size()!=from.objects.size()||usedTo.size()!=to.objects.size())return {};
@@ -154,10 +213,17 @@ inline bool paintMorph(QPainter& p,const QRectF& viewport,const MorphScene& from
             if(plan.sameSpriteDestinations.contains(pair.to)){
                 paintMorphSprite(p,viewport,from.pageEmu,old,pose,ao->flipH,ao->flipV,1);
             }else{
-                // Text/style/crop changes are blended at the interpolated pose,
-                // rather than cross-fading the entire slide.
-                paintMorphSprite(p,viewport,from.pageEmu,old,pose,ao->flipH,ao->flipV,1-t);
-                paintMorphSprite(p,viewport,to.pageEmu,next,pose,bo->flipH,bo->flipV,t);
+                // Preserve exact native endpoint textures; at intermediate
+                // frames use a single premultiplied-alpha blended texture.
+                if(t<=0)paintMorphSprite(p,viewport,from.pageEmu,old,pose,ao->flipH,ao->flipV,1);
+                else if(t>=1)paintMorphSprite(p,viewport,to.pageEmu,next,pose,bo->flipH,bo->flipV,1);
+                else{
+                    const auto it=plan.changedTextures.constFind(pair.to);
+                    if(it==plan.changedTextures.cend()){p.restore();return false;}
+                    const auto blended=blendMorphTextures(it.value(),t);
+                    if(!blended.valid()){p.restore();return false;}
+                    paintMorphSprite(p,viewport,to.pageEmu,blended,pose,false,false,1);
+                }
             }
         }else if(a){
             pose.opacity=1;paintMorphSprite(p,viewport,from.pageEmu,from.sprites[pair.from],pose,ao->flipH,ao->flipV,1-t);
