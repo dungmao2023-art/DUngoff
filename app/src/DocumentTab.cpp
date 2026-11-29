@@ -1237,6 +1237,77 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         m_animationList->setWordWrap(true);m_animationList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         layout->addWidget(m_animationList,1);
         if(!m_doc->readOnly()){
+            auto* timing=new QWidget(m_animationPane);
+            timing->setObjectName(QStringLiteral("PptInlineNativeTiming"));
+            auto* timingLayout=new QVBoxLayout(timing);timingLayout->setContentsMargins(0,0,0,0);timingLayout->setSpacing(4);
+            auto* timingTitle=new QLabel(tr("Thời gian hiệu ứng đã chọn"),timing);
+            timingTitle->setWordWrap(true);timingLayout->addWidget(timingTitle);
+            auto* grid=new QGridLayout;grid->setContentsMargins(0,0,0,0);
+            auto* delay=new QDoubleSpinBox(timing);auto* duration=new QDoubleSpinBox(timing);
+            for(auto* spin:{delay,duration}){
+                spin->setDecimals(3);spin->setSingleStep(.05);spin->setSuffix(QStringLiteral(" s"));
+                spin->setKeyboardTracking(false);spin->setMinimumWidth(0);
+            }
+            delay->setRange(0,30);duration->setRange(.1,10);
+            delay->setAccessibleName(tr("Bắt đầu sau"));duration->setAccessibleName(tr("Thời lượng"));
+            grid->addWidget(new QLabel(tr("Bắt đầu"),timing),0,0);grid->addWidget(delay,0,1);
+            grid->addWidget(new QLabel(tr("Thời lượng"),timing),1,0);grid->addWidget(duration,1,1);
+            timingLayout->addLayout(grid);
+            auto* apply=new QPushButton(tr("Áp dụng thời gian"),timing);
+            apply->setEnabled(false);timingLayout->addWidget(apply);
+            layout->addWidget(timing);timing->hide();
+            auto selected=[this]()->QListWidgetItem*{
+                auto* item=m_animationList->currentItem();
+                if(!item||!m_animationPane->property("nativeAutomaticTimeline").toBool()||
+                   m_pptMaster||m_pptNotes||!m_doc->canSaveImportedPptx()||
+                   item->data(Qt::UserRole+1).toInt()!=m_doc->currentPart()||
+                   !item->data(Qt::UserRole).toUInt())return nullptr;
+                return item;
+            };
+            auto refreshApply=[=]{
+                const auto* item=selected();
+                apply->setEnabled(item&&(qRound(delay->value()*1000)!=item->data(Qt::UserRole+2).toInt()||
+                    qRound(duration->value()*1000)!=item->data(Qt::UserRole+3).toInt()));
+            };
+            connect(m_animationList,&QListWidget::currentItemChanged,this,[=](QListWidgetItem*,QListWidgetItem*){
+                const auto* item=selected();timing->setVisible(item!=nullptr);apply->setEnabled(false);
+                if(!item)return;
+                const QSignalBlocker bd(delay),bt(duration);
+                delay->setMinimum(item->data(Qt::UserRole+4).toInt()/1000.0);
+                delay->setValue(item->data(Qt::UserRole+2).toInt()/1000.0);
+                duration->setValue(item->data(Qt::UserRole+3).toInt()/1000.0);
+            });
+            connect(delay,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[=](double){refreshApply();});
+            connect(duration,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[=](double){refreshApply();});
+            connect(apply,&QPushButton::clicked,this,[=]{
+                if(property("pptActionBusy").toBool())return;
+                auto* item=selected();if(!item)return;
+                const int part=item->data(Qt::UserRole+1).toInt();
+                const auto shape=item->data(Qt::UserRole).toUInt();
+                const int oldDelay=item->data(Qt::UserRole+2).toInt(),oldDuration=item->data(Qt::UserRole+3).toInt();
+                const int newDelay=qRound(delay->value()*1000),newDuration=qRound(duration->value()*1000);
+                if(oldDelay==newDelay&&oldDuration==newDuration)return;
+                const QPointer<DocumentTab> safe(this);
+                struct Busy {QPointer<DocumentTab> tab;~Busy(){if(tab)tab->setProperty("pptActionBusy",false);}} busy{safe};
+                setProperty("pptActionBusy",true);m_doc->waitInputIdle();
+                if(!safe||!m_doc->canSaveImportedPptx()||m_doc->currentPart()!=part)return;
+                const auto source=QString::fromStdString(dung::toUtf8(m_doc->workingCopy()));
+                const QFileInfo file(source);
+                const auto nativeKey=QByteArray("native:")+source.toUtf8()+':'+QByteArray::number(file.size())+':'+
+                    QByteArray::number(file.lastModified().toMSecsSinceEpoch())+':'+QByteArray::number(part);
+                if(nativeKey!=m_animationInventoryKey){
+                    timing->hide();scheduleAnimationPaneRefresh();return;
+                }
+                const auto fingerprint=ppttransition::sourceFingerprint(source);
+                QTemporaryDir temp;
+                if(fingerprint.isEmpty()||!temp.isValid()){
+                    QMessageBox::warning(this,tr("Chỉnh Animation"),tr("Không đọc được PPTX hoặc không tạo được bản tạm."));return;
+                }
+                const auto dest=temp.filePath(QStringLiteral("native-inline-timing.pptx"));
+                const auto result=ppttransition::createNativeAutomaticTimingCopy(source,dest,part+1,shape,oldDelay,oldDuration,newDelay,newDuration,fingerprint);
+                if(!result.ok){QMessageBox::warning(this,tr("Chỉnh Animation"),result.error);return;}
+                emit applyPresentationRequested(dest,part,0);
+            });
             auto* clear=new QPushButton(tr("Xóa Animation…"),m_animationPane);
             connect(clear,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.clearAnimationCopy"));});
             layout->addWidget(clear);
@@ -2015,6 +2086,7 @@ void DocumentTab::refreshAnimationPane(){
     if(key==m_animationInventoryKey)return;
     m_animationInventoryKey=key;
     m_animationList->clear();
+    if(auto* timing=findChild<QWidget*>(QStringLiteral("PptInlineNativeTiming")))timing->hide();
     if(!inventory.available){m_animationSummary->setText(tr("Engine chưa cung cấp danh sách Animation cho slide này."));return;}
     if(inventory.effects.isEmpty()){
         m_animationSummary->setText(ppteffect::hasAnimation(info,part)?tr("Slide %1 · Có timing chưa phân loại").arg(part+1):tr("Slide %1 · Chưa có Animation").arg(part+1));return;
@@ -2062,6 +2134,8 @@ void DocumentTab::refreshAnimationPane(){
         auto* item=new QListWidgetItem(m_animationList);
         if(automatic&&effect.targetNumber>0){
             item->setData(Qt::UserRole,uint(effect.targetNumber));item->setData(Qt::UserRole+1,part);
+            item->setData(Qt::UserRole+2,effect.startMs);item->setData(Qt::UserRole+3,effect.durationMs);
+            item->setData(Qt::UserRole+4,effect.baseDelayMs);
         }
         item->setData(Qt::AccessibleTextRole,title+QStringLiteral(" · ")+target+QStringLiteral(" · ")+details);
         item->setSizeHint(QSize(0,known?80:65));
@@ -2070,6 +2144,7 @@ void DocumentTab::refreshAnimationPane(){
             effect.category.compare(QStringLiteral("Exit"),Qt::CaseInsensitive)==0||effect.preset.startsWith("ooo-exit-"),m_animationList);
         m_animationList->setItemWidget(item,row);
     }
+    if(automatic&&m_animationList->count()>0)m_animationList->setCurrentRow(0);
 }
 void DocumentTab::onEngineEvent(int type, const QString& payload) {
     m_view->handleEvent(type, payload);
@@ -2085,6 +2160,10 @@ void DocumentTab::onEngineEvent(int type, const QString& payload) {
     if(type==LOK_CALLBACK_CONTEXT_CHANGED&&m_pptIntentRefresh){
         m_pptIntentGroup=pptintent::categoryForContext(payload);
         if(isVisible()&&m_view->hasFocus())m_pptIntentRefresh->start();
+    }
+    if(type==LOK_CALLBACK_SET_PART){
+        if(auto* timing=findChild<QWidget*>(QStringLiteral("PptInlineNativeTiming")))timing->hide();
+        if(m_animationList)m_animationList->setCurrentRow(-1);
     }
     if(type==LOK_CALLBACK_SET_PART||type==LOK_CALLBACK_INVALIDATE_TILES||type==LOK_CALLBACK_DOCUMENT_SIZE_CHANGED)scheduleAnimationPaneRefresh();
     if (m_rangeRefresh && m_rangeTools && m_rangeTools->isVisible() &&
