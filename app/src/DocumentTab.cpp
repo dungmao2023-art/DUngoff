@@ -1243,11 +1243,20 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             auto* edit=new QPushButton(tr("Chỉnh Animation…"),m_animationPane);
             edit->setObjectName(QStringLiteral("PptAnimationEdit"));
             edit->setToolTip(tr("Chỉnh từng hiệu ứng đã xác minh, thời lượng, độ trễ và thứ tự."));
-            connect(edit,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationEdit"));});
+            auto editSelected=[this](QListWidgetItem* item){
+                if(m_pptMaster||m_pptNotes)return;
+                if(item&&m_animationPane->property("nativeAutomaticTimeline").toBool()){
+                    const auto shape=item->data(Qt::UserRole).toUInt();
+                    const auto part=item->data(Qt::UserRole+1).toInt();
+                    if(shape){
+                        handlePptAction(this,QStringLiteral("ppt.animationEdit.native.%1.%2").arg(part).arg(shape));return;
+                    }
+                }
+                handlePptAction(this,QStringLiteral("ppt.animationEdit"));
+            };
+            connect(edit,&QPushButton::clicked,this,[this,editSelected]{editSelected(m_animationList->currentItem());});
             layout->addWidget(edit);
-            connect(m_animationList,&QListWidget::itemDoubleClicked,this,[this](QListWidgetItem*){
-                if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationEdit"));
-            });
+            connect(m_animationList,&QListWidget::itemDoubleClicked,this,editSelected);
             auto* replace=new QPushButton(tr("Thay danh sách…"),m_animationPane);
             replace->setToolTip(tr("Thay toàn bộ Animation trên slide này, có xác nhận."));
             connect(replace,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationReplace"));});
@@ -2017,6 +2026,9 @@ void DocumentTab::refreshAnimationPane(){
         }
         else details+=QStringLiteral(" · ")+tr("Chưa rõ vị trí thời gian");
         auto* item=new QListWidgetItem(m_animationList);
+        if(automatic&&effect.targetNumber>0){
+            item->setData(Qt::UserRole,uint(effect.targetNumber));item->setData(Qt::UserRole+1,part);
+        }
         item->setData(Qt::AccessibleTextRole,title+QStringLiteral(" · ")+target+QStringLiteral(" · ")+details);
         item->setSizeHint(QSize(0,known?80:65));
         item->setToolTip(title+QStringLiteral("\n")+target+QStringLiteral("\n")+details+QStringLiteral("\n")+effect.preset);
