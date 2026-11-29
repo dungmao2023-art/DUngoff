@@ -437,6 +437,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 tr("Tài liệu (*.%1)").arg(ext));
             if (dst.isEmpty()) return;
             if (!dst.endsWith(QLatin1Char('.') + ext, Qt::CaseInsensitive)) dst += QLatin1Char('.') + ext;
+            if(!checkSaveConflict(dst))return;
             QString error;
             if (!tpl::makeWorkingCopy(src, dst, &error)) {
                 QMessageBox::warning(this, tr("Kho mẫu"), error); return;
@@ -2160,6 +2161,11 @@ static bool samePathUi(const QString& a, const QString& b) {
 }
 
 bool DocumentTab::checkSaveConflict(const QString& path) {
+    if(savepath::insideDirectory(path,tpl::installedRoot())||
+       savepath::insideDirectory(path,QCoreApplication::applicationDirPath()+QStringLiteral("/templates"))){
+        QMessageBox::warning(this,tr("Bảo vệ kho mẫu"),tr("Không lưu trực tiếp vào thư viện mẫu của ứng dụng. Chọn thư mục tài liệu của bạn."));
+        return false;
+    }
     if (!m_saveConflictCheck || !m_saveConflictCheck(path)) return true;
     QMessageBox::warning(this,tr("Tệp đang mở"),
         tr("Tệp đích đang được mở ở tab khác. Hãy lưu sang tên khác hoặc đóng tab đó trước. Chưa ghi đè dữ liệu."));

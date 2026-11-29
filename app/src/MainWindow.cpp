@@ -1177,6 +1177,7 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
     connect(tab, &DocumentTab::templateCopyRequested, this, &MainWindow::openPath);
     connect(tab,&DocumentTab::templateDraftRequested,this,[this,tab](const QString& source,const QString& title){
         if(tab!=current()||tab->kind()!=DocKind::Presentation||
+           !QFileInfo(source).isFile()||
            QFileInfo(source).suffix().compare(QLatin1String("pptx"),Qt::CaseInsensitive)!=0)return;
         QTemporaryDir tmp;
         QString error;
@@ -1202,6 +1203,8 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
     connect(tab, &DocumentTab::openSavedPresentationRequested, this, &MainWindow::openPath, Qt::QueuedConnection);
     connect(tab,&DocumentTab::applyPresentationRequested,this,[this,tab](const QString& path,int part,int expectation){
         if(tab!=current()||tab->kind()!=DocKind::Presentation||tab->readOnly())return;
+        const int originalCount=tab->document()->partCount();
+        const auto originalInfo=QByteArray::fromStdString(tab->document()->presentationInfo());
         QString error;
         auto candidate=EngineHost::instance().open(path,&error);
         auto fail=[&](const QString& reason){
@@ -1210,7 +1213,6 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
             QMessageBox::warning(this,tr("Chưa áp dụng hiệu ứng"),reason+tr("\nBản đang soạn vẫn giữ nguyên."));
         };
         const bool insertedDesign=expectation==3;
-        const int originalCount=tab->document()->partCount();
         if(!candidate||candidate->readOnly()||!candidate->featureLoss().empty()||candidate->partCount()!=originalCount+(insertedDesign?1:0)){
             fail(error.isEmpty()?tr("Engine không mở hoặc không bảo toàn được bản làm việc."):error);return;
         }
@@ -1218,7 +1220,7 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         const auto info=QByteArray::fromStdString(candidate->presentationInfo());
         const bool design=expectation==2||insertedDesign;
         if(ppteffect::slide(info,part).isEmpty()||
-           (design&&!ppteffect::equivalent(QByteArray::fromStdString(tab->document()->presentationInfo()),info,originalCount,insertedDesign?part:-1))||
+           (design&&!ppteffect::equivalent(originalInfo,info,originalCount,insertedDesign?part:-1))||
            (expectation==1&&!ppteffect::hasAnimation(info,part))||
            (expectation<0&&ppteffect::hasAnimation(info,part))){
             fail(tr("Engine không xác nhận được Animation hoặc slide."));return;
