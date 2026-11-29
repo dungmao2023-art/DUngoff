@@ -63,6 +63,8 @@ private:
     QSizeF m_nativePageEmu;
     int m_morphCachePart=-1;
     bool m_morphPlayback=false;
+    int m_morphPaintedFrames=0;
+    bool m_morphPaintFailed=false;
     void chooseSlide();
     void toggleHelp();
     void paintHelp(QPainter& painter);
