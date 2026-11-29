@@ -136,6 +136,46 @@ int main(int argc, char** argv) {
     check(patchAnimationXml(animXml,anim,&animated).ok && animated.contains("spid=\"42\"") && animated.contains("dur=\"750\"") &&
         animated.contains("presetID=\"10\"") && animated.indexOf("<p:timing") > animated.indexOf("<p:transition") &&
         animated.indexOf("<p:timing") < animated.indexOf("<p:extLst"), "animation targets real shape and preserves transition order");
+    // Compatibility markup can wrap a transition without containing animation.
+    const QByteArray wrapper = "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:p14=\"http://schemas.microsoft.com/office/powerpoint/2010/main\"><mc:Choice Requires=\"p14\"><p:transition p14:dur=\"750\"><p14:flash/></p:transition></mc:Choice><mc:Fallback><p:transition><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>";
+    QByteArray compatible=animXml;compatible.replace("<p:transition/>",wrapper);
+    QByteArray compatibleAnimated, compatibleRestored;
+    check(patchAnimationXml(compatible,anim,&compatibleAnimated).ok &&
+          compatibleAnimated.contains(wrapper) &&
+          compatibleAnimated.indexOf("<p:timing") > compatibleAnimated.indexOf("</mc:AlternateContent>") &&
+          compatibleAnimated.indexOf("<p:timing") < compatibleAnimated.indexOf("<p:extLst") &&
+          clearAnimationXml(compatibleAnimated,&compatibleRestored).ok && compatibleRestored==compatible,
+          "animation preserves transition compatibility wrapper and clear restores exact bytes");
+    QByteArray hiddenTiming=compatible;hiddenTiming.replace("<p:transition><p:fade/></p:transition>","<p:timing/>");
+    check(!patchAnimationXml(hiddenTiming,anim,&out).ok,"reject hidden timing in compatibility branch");
+    QByteArray mixedBranch=compatible;mixedBranch.replace("<p:fade/>","<p:timing/>");
+    check(!patchAnimationXml(mixedBranch,anim,&out).ok,"reject unexpected timing inside transition");
+    QByteArray unknown=animXml;unknown.replace("<p:transition/>","<x:unknown xmlns:x=\"urn:unknown\"/>");
+    check(!patchAnimationXml(unknown,anim,&out).ok,"reject unknown slide-level markup");
+    QList<AnimationOptions> decoded;
+    const auto loaded=readAnimationSequenceXml(animated,&decoded);
+    check(loaded.ok&&decoded.size()==1&&decoded.first().shapeId==42&&decoded.first().fade&&
+          decoded.first().durationMs==750&&decoded.first().delayMs==200,
+          "decode existing animation for editing");
+    QByteArray inherited=animated;inherited.replace("<p:timing xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\">","<p:timing>");
+    check(readAnimationSequenceXml(inherited,&decoded).ok&&decoded.size()==1,
+          "decode timing with inherited namespace declaration");
+    QByteArray unknownTiming=animated;unknownTiming.replace("presetID=\"10\"","presetID=\"99\"");
+    check(!readAnimationSequenceXml(unknownTiming,&decoded).ok&&decoded.size()==1,
+          "refuse unknown preset without mutating editor state");
+    QByteArray changedTiming=animated;changedTiming.replace("restart=\"never\"","restart=\"always\"");
+    check(!readAnimationSequenceXml(changedTiming,&decoded).ok,"refuse timing semantics not reproduced by writer");
+    AnimationOptions replacement=anim;replacement.durationMs=1200;
+    QByteArray replacedAnimation, expectedReplacement;
+    check(replaceAnimationSequenceXml(animated,{replacement},&replacedAnimation).ok &&
+          patchAnimationXml(animXml,replacement,&expectedReplacement).ok && replacedAnimation==expectedReplacement,
+          "explicit replacement changes only timing and preserves slide bytes");
+    QByteArray unchangedOutput="sentinel";
+    check(!replaceAnimationSequenceXml(animated,{},&unchangedOutput).ok && unchangedOutput=="sentinel",
+          "invalid replacement leaves output untouched");
+    check(!replaceAnimationSequenceXml(animXml,{replacement},&unchangedOutput).ok && unchangedOutput=="sentinel",
+          "replacement refuses slide without existing timing");
+    {
     // Real OOXML producers wrap newer transitions with a fallback.
     const QByteArray compatTransition=R"(<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main"><mc:Choice Requires="p14"><p:transition p14:dur="500"><p14:flash/></p:transition></mc:Choice><mc:Fallback><p:transition><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>)";
     QByteArray compatSlide=animXml;
@@ -166,6 +206,7 @@ int main(int argc, char** argv) {
     QByteArray unknownExtension=animXml;
     unknownExtension.replace("<p:extLst/>","<custom:unknown xmlns:custom=\"urn:unknown\"/><p:extLst/>");
     check(!patchAnimationXml(unknownExtension,anim,&out).ok,"reject unrecognized root extension");
+    }
     // All eight added filter families support both entrance and exit.
     const QList<QPair<AnimationFilter,QByteArray>> extraFilters{
         {AnimationFilter::Wipe,"wipe(left)"},{AnimationFilter::Blinds,"blinds(vertical)"},
@@ -181,6 +222,8 @@ int main(int argc, char** argv) {
               filtered.contains(QByteArray("filter=\"")+pair.second+"\"")&&
               filtered.contains(exiting?"transition=\"out\"":"transition=\"in\"")&&
               filtered.contains(exiting?"val=\"hidden\"":"val=\"visible\"")&&
+              readAnimationSequenceXml(filtered,&decoded).ok&&decoded.size()==1&&decoded.first().filter==pair.first&&
+              decoded.first().exit==exiting&&decoded.first().durationMs==650&&
               clearAnimationXml(filtered,&restored).ok&&restored==animXml,
               "extended animation filter roundtrip");
     }
@@ -193,7 +236,9 @@ int main(int argc, char** argv) {
                   patchAnimationXml(animXml,motion,&result).ok&&
                   result.contains(zoom?"presetID=\"23\"":"presetID=\"2\"")&&
                   result.count("<p:anim calcmode=")==(zoom?2:1)&&result.contains("tm=\"100000\"")&&
-                  result.contains("dur=\"800\"")&&clearAnimationXml(result,&restored).ok&&restored==animXml,
+                  result.contains("dur=\"800\"")&&readAnimationSequenceXml(result,&decoded).ok&&
+                  decoded.size()==1&&decoded.first().filter==f&&decoded.first().exit==exit&&
+                  clearAnimationXml(result,&restored).ok&&restored==animXml,
                   "motion and zoom animation keyframe roundtrip");
         }
     }
@@ -205,10 +250,17 @@ int main(int argc, char** argv) {
     check(!clearAnimationXml(animXml,&cleared).ok&&cleared==animXml,"no timing rejected without changing output");
     QByteArray emptyTiming=animXml;emptyTiming.replace("<p:extLst/>","<p:timing/><p:extLst/>");
     check(clearAnimationXml(emptyTiming,&cleared).ok&&cleared==animXml,"clear self-closing timing only");
+    QByteArray fromEmptyTiming;
+    check(patchAnimationXml(emptyTiming,anim,&fromEmptyTiming).ok&&fromEmptyTiming==animated,
+          "empty timing placeholder does not block new animation");
+    QByteArray unknownEmpty=emptyTiming;unknownEmpty.replace("<p:timing/>","<p:timing><p:extLst/></p:timing>");
+    check(!patchAnimationXml(unknownEmpty,anim,&out).ok,"preserve nonempty unknown timing");
+    {
     QByteArray filledEmpty,emptyRestored;
     check(patchAnimationXml(emptyTiming,anim,&filledEmpty).ok&&clearAnimationXml(filledEmpty,&emptyRestored).ok&&emptyRestored==animXml,"add Animation to an empty engine timing container");
     QByteArray emptyLists=emptyTiming;emptyLists.replace("<p:timing/>","<p:timing><p:tnLst/><p:bldLst/></p:timing>");
     check(patchAnimationXml(emptyLists,anim,&filledEmpty).ok&&clearAnimationXml(filledEmpty,&emptyRestored).ok&&emptyRestored==animXml,"add Animation to empty timing lists");
+    }
     QByteArray duplicateTiming=emptyTiming;duplicateTiming.replace("<p:extLst/>","<p:timing/><p:extLst/>");
     check(!clearAnimationXml(duplicateTiming,&cleared).ok,"reject duplicate timing");
     QByteArray complexTiming=animXml;complexTiming.replace("<p:extLst/>","<p:timing><p:tnLst><!-- keep parsing --><p:par/></p:tnLst></p:timing><p:extLst/>");
@@ -282,6 +334,12 @@ int main(int argc, char** argv) {
           mixed.count("nodeType=\"clickEffect\"")==1 && mixed.count("nodeType=\"withEffect\"")==1 &&
           mixed.count("nodeType=\"afterEffect\"")==1 && mixed.count("delay=\"indefinite\"")==1 &&
           mixed.contains("delay=\"800\""),"mixed triggers share a click group with correct offset");
+    QByteArray regeneratedMixed;
+    check(readAnimationSequenceXml(mixed,&decoded).ok&&decoded.size()==3&&
+          decoded[1].trigger==AnimationTrigger::WithPrevious&&decoded[1].delayMs==100&&
+          decoded[2].trigger==AnimationTrigger::AfterPrevious&&decoded[2].delayMs==200&&
+          patchAnimationSequenceXml(threeShapes,decoded,&regeneratedMixed).ok&&regeneratedMixed==mixed,
+          "load editable mixed trigger timeline without changing semantics");
     check(!planAnimation({with,first},&plan).ok,"first row cannot depend on absent previous animation");
     check(!patchAnimationSequenceXml(threeShapes,{after},&out).ok,"reject dependent first animation");
     // Exit presets remain distinct from entrance presets and delay the hidden state until fade finishes.

@@ -1086,8 +1086,19 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             auto* clear=new QPushButton(tr("Xóa Animation…"),m_animationPane);
             connect(clear,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.clearAnimationCopy"));});
             layout->addWidget(clear);
+            auto* edit=new QPushButton(tr("Chỉnh Animation…"),m_animationPane);
+            edit->setToolTip(tr("Chỉnh từng hiệu ứng đã xác minh, thời lượng, độ trễ và thứ tự."));
+            connect(edit,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationEdit"));});
+            layout->addWidget(edit);
+            connect(m_animationList,&QListWidget::itemDoubleClicked,this,[this](QListWidgetItem*){
+                if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationEdit"));
+            });
+            auto* replace=new QPushButton(tr("Thay danh sách…"),m_animationPane);
+            replace->setToolTip(tr("Thay toàn bộ Animation trên slide này, có xác nhận."));
+            connect(replace,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationReplace"));});
+            layout->addWidget(replace);
         }
-        auto* note=new QLabel(tr("Chọn + Vào hoặc + Ra để soạn hiệu ứng. Bảng này hiển thị hiệu ứng đã lưu; chỉnh trực tiếp hiệu ứng cũ chưa được hỗ trợ."),m_animationPane);
+        auto* note=new QLabel(tr("Chọn + Vào/+ Ra để thêm; nhấp đúp danh sách để chỉnh hiệu ứng đã xác minh. Timeline hiển thị theo từng lần nhấp."),m_animationPane);
         note->setWordWrap(true);layout->addWidget(note);
         m_animationToggle=rightTab(tr("Animation"),QStringLiteral("PptAnimationPanelHandle"),QStringLiteral("play"));
         pptPanes->addWidget(m_animationPane);m_animationPane->hide();
@@ -1704,9 +1715,8 @@ void DocumentTab::refreshAnimationPane(){
     const auto info=QByteArray::fromStdString(m_doc->presentationInfo());
     const auto slide=ppteffect::slide(info,part);
     const auto inventory=pptpane::inspect(slide);
-    const bool existing=ppteffect::hasAnimation(info,part)||!inventory.effects.isEmpty();
-    if(m_animationAdd)m_animationAdd->setEnabled(!existing);
-    if(m_animationExit)m_animationExit->setEnabled(!existing);
+    if(m_animationAdd)m_animationAdd->setEnabled(true);
+    if(m_animationExit)m_animationExit->setEnabled(true);
     const auto key=QByteArray::number(part)+':'+QJsonDocument(slide.value("animations").toObject()).toJson(QJsonDocument::Compact)+ (inventory.available?":available":":unknown");
     if(key==m_animationInventoryKey)return;
     m_animationInventoryKey=key;
@@ -1729,6 +1739,7 @@ void DocumentTab::refreshAnimationPane(){
         else if(label=="ooo-exit-disappear")label=tr("Biến mất");
         else if(label=="ooo-exit-fade-out")label=tr("Mờ dần ra");
         else if(label=="ooo-exit-fly-out")label=tr("Bay ra");
+        else if(label=="ooo-exit-zoom")label=tr("Thu nhỏ rồi biến mất");
         else if(label.contains("wipe"))label=tr("Quét");
         else if(label.contains("circle"))label=tr("Vòng tròn");
         QString trigger=effect.trigger;
