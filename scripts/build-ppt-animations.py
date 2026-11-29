@@ -426,8 +426,5 @@ def build_design_pack(templates, verify_only):
                 writer.writerow([rel,"Mẫu tự thiết kế","Dũng Office - 5 slide chỉnh sửa được","","PPTX"])
     verify(root)
 
-if __name__=="__main__":
-    main()
-
 if __name__ == "__main__":
     main()
