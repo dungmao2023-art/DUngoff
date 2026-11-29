@@ -266,7 +266,7 @@ QList<Ribbon::Tab> Ribbon::tabsFor(DocKind kind, bool ro) const {
         Group protection{tr("Bảo vệ"),{rules.buttons.last()}};
         const Group fileTools=home[0],undoTools=home[1],clipboard=home[2],fontTools=home[3],alignment=home[4],number=home[5];
         home={clipboard,fontTools,alignment,number,cells,editing,undoTools,fileTools};
-        tabs[2].groups={charts,Group{tr("PivotTable"),{pivot.buttons.first()}},sheets};
+        tabs[2].groups={Group{tr("Hình ảnh"),{B("xl:image",tr("Chèn ảnh…"),0xEB9F,"▣",false)}},charts,Group{tr("PivotTable"),{pivot.buttons.first()}},sheets};
         data={validation,Group{tr("PivotTable"),{pivot.buttons.last()}},utilities};
         tabs[3]=Tab{tr("Xem lại"),{protection}};
         // Insert, Formulas, Data, Review, View
@@ -321,7 +321,7 @@ QList<Ribbon::Tab> Ribbon::tabsFor(DocKind kind, bool ro) const {
                     {QStringLiteral("ppt.textbox"), tr("Hộp văn bản"), 0xE8D2, QStringLiteral("T"), false},
                     {QStringLiteral("ppt.shapes"), tr("Hình khối"), 0xE739, QStringLiteral("▭"), false},
                     {QStringLiteral("ppt.diagramCopy"), tr("Sơ đồ nhanh"), 0xE8A1, QStringLiteral("▣"), false},
-                    {QStringLiteral("ppt.image"), tr("Ảnh"), 0xEB9F, QStringLiteral("🖼"), false},
+                    {QStringLiteral("ppt.image"), tr("Chèn ảnh…"), 0xEB9F, QStringLiteral("🖼"), false},
                     {QStringLiteral("ppt.layerUp"), tr("Đưa lớp lên"), 0xE74A, QStringLiteral("↑"), false},
                     {QStringLiteral("ppt.layerDown"), tr("Đưa lớp xuống"), 0xE74B, QStringLiteral("↓"), false},
                     {QStringLiteral("ppt.group"), tr("Nhóm đối tượng"), 0xE8B9, QStringLiteral("▣"), false},

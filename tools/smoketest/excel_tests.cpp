@@ -393,6 +393,26 @@ int runExcelTests(const fs::path& program, const fs::path& xlsx, const fs::path&
     }
     search.reset();
 
+    step("Excel — chèn ảnh native, lưu và Undo");
+    auto imageDoc=engine->open(xlsx.parent_path()/"excel-search-input.xlsx",&err);
+    check(bool(imageDoc),"Mở workbook kiểm chèn ảnh: "+err);
+    if(imageDoc){
+        imageDoc->setClientView(512,512,7680,7680,0,0,7680,7680);
+        imageDoc->setPart(0);gotoCell(*imageDoc,"D4");
+        const auto png=fs::absolute(xlsx).parent_path().parent_path()/"app"/"resources"/"dungoffice.png";
+        check(fs::is_regular_file(png),"PNG fixture exists");
+        if(fs::is_regular_file(png)){
+            imageDoc->command(".uno:InsertGraphic",Document::stringArg("FileName",toFileUrl(png)));
+            imageDoc->waitInputIdle();settle();
+            auto save=imageDoc->saveAs(out/"excel-image-inserted.xlsx");
+            check(save.ok,"Lưu XLSX có ảnh: "+save.message);
+            imageDoc->command(".uno:Undo");imageDoc->waitInputIdle();settle();
+            save=imageDoc->saveAs(out/"excel-image-undone.xlsx");
+            check(save.ok,"Lưu XLSX Undo ảnh: "+save.message);
+        }
+    }
+    imageDoc.reset();
+
     // ======================= Tệp stress 5000 dòng =======================
     if (!stress.empty() && fs::exists(stress)) {
         fs::path s2 = out / "stress-goc.xlsx";

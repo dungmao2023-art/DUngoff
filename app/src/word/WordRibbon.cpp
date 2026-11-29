@@ -53,8 +53,8 @@ QList<Ribbon::Tab> Ribbon::wordTabs(const Group& file, const Group& undo, const 
         {tr("Trang đầu"), {clip, font, para, styles, find, changeCase, undo, file}},
         {tr("Chèn"), {
             {tr("Phần tử"), {
-                {QStringLiteral("word:table"), tr("Bảng"), 0xE80A, QStringLiteral("▦"), false},
                 {QStringLiteral("word:image"), tr("Chèn ảnh…"), 0xEB9F, QStringLiteral("🖼"), false},
+                {QStringLiteral("word:table"), tr("Bảng"), 0xE80A, QStringLiteral("▦"), false},
                 {QStringLiteral("word:link"), tr("Liên kết"), 0xE71B, QStringLiteral("🔗"), false},
                 {QStringLiteral(".uno:InsertPagebreak"), tr("Ngắt trang"), 0xE7C3, QStringLiteral("⤓"), false},
                 {QStringLiteral(".uno:InsertPageNumberField"), tr("Số trang"), 0xE8A5, QStringLiteral("#"), false},

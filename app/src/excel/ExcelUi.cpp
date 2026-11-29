@@ -13,6 +13,9 @@
 #include "ExcelRules.h"
 #include <QTemporaryDir>
 #include <QFileInfo>
+#include <QFileDialog>
+#include <QImageReader>
+#include <QUrl>
 #ifndef LOK_USE_UNSTABLE_API
 #define LOK_USE_UNSTABLE_API
 #endif
@@ -105,6 +108,25 @@ void DocumentTab::excelAction(const QString& id) {
         return true;
     };
 
+    if(a==QLatin1String("image")){
+        const QPointer<DocumentTab> live(this);
+        const QString range=m_view->selectedCellRange();
+        if(!confirmTarget(range,tr("Chèn ảnh")))return;
+        const QString file=QFileDialog::getOpenFileName(this,tr("Chèn ảnh"),QString(),tr("Ảnh (*.png *.jpg *.jpeg *.bmp *.gif)"));
+        if(!live||file.isEmpty())return;
+        const QFileInfo info(file);
+        QImageReader reader(file);
+        const QSize size=reader.size();
+        if(!info.isFile()||!info.isReadable()||info.size()>64LL*1024*1024||
+           !size.isValid()||qint64(size.width())*size.height()>40000000LL||!reader.canRead()){
+            QMessageBox::warning(this,tr("Chèn ảnh"),tr("Ảnh không đọc được hoặc vượt 64 MB / 40 triệu điểm ảnh."));
+            return;
+        }
+        if(!confirmTarget(range,tr("Chèn ảnh")))return;
+        m_view->setFocus();
+        cmd(".uno:InsertGraphic",dung::Document::stringArg("FileName",ss(QUrl::fromLocalFile(info.absoluteFilePath()).toString())));
+        return;
+    }
     if(a==QLatin1String("deleteRow")||a==QLatin1String("deleteColumn")){
         const bool row=a==QLatin1String("deleteRow");
         const QString title=row?tr("Xóa hàng"):tr("Xóa cột");

@@ -44,6 +44,7 @@ QString iconNameForCommand(const QString& id) {
         {".uno:ChangeCaseToUpper", "font-name"}, {".uno:ChangeCaseToLower", "font-name"}, {".uno:ChangeCaseToSentenceCase", "font-name"},
         {".uno:ChangeCaseToTitleCase", "font-name"}, {".uno:ChangeCaseToToggleCase", "font-name"}, {".uno:InsertSymbol", "text"},
         // Excel
+        {"xl:image", "image"},
         {".uno:FillDown", "move-down"}, {".uno:FillRight", "transfer"},
         {"xl:fillDown", "move-down"}, {"xl:fillRight", "transfer"},
         {"xl:fillUp", "move-up"}, {"xl:fillLeft", "transfer"}, {"xl:fillSeries", "sum"},

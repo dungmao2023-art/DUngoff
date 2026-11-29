@@ -20,6 +20,7 @@
 #include "DataAssistWidgets.h"
 #include "tools/dataassist/ExcelBridge.h"
 #include <QScrollArea>
+#include <QSplitter>
 #include <QTabWidget>
 #include "ppt/SlideThumbs.h"
 #include "ppt/PptEffectVerification.h"
@@ -502,24 +503,45 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         });
     }
     m_view = new TileView(m_doc.get(), this);
-    middle->addWidget(m_view, 1);
+    QSplitter* pptSplit=nullptr;
+    QWidget* pptPaneHost=nullptr;
+    QVBoxLayout* pptPanes=nullptr;
+    if(m_doc->kind()==DocKind::Presentation){
+        pptSplit=new QSplitter(Qt::Horizontal,this);
+        pptSplit->setObjectName(QStringLiteral("PptInspectorSplitter"));
+        pptSplit->setHandleWidth(5);
+        pptSplit->setOpaqueResize(false);
+        pptSplit->setChildrenCollapsible(false);
+        pptSplit->addWidget(m_view);
+        pptPaneHost=new QWidget(pptSplit);
+        pptPaneHost->setObjectName(QStringLiteral("PptInspector"));
+        pptPaneHost->setMinimumWidth(244);pptPaneHost->setMaximumWidth(520);
+        pptPanes=new QVBoxLayout(pptPaneHost);
+        pptPanes->setContentsMargins(0,0,0,0);pptPanes->setSpacing(0);
+        pptSplit->addWidget(pptPaneHost);
+        pptSplit->setStretchFactor(0,1);pptSplit->setStretchFactor(1,0);
+        pptPaneHost->hide();
+        middle->addWidget(pptSplit,1);
+    }else middle->addWidget(m_view,1);
     QWidget* pptRail=nullptr;
     QVBoxLayout* pptRailActions=nullptr;
     QPushButton* pptFormatToggle=nullptr;
+    QPushButton* pptLibraryToggle=nullptr;
     QWidget* pptFormatPanel=nullptr;
     if(m_doc->kind()==DocKind::Presentation){
         pptRail=new QWidget(this);
         pptRail->setObjectName(QStringLiteral("PptRightRail"));
-        pptRail->setFixedWidth(88);
+        pptRail->setFixedWidth(48);
         pptRail->setAttribute(Qt::WA_StyledBackground,true);
         pptRail->setStyleSheet(QStringLiteral("QWidget#PptRightRail{background:#F6F1EE;border-left:1px solid #E7DDD8;}"));
         pptRailActions=new QVBoxLayout(pptRail);
-        pptRailActions->setContentsMargins(4,8,4,8);pptRailActions->setSpacing(5);
+        pptRailActions->setContentsMargins(3,8,3,8);pptRailActions->setSpacing(6);
     }
     auto rightTab=[&](const QString& label,const QString& name,const QString& iconName){
         auto* button=panelHandle(pptRail,false,label,name);
         button->setIcon(dung::ui::icon(iconName,QColor("#A94728")));
-        button->setMinimumWidth(0);button->setFixedHeight(50);
+        button->setMinimumWidth(0);button->setFixedSize(40,40);
+        button->setText(QString());button->setIconSize(QSize(23,23));
         button->setStyleSheet(QStringLiteral(
             "QPushButton{background:transparent;color:#80523E;border:1px solid transparent;border-radius:6px;padding:3px;font-size:10px;text-align:center;}"
             "QPushButton:hover{background:#FCEDE6;border-color:#E7C6B8;}"
@@ -528,10 +550,64 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         return button;
     };
     if(m_doc->kind()==DocKind::Presentation&&!m_doc->readOnly()){
+        pptLibraryToggle=rightTab(tr("Thư viện slide"),QStringLiteral("PptLibraryPanelHandle"),QStringLiteral("template"));
+        auto* library=new QScrollArea(pptPaneHost);
+        library->setObjectName(QStringLiteral("PptSlideLibrary"));
+        library->setWidgetResizable(true);library->setFrameShape(QFrame::NoFrame);
+        library->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        auto* body=new QWidget;
+        body->setStyleSheet(QStringLiteral(
+            "QWidget{background:#FFFFFF;color:#253349;}"
+            "QToolButton{background:#F9FAFC;border:1px solid #DCE2EB;border-radius:7px;padding:5px;}"
+            "QToolButton:hover,QToolButton:focus{background:#FCEDE6;border-color:#C45530;}"
+            "QLineEdit{background:white;border:1px solid #DCE2EB;border-radius:5px;padding:7px;}"));
+        auto* libLayout=new QVBoxLayout(body);libLayout->setContentsMargins(12,12,12,12);libLayout->setSpacing(9);
+        auto* title=new QLabel(tr("Thư viện slide"),body);
+        title->setStyleSheet(QStringLiteral("font-size:17px;font-weight:700;color:#263449;"));libLayout->addWidget(title);
+        auto* search=new QLineEdit(body);search->setPlaceholderText(tr("Tìm ảnh, sơ đồ, hình khối…"));
+        search->setClearButtonEnabled(true);libLayout->addWidget(search);
+        auto* subtitle=new QLabel(tr("Chèn nhanh vào slide hiện tại"),body);
+        subtitle->setStyleSheet(QStringLiteral("color:#68768A;font-weight:600;"));libLayout->addWidget(subtitle);
+        auto* grid=new QGridLayout;grid->setSpacing(7);libLayout->addLayout(grid);
+        struct Tile {QString label,id,icon;};
+        const Tile tiles[]{
+            {tr("Chèn ảnh"),QStringLiteral("ppt.image"),QStringLiteral("image")},
+            {tr("Hộp văn bản"),QStringLiteral("ppt.textbox"),QStringLiteral("textbox")},
+            {tr("Hình khối"),QStringLiteral("ppt.shapes"),QStringLiteral("shape")},
+            {tr("Sơ đồ"),QStringLiteral("ppt.diagramCopy"),QStringLiteral("template")},
+            {tr("Slide mới"),QStringLiteral(".uno:InsertPage"),QStringLiteral("slide-new")},
+            {tr("Nhân bản slide"),QStringLiteral(".uno:DuplicatePage"),QStringLiteral("slide-duplicate")},
+            {tr("Bố cục và màu"),QStringLiteral("design"),QStringLiteral("template")},
+            {tr("Animation"),QStringLiteral("animation"),QStringLiteral("play")}
+        };
+        QList<QToolButton*> cards;
+        for(int i=0;i<int(sizeof tiles/sizeof tiles[0]);++i){
+            const auto& tile=tiles[i];auto* card=new QToolButton(body);
+            card->setObjectName(QStringLiteral("PptLibraryCard"));
+            card->setText(tile.label);card->setToolTip(tile.label);card->setAccessibleName(tile.label);
+            card->setIcon(dung::ui::icon(tile.icon,QColor("#B34D2D")));card->setIconSize(QSize(42,42));
+            card->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+            card->setMinimumHeight(84);card->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
+            card->setFocusPolicy(Qt::NoFocus);grid->addWidget(card,i/2,i%2);cards<<card;
+            connect(card,&QToolButton::clicked,this,[this,id=tile.id]{
+                if(!m_doc||m_doc->readOnly()||m_pptNotes||m_pptMaster||m_rebuildingParts)return;
+                if(id==QLatin1String("design")){
+                    if(auto* b=findChild<QPushButton*>(QStringLiteral("PptDesignPanelHandle")))b->setChecked(true);
+                }else if(id==QLatin1String("animation"))showAnimationPane(true);
+                else if(id.startsWith(QLatin1String(".uno:"))){
+                    if(m_slides&&m_slides->currentRow()==m_doc->currentPart())runCommand(id);
+                }else handlePptAction(this,id);
+            });
+        }
+        connect(search,&QLineEdit::textChanged,this,[cards](const QString& query){
+            for(auto* card:cards)card->setVisible(card->text().contains(query.trimmed(),Qt::CaseInsensitive));
+        });
+        libLayout->addStretch(1);library->setWidget(body);pptPanes->addWidget(library);library->hide();
+        connect(pptLibraryToggle,&QPushButton::toggled,library,&QWidget::setVisible);
         pptFormatToggle=rightTab(tr("Định dạng"),QStringLiteral("PptFormatPanelHandle"),QStringLiteral("shape"));
         pptFormatPanel=new QWidget(this);
         pptFormatPanel->setObjectName(QStringLiteral("PptFormatPanel"));
-        pptFormatPanel->setFixedWidth(270);
+        pptFormatPanel->setMinimumWidth(0);
         pptFormatPanel->setAttribute(Qt::WA_StyledBackground,true);
         pptFormatPanel->setStyleSheet(QStringLiteral(
             "QWidget#PptFormatPanel{background:#FBFAF9;border-left:1px solid #E7DDD8;}"
@@ -568,7 +644,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         action(tr("Nhóm đối tượng"),QStringLiteral("ppt.group"),QStringLiteral("merge-cells"));
         action(tr("Bỏ nhóm"),QStringLiteral("ppt.ungroup"),QStringLiteral("table"));
         layout->addStretch(1);
-        middle->addWidget(pptFormatPanel);pptFormatPanel->hide();
+        pptPanes->addWidget(pptFormatPanel);pptFormatPanel->hide();
         connect(pptFormatToggle,&QPushButton::toggled,pptFormatPanel,&QWidget::setVisible);
     }
     if(m_doc->kind()==DocKind::Presentation&&!m_doc->readOnly()){
@@ -585,6 +661,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                     else handlePptAction(this,id);
                 });
             };
+            action(tr("Chèn ảnh…"),QStringLiteral("ppt.image"));
             action(tr("Thêm slide"),QStringLiteral(".uno:InsertPage"));
             action(tr("Nhân bản slide"),QStringLiteral(".uno:DuplicatePage"));
             menu->addSeparator();
@@ -724,18 +801,17 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         auto* toggle=rightTab(tr("Thiết kế"),QStringLiteral("PptDesignPanelHandle"),QStringLiteral("template"));
         toggle->setAccessibleName(tr("Mở hoặc ẩn bảng thiết kế nhanh"));
         toggle->setToolTip(toggle->accessibleName());
-        middle->addWidget(panel);
-        panel->setFixedWidth(270);panel->hide();
+        pptPanes->addWidget(panel);
+        panel->hide();
         connect(toggle,&QPushButton::toggled,this,[panel,toggle](bool open){
             panel->setVisible(open);
-            toggle->setText(QObject::tr("Thiết kế"));
             toggle->setToolTip(open?QObject::tr("Thu gọn bảng thiết kế"):QObject::tr("Mở bảng thiết kế"));
         });
     }
     if(m_doc->kind()==DocKind::Presentation){
         m_animationPane=new QWidget(this);
         m_animationPane->setObjectName(QStringLiteral("PptAnimationPane"));
-        m_animationPane->setFixedWidth(270);
+        m_animationPane->setMinimumWidth(0);
         m_animationPane->setAttribute(Qt::WA_StyledBackground,true);
         m_animationPane->setStyleSheet(QStringLiteral("QWidget#PptAnimationPane{background:#FBFAF9;border-left:1px solid #E7DDD8;} QListWidget{background:white;border:1px solid #E7DDD8;border-radius:6px;} QListWidget::item{padding:6px;}"));
         auto* layout=new QVBoxLayout(m_animationPane);layout->setContentsMargins(10,10,10,10);layout->setSpacing(8);
@@ -757,7 +833,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         auto* note=new QLabel(tr("Chọn Thêm Animation để tạo hiệu ứng. Danh sách này chỉ xem; chưa hỗ trợ sửa thứ tự trực tiếp."),m_animationPane);
         note->setWordWrap(true);layout->addWidget(note);
         m_animationToggle=rightTab(tr("Animation"),QStringLiteral("PptAnimationPanelHandle"),QStringLiteral("play"));
-        middle->addWidget(m_animationPane);m_animationPane->hide();
+        pptPanes->addWidget(m_animationPane);m_animationPane->hide();
         m_animationRefresh=new QTimer(this);m_animationRefresh->setSingleShot(true);m_animationRefresh->setInterval(250);
         connect(m_animationRefresh,&QTimer::timeout,this,&DocumentTab::refreshAnimationPane);
         connect(m_animationToggle,&QPushButton::toggled,this,[this](bool open){
@@ -765,14 +841,20 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             if(open)scheduleAnimationPaneRefresh();else m_animationRefresh->stop();
         });
         // Exactly one visible pane, with the selected tab still clickable to collapse.
-        const QList<QPushButton*> tabs{pptFormatToggle,
+        const QList<QPushButton*> tabs{pptLibraryToggle,pptFormatToggle,
             findChild<QPushButton*>(QStringLiteral("PptDesignPanelHandle")),m_animationToggle};
         for(auto* tab:tabs)if(tab)connect(tab,&QPushButton::toggled,this,[tabs,tab](bool open){
             if(open)for(auto* other:tabs)if(other&&other!=tab)other->setChecked(false);
         });
+        for(auto* tab:tabs)if(tab)connect(tab,&QPushButton::toggled,this,[tabs,pptPaneHost,pptSplit](bool){
+            bool any=false;for(auto* b:tabs)if(b&&b->isChecked())any=true;
+            const bool wasHidden=pptPaneHost->isHidden();
+            pptPaneHost->setVisible(any);
+            if(any&&wasHidden)pptSplit->setSizes({qMax(300,pptSplit->width()-320),320});
+        });
         pptRailActions->addStretch(1);
         middle->addWidget(pptRail);
-        if(!m_doc->readOnly())m_animationToggle->setChecked(true);
+        if(pptLibraryToggle)pptLibraryToggle->setChecked(true);
     }
     if (m_doc->kind() == DocKind::Spreadsheet && !m_doc->readOnly()) {
         m_excelTools = new QTabWidget(this);

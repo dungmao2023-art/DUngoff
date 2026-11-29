@@ -184,6 +184,17 @@ if __name__ == "__main__":
         check(sheet["A4"].value == "00123" and sheet["A4"].data_type == "s", name+": leading zero text preserved")
         check(sheet["B1"].value == '=LEN("MẪU_CASE")' and sheet["B1"].data_type == "f", name+": formula preserved")
         check(wb.sheetnames == ["Search", "Other"] and wb["Other"]["A1"].value == "MẪU_CASE", name+": other sheet unchanged")
+    import zipfile
+    for filename, has_image in (("excel-image-inserted.xlsx", True), ("excel-image-undone.xlsx", False)):
+        path=fill_dir / filename
+        wb=openpyxl.load_workbook(path)
+        sheet=wb["Search"]
+        check(sheet["A1"].value=="MẪU_CASE" and sheet["B1"].value=='=LEN("MẪU_CASE")', filename+": source text and formula preserved")
+        check(wb["Other"]["A1"].value=="MẪU_CASE", filename+": other sheet preserved")
+        with zipfile.ZipFile(path) as package:
+            media=[n for n in package.namelist() if n.startswith("xl/media/") and not n.endswith("/")]
+            drawings=[n for n in package.namelist() if n.startswith("xl/drawings/drawing") and n.endswith(".xml")]
+            check(bool(media)==has_image and bool(drawings)==has_image, filename+": actual image/drawing package and Undo")
     if len(sys.argv) >= 4:
         stress(sys.argv[2], sys.argv[3])
     print("\nKẾT QUẢ XÁC MINH EXCEL: " + ("CÓ LỖI" if fails else "ĐẠT"))
