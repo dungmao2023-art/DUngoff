@@ -75,6 +75,20 @@ jobs:
           Get-Content report/playback.err.log
           $proc.Refresh()
           if ($null -eq $proc.ExitCode -or $proc.ExitCode -ne 0 -or !(Select-String -Path report/playback.log -SimpleMatch 'PASS actual entrance click/back')) { exit 1 }
+      - name: Full 11-slide Morph and automatic animation integration test
+        run: |
+          python tests/ppt/make_morph_stress_fixture.py smoke-ppt/morph-stress.pptx
+          if ($LASTEXITCODE) { exit 1 }
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:DUNG_REQUIRE_NATIVE_ENTRANCE = '1'
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-pptplaybacktest.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Playback test missing' }
+          $proc = Start-Process $exe.FullName -ArgumentList @('--original', "$PWD/build/lo/engine/program", "$PWD/smoke-ppt/morph-stress.pptx", "$PWD/report/morph-frames") -PassThru -NoNewWindow -RedirectStandardOutput report/morph-stress.log -RedirectStandardError report/morph-stress.err.log
+          if (-not $proc.WaitForExit(240000)) { Stop-Process $proc -Force; throw 'Morph stress timed out' }
+          Get-Content report/morph-stress.log
+          Get-Content report/morph-stress.err.log
+          $proc.Refresh()
+          if ($null -eq $proc.ExitCode -or $proc.ExitCode -ne 0) { exit 1 }
       - name: Prepare local original-file acceptance runner (not an installer)
         if: always()
         run: |
