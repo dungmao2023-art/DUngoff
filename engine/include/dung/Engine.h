@@ -111,6 +111,15 @@ public:
     const std::vector<std::string>& warnings() const { return m_warnings; }
     // Tính năng của tệp gốc mà bản lưu bằng engine sẽ không giữ (quét lúc mở; rỗng nếu tệp mới/không quét được).
     const std::vector<FeatureLoss>& featureLoss() const { return m_featureLoss; }
+    // Register an additional package-content risk discovered by the Qt host
+    // before the document is exposed to the editor. Existing save safeguards
+    // then require explicit consent and refuse overwriting the original.
+    void addImportFeatureRisk(const FeatureLoss& risk) {
+        if(!risk.blocking||risk.count<=0||risk.id.empty())return;
+        for(const auto& item:m_featureLoss)if(item.id==risk.id)return;
+        m_featureLoss.push_back(risk);
+        m_warnings.push_back(risk.effect);
+    }
     std::string displayName() const;
 
     // --- Trang / sheet / slide ---
