@@ -372,7 +372,14 @@ int main(int argc,char** argv){
         if(refused.ok||QFileInfo::exists(guarded)){
             std::cerr<<"FAIL stale native snapshot save must not export"<<std::endl;return 1;
         }
-        std::cout<<"PASS stale native snapshot save blocked before writing"<<std::endl;
+        reopened->addImportFeatureRisk({"pptx-morph","Morph","Native package recovery test"});
+        const auto retained=temp.filePath("retained-recovery.pptx");
+        if(!QFile::copy(editedSave,retained)||
+           reopened->saveRecoveryCopy(pathOf(retained),&err)||
+           ppttransition::sourceFingerprint(retained)!=editedFingerprint){
+            std::cerr<<"FAIL stale Morph recovery must preserve last valid recovery"<<std::endl;return 1;
+        }
+        std::cout<<"PASS stale native snapshot save blocked; last valid Morph recovery retained"<<std::endl;
         return 0;
     }
     if(args.size()!=3){std::cerr<<"usage: dung-pptplaybacktest PROGRAM PPTX or --original PROGRAM PPTX REPORT_DIR\n";return 2;}
