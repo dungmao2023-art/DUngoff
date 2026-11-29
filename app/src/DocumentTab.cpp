@@ -33,6 +33,7 @@
 #include "ppt/AnimationPaneModel.h"
 #include "ppt/PptActions.h"
 #include "ppt/QuickDiagram.h"
+#include "ppt/ShapeGallery.h"
 #include "recovery/RecoveryStore.h"
 
 #include <LibreOfficeKit/LibreOfficeKitEnums.h>
@@ -1064,6 +1065,28 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             connect(button,&QToolButton::clicked,this,[this,id=recipe.id]{
                 if(!m_doc||m_doc->readOnly()||m_pptNotes||m_pptMaster||m_rebuildingParts)return;
                 handlePptAction(this,id);
+            });
+        }
+        auto* elementsTitle=new QLabel(tr("Thành phần · Hình khối"),body);
+        elementsTitle->setStyleSheet(QStringLiteral("font-weight:700;color:#334155;"));
+        layout->addWidget(elementsTitle);
+        auto* elementsHint=new QLabel(tr("Chọn hình rồi kéo trên slide. Đổi màu, kích thước và Animation như đối tượng bình thường."),body);
+        elementsHint->setWordWrap(true);layout->addWidget(elementsHint);
+        auto* elementsGrid=new QGridLayout;elementsGrid->setSpacing(4);layout->addLayout(elementsGrid);
+        for(int k=0;k<pptshape::count;++k){
+            auto* button=new QToolButton(body);
+            button->setObjectName(QStringLiteral("PptDesignElement"));
+            button->setProperty("shapeIndex",k);
+            button->setText(pptshape::label(k));button->setAccessibleName(button->text());
+            button->setToolTip(tr("Kéo để vẽ %1").arg(button->text()));
+            button->setIcon(pptshape::icon(k));button->setIconSize(QSize(48,33));
+            button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+            button->setMinimumSize(55,56);button->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
+            button->setFocusPolicy(Qt::NoFocus);
+            elementsGrid->addWidget(button,k/2,k%2);
+            connect(button,&QToolButton::clicked,this,[this,k]{
+                if(!m_doc||m_doc->readOnly()||m_pptNotes||m_pptMaster||m_rebuildingParts)return;
+                handlePptAction(this,QStringLiteral("ppt.shape.%1").arg(k));
             });
         }
         auto* subtitle=new QLabel(tr("Bố cục slide"),body);

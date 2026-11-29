@@ -1,5 +1,6 @@
 #define LOK_USE_UNSTABLE_API
 #include "PptActions.h"
+#include "ShapeGallery.h"
 #include "../DocumentTab.h"
 #include "../TileView.h"
 #include "../EngineHost.h"
@@ -649,11 +650,8 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         if(result.ok)emit tab->applyPresentationRequested(dest,selectedPage-1,insert?3:2);
         else QMessageBox::warning(tab,QObject::tr("Thiết kế"),result.error);
     } else if(id.startsWith(QLatin1String("ppt.shape."))){
-        const char* shapes[]{".uno:BasicShapes.rectangle",".uno:BasicShapes.round-rectangle",
-            ".uno:BasicShapes.ellipse",".uno:BasicShapes.isosceles-triangle",".uno:BasicShapes.diamond",
-            ".uno:ArrowShapes.right-arrow",".uno:StarShapes.star5"};
         bool ok=false;const int index=id.section(QLatin1Char('.'),-1).toInt(&ok);
-        if(ok&&index>=0&&index<7&&!tab->pptNotesMode())armShape(tab,shapes[index]);
+        if(ok&&index>=0&&index<pptshape::count&&!tab->pptNotesMode())armShape(tab,pptshape::choices[index].command);
     } else if (id == QLatin1String("ppt.shapes")) {
         if(d->readOnly()||tab->pptNotesMode())return true;
         const PptEditTarget target(tab);
@@ -664,41 +662,15 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         auto* hint=new QLabel(QObject::tr("Chọn hình, sau đó kéo chuột trên slide để đặt kích thước."),&gallery);
         hint->setWordWrap(true);root->addWidget(hint);
         auto* grid=new QGridLayout;root->addLayout(grid);
-        struct ShapeChoice {const char* command;QString label;};
-        const ShapeChoice choices[]{
-            {".uno:BasicShapes.rectangle",QObject::tr("Chữ nhật")},
-            {".uno:BasicShapes.round-rectangle",QObject::tr("Bo góc")},
-            {".uno:BasicShapes.ellipse",QObject::tr("Elip")},
-            {".uno:BasicShapes.isosceles-triangle",QObject::tr("Tam giác")},
-            {".uno:BasicShapes.diamond",QObject::tr("Hình thoi")},
-            {".uno:ArrowShapes.right-arrow",QObject::tr("Mũi tên")},
-            {".uno:StarShapes.star5",QObject::tr("Ngôi sao")}
-        };
         const char* chosen=nullptr;
-        for(int k=0;k<7;++k){
-            QPixmap preview(64,44);preview.fill(Qt::transparent);
-            QPainter painter(&preview);painter.setRenderHint(QPainter::Antialiasing);
-            painter.setPen(QPen(QColor("#A94728"),1.5));painter.setBrush(QColor("#F3C5B3"));
-            const QRectF bounds(9,7,46,30);
-            if(k==0)painter.drawRect(bounds);
-            else if(k==1)painter.drawRoundedRect(bounds,7,7);
-            else if(k==2)painter.drawEllipse(bounds);
-            else {
-                QPolygonF poly;
-                if(k==3)poly<<QPointF(32,5)<<QPointF(55,37)<<QPointF(9,37);
-                else if(k==4)poly<<QPointF(32,4)<<QPointF(58,22)<<QPointF(32,40)<<QPointF(6,22);
-                else if(k==5)poly<<QPointF(7,14)<<QPointF(36,14)<<QPointF(36,5)<<QPointF(59,22)<<QPointF(36,39)<<QPointF(36,30)<<QPointF(7,30);
-                else poly<<QPointF(32,3)<<QPointF(39,15)<<QPointF(54,16)<<QPointF(43,26)<<QPointF(46,40)<<QPointF(32,33)<<QPointF(18,40)<<QPointF(21,26)<<QPointF(10,16)<<QPointF(25,15);
-                painter.drawPolygon(poly);
-            }
-            painter.end();
-            auto* button=new QToolButton(&gallery);button->setText(choices[k].label);
-            button->setIcon(QIcon(preview));button->setIconSize(QSize(64,44));
+        for(int k=0;k<pptshape::count;++k){
+            auto* button=new QToolButton(&gallery);button->setText(pptshape::label(k));
+            button->setIcon(pptshape::icon(k));button->setIconSize(QSize(64,44));
             button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-            button->setMinimumSize(94,78);button->setAccessibleName(choices[k].label);
+            button->setMinimumSize(94,78);button->setAccessibleName(pptshape::label(k));
             button->setStyleSheet(QStringLiteral("QToolButton{background:white;border:1px solid #E3D9D4;border-radius:8px;padding:6px;} QToolButton:hover,QToolButton:focus{background:#FCEDE6;border-color:#C45530;}"));
             grid->addWidget(button,k/4,k%4);
-            const char* command=choices[k].command;
+            const char* command=pptshape::choices[k].command;
             QObject::connect(button,&QToolButton::clicked,&gallery,[&gallery,&chosen,command]{chosen=command;gallery.accept();});
         }
         auto* cancel=new QDialogButtonBox(QDialogButtonBox::Cancel,&gallery);root->addWidget(cancel);

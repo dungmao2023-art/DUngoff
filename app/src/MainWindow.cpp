@@ -1704,6 +1704,10 @@ int MainWindow::capturePptWorkspace(const QString& file,const QString& dir) {
     for(auto* recipe:recipes){ids.insert(recipe->property("recipeId").toString());icons=icons&&!recipe->icon().isNull();}
     check(designPanel->isVisible()&&!library->isVisible()&&recipes.size()==9&&ids.size()==9&&icons,
           QStringLiteral("nine visible editable design recipes"));
+    const auto elements=designPanel->findChildren<QToolButton*>(QStringLiteral("PptDesignElement"));
+    QSet<int> shapeIds;bool shapeIcons=true;
+    for(auto* element:elements){shapeIds.insert(element->property("shapeIndex").toInt());shapeIcons=shapeIcons&&!element->icon().isNull();}
+    check(elements.size()==7&&shapeIds.size()==7&&shapeIcons,QStringLiteral("seven native editable design elements"));
     shot(QStringLiteral("ppt-design-gallery"));
     const auto originalFingerprint=ppttransition::sourceFingerprint(file);
     emit tab->templateDraftRequested(file,tr("Mẫu kiểm thử"));
