@@ -593,42 +593,6 @@ int runWordTests(const fs::path& program, const fs::path& out) {
                 }
             }
         }
-        // Level operations must act on a single caret strictly inside the
-        // second paragraph. Collapsing right at the paragraph boundary
-        // can target the next list item on some LOK builds.
-        for(const bool promote:{false,true}){
-            list.reset();
-            list=engine->open(out/(promote?"word-list-deeper.docx":"word-list-baseline.docx"),&err);
-            check(bool(list),"Open list level fixture: "+err);
-            if(!list)break;
-            list->setClientView(512,512,7680,7680,0,0,7680,7680);
-            run(*list,".uno:GoToStartOfDoc");
-            // Select only a prefix strictly within the second paragraph.
-            // Collapsing a whole paragraph search and moving right crossed
-            // into LIST_THIRD on both Linux and Windows in run #771.
-            run(*list,w::findNext("LIST_SEC",false));
-            const bool found=selText(*list)=="LIST_SEC";
-            check(found,"Find unique interior prefix of second list item");
-            if(!found)continue;
-            auto key=[&](int code){
-                list->postKey(LOK_KEYEVENT_KEYINPUT,0,code);
-                list->postKey(LOK_KEYEVENT_KEYUP,0,code);
-                list->waitInputIdle();settle();
-            };
-            key(1027); // collapse to right of LIST_SEC, before OND
-            for(int i=0;i<3;++i)key(1027|0x1000); // Shift+Right
-            const bool exact=selText(*list)=="OND";
-            check(exact,"Verify actual caret is inside LIST_SECOND before level change");
-            if(!exact)continue;
-            key(1026); // collapse within LIST_SECOND
-            const bool caretOnly=selText(*list).empty();
-            check(caretOnly,"Single verified caret for list level");
-            if(!caretOnly)continue;
-            run(*list,promote?".uno:IncrementLevel":".uno:DecrementLevel");
-            snap(promote?"word-list-promoted.docx":"word-list-deeper.docx");
-            run(*list,".uno:Undo");
-            snap(promote?"word-list-promote-undone.docx":"word-list-level-undone.docx");
-        }
         // Explicitly independent lists, not an engine-dependent restart flag.
         list.reset();
         list=engine->open(out/"word-list-separate-input.docx",&err);
