@@ -287,6 +287,20 @@ int main(int argc, char** argv) {
                   "Reject stale selection and multiline text edit");
         }
     }
+    {
+        const QByteArray original=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:pic><p:nvPicPr><p:cNvPr id="9" name="!!Photo"/></p:nvPicPr><p:spPr><a:xfrm rot="60000"><a:off x="-100" y="200"/><a:ext cx="300" cy="400"/></a:xfrm></p:spPr></p:pic><p:sp><p:nvSpPr><p:cNvPr id="10" name="Other"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="500" y="600"/><a:ext cx="700" cy="800"/></a:xfrm></p:spPr></p:sp></p:spTree></p:cSld><p:transition/><p:timing/></p:sld>)XML";
+        QList<NativeGeometry> objects;QByteArray patched;
+        check(nativeGeometry(original,&objects).ok&&objects.size()==2&&objects[0].shapeId==9&&objects[0].x==-100,
+              "Native position editor reads off-slide image coordinates");
+        if(objects.size()==2){
+            auto changed=objects[0];changed.x=-900;changed.w=1234;
+            QByteArray expected=original;expected.replace("x=\"-100\"","x=\"-900\"");expected.replace("cx=\"300\"","cx=\"1234\"");
+            check(patchNativeGeometry(original,objects[0],changed,&patched).ok&&patched==expected,
+                  "Geometry edit changes only selected numeric attributes; preserves rotation, names and timing");
+            check(!patchNativeGeometry(patched,objects[0],changed,&patched).ok,"Reject stale geometry target");
+            changed.w=0;check(!patchNativeGeometry(original,objects[0],changed,&patched).ok,"Reject zero geometry");
+        }
+    }
     const QByteArray animXml = "<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id=\"42\" name=\"Box\"/></p:nvSpPr></p:sp></p:spTree></p:cSld><p:transition/><p:extLst/></p:sld>";
     {
         const QByteArray blank="<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld></p:sld>";
