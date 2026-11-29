@@ -187,6 +187,9 @@ public:
     std::string lastPayload(int type);
 
     bool modified() const { return m_modified; }
+    // The immutable import package describes the live document only until
+    // its first edit; saving may clear modified without updating that package.
+    bool importSnapshotCurrent() const { return !m_modified && !m_importSnapshotStale; }
 
     // --- Lưu an toàn ---
     // Gợi ý đường dẫn "Lưu thành" mặc định: cùng thư mục với tệp gốc, tên mới,
@@ -203,7 +206,7 @@ public:
     // Tài liệu này được mở từ một bản phục hồi: nhớ tệp gốc và tên hiển thị thật; đánh dấu "chưa lưu".
     void setRecoveredOrigin(const fs::path& originalPath, const std::string& displayName);
     bool isRecovered() const { return !m_recoveredName.empty(); }
-    void markModified() { m_modified = true; }
+    void markModified() { m_importSnapshotStale = true; m_modified = true; }
 
 private:
     Document();
@@ -220,6 +223,7 @@ private:
     // để giao diện vẽ lại (xem docs/WINDOWS_ENGINE.md).
     void emitSynthetic();
     std::atomic<bool> m_modified{false};
+    std::atomic<bool> m_importSnapshotStale{false};
     std::atomic<long long> m_lastInputMs{0};   // lần gửi phím/lệnh/chuột gần nhất (steady_clock, ms)
     std::atomic<long long> m_lastEventMs{0};   // sự kiện thật gần nhất từ engine
     fs::path m_original;
