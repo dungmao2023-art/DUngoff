@@ -367,6 +367,25 @@ int main(int argc, char** argv) {
             auto expectedNew=original;expectedNew.replace("<a:xfrm><a:off x=\"500\"","<a:xfrm rot=\"-900000\"><a:off x=\"500\"");
             check(patchNativeGeometry(original,objects[1],rotateNew,&patched).ok&&patched==expectedNew,
                   "Native rotate inserts missing rot attribute without affecting other object");
+            auto first=objects[0];first.x=700;
+            auto second=objects[1];second.y=900;
+            QByteArray batchExpected=original;batchExpected.replace("x=\"-100\"","x=\"700\"");batchExpected.replace("y=\"600\"","y=\"900\"");
+            QList<NativeGeometryEdit> batch{{objects[0],first},{objects[1],second}};
+            check(patchNativeGeometryBatch(original,batch,&patched).ok&&patched==batchExpected,
+                  "Batch geometry preserves names, order, rotation and timing");
+            auto stale=batch;stale[1].expected.y++;
+            check(!patchNativeGeometryBatch(original,stale,&patched).ok&&patched==batchExpected,
+                  "Batch geometry rejects stale target atomically");
+            check(!patchNativeGeometryBatch(original,{batch[0],batch[0]},&patched).ok&&patched==batchExpected,
+                  "Batch geometry rejects duplicate IDs atomically");
+            QList<NativeGeometryEdit> aligned;
+            check(planNativeAlignment(choices,NativeAlignment::Left,&aligned).ok&&aligned.size()==1&&
+                  aligned[0].replacement.x==choices[0].x&&aligned[0].replacement.y==choices[1].y,
+                  "Native alignment moves only horizontal coordinates");
+            check(planNativeAlignment(choices,NativeAlignment::Bottom,&aligned).ok&&aligned.size()==1&&
+                  aligned[0].replacement.y+aligned[0].replacement.h==choices[1].y+choices[1].h,
+                  "Native bottom alignment preserves sizes");
+            check(!planNativeAlignment(objects,NativeAlignment::Left,&aligned).ok,"Reject rotated alignment");
             rotateNew.rotation=21600001;
             check(!patchNativeGeometry(original,objects[1],rotateNew,&patched).ok,"Reject invalid rotation");
         }
