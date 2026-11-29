@@ -1253,8 +1253,13 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             grid->addWidget(new QLabel(tr("Bắt đầu"),timing),0,0);grid->addWidget(delay,0,1);
             grid->addWidget(new QLabel(tr("Thời lượng"),timing),1,0);grid->addWidget(duration,1,1);
             timingLayout->addLayout(grid);
+            auto* draft=new QLabel(timing);draft->setWordWrap(true);
+            timingLayout->addWidget(draft);
             auto* apply=new QPushButton(tr("Áp dụng thời gian"),timing);
-            apply->setEnabled(false);timingLayout->addWidget(apply);
+            auto* reset=new QPushButton(tr("Đặt lại"),timing);
+            apply->setEnabled(false);reset->setEnabled(false);
+            auto* actions=new QHBoxLayout;actions->setContentsMargins(0,0,0,0);
+            actions->addWidget(reset);actions->addWidget(apply,1);timingLayout->addLayout(actions);
             layout->addWidget(timing);timing->hide();
             auto selected=[this]()->QListWidgetItem*{
                 auto* item=m_animationList->currentItem();
@@ -1266,16 +1271,28 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             };
             auto refreshApply=[=]{
                 const auto* item=selected();
-                apply->setEnabled(item&&(qRound(delay->value()*1000)!=item->data(Qt::UserRole+2).toInt()||
-                    qRound(duration->value()*1000)!=item->data(Qt::UserRole+3).toInt()));
+                const bool changed=item&&(qRound(delay->value()*1000)!=item->data(Qt::UserRole+2).toInt()||
+                    qRound(duration->value()*1000)!=item->data(Qt::UserRole+3).toInt());
+                apply->setEnabled(changed);reset->setEnabled(changed);
+                draft->setText(item?tr("%1 · Kết thúc %2 s").arg(changed?tr("Chưa áp dụng"):tr("Thông số hiện tại"))
+                    .arg(delay->value()+duration->value(),0,'f',3):QString());
             };
             connect(m_animationList,&QListWidget::currentItemChanged,this,[=](QListWidgetItem*,QListWidgetItem*){
-                const auto* item=selected();timing->setVisible(item!=nullptr);apply->setEnabled(false);
-                if(!item)return;
+                const auto* item=selected();timing->setVisible(item!=nullptr);
+                if(item){
+                    const QSignalBlocker bd(delay),bt(duration);
+                    delay->setMinimum(item->data(Qt::UserRole+4).toInt()/1000.0);
+                    delay->setValue(item->data(Qt::UserRole+2).toInt()/1000.0);
+                    duration->setValue(item->data(Qt::UserRole+3).toInt()/1000.0);
+                }
+                refreshApply();
+            });
+            connect(reset,&QPushButton::clicked,this,[=]{
+                const auto* item=selected();if(!item)return;
                 const QSignalBlocker bd(delay),bt(duration);
-                delay->setMinimum(item->data(Qt::UserRole+4).toInt()/1000.0);
                 delay->setValue(item->data(Qt::UserRole+2).toInt()/1000.0);
                 duration->setValue(item->data(Qt::UserRole+3).toInt()/1000.0);
+                refreshApply();
             });
             connect(delay,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[=](double){refreshApply();});
             connect(duration,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[=](double){refreshApply();});
@@ -1306,7 +1323,11 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 const auto dest=temp.filePath(QStringLiteral("native-inline-timing.pptx"));
                 const auto result=ppttransition::createNativeAutomaticTimingCopy(source,dest,part+1,shape,oldDelay,oldDuration,newDelay,newDuration,fingerprint);
                 if(!result.ok){QMessageBox::warning(this,tr("Chỉnh Animation"),result.error);return;}
+                // Only a navigation hint, never an edit target in the new tab.
+                m_animationPane->setProperty("restoreNativeShape",shape);
+                m_animationPane->setProperty("restoreNativePart",part);
                 emit applyPresentationRequested(dest,part,0);
+                if(safe){m_animationPane->setProperty("restoreNativeShape",QVariant());m_animationPane->setProperty("restoreNativePart",QVariant());}
             });
             auto* clear=new QPushButton(tr("Xóa Animation…"),m_animationPane);
             connect(clear,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.clearAnimationCopy"));});
@@ -2017,7 +2038,13 @@ void DocumentTab::restorePptWorkspaceFrom(const DocumentTab* previous){
         if(sizes.size()==2&&sizes[1]>0)split->setSizes({qMax(200,split->width()-sizes[1]),qBound(208,sizes[1],360)});
     }
     if(m_pptIntentRefresh&&active==QLatin1String("PptLibraryPanelHandle"))m_pptIntentRefresh->start();
-    if(active==QLatin1String("PptAnimationPanelHandle"))scheduleAnimationPaneRefresh();
+    if(active==QLatin1String("PptAnimationPanelHandle")){
+        if(m_animationPane&&previous->m_animationPane){
+            m_animationPane->setProperty("restoreNativeShape",previous->m_animationPane->property("restoreNativeShape"));
+            m_animationPane->setProperty("restoreNativePart",previous->m_animationPane->property("restoreNativePart"));
+        }
+        scheduleAnimationPaneRefresh();
+    }
 }
 
 bool DocumentTab::animationPaneOpen() const {return m_animationToggle&&m_animationToggle->isChecked();}
@@ -2144,7 +2171,17 @@ void DocumentTab::refreshAnimationPane(){
             effect.category.compare(QStringLiteral("Exit"),Qt::CaseInsensitive)==0||effect.preset.startsWith("ooo-exit-"),m_animationList);
         m_animationList->setItemWidget(item,row);
     }
-    if(automatic&&m_animationList->count()>0)m_animationList->setCurrentRow(0);
+    if(automatic&&m_animationList->count()>0){
+        int row=0;
+        const auto shape=m_animationPane->property("restoreNativeShape").toUInt();
+        if(shape&&m_animationPane->property("restoreNativePart").toInt()==part){
+            for(int i=0;i<m_animationList->count();++i)
+                if(m_animationList->item(i)->data(Qt::UserRole).toUInt()==shape){row=i;break;}
+        }
+        m_animationList->setCurrentRow(row);
+    }
+    m_animationPane->setProperty("restoreNativeShape",QVariant());
+    m_animationPane->setProperty("restoreNativePart",QVariant());
 }
 void DocumentTab::onEngineEvent(int type, const QString& payload) {
     m_view->handleEvent(type, payload);
