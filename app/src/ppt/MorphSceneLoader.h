@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: MPL-2.0
+#pragma once
+#include "dung/Engine.h"
+#include "MorphPackage.h"
+#include "MorphRenderer.h"
+#include "SimpleEntrance.h"
+#include <QJsonDocument>
+#include <QTemporaryDir>
+#include <QPainter>
+namespace slideshow {
+inline QJsonObject morphSlideInfo(dung::Document& doc,int part){
+    const auto info=QJsonDocument::fromJson(QByteArray::fromStdString(doc.presentationInfo())).object();
+    for(const auto& value:info.value("slides").toArray()){
+        const auto slide=value.toObject();if(slide.value("index").toInt(-1)==part)return slide;
+    }
+    return {};
+}
+inline QJsonObject morphLayerInfo(const dung::Document::SlideLayer& layer){
+    return QJsonDocument::fromJson(QByteArray::fromStdString(layer.json)).object();
+}
+inline QImage morphLayerImage(const dung::Document::SlideLayers& layers,const dung::Document::SlideLayer& layer){
+    if(layers.width<=0||layers.height<=0||layer.pixels.size()!=size_t(layers.width)*layers.height*4)return {};
+    return QImage(layer.pixels.data(),layers.width,layers.height,layers.width*4,
+                  layers.rgba?QImage::Format_RGBA8888_Premultiplied:QImage::Format_ARGB32_Premultiplied);
+}
+inline QRect morphAlphaBounds(const QImage& image){
+    int l=image.width(),r=-1,t=image.height(),b=-1;
+    for(int y=0;y<image.height();++y){
+        const auto* pixels=image.constScanLine(y);
+        for(int x=0;x<image.width();++x)if(pixels[x*4+3]){
+            l=qMin(l,x);r=qMax(r,x);t=qMin(t,y);b=qMax(b,y);
+        }
+    }
+    return r<l?QRect():QRect(QPoint(l,t),QPoint(r,b));
+}
+inline bool morphOriginalBackground(dung::Document& doc,int part,int width,int height,QImage* result){
+    if(!result)return false;
+    const auto hash=morphSlideInfo(doc,part).value("hash").toString();
+    dung::Document::SlideLayers layers;
+    if(hash.isEmpty()||!doc.renderSlideLayers(part,hash.toStdString(),width,height,layers))return false;
+    QImage background(layers.width,layers.height,QImage::Format_ARGB32_Premultiplied);
+    if(background.isNull())return false;
+    background.fill(Qt::white);
+    QHash<QString,const dung::Document::SlideLayer*> fields;
+    QSet<QString> used;
+    for(const auto& layer:layers.layers){
+        const auto info=morphLayerInfo(layer);
+        if(info.value("slideHash").toString()!=hash)return false;
+        if(info.value("group").toString()!="TextFields")continue;
+        const auto id=info.value("content").toObject().value("hash").toString();
+        if(id.isEmpty()||fields.contains(id)||morphLayerImage(layers,layer).isNull())return false;
+        fields.insert(id,&layer);
+    }
+    QPainter painter(&background);bool gotBackground=false;
+    for(const auto& layer:layers.layers){
+        const auto info=morphLayerInfo(layer);
+        const auto group=info.value("group").toString(),type=info.value("type").toString();
+        if(group=="DrawPage"||group=="TextFields")continue;
+        if(group!="Background"&&group!="MasterPage")return false;
+        if(group=="MasterPage"&&type=="placeholder"){
+            const auto content=info.value("content").toObject();
+            const auto id=content.value("hash").toString(),kind=content.value("type").toString();
+            if(id.isEmpty()||used.contains(id))return false;
+            used.insert(id);
+            const auto* field=fields.value(id,nullptr);
+            if(field){
+                if(morphLayerInfo(*field).value("content").toObject().value("type").toString()!=kind)return false;
+                painter.drawImage(0,0,morphLayerImage(layers,*field));
+            }else if(kind!="DateTime"&&kind!="Footer"&&kind!="SlideNumber")return false;
+            continue;
+        }
+        if(type!="bitmap")return false;
+        const auto image=morphLayerImage(layers,layer);
+        if(image.isNull())return false;
+        if(group=="Background")gotBackground=true;
+        painter.drawImage(0,0,image);
+    }
+    painter.end();
+    for(auto it=fields.cbegin();it!=fields.cend();++it)if(!used.contains(it.key()))return false;
+    if(!gotBackground)return false;
+    *result=std::move(background);return true;
+}
+inline bool loadMorphScene(dung::Document& doc,const QString& source,const QString& entry,int part,
+                           const QSizeF& page,const QVector<MorphObject>& objects,bool initial,
+                           int width,int height,MorphScene* result,QString* error){
+    if(!result||doc.modified()||objects.isEmpty()||width<1||height<1)return false;
+    MorphScene scene;scene.pageEmu=page;scene.objects=objects;
+    if(!morphOriginalBackground(doc,part,width,height,&scene.background)){
+        if(error)*error=QStringLiteral("Không lấy được nền slide gốc.");
+        return false;
+    }
+    QTemporaryDir temp;
+    QString scratchFile;MorphScratch scratch;
+    if(!createMorphScratchCopy(source,entry,page,objects,temp,&scratchFile,&scratch,error))return false;
+    scene.sprites.resize(objects.size());scene.visible=scratch.initiallyVisible;
+    if(!initial)for(int i=0;i<objects.size();++i)scene.visible[i]=!objects[i].hidden;
+    const auto success=doc.withScratchPresentation(dung::fromUtf8(scratchFile.toUtf8().toStdString()),[&](dung::Document& copy){
+        const auto metadata=morphSlideInfo(copy,part);
+        const auto hash=metadata.value("hash").toString();
+        QVector<ClickEntrance> targets;
+        if(hash.isEmpty()||!findEntrancePlans(metadata.value("animations").toObject().value("root").toObject(),&targets,32)||
+           targets.size()!=objects.size())return false;
+        // The scratch main sequence is generated in original shape order.
+        // Native effect target hashes identify isolated bitmaps unambiguously.
+        QHash<QString,int> targetIndex;
+        for(int i=0;i<targets.size();++i){
+            if(targets[i].target.isEmpty()||targetIndex.contains(targets[i].target)||targets[i].plan.kind!=TransitionKind::Cut)return false;
+            targetIndex.insert(targets[i].target,i);
+        }
+        const double scale=qMin(1280.0/scratch.canvasEmu.width(),1280.0/scratch.canvasEmu.height());
+        const int sw=qBound(1,qRound(scratch.canvasEmu.width()*scale),1280);
+        const int sh=qBound(1,qRound(scratch.canvasEmu.height()*scale),1280);
+        dung::Document::SlideLayers layers;
+        if(!copy.renderSlideLayers(part,hash.toStdString(),sw,sh,layers))return false;
+        QSet<int> seen;
+        qint64 bytes=0;
+        for(const auto& layer:layers.layers){
+            const auto info=morphLayerInfo(layer);
+            if(info.value("slideHash").toString()!=hash)return false;
+            const auto group=info.value("group").toString(),type=info.value("type").toString();
+            if(group!="DrawPage")continue;
+            if(type!="animated")return false;
+            const auto content=info.value("content").toObject();
+            const int i=targetIndex.value(content.value("hash").toString(),-1);
+            if(i<0||seen.contains(i)||!content.value("initVisible").isBool()||content.value("initVisible").toBool())return false;
+            seen.insert(i);
+            const auto image=morphLayerImage(layers,layer);
+            if(image.isNull())return false;
+            const auto pixels=morphAlphaBounds(image);
+            if(pixels.isEmpty()){
+                // A deliberately empty shape is safe to keep transparent.
+                QImage empty(1,1,QImage::Format_ARGB32_Premultiplied);empty.fill(Qt::transparent);
+                scene.sprites[i]={empty,QRectF(0,0,1,1)};continue;
+            }
+            // Reject clipped scratch sprites instead of losing off-slide content.
+            if(pixels.left()==0||pixels.top()==0||pixels.right()==image.width()-1||pixels.bottom()==image.height()-1)return false;
+            const auto b=scratch.centered[i];
+            const qreal ex=scratch.canvasEmu.width()/layers.width,ey=scratch.canvasEmu.height()/layers.height;
+            const QRectF local((pixels.x()*ex-b.x())/b.width(),(pixels.y()*ey-b.y())/b.height(),
+                               pixels.width()*ex/b.width(),pixels.height()*ey/b.height());
+            bytes+=qint64(pixels.width())*pixels.height()*4;
+            if(bytes>64LL*1024*1024)return false;
+            scene.sprites[i]={image.copy(pixels),local};
+        }
+        return seen.size()==objects.size()&&scene.valid();
+    });
+    if(!success){
+        if(error)*error=QStringLiteral("Engine chưa trả đủ bitmap Morph độc lập.");
+        return false;
+    }
+    *result=std::move(scene);return true;
+}
+}
