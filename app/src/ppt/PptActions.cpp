@@ -328,7 +328,28 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         safeTab->setPptNotesMode(false);
         d->waitInputIdle();
         const int start=(id==QLatin1String("ppt.show")||id==QLatin1String("ppt.showTimed")||signatureFromStart)?0:d->currentPart();
-        new SlideShow(d,start,safeTab.data(),fullscreen,screen.data(),intervalMs,signature);
+        QList<int> nativeTimings;
+        if(intervalMs==0&&fullscreen){
+            // Prefer the original file when the active document has no changes.
+            // For edited documents use an ephemeral snapshot, never write back.
+            QString source=safeTab->activeFilePath();
+            QTemporaryDir timingSnapshot;
+            if(d->modified()||!source.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive)){
+                source.clear();
+                if(timingSnapshot.isValid()){
+                    const auto path=timingSnapshot.filePath(QStringLiteral("timing.pptx"));
+                    std::string why;
+                    if(d->saveRecoveryCopy(std::filesystem::u8path(path.toUtf8().toStdString()),&why))source=path;
+                }
+            }
+            if(!source.isEmpty()){
+                QString why;
+                nativeTimings=ppttransition::deckAdvanceMs(source,&why);
+                if(nativeTimings.size()!=d->partCount())nativeTimings.clear();
+            }
+            if(!d->activateView())return true;
+        }
+        new SlideShow(d,start,safeTab.data(),fullscreen,screen.data(),intervalMs,signature,nativeTimings);
     } else if (id == QLatin1String("ppt.notes") || id == QLatin1String("ppt.normal")) {
         tab->setPptNotesMode(id == QLatin1String("ppt.notes"));
     } else if (id == QLatin1String("ppt.deleteSlide")) {

@@ -196,6 +196,7 @@ def verify(root):
         with Image.open(root/"assets"/asset) as img:
             if img.mode!="RGBA" or img.size!=(512,512) or img.getpixel((0,0))[3]!=0:
                 raise ValueError("invalid transparent asset")
+        with Image.open(root/"assets"/asset) as img:
             img.verify()
     for rel in expected:
         path=root/rel

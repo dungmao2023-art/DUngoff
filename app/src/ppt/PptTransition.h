@@ -13,6 +13,9 @@ struct Result { bool ok = false; QString error; };
 QByteArray sourceFingerprint(const QString& source);
 // Slide order is from presentation.xml and its relationships, NOT slide file names.
 QStringList slideEntries(const QString& source, QString* error);
+// -1 = no automatic advance, 0 = immediately. Read original PPTX metadata without rewriting it.
+int slideAdvanceMs(const QByteArray& xml);
+QList<int> deckAdvanceMs(const QString& source, QString* error);
 Result patchXml(const QByteArray& xml, const Options& options, QByteArray* output);
 Result createCopy(const QString& source, const QString& destination, int slide1, const Options& options, const QByteArray& expectedSource = {});
 // Inclusive 1-based slide range, resolved using presentation relationships.

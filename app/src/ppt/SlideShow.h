@@ -17,7 +17,7 @@ class QScreen;
 class SlideShow : public QWidget {
     Q_OBJECT
 public:
-    SlideShow(dung::Document* doc, int startPart, QWidget* parent = nullptr, bool fullscreen = true, QScreen* targetScreen = nullptr, int intervalMs = 0, slideshow::SignatureStyle signature = slideshow::SignatureStyle::Native);
+    SlideShow(dung::Document* doc, int startPart, QWidget* parent = nullptr, bool fullscreen = true, QScreen* targetScreen = nullptr, int intervalMs = 0, slideshow::SignatureStyle signature = slideshow::SignatureStyle::Native, const QList<int>& nativeTimings = {});
 
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -71,6 +71,7 @@ private:
     int m_entrancePart=-1;
     QTimer m_advance;
     int m_intervalMs = 0;
+    QList<int> m_nativeTimings;
     bool m_paused = false;
     bool m_laserMode = false;
     bool m_help = false;

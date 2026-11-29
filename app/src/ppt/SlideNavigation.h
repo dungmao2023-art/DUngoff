@@ -33,6 +33,13 @@ inline int autoAdvanceDelay(const QVector<bool>& visible,int current,int interva
            intervalMs>=1000 && intervalMs<=600000 && !paused && !blank &&
            !enteringNumber && rendered && (pendingEffects||adjacentVisible(visible,current,1)>=0) ? intervalMs : 0;
 }
+// Native timings do not synthesize clicks to advance unfinished effects.
+inline int nativeAdvanceDelay(const QVector<bool>& visible,int current,int ms,
+                              bool paused,bool blank,bool enteringNumber,bool rendered,bool pendingEffects){
+    return current>=0&&current<visible.size()&&visible[current]&&ms>=0&&ms<=600000&&
+           !paused&&!blank&&!enteringNumber&&rendered&&!pendingEffects&&adjacentVisible(visible,current,1)>=0
+           ?std::max(1,ms):0;
+}
 inline QVector<int> visibleSlideIndices(const QVector<bool>& visible) {
     QVector<int> result;
     for(int k=0;k<visible.size();++k)if(visible[k])result.append(k);

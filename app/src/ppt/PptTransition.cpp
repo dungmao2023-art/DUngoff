@@ -94,6 +94,55 @@ QStringList slideEntries(const QString& source, QString* error) {
     if (sr.hasError() || !root || order.isEmpty()) return bad(QStringLiteral("Không đọc được danh sách slide."));
     return order;
 }
+int slideAdvanceMs(const QByteArray& xml){
+    QXmlStreamReader r(xml);
+    int depth=0,direct=-1,fallback=-1,choice=-1;
+    bool root=false,alternate=false,inFallback=false,inChoice=false;
+    bool directSeen=false,fallbackSeen=false,choiceSeen=false,invalid=false;
+    while(!r.atEnd()){
+        r.readNext();
+        if(r.isDTD())return -1;
+        if(r.isStartElement()){
+            ++depth;
+            const auto ns=r.namespaceUri(),name=r.name();
+            if(depth==1)root=ns==P&&name==QLatin1String("sld");
+            if(depth==2&&ns==MC&&name==QLatin1String("AlternateContent"))alternate=true;
+            if(alternate&&depth==3&&ns==MC){
+                inFallback=name==QLatin1String("Fallback");
+                inChoice=name==QLatin1String("Choice");
+            }
+            if(ns==P&&name==QLatin1String("transition")&&(depth==2||(depth==4&&alternate&&(inChoice||inFallback)))){
+                const auto value=r.attributes().value("advTm").toString();
+                bool ok=false;const auto ms=value.toLongLong(&ok);
+                const int parsed=ok&&ms>=0&&ms<=600000?int(ms):-1;
+                if(depth==2){if(directSeen)invalid=true;directSeen=true;direct=parsed;}
+                else if(inFallback){if(fallbackSeen)invalid=true;fallbackSeen=true;fallback=parsed;}
+                else if(!choiceSeen){choiceSeen=true;choice=parsed;}
+                else if(choice!=parsed)invalid=true;
+            }
+        }else if(r.isEndElement()){
+            if(depth==3){inFallback=false;inChoice=false;}
+            if(depth==2)alternate=false;
+            --depth;
+        }
+    }
+    if(!root||r.hasError()||invalid||(directSeen&&(choiceSeen||fallbackSeen)))return -1;
+    if(directSeen)return direct;
+    if(fallbackSeen&&choiceSeen&&fallback!=choice)return -1;
+    return fallbackSeen?fallback:choice;
+}
+QList<int> deckAdvanceMs(const QString& source,QString* error){
+    QString why;const auto order=slideEntries(source,&why);
+    ft::ZipReader z;
+    if(order.isEmpty()||!z.open(source,&why)){if(error)*error=why;return {};}
+    QList<int> result;
+    for(const auto& entry:order){
+        QByteArray xml;
+        if(!read(z,entry,&xml,&why)){if(error)*error=why;return {};}
+        result.append(slideAdvanceMs(xml));
+    }
+    if(error)error->clear();return result;
+}
 Result patchXml(const QByteArray& xml, const Options& o, QByteArray* output) {
     if (!output || o.speed < 0 || o.speed > 2 || o.autoAdvanceMs < 0 || o.autoAdvanceMs > 600000 || (!o.onClick && !o.autoAdvanceMs))
         return fail(QStringLiteral("Thông số Transition không hợp lệ."));

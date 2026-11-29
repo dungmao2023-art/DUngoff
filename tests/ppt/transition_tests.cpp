@@ -16,6 +16,18 @@ int main(int argc, char** argv) {
     auto check = [&](bool ok, const char* msg) { std::cout << (ok ? "PASS " : "FAIL ") << msg << '\n'; if (!ok) ++errors; };
     check(slideshow::visibleSlideIndices({true,false,true,false,true})==QVector<int>({0,2,4})&&
           slideshow::visibleSlideIndices({false,false}).isEmpty(),"slide chooser excludes hidden slides");
+    const QByteArray begin=R"(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><p:cSld/>)";
+    const QByteArray end="</p:sld>";
+    check(slideAdvanceMs(begin+"<p:transition advTm=\"0\" advClick=\"0\"/>"+end)==0&&
+          slideAdvanceMs(begin+"<p:transition advTm=\"2500\"/>"+end)==2500&&
+          slideAdvanceMs(begin+"<p:transition/>"+end)==-1,"native transition timings including zero");
+    check(slideAdvanceMs(begin+"<mc:AlternateContent><mc:Choice Requires=\"p14\"><p:transition advTm=\"0\"/></mc:Choice><mc:Fallback><p:transition advTm=\"0\"/></mc:Fallback></mc:AlternateContent>"+end)==0,
+          "native timing from equivalent compatibility branches");
+    check(slideshow::nativeAdvanceDelay({true,true},0,0,false,false,false,true,false)==1&&
+          slideshow::nativeAdvanceDelay({true,true},0,0,false,false,false,true,true)==0&&
+          slideshow::nativeAdvanceDelay({true,true},0,-1,false,false,false,true,false)==0&&
+          slideshow::nativeAdvanceDelay({true,true},1,100,false,false,false,true,false)==0,
+          "native advance preserves pending click effects and stops at final slide");
     const QList<Shape> presetShapes{{1,"Title"},{2,"Text"},{3,"Picture"}};
     QList<Shape> selectedPreset;
     check(selectPresetShapes(presetShapes,{3,1},&selectedPreset).ok&&selectedPreset.size()==2&&

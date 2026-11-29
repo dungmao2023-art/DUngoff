@@ -24,8 +24,8 @@
 #include <limits>
 #include <utility>
 
-SlideShow::SlideShow(dung::Document* doc, int startPart, QWidget* parent, bool fullscreen, QScreen* targetScreen, int intervalMs, slideshow::SignatureStyle signature)
-    : QWidget(parent, Qt::Window), m_signature(signature), m_doc(doc), m_part(startPart), m_count(doc->partCount()), m_intervalMs(intervalMs) {
+SlideShow::SlideShow(dung::Document* doc, int startPart, QWidget* parent, bool fullscreen, QScreen* targetScreen, int intervalMs, slideshow::SignatureStyle signature, const QList<int>& nativeTimings)
+    : QWidget(parent, Qt::Window), m_signature(signature), m_doc(doc), m_part(startPart), m_count(doc->partCount()), m_intervalMs(intervalMs), m_nativeTimings(nativeTimings) {
     m_advance.setSingleShot(true);
     m_advance.setTimerType(Qt::PreciseTimer);
     connect(&m_advance,&QTimer::timeout,this,[this]{
@@ -75,6 +75,9 @@ bool SlideShow::hasPendingEffects() const {
 }
 int SlideShow::advanceDelay() const {
     if(m_transitionTimer.isActive()||m_help||m_inkMode)return 0;
+    if(m_intervalMs==0&&m_part>=0&&m_nativeTimings.size()==m_count)
+        return slideshow::nativeAdvanceDelay(m_visible,m_part,m_nativeTimings.at(m_part),m_paused,m_blank!=0,
+                                            !m_digits.isEmpty(),!m_img.isNull(),hasPendingEffects());
     return slideshow::autoAdvanceDelay(m_visible,m_part,m_intervalMs,m_paused,m_blank!=0,
                                        !m_digits.isEmpty(),!m_img.isNull(),hasPendingEffects());
 }
@@ -515,7 +518,7 @@ void SlideShow::keyPressEvent(QKeyEvent* e) {
     const bool wasEntering=!m_digits.isEmpty();
     m_digits.clear();
     if(wasEntering) restartAdvance();
-    if (m_intervalMs>0 && e->key()==Qt::Key_T &&
+    if ((m_intervalMs>0||!m_nativeTimings.isEmpty()) && e->key()==Qt::Key_T &&
         !(e->modifiers() & (Qt::ControlModifier|Qt::AltModifier|Qt::MetaModifier))) {
         if(!e->isAutoRepeat()){
             m_paused=!m_paused;
