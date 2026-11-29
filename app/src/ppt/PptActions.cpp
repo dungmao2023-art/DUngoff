@@ -68,6 +68,96 @@
 #include <cmath>
 #include <limits>
 
+// A positioning preview for the native package editor. The slide bitmap
+// is the original, and the movable outline is a proposed OOXML transform.
+// No input is forwarded to the engine and no source bytes change on drag.
+class NativeGeometryPreview final : public QWidget {
+public:
+    explicit NativeGeometryPreview(QWidget* parent=nullptr):QWidget(parent){
+        setMinimumHeight(240);setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Expanding);
+        setMouseTracking(true);setFocusPolicy(Qt::StrongFocus);
+    }
+    std::function<void(const QRectF&)> changed;
+    bool lockRatio=true;
+    void setSlide(QImage image,QSizeF emu){m_image=std::move(image);m_page=emu;update();}
+    void setObject(const QRectF& rect,bool resetView){
+        m_rect=rect;
+        if(resetView){
+            cancelDrag();
+            const QRectF page(QPointF(),m_page);
+            m_world=page.united(rect);
+            if(m_world.isValid()){
+                const double pad=qMax(m_world.width(),m_world.height())*.08;
+                m_world.adjust(-pad,-pad,pad,pad);
+            }
+        }
+        update();
+    }
+    void clearObject(){cancelDrag();m_rect={};m_world=QRectF(QPointF(),m_page);update();}
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);p.fillRect(rect(),QColor("#E9EEF4"));p.setRenderHint(QPainter::Antialiasing);
+        const auto view=viewport();const double s=scale();if(!view.isValid()||s<=0)return;
+        const QRectF page=mapRect(QRectF(QPointF(),m_page));
+        p.fillRect(page,Qt::white);
+        if(!m_image.isNull()){p.setRenderHint(QPainter::SmoothPixmapTransform);p.drawImage(page,m_image);}
+        p.setPen(QPen(QColor("#64748B"),1));p.setBrush(Qt::NoBrush);p.drawRect(page);
+        if(!m_rect.isValid())return;
+        const QRectF bounds=mapRect(m_rect);
+        p.setBrush(QColor(21,112,239,28));p.setPen(QPen(QColor("#1570EF"),2,Qt::DashLine));p.drawRect(bounds);
+        p.setBrush(Qt::white);p.setPen(QPen(QColor("#1570EF"),2));p.drawRect(handle(bounds));
+    }
+    void mousePressEvent(QMouseEvent* event) override{
+        if(event->button()!=Qt::LeftButton||!m_rect.isValid()||scale()<=0)return;
+        const auto b=mapRect(m_rect);
+        m_resize=handle(b).adjusted(-3,-3,3,3).contains(event->position());
+        if(!m_resize&&!b.adjusted(-3,-3,3,3).contains(event->position()))return;
+        m_start=event->position();m_initial=m_rect;m_dragging=true;
+        setCursor(m_resize?Qt::SizeFDiagCursor:Qt::ClosedHandCursor);grabMouse();event->accept();
+    }
+    void mouseMoveEvent(QMouseEvent* event) override{
+        if(!m_dragging){
+            if(m_rect.isValid()&&handle(mapRect(m_rect)).adjusted(-3,-3,3,3).contains(event->position()))setCursor(Qt::SizeFDiagCursor);
+            else if(m_rect.isValid()&&mapRect(m_rect).contains(event->position()))setCursor(Qt::OpenHandCursor);
+            else unsetCursor();
+            return;
+        }
+        const double s=scale();if(s<=0)return;
+        const QPointF delta=(event->position()-m_start)/s;
+        QRectF next=m_initial;
+        if(m_resize){
+            double w=qBound(1.0,m_initial.width()+delta.x(),1e9);
+            double h=qBound(1.0,m_initial.height()+delta.y(),1e9);
+            if(lockRatio&&m_initial.width()>0&&m_initial.height()>0){
+                const double factor=qBound(qMax(1.0/m_initial.width(),1.0/m_initial.height()),
+                    w/m_initial.width(),qMin(1e9/m_initial.width(),1e9/m_initial.height()));
+                w=m_initial.width()*factor;h=m_initial.height()*factor;
+            }
+            next.setSize(QSizeF(w,h));
+        }else next.moveTopLeft(QPointF(qBound(-1e9,m_initial.x()+delta.x(),1e9),qBound(-1e9,m_initial.y()+delta.y(),1e9)));
+        if(changed)changed(next);
+        event->accept();
+    }
+    void mouseReleaseEvent(QMouseEvent* event) override{
+        if(event->button()==Qt::LeftButton&&m_dragging){cancelDrag();event->accept();}
+    }
+private:
+    QImage m_image;QSizeF m_page;QRectF m_rect,m_world,m_initial;
+    QPointF m_start;bool m_dragging=false,m_resize=false;
+    void cancelDrag(){if(m_dragging&&QWidget::mouseGrabber()==this)releaseMouse();m_dragging=false;unsetCursor();}
+    QRectF viewport()const{return QRectF(rect()).adjusted(14,14,-14,-14);}
+    double scale()const{
+        const auto v=viewport();if(!v.isValid()||!m_world.isValid())return 0;
+        return qMin(v.width()/m_world.width(),v.height()/m_world.height());
+    }
+    QRectF mapRect(const QRectF& r)const{
+        const auto v=viewport();const double s=scale();
+        const QPointF origin=v.center()-QPointF(m_world.width()*s/2,m_world.height()*s/2);
+        return QRectF(origin+(r.topLeft()-m_world.topLeft())*s,r.size()*s);
+    }
+    static QRectF handle(const QRectF& b){return QRectF(b.bottomRight()-QPointF(6,6),QSizeF(12,12));}
+};
+
 // QListWidget may implement InternalMove by moving rows or by insert/remove.
 // Synchronize once after the complete drag operation, not from intermediate model signals.
 class AnimationOrderList final : public QListWidget {
@@ -376,10 +466,35 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         select->setCurrentIndex(suggested);
         if(suggested>=0)note->setText(note->text()+QObject::tr("\nGợi ý từ vùng chọn: %1 (#%2). Kiểm tra lại tên trước khi áp dụng.").arg(objects[suggested].name).arg(objects[suggested].shapeId));
         root->addWidget(select);
+        auto* preview=new NativeGeometryPreview(&dialog);
+        QSizeF pageEmu;
+        QByteArray presentationXml;
+        const auto* presEntry=zip.find(QStringLiteral("ppt/presentation.xml"));
+        if(presEntry&&zip.read(*presEntry,&presentationXml,&error,32LL*1024*1024))
+            pageEmu=slideshow::nativePageEmu(presentationXml);
+        long pageW=0,pageH=0;d->documentSize(pageW,pageH);
+        QImage thumbnail;
+        if(pageW>0&&pageH>0&&pageW<=std::numeric_limits<int>::max()&&pageH<=std::numeric_limits<int>::max()){
+            if(!pageEmu.isValid())pageEmu=QSizeF(pageW*635.0,pageH*635.0);
+            const auto size=QSize(int(pageW),int(pageH)).scaled(720,405,Qt::KeepAspectRatio);
+            if(!size.isEmpty()){
+                thumbnail=QImage(size,QImage::Format_ARGB32_Premultiplied);
+                if(!thumbnail.isNull()){
+                    thumbnail.fill(Qt::white);
+                    if(!d->paintPartTile(thumbnail.bits(),part,size.width(),size.height(),0,0,int(pageW),int(pageH)))thumbnail={};
+                }
+            }
+        }
+        preview->setSlide(thumbnail,pageEmu);
+        preview->setAccessibleName(QObject::tr("Kéo khung vị trí hoặc góc dưới phải để đổi kích thước"));
+        auto* previewHint=new QLabel(thumbnail.isNull()?QObject::tr("Không render được ảnh slide; dùng khung tọa độ."):
+            QObject::tr("Ảnh nền là slide gốc; kéo khung xanh hoặc góc dưới phải để đặt vị trí mới. Nội dung chỉ đổi khi áp dụng."),&dialog);
+        previewHint->setWordWrap(true);root->addWidget(previewHint);root->addWidget(preview,1);
         auto* form=new QFormLayout;
         auto field=[&](const QString& title,bool size){
             auto* spin=new QDoubleSpinBox(&dialog);
-            spin->setDecimals(5);spin->setRange(size?0.00001:-2777.77777,2777.77777);
+            spin->setDecimals(7);spin->setRange(size?0.0000028:-2777.7777778,2777.7777778);
+            spin->setKeyboardTracking(false);
             spin->setSingleStep(.1);spin->setSuffix(QStringLiteral(" cm"));form->addRow(title,spin);return spin;
         };
         auto* x=field(QObject::tr("X"),false);auto* y=field(QObject::tr("Y"),false);
@@ -387,11 +502,22 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         auto* locked=new QCheckBox(QObject::tr("Khóa tỷ lệ"),&dialog);locked->setChecked(true);form->addRow(locked);
         root->addLayout(form);
         constexpr double emuPerCm=360000.0;
+        auto syncPreview=[&](bool reset){
+            if(select->currentIndex()<0){preview->clearObject();return;}
+            preview->setObject(QRectF(x->value()*emuPerCm,y->value()*emuPerCm,w->value()*emuPerCm,h->value()*emuPerCm),reset);
+        };
         auto load=[&](int index){
-            if(index<0||index>=objects.size())return;
+            if(index<0||index>=objects.size()){preview->clearObject();return;}
             const auto& g=objects[index];const QSignalBlocker bx(x),by(y),bw(w),bh(h);
             x->setValue(g.x/emuPerCm);y->setValue(g.y/emuPerCm);w->setValue(g.w/emuPerCm);h->setValue(g.h/emuPerCm);
+            syncPreview(true);
         };
+        preview->changed=[&](const QRectF& r){
+            const QSignalBlocker bx(x),by(y),bw(w),bh(h);
+            x->setValue(r.x()/emuPerCm);y->setValue(r.y()/emuPerCm);w->setValue(r.width()/emuPerCm);h->setValue(r.height()/emuPerCm);
+            syncPreview(false);
+        };
+        QObject::connect(locked,&QCheckBox::toggled,&dialog,[preview](bool on){preview->lockRatio=on;});
         QObject::connect(select,&QComboBox::currentIndexChanged,&dialog,load);
         QObject::connect(w,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double value){
             const int i=select->currentIndex();if(!locked->isChecked()||i<0)return;
@@ -401,7 +527,9 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
             const int i=select->currentIndex();if(!locked->isChecked()||i<0)return;
             const QSignalBlocker b(w);w->setValue(value*double(objects[i].w)/objects[i].h);
         });
+        for(auto* spin:{x,y,w,h})QObject::connect(spin,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double){syncPreview(false);});
         load(select->currentIndex());
+        dialog.resize(720,680);
         auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);root->addWidget(buttons);
         auto enableFields=[&](int index){
             const bool enabled=index>=0&&index<objects.size();
@@ -416,8 +544,8 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         const int i=select->currentIndex();if(i<0||i>=objects.size())return true;
         const auto old=objects[i];auto changed=old;
         auto emu=[&](QDoubleSpinBox* spin,qint64 original){
-            const double displayed=qRound64(double(original)/emuPerCm*100000)/100000.0;
-            return qAbs(spin->value()-displayed)<.000001?original:qRound64(spin->value()*emuPerCm);
+            // Seven decimals in cm are finer than one EMU; round once.
+            return qRound64(spin->value()*emuPerCm);
         };
         changed.x=emu(x,old.x);changed.y=emu(y,old.y);changed.w=emu(w,old.w);changed.h=emu(h,old.h);
         if(changed.x==old.x&&changed.y==old.y&&changed.w==old.w&&changed.h==old.h)return true;
