@@ -4,6 +4,9 @@
 #include "PptTransition.h"
 #include "PptEffectVerification.h"
 #include "AnimationPaneModel.h"
+#include "../../app/src/tools/filetools/ZipLite.h"
+#include <QXmlStreamReader>
+#include <QSet>
 #include <QApplication>
 #include <QCoreApplication>
 #include <QTemporaryDir>
@@ -32,6 +35,43 @@ std::filesystem::path pathOf(const QString& path){
 #else
     return std::filesystem::path(path.toStdString());
 #endif
+}
+// Independently check a real PPTX exported by the engine. Older system
+// LibreOffice has no PresentationInfo ABI, but must still preserve the effect.
+bool verifyFreshFade(const QString& file,int expectedCount,unsigned expectedId=0){
+    QString error;const auto entries=ppttransition::slideEntries(file,&error);
+    ft::ZipReader zip;QByteArray xml;
+    if(entries.isEmpty()||!zip.open(file,&error))return false;
+    const auto* entry=zip.find(entries.first());
+    if(!entry||!zip.read(*entry,&xml,&error,32LL*1024*1024))return false;
+    const QString ns=QStringLiteral("http://schemas.openxmlformats.org/presentationml/2006/main");
+    QXmlStreamReader r(xml);QStringList path;QList<unsigned> ids;QSet<unsigned> fadeTargets;
+    bool inFade=false,fadeDuration=false;int fadeDepth=0;unsigned fadeTarget=0;int fadeCount=0;
+    while(!r.atEnd()){
+        r.readNext();
+        if(r.isStartElement()){
+            const auto n=r.namespaceUri()==ns?r.name().toString():QStringLiteral("!");
+            path.append(n);
+            if(path.size()==6&&path[1]=="cSld"&&path[2]=="spTree"&&n=="cNvPr")
+                ids.append(r.attributes().value("id").toUInt());
+            if(path.size()>2&&path[1]=="timing"&&n=="animEffect"&&r.attributes().value("filter")==QLatin1String("fade")&&r.attributes().value("transition")==QLatin1String("in")){
+                if(inFade)return false;
+                inFade=true;fadeDepth=path.size();fadeDuration=false;fadeTarget=0;++fadeCount;
+            }
+            if(inFade&&n=="cTn"&&r.attributes().value("dur")==QLatin1String("750"))fadeDuration=true;
+            if(inFade&&n=="spTgt")fadeTarget=r.attributes().value("spid").toUInt();
+        }else if(r.isEndElement()){
+            if(inFade&&path.size()==fadeDepth){
+                if(!fadeDuration||!fadeTarget)return false;
+                fadeTargets.insert(fadeTarget);inFade=false;
+            }
+            if(!path.isEmpty())path.removeLast();
+        }
+    }
+    const bool ok=!r.hasError()&&ids.size()==expectedCount&&!ids.isEmpty()&&ids.last()!=0&&
+        (!expectedId||ids.last()==expectedId)&&fadeCount==1&&fadeTargets.size()==1&&fadeTargets.contains(ids.last());
+    std::cout<<"Fresh PPT XML: shapes="<<ids.size()<<" fadeCount="<<fadeCount<<" target="<<(fadeTargets.isEmpty()?0:*fadeTargets.begin())<<std::endl;
+    return ok;
 }
 void key(QWidget* widget,int code){
     QKeyEvent ev(QEvent::KeyPress,code,Qt::NoModifier);
@@ -191,13 +231,21 @@ int main(int argc,char** argv){
         if(!fresh->activateView()){std::cerr<<"FAIL activate fresh PPT"<<std::endl;return 1;}
         fresh->command(".uno:BasicShapes.rectangle");
         fresh->waitInputIdle(350,4000);
-        // Draw outside the default title/subtitle placeholder region.
-        const int x1=int(w*.72),y1=int(h*.78),x2=int(w*.90),y2=int(h*.93);
-        fresh->postMouse(0,x1,y1,1,1,0);fresh->postMouse(2,x2,y2,1,1,0);fresh->postMouse(1,x2,y2,1,1,0);
-        fresh->waitInputIdle(350,4000);
-        const auto source=temp.filePath("fresh-unsaved-snapshot.pptx");
+        // Windows may insert immediately; Linux may arm a drawing tool.
+        // Snapshot after the command before issuing any additional gesture.
+        auto source=temp.filePath("fresh-command-snapshot.pptx");
         if(!fresh->saveRecoveryCopy(pathOf(source),&err)){std::cerr<<"FAIL export fresh PPT "<<err<<std::endl;return 1;}
-        const auto targets=ppttransition::slideShapes(source,1,&why);
+        auto targets=ppttransition::slideShapes(source,1,&why);
+        if(!why.isEmpty()){std::cerr<<"FAIL inspect fresh command snapshot "<<why.toStdString()<<std::endl;return 1;}
+        if(targets.size()==baseline.size()){
+            if(!fresh->activateView()){std::cerr<<"FAIL activate fresh drawing view"<<std::endl;return 1;}
+            const int x1=int(w*.72),y1=int(h*.78),x2=int(w*.90),y2=int(h*.93);
+            fresh->postMouse(0,x1,y1,1,1,0);fresh->postMouse(2,x2,y2,1,1,0);fresh->postMouse(1,x2,y2,1,1,0);
+            fresh->waitInputIdle(350,4000);
+            source=temp.filePath("fresh-unsaved-snapshot.pptx");
+            if(!fresh->saveRecoveryCopy(pathOf(source),&err)){std::cerr<<"FAIL export fresh PPT after draw "<<err<<std::endl;return 1;}
+            targets=ppttransition::slideShapes(source,1,&why);
+        }
         for(const auto& target:targets)std::cout<<"Fresh PPT target "<<target.id<<" "<<target.name.toStdString()<<std::endl;
         if(targets.size()!=baseline.size()+1){std::cerr<<"FAIL fresh PPT expected one newly inserted object: "<<why.toStdString()<<std::endl;return 1;}
         ppttransition::AnimationOptions effect;effect.shapeId=targets.last().id;effect.fade=true;effect.durationMs=750;
@@ -211,17 +259,22 @@ int main(int argc,char** argv){
         reopened->waitInputIdle(350,4000);
         const auto info=QByteArray::fromStdString(reopened->presentationInfo());
         std::cout<<"Fresh PPT metadata: "<<info.constData()<<std::endl;
-        if(!ppteffect::hasAnimation(info,0)){std::cerr<<"FAIL fresh PPT no Animation target in engine metadata"<<std::endl;return 1;}
+        const bool requireNative=qEnvironmentVariableIsSet("DUNG_REQUIRE_NATIVE_ENTRANCE")||reopened->supportsSlideLayers();
+        if((requireNative||!info.isEmpty())&&!ppteffect::hasAnimation(info,0)){std::cerr<<"FAIL fresh PPT no Animation target in engine metadata"<<std::endl;return 1;}
+        if(!verifyFreshFade(dest,int(targets.size()),effect.shapeId)){std::cerr<<"FAIL fresh PPT source effect XML"<<std::endl;return 1;}
         const auto roundtrip=temp.filePath("fresh-animation-roundtrip.pptx");
         if(!reopened->saveRecoveryCopy(pathOf(roundtrip),&err)){std::cerr<<"FAIL fresh PPT Animation roundtrip save "<<err<<std::endl;return 1;}
         auto verified=engine->open(pathOf(roundtrip),&err);
         if(!verified){std::cerr<<"FAIL fresh PPT Animation roundtrip open "<<err<<std::endl;return 1;}
         verified->waitInputIdle(350,4000);
         const auto roundtripInfo=QByteArray::fromStdString(verified->presentationInfo());
-        if(!ppteffect::hasAnimation(roundtripInfo,0)||!ppteffect::equivalent(info,roundtripInfo,reopened->partCount())){
+        if((requireNative||!info.isEmpty()||!roundtripInfo.isEmpty())&&
+           (!ppteffect::hasAnimation(roundtripInfo,0)||!ppteffect::equivalent(info,roundtripInfo,reopened->partCount()))){
             std::cerr<<"FAIL fresh PPT Animation roundtrip metadata: "<<roundtripInfo.constData()<<std::endl;return 1;
         }
-        std::cout<<"PASS create new unsaved presentation, snapshot, add Animation, reopen with native metadata"<<std::endl;
+        if(!verifyFreshFade(roundtrip,int(targets.size()))){std::cerr<<"FAIL fresh PPT engine-exported Fade XML"<<std::endl;return 1;}
+        std::cout<<"PASS create new unsaved presentation, add Animation and engine save/reopen with "
+                 <<(info.isEmpty()?"XML verification (no native metadata ABI)":"native metadata and XML")<<std::endl;
     }
     // The diagram must be a real editable PPTX rendered by the engine,
     // not just well-formed XML or an image preview.
