@@ -93,6 +93,7 @@ bool SlideShow::hidden(int part) {
 }
 
 void SlideShow::readNativeTiming(){
+    m_morphMediaDigest.clear();m_morphMediaPreviews.clear();
     m_nativeAdvanceMs.fill(-1,m_count);
     m_nativeMorphMs.fill(-1,m_count);
     if(!m_doc->importSnapshotCurrent())return;
@@ -240,9 +241,13 @@ bool SlideShow::morphScene(int part,bool initial,slideshow::MorphScene* scene,QS
         if(!zip.open(m_morphSource,error))return false;
         const auto* entry=zip.find(m_morphEntries[part]);
         if(!entry||!zip.read(*entry,&xml,error,32LL*1024*1024))return false;
-        QHash<QString,QString> digest;
-        QHash<QString,slideshow::MorphMediaPreview> previews,previewCache;
-        const auto keys=slideshow::morphMediaKeys(zip,m_morphEntries[part],digest,&previews,&previewCache);
+        // Keep relationship IDs slide-local, but reuse media by package path
+        // for the lifetime of this immutable slideshow snapshot.
+        if(m_morphMediaDigest.size()>=512||m_morphMediaPreviews.size()>=512){
+            m_morphMediaDigest.clear();m_morphMediaPreviews.clear();
+        }
+        QHash<QString,slideshow::MorphMediaPreview> previews;
+        const auto keys=slideshow::morphMediaKeys(zip,m_morphEntries[part],m_morphMediaDigest,&previews,&m_morphMediaPreviews);
         if(!slideshow::morphObjects(xml,&objects,keys,previews))return false;
     }
     const QSizeF page=m_nativePageEmu.isValid()&&!m_nativePageEmu.isEmpty()?
