@@ -16,13 +16,14 @@ public:
     static QString latestApiUrl();
     void checkLatest();
     // Tải bộ cài + tệp checksum, kiểm SHA-256. Không tự cài.
-    void downloadAndVerify(const update::Release& r);
+    void downloadAndVerify(const update::Release& r, bool templatesOnly = false);
     void cancel();
 
 signals:
     void checked(const update::Release& r, bool newer, const QString& message);  // message: lý do khi lỗi
     void progress(qint64 done, qint64 total);
-    void verified(const QString& installerPath, const QString& expectedSha256);          // đã tải và SHA-256 khớp
+    void verified(const QString& installerPath, const QString& expectedSha256);
+    void templatesVerified(const QString& zipPath, const QString& expectedSha256);          // đã tải và SHA-256 khớp
     void failed(const QString& message);                  // mọi lỗi, tệp đã tải (nếu có) đã bị xoá
 
 private:

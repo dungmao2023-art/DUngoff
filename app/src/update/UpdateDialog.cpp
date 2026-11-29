@@ -2,6 +2,8 @@
 #include "UpdateDialog.h"
 
 #include "UpdateChecker.h"
+#include "../templates/TemplateLibrary.h"
+#include <QStandardPaths>
 
 #include <QCheckBox>
 #include <QPointer>
@@ -60,6 +62,13 @@ UpdateDialog::UpdateDialog(QWidget* parent) : QDialog(parent), m_checker(new Upd
     m_run->setEnabled(false);
     for (auto* b : {m_check, m_download, m_run, m_page}) row->addWidget(b);
     v->addLayout(row);
+    auto* maintenance=new QHBoxLayout;
+    auto* templates=new QPushButton(tr("Cập nhật mẫu PPT"),this);
+    auto* clean=new QPushButton(tr("Dọn gói tải cũ"),this);
+    auto* reset=new QPushButton(tr("Reset Update"),this);
+    templates->setEnabled(false);
+    for(auto* b:{templates,clean,reset})maintenance->addWidget(b);
+    v->addLayout(maintenance);
     m_auto = new QCheckBox(tr("Tự kiểm tra khi mở ứng dụng (mặc định TẮT, tối đa mỗi ngày một lần)"), this);
     m_auto->setChecked(autoCheckEnabled());
     v->addWidget(m_auto);
@@ -68,18 +77,55 @@ UpdateDialog::UpdateDialog(QWidget* parent) : QDialog(parent), m_checker(new Upd
     connect(m_check, &QPushButton::clicked, this, &UpdateDialog::startCheck);
     connect(m_page, &QPushButton::clicked, this, [] { QDesktopServices::openUrl(QUrl(QString::fromLatin1(kReleasesPage))); });
     connect(m_checker, &UpdateChecker::checked, this, &UpdateDialog::onChecked);
+    connect(m_checker,&UpdateChecker::checked,this,[this,templates,clean,reset](const update::Release& r,bool,const QString& message){
+        const auto pack=update::findDesignPack(r);
+        templates->setEnabled(r.ok&&!r.draft&&!r.prerelease&&message.isEmpty()&&!pack.name.isEmpty()&&!update::findChecksumAsset(r,pack.name).name.isEmpty());
+        clean->setEnabled(true);reset->setEnabled(true);
+    });
+    connect(m_check,&QPushButton::clicked,this,[templates,clean,reset]{templates->setEnabled(false);clean->setEnabled(false);reset->setEnabled(false);});
+    connect(clean,&QPushButton::clicked,this,[this]{
+        if(QMessageBox::question(this,tr("Dọn gói tải"),tr("Xóa bộ cài và gói mẫu đã tải thuộc các phiên bản khác. Giữ bản đang dùng, không xóa tài liệu hay mẫu đã cài."))!=QMessageBox::Yes)return;
+        const auto data=QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        if(data.isEmpty())return;
+        QStringList failures;
+        const int n=update::cleanDownloadCache(data+QStringLiteral("/updates"),QCoreApplication::applicationVersion(),&failures);
+        m_installer.clear();m_installerHash.clear();m_run->setEnabled(false);
+        m_status->setText(tr("Đã dọn %1 gói tải cũ. %2 tệp không xóa được.").arg(n).arg(failures.size()));
+    });
+    connect(reset,&QPushButton::clicked,this,[this,templates]{
+        if(QMessageBox::question(this,tr("Reset Update"),tr("Chỉ đặt lại tùy chọn và trạng thái kiểm tra cập nhật; không xóa tài liệu, mẫu, ghi chú hoặc cấu hình khác."))!=QMessageBox::Yes)return;
+        QSettings settings;settings.remove(QStringLiteral("update/autoCheck"));settings.remove(QStringLiteral("update/lastCheck"));
+        m_auto->setChecked(false);m_installer.clear();m_installerHash.clear();m_release={};
+        m_run->setEnabled(false);m_download->setEnabled(false);templates->setEnabled(false);m_notes->clear();
+        m_status->setText(tr("Đã đặt lại Update."));
+    });
+    connect(templates,&QPushButton::clicked,this,[this,templates,clean,reset]{
+        templates->setEnabled(false);clean->setEnabled(false);reset->setEnabled(false);m_check->setEnabled(false);m_download->setEnabled(false);m_run->setEnabled(false);
+        m_status->setText(tr("Đang tải riêng gói mẫu PPT…"));m_checker->downloadAndVerify(m_release,true);
+    });
+    connect(m_checker,&UpdateChecker::templatesVerified,this,[this,templates,clean,reset](const QString& path,const QString& hash){
+        QString error;
+        if(!update::verifyFile(path,hash,&error))m_status->setText(error.toHtmlEscaped());
+        else if(QMessageBox::question(this,tr("Cập nhật mẫu"),tr("Thay thư viện mẫu PPT offline bằng gói vừa xác minh? Các tài liệu đã tạo vẫn giữ nguyên."))==QMessageBox::Yes){
+            const auto result=tpl::installFromZip(path,false,QStringLiteral("ppt-offline-design"));
+            m_status->setText(result.message.toHtmlEscaped());
+        }else m_status->setText(tr("Chưa cài gói mẫu."));
+        m_bar->setVisible(false);m_check->setEnabled(true);templates->setEnabled(true);clean->setEnabled(true);reset->setEnabled(true);
+    });
     connect(m_checker, &UpdateChecker::progress, this, [this](qint64 d, qint64 t) {
         m_bar->setVisible(true);
         m_bar->setMaximum(t > 0 ? int(t / 1024) : 0);
         m_bar->setValue(int(d / 1024));
     });
-    connect(m_checker, &UpdateChecker::failed, this, [this](const QString& m) {
+    connect(m_checker, &UpdateChecker::failed, this, [this,templates,clean,reset](const QString& m) {
+        templates->setEnabled(!update::findDesignPack(m_release).name.isEmpty());clean->setEnabled(true);reset->setEnabled(true);
         m_bar->setVisible(false);
         m_download->setEnabled(true);
         m_check->setEnabled(true);
         m_status->setText(tr("<span style='color:#B3261E'><b>Không thể cập nhật tự động:</b></span> %1<br>Tệp chưa được dùng. Bạn có thể tải thủ công ở trang phát hành.").arg(m.toHtmlEscaped()));
     });
-    connect(m_checker, &UpdateChecker::verified, this, [this](const QString& path, const QString& hash) {
+    connect(m_checker, &UpdateChecker::verified, this, [this,templates,clean,reset](const QString& path, const QString& hash) {
+        templates->setEnabled(!update::findDesignPack(m_release).name.isEmpty());clean->setEnabled(true);reset->setEnabled(true);
         m_bar->setVisible(false);
         m_installer = path;
         m_installerHash = hash;
@@ -87,7 +133,8 @@ UpdateDialog::UpdateDialog(QWidget* parent) : QDialog(parent), m_checker(new Upd
         m_check->setEnabled(true);
         m_status->setText(tr("<span style='color:#21866E'><b>Đã tải xong, SHA-256 khớp.</b></span> Đóng tài liệu đang mở rồi bấm \"Chạy bộ cài…\"."));
     });
-    connect(m_download, &QPushButton::clicked, this, [this] {
+    connect(m_download, &QPushButton::clicked, this, [this,templates,clean,reset] {
+        templates->setEnabled(false);clean->setEnabled(false);reset->setEnabled(false);m_run->setEnabled(false);
         m_download->setEnabled(false);
         m_check->setEnabled(false);
         m_status->setText(tr("Đang tải bộ cài…"));

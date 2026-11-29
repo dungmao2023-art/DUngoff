@@ -234,6 +234,15 @@ int main(int argc, char** argv) {
     testRelease();
     testChecksums();
     testVerify();
+    check(!update::parseVersion(QStringLiteral("1.2.3+../../bad")).valid,"reject unsafe build metadata");
+    check(!update::safeAssetName(QStringLiteral("CON.exe"))&&!update::safeAssetName(QStringLiteral("a:b.exe")),"reject device name and alternate stream");
+    check(update::safeReleaseSegment(QStringLiteral("v1.2.3-beta.1+build7")),"safe version cache segment");
+    {
+        QTemporaryDir dir; QDir root(dir.path());root.mkpath("1.0.0");root.mkpath("2.0.0");
+        auto write=[&](const QString& name){QFile f(root.filePath(name));return f.open(QIODevice::WriteOnly)&&f.write("fixture")==7;};
+        const QString old=QStringLiteral("1.0.0/DungOffice-Setup-1.0.0-x64.exe"),keep=QStringLiteral("2.0.0/DungOffice-Setup-2.0.0-x64.exe"),document=QStringLiteral("1.0.0/Personal.docx");
+        check(write(old)&&write(keep)&&write(document)&&update::cleanDownloadCache(dir.path(),QStringLiteral("2.0.0"))==1&&!root.exists(old)&&root.exists(keep)&&root.exists(document),"cleanup only stale recognized downloads, preserve current and unrelated documents");
+    }
     testParseMessage();
     testSingleInstance(QCoreApplication::applicationFilePath());
     std::printf("\nKẾT QUẢ: %s (đạt %d, lỗi %d)\n", g_fail ? "CÓ LỖI" : "TẤT CẢ ĐẠT", g_pass, g_fail);

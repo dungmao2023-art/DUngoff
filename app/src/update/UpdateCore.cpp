@@ -4,6 +4,8 @@
 #include <QCryptographicHash>
 #include <QObject>
 #include <QFile>
+#include <QFileInfo>
+#include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -16,7 +18,11 @@ Version parseVersion(const QString& in) {
     QString s = in.trimmed();
     if (s.startsWith(QLatin1Char('v')) || s.startsWith(QLatin1Char('V'))) s = s.mid(1);
     const int plus = s.indexOf(QLatin1Char('+'));
-    if (plus >= 0) s = s.left(plus);
+    if (plus >= 0) {
+        static const QRegularExpression buildRe(QStringLiteral("^[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*$"));
+        if (!buildRe.match(s.mid(plus+1)).hasMatch()) return v;
+        s = s.left(plus);
+    }
     QString pre;
     const int dash = s.indexOf(QLatin1Char('-'));
     if (dash >= 0) { pre = s.mid(dash + 1); s = s.left(dash); if (pre.isEmpty()) return v; }
@@ -100,7 +106,7 @@ Release parseRelease(const QByteArray& json) {
     r.tag = o.value(QStringLiteral("tag_name")).toString();
     if (r.tag.isEmpty()) { r.error = QObject::tr("Phản hồi thiếu số phiên bản (tag_name)."); return r; }
     const Version v = parseVersion(r.tag);
-    if (!v.valid) { r.error = QObject::tr("Số phiên bản \"%1\" không đúng định dạng.").arg(r.tag); return r; }
+    if (!v.valid || !safeReleaseSegment(r.tag)) { r.error = QObject::tr("Số phiên bản \"%1\" không đúng định dạng.").arg(r.tag); return r; }
     r.version = r.tag.startsWith(QLatin1Char('v')) || r.tag.startsWith(QLatin1Char('V')) ? r.tag.mid(1) : r.tag;
     r.notes = o.value(QStringLiteral("body")).toString();
     r.pageUrl = o.value(QStringLiteral("html_url")).toString();
@@ -112,7 +118,7 @@ Release parseRelease(const QByteArray& json) {
         as.name = a.value(QStringLiteral("name")).toString();
         as.url = a.value(QStringLiteral("browser_download_url")).toString();
         as.size = a.value(QStringLiteral("size")).toVariant().toLongLong();
-        if (as.name.isEmpty() || as.name.contains(QLatin1Char('/')) || as.name.contains(QLatin1Char('\\')) || as.name.contains(QStringLiteral(".."))) {
+        if (!safeAssetName(as.name)) {
             r.rejected << as.name;
             continue;
         }
@@ -192,6 +198,44 @@ bool verifyFile(const QString& path, const QString& expectedHex, QString* err) {
         return false;
     }
     return true;
+}
+
+bool safeReleaseSegment(const QString& name) {
+    static const QRegularExpression re(QStringLiteral("^[vV]?[0-9][A-Za-z0-9.+-]{0,79}$"));
+    return re.match(name).hasMatch()&&!name.endsWith(QLatin1Char('.'))&&parseVersion(name).valid;
+}
+bool safeAssetName(const QString& name) {
+    static const QRegularExpression re(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$"));
+    static const QRegularExpression device(QStringLiteral("^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\\.|$)"),QRegularExpression::CaseInsensitiveOption);
+    return re.match(name).hasMatch()&&!name.contains(QStringLiteral(".."))&&!name.endsWith(QLatin1Char('.'))&&!device.match(name).hasMatch();
+}
+Asset findDesignPack(const Release& r) {
+    for(const auto& a:r.assets)
+        if(a.name==QStringLiteral("DungOffice-Templates-ppt-offline-design.zip"))return a;
+    return {};
+}
+int cleanDownloadCache(const QString& cacheRoot,const QString& keepVersion,QStringList* failures) {
+    if(cacheRoot.isEmpty())return 0;
+    const QFileInfo top(cacheRoot);
+    // Never follow a symlink/junction or a path redirected outside its lexical location.
+    if(!top.isDir()||top.isSymLink()||top.isJunction()||
+       QDir::cleanPath(top.canonicalFilePath()).compare(QDir::cleanPath(top.absoluteFilePath()),Qt::CaseInsensitive)!=0)return 0;
+    int removed=0;
+    QDir root(top.absoluteFilePath());
+    for(const auto& dir:root.entryInfoList(QDir::Dirs|QDir::NoDotAndDotDot|QDir::NoSymLinks)){
+        if(!safeReleaseSegment(dir.fileName())||dir.fileName()==keepVersion||dir.isJunction()||
+           QDir::cleanPath(dir.canonicalFilePath()).compare(QDir::cleanPath(dir.absoluteFilePath()),Qt::CaseInsensitive)!=0)continue;
+        QDir version(dir.absoluteFilePath());
+        for(const auto& file:version.entryInfoList(QDir::Files|QDir::NoSymLinks)){
+            static const QRegularExpression setup(QStringLiteral("^DungOffice-Setup-[A-Za-z0-9.+-]+-x64\\.exe$"),QRegularExpression::CaseInsensitiveOption);
+            if(!safeAssetName(file.fileName())||file.isJunction()||
+               (!setup.match(file.fileName()).hasMatch()&&file.fileName()!=QStringLiteral("DungOffice-Templates-ppt-offline-design.zip")))continue;
+            if(QFile::remove(file.absoluteFilePath()))++removed;
+            else if(failures)failures->append(file.fileName());
+        }
+        root.rmdir(dir.fileName()); // only removes an empty directory
+    }
+    return removed;
 }
 
 }  // namespace update

@@ -264,7 +264,7 @@ InstallResult installFromDir(const QString& dir, bool allowOlder) {
     return r;
 }
 
-InstallResult installFromZip(const QString& zipPath, bool allowOlder) {
+InstallResult installFromZip(const QString& zipPath, bool allowOlder,const QString& expectedId) {
     InstallResult r;
     QTemporaryDir tmp;
     if (!tmp.isValid()) { r.message = QObject::tr("Không tạo được thư mục tạm."); return r; }
@@ -296,6 +296,12 @@ InstallResult installFromZip(const QString& zipPath, bool allowOlder) {
         QFile file(dest);
         if(!file.open(QIODevice::WriteOnly|QIODevice::NewOnly)||file.write(bytes)!=bytes.size()||!file.flush()){
             r.message=QObject::tr("Không giải nén đầy đủ mục: ")+name;return r;
+        }
+    }
+    if(!expectedId.isEmpty()){
+        QString root;
+        if(!findLibraryRoot(tmp.path(),&root)||readInfo(root).id!=expectedId){
+            r.message=QObject::tr("Mã gói mẫu không đúng thành phần đã chọn.");return r;
         }
     }
     return installFromDir(tmp.path(), allowOlder);

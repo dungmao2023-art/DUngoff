@@ -57,5 +57,11 @@ QString expectedHash(const QString& checksumText, const QString& installerName, 
 
 // Tính SHA-256 của tệp và so với expectedHex (64 ký tự hex). Thiếu tệp/mã sai định dạng/không khớp -> false và err.
 bool verifyFile(const QString& path, const QString& expectedHex, QString* err);
+// Only plain local release cache names, never a path or Windows device name.
+bool safeReleaseSegment(const QString& name);
+bool safeAssetName(const QString& name);
+Asset findDesignPack(const Release& r);
+// Delete only verified-name download files in version directories, never recurse.
+int cleanDownloadCache(const QString& cacheRoot, const QString& keepVersion, QStringList* failures = nullptr);
 
 }  // namespace update

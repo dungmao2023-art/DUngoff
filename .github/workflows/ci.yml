@@ -1023,6 +1023,12 @@ jobs:
           & $iscc /DSourceDir="$PWD\build\dist\DungOffice" /DDictDir="$PWD\build\dist\dict-vi" /DAppVersion="0.1.0" installer/DungOffice.iss *>&1 | Tee-Object report/windows-installer.log
           if ($LASTEXITCODE) { exit 1 }
           Get-ChildItem installer/Output/*.exe | ForEach-Object { "{0}  {1:N0} MB" -f $_.Name, ($_.Length / 1MB) } | Tee-Object -Append report/windows-installer.log
+      - name: Đóng gói cập nhật mẫu PowerPoint độc lập
+        if: success() && steps.full.outcome == 'success'
+        shell: pwsh
+        run: |
+          python scripts/package-design-update.py build/dist/DungOffice/templates/ppt-offline-design installer/Output/DungOffice-Templates-ppt-offline-design.zip
+          if ($LASTEXITCODE) { exit 1 }
       - name: Tạo SHA256SUMS.txt cho các tệp phát hành (bộ cài, zip portable nếu có)
         if: success() && steps.full.outcome == 'success'
         shell: pwsh
@@ -1056,6 +1062,7 @@ jobs:
           name: DungOffice-Setup-x64
           path: |
             installer/Output/*.exe
+            installer/Output/*.zip
             installer/Output/SHA256SUMS.txt
           retention-days: 14
           if-no-files-found: error

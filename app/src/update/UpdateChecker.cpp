@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -61,9 +62,11 @@ void UpdateChecker::checkLatest() {
     });
 }
 
-void UpdateChecker::downloadAndVerify(const update::Release& rel) {
-    const update::Asset inst = update::findInstaller(rel);
-    if (inst.name.isEmpty()) { emit failed(tr("Bản phát hành không có bộ cài Windows x64 (hoặc địa chỉ tải không tin cậy).")); return; }
+void UpdateChecker::downloadAndVerify(const update::Release& rel,bool templatesOnly) {
+    if(m_reply){emit failed(tr("Đang có một lượt tải."));return;}
+    if(!rel.ok||rel.draft||rel.prerelease||!update::safeReleaseSegment(rel.version)){emit failed(tr("Bản phát hành không hợp lệ."));return;}
+    const update::Asset inst = templatesOnly?update::findDesignPack(rel):update::findInstaller(rel);
+    if (inst.name.isEmpty()) { emit failed(tr("Bản phát hành không có gói được yêu cầu.")); return; }
     const update::Asset sum = update::findChecksumAsset(rel, inst.name);
     if (sum.name.isEmpty()) { emit failed(tr("Bản phát hành KHÔNG có tệp checksum SHA-256 nên không tải để cài. Hãy tải thủ công từ trang phát hành.")); return; }
     m_reply = get(QUrl(sum.url));
@@ -83,27 +86,34 @@ void UpdateChecker::downloadAndVerify(const update::Release& rel) {
 }
 
 void UpdateChecker::startDownload(const update::Release& rel, const update::Asset& inst, const QString& expectedHex) {
-    const QString base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/updates/") + rel.version;
+    const auto data=QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if(data.isEmpty()||!update::safeReleaseSegment(rel.version)||!update::safeAssetName(inst.name)){emit failed(tr("Đường dẫn tải không hợp lệ."));return;}
+    const QString base = data + QStringLiteral("/updates/") + rel.version;
     if (!QDir().mkpath(base)) { emit failed(tr("Không tạo được thư mục tải: %1").arg(base)); return; }
+    const QFileInfo folder(base);
+    if(folder.isSymLink()||folder.isJunction()||QDir::cleanPath(folder.canonicalFilePath()).compare(QDir::cleanPath(folder.absoluteFilePath()),Qt::CaseInsensitive)!=0){emit failed(tr("Thư mục tải không an toàn."));return;}
     const QString dest = base + QLatin1Char('/') + inst.name;  // tên đã được parseRelease loại ký tự đường dẫn
+    if(QFileInfo(dest).isSymLink()||QFileInfo(dest).isJunction()){emit failed(tr("Đích tải không an toàn."));return;}
     m_reply = get(QUrl(inst.url));
     QNetworkReply* r = m_reply;
     auto* out = new QSaveFile(dest, r);
-    if (!out->open(QIODevice::WriteOnly)) { r->abort(); emit failed(tr("Không ghi được tệp tải về.")); return; }
+    if (!out->open(QIODevice::WriteOnly)) {m_reply=nullptr;r->abort();r->deleteLater();emit failed(tr("Không ghi được tệp tải về."));return;}
     auto total = std::make_shared<qint64>(0);
+    const bool isPack=inst.name==QStringLiteral("DungOffice-Templates-ppt-offline-design.zip");
+    const qint64 limit=isPack?64LL*1024*1024:kMaxInstallerBytes;
     connect(r, &QNetworkReply::downloadProgress, this, [this](qint64 d, qint64 t) { emit progress(d, t); });
-    connect(r, &QNetworkReply::readyRead, r, [r, out, total, this] {
+    connect(r, &QNetworkReply::readyRead, r, [r, out, total, limit, this] {
         const QByteArray chunk = r->readAll();
         *total += chunk.size();
-        if (*total > kMaxInstallerBytes) { r->abort(); return; }
+        if (*total > limit) { r->abort(); return; }
         if (out->write(chunk) != chunk.size()) r->abort();
     });
-    connect(r, &QNetworkReply::finished, this, [this, r, out, dest, expectedHex, total] {
+    connect(r, &QNetworkReply::finished, this, [this, r, out, dest, expectedHex, total,limit,isPack] {
         r->deleteLater();
         if (m_reply == r) m_reply = nullptr;
-        if (r->error() != QNetworkReply::NoError || *total > kMaxInstallerBytes) {
+        if (r->error() != QNetworkReply::NoError || *total > limit) {
             out->cancelWriting();
-            emit failed(*total > kMaxInstallerBytes ? tr("Tệp tải về quá lớn, đã huỷ.") : tr("Tải bộ cài thất bại: %1").arg(r->errorString()));
+            emit failed(*total > limit ? tr("Tệp tải về quá lớn, đã huỷ.") : tr("Tải bộ cài thất bại: %1").arg(r->errorString()));
             return;
         }
         if (!update::isTrustedUrl(r->url())) { out->cancelWriting(); emit failed(tr("Bộ cài đến từ địa chỉ không tin cậy.")); return; }
@@ -114,6 +124,6 @@ void UpdateChecker::startDownload(const update::Release& rel, const update::Asse
             emit failed(err);
             return;
         }
-        emit verified(dest, expectedHex);
+        if(isPack)emit templatesVerified(dest,expectedHex);else emit verified(dest, expectedHex);
     });
 }
