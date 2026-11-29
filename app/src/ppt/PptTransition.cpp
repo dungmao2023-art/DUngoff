@@ -983,7 +983,7 @@ Result scanNativeText(const QString& text,QList<TextRunSpan>* spans){
     QXmlStreamReader r(text);QList<TextRunSpan> found;QSet<unsigned> ids;
     int depth=0,common=0,tree=0,shape=0,nv=0,body=0,paragraph=0,run=0,leaf=0;
     QList<int> groups;
-    bool root=false;unsigned id=0;QString name;TextRunSpan current;
+    bool root=false,unsupportedLeaf=false;unsigned id=0;QString name;TextRunSpan current;
     while(!r.atEnd()){
         r.readNext();if(r.isDTD())return fail(QStringLiteral("Không hỗ trợ DTD."));
         if(r.isStartElement()){
@@ -1012,8 +1012,12 @@ Result scanNativeText(const QString& text,QList<TextRunSpan>* spans){
                 if(off<2||off>text.size()||text.at(off-1)!=QLatin1Char('>'))return fail(QStringLiteral("Không xác minh được vị trí chữ."));
                 // Skip self-closing runs; their insertion needs a different XML edit.
                 if(text.at(off-2)==QLatin1Char('/'))continue;
-                leaf=depth;current={{id,name,{}},off,-1};
+                leaf=depth;unsupportedLeaf=false;current={{id,name,{}},off,-1};
             }else if(leaf)return fail(QStringLiteral("Đoạn chữ chứa XML lồng nhau."));
+        }else if(leaf&&(r.isComment()||r.isProcessingInstruction()||r.isCDATA())){
+            // Such runs contain markup that a text replacement would erase.
+            // Leave them byte-identical and exclude them from editable runs.
+            unsupportedLeaf=true;
         }else if(r.isCharacters()&&leaf){
             current.run.text+=r.text().toString();
             if(current.run.text.size()>65536)return fail(QStringLiteral("Đoạn chữ quá dài."));
@@ -1021,7 +1025,7 @@ Result scanNativeText(const QString& text,QList<TextRunSpan>* spans){
             if(leaf&&depth==leaf){
                 current.end=text.lastIndexOf(QLatin1Char('<'),r.characterOffset()-1);
                 if(current.end<current.start||found.size()>=10000)return fail(QStringLiteral("Không xác minh được đoạn chữ."));
-                found.append(current);leaf=0;
+                if(!unsupportedLeaf)found.append(current);leaf=0;
             }
             if(depth==run)run=0;if(depth==paragraph)paragraph=0;if(depth==body)body=0;
             if(depth==nv)nv=0;if(depth==shape)shape=0;
