@@ -299,7 +299,8 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         if(entries.isEmpty()||entries.size()!=d->partCount()||!zip.open(source,&error)){
             QMessageBox::warning(tab,QObject::tr("Kiểm tra tương thích"),QObject::tr("Không đọc được thứ tự slide: %1").arg(error));return true;
         }
-        QDialog dialog(tab);dialog.setWindowTitle(QObject::tr("Kiểm tra tương thích PPTX"));dialog.resize(720,470);
+        QPointer<DocumentTab> safeTab(tab);
+        QDialog dialog(tab);dialog.setWindowTitle(QObject::tr("Kiểm tra tương thích PPTX"));dialog.resize(760,500);
         auto* layout=new QVBoxLayout(&dialog);
         auto* summary=new QLabel(&dialog);summary->setWordWrap(true);layout->addWidget(summary);
         auto* tree=new QTreeWidget(&dialog);
@@ -323,12 +324,15 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         for(int i=0;i<entries.size();++i){
             const auto* entry=zip.find(entries[i]);QByteArray xml;
             auto* item=new QTreeWidgetItem(tree);item->setText(0,QString::number(i+1));
+            item->setData(0,Qt::UserRole,i);
+            item->setData(1,Qt::UserRole,false);
             if(!entry||!zip.read(*entry,&xml,&error,32LL*1024*1024)){
                 item->setText(3,QObject::tr("Không đọc được XML"));++unreadable;continue;
             }
             const auto timing=slideshow::nativeSlideTiming(xml);
             if(timing.morphMs>0){
                 item->setText(1,QObject::tr("Morph · %1 ms").arg(timing.morphMs));++morphCount;
+                item->setData(1,Qt::UserRole,true);
             }else item->setText(1,QObject::tr("Không phải Morph"));
             QVector<slideshow::PptxEntrance> effects;
             if(slideshow::pptxAutomaticEntrances(xml,&effects)){
@@ -383,9 +387,42 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         fontReport->setTextFormat(Qt::PlainText);fontReport->setText(fontText);layout->addWidget(fontReport);
         summary->setText(QObject::tr("%1 slide · %2 Morph · %3 Animation tự chạy đọc được · %4 slide có timing cần kiểm tra · %5 lỗi đọc. Đây là kiểm tra cấu trúc, không phải kết quả nghiệm thu trình chiếu.")
                          .arg(entries.size()).arg(morphCount).arg(entranceCount).arg(unknownCount).arg(unreadable));
-        auto* close=new QDialogButtonBox(QDialogButtonBox::Close,&dialog);layout->addWidget(close);
+        auto* previewNote=new QLabel(QObject::tr("Chọn một slide để xem thử ngay. Với Morph, chọn Xem chuyển cảnh để bắt đầu từ slide trước."),&dialog);
+        previewNote->setWordWrap(true);layout->addWidget(previewNote);
+        auto* close=new QDialogButtonBox(QDialogButtonBox::Close,&dialog);
+        auto* preview=close->addButton(QObject::tr("Xem slide"),QDialogButtonBox::ActionRole);
+        auto* morphPreview=close->addButton(QObject::tr("Xem chuyển cảnh"),QDialogButtonBox::ActionRole);
+        layout->addWidget(close);
+        int previewPart=-1;bool beforeMorph=false;
+        auto updatePreview=[&]{
+            auto* item=tree->currentItem();
+            preview->setEnabled(item!=nullptr);
+            morphPreview->setEnabled(item&&item->data(1,Qt::UserRole).toBool()&&item->data(0,Qt::UserRole).toInt()>0);
+        };
+        auto selectPreview=[&](bool transition){
+            auto* item=tree->currentItem();if(!item)return;
+            previewPart=item->data(0,Qt::UserRole).toInt();
+            beforeMorph=transition;dialog.accept();
+        };
+        QObject::connect(tree,&QTreeWidget::currentItemChanged,&dialog,[&](QTreeWidgetItem*,QTreeWidgetItem*){updatePreview();});
+        QObject::connect(tree,&QTreeWidget::itemDoubleClicked,&dialog,[&](QTreeWidgetItem*,int){selectPreview(false);});
+        QObject::connect(preview,&QPushButton::clicked,&dialog,[&]{selectPreview(false);});
+        QObject::connect(morphPreview,&QPushButton::clicked,&dialog,[&]{selectPreview(true);});
         QObject::connect(close,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-        dialog.exec();return true;
+        tree->setCurrentItem(tree->topLevelItem(qBound(0,d->currentPart(),int(entries.size())-1)));
+        updatePreview();
+        if(dialog.exec()!=QDialog::Accepted||!safeTab||safeTab->document()!=d||d->modified()||
+           previewPart<0||previewPart>=d->partCount())return true;
+        if(safeTab->pptMasterMode())safeTab->setPptMasterMode(false);
+        safeTab->setPptNotesMode(false);d->waitInputIdle();
+        int start=previewPart;
+        if(beforeMorph){
+            const QRegularExpression hidden(QStringLiteral("\\\"visible\\\"\\s*:\\s*\\\"?0"));
+            do{--start;}while(start>=0&&QString::fromStdString(d->partInfo(start)).contains(hidden));
+            if(start<0)return true;
+        }
+        new SlideShow(d,start,safeTab.data(),false);
+        return true;
     }
     if(id==QLatin1String("ppt.transitionPane")){tab->showPptIntent(2);return true;}
     if(id==QLatin1String("ppt.animationPane")){tab->showAnimationPane(true);return true;}
