@@ -2,8 +2,22 @@
 #pragma once
 #include <QString>
 #include <QStringList>
+#include <QRegularExpression>
+#include <QRect>
 
 namespace pptintent {
+// LOK graphic-selection coordinates are twips in the document, independent
+// of canvas zoom. Never treat text cursor rectangles as object dimensions.
+inline QRect graphicBounds(const QString& payload){
+    static const QRegularExpression re(QStringLiteral("^\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*([1-9]\\d*)\\s*,\\s*([1-9]\\d*)(?:\\s*,|\\s*$)"));
+    const auto m=re.match(payload);
+    if(!m.hasMatch())return {};
+    bool xok=false,yok=false,wok=false,hok=false;
+    const int x=m.captured(1).toInt(&xok),y=m.captured(2).toInt(&yok),
+              w=m.captured(3).toInt(&wok),h=m.captured(4).toInt(&hok);
+    if(!xok||!yok||!wok||!hok||qAbs(qint64(x))>1000000||qAbs(qint64(y))>1000000||w>1000000||h>1000000)return {};
+    return QRect(x,y,w,h);
+}
 // Order useful tasks ahead of the full catalog, never infer a write target.
 inline QStringList recommendedCommands(int group) {
     switch(group) {
