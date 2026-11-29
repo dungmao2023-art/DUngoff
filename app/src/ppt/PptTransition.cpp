@@ -190,6 +190,8 @@ AnimScan scanAnimation(const QString& text) {
     QStringList path;
     QSet<unsigned> ids;
     bool root = false, common = false;
+    bool transitionSeen = false, alternate = false, fallbackSeen = false;
+    int choices = 0, branchTransitions = 0;
     auto tokenStart = [&]() -> qsizetype {
         const qsizetype off = xr.characterOffset();
         if (off <= 0 || off > text.size() || text.at(off-1) != QLatin1Char('>')) return -1;
@@ -207,8 +209,20 @@ AnimScan scanAnimation(const QString& text) {
                 root = n == QLatin1String("sld");
                 if (!root) return bad(QStringLiteral("Không phải slide PresentationML."));
             } else if (path.size() == 2) {
-                if (!isP) return bad(QStringLiteral("Slide có cấu trúc mở rộng chưa hỗ trợ."));
+                if (!isP) {
+                    // Preserve transition-only compatibility alternatives verbatim.
+                    // Never allow hidden timing to be overwritten.
+                    if (xr.namespaceUri() != MC || xr.name() != QLatin1String("AlternateContent") ||
+                        !common || transitionSeen || out.hasTiming || out.insertion >= 0)
+                        return bad(QStringLiteral("Slide có cấu trúc mở rộng chưa hỗ trợ: %1.").arg(xr.qualifiedName().toString()));
+                    alternate = true; transitionSeen = true; choices = 0; fallbackSeen = false;
+                }
                 if (n == QLatin1String("cSld")) common = true;
+                if (n == QLatin1String("transition")) {
+                    if (transitionSeen || out.hasTiming || out.insertion >= 0)
+                        return bad(QStringLiteral("Thứ tự Transition không hợp lệ."));
+                    transitionSeen = true;
+                }
                 if(n==QLatin1String("timing")){
                     if(out.hasTiming)return bad(QStringLiteral("Slide chứa nhiều phần timing."));
                     out.hasTiming=true;out.timingStart=tokenStart();
@@ -217,6 +231,25 @@ AnimScan scanAnimation(const QString& text) {
                 if (n == QLatin1String("extLst") && out.insertion < 0) {
                     out.insertion = tokenStart();
                     if (out.insertion < 0) return bad(QStringLiteral("Không xác minh vị trí timing."));
+                }
+            }
+            if (alternate && path.size() >= 3) {
+                if (path.size() == 3) {
+                    if (xr.namespaceUri() != MC)
+                        return bad(QStringLiteral("Nhánh tương thích Transition không hợp lệ."));
+                    if (xr.name() == QLatin1String("Choice") && !fallbackSeen &&
+                        !xr.attributes().value(QStringLiteral("Requires")).toString().trimmed().isEmpty()) {
+                        ++choices;
+                    } else if (xr.name() == QLatin1String("Fallback") && choices > 0 && !fallbackSeen) {
+                        fallbackSeen = true;
+                    } else return bad(QStringLiteral("Nhánh tương thích Transition không hợp lệ."));
+                    branchTransitions = 0;
+                } else if (path.size() == 4) {
+                    if (n != QLatin1String("transition") || ++branchTransitions != 1)
+                        return bad(QStringLiteral("Nhánh tương thích không chỉ chứa Transition; giữ nguyên slide."));
+                } else if (n == QLatin1String("timing") || n == QLatin1String("cNvPr") ||
+                           n == QLatin1String("cSld") || n == QLatin1String("spTree")) {
+                    return bad(QStringLiteral("Nhánh tương thích chứa nội dung hoặc timing chưa hỗ trợ."));
                 }
             }
             if (n == QLatin1String("cNvPr")) {
@@ -239,6 +272,13 @@ AnimScan scanAnimation(const QString& text) {
                 }
             }
         } else if (xr.isEndElement()) {
+            if (alternate && path.size() == 3 && branchTransitions != 1)
+                return bad(QStringLiteral("Nhánh tương thích thiếu Transition."));
+            if (alternate && path.size() == 2) {
+                if (choices == 0 || !fallbackSeen)
+                    return bad(QStringLiteral("Transition tương thích thiếu Choice/Fallback."));
+                alternate = false;
+            }
             if(path.size()==2&&path.last()==QLatin1String("timing")){
                 out.timingEnd=xr.characterOffset();
                 if(out.timingEnd<=out.timingStart||out.timingEnd>text.size()||text.at(out.timingEnd-1)!=QLatin1Char('>'))
