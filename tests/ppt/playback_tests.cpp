@@ -167,6 +167,67 @@ int main(int argc,char** argv){
             std::cerr<<"FAIL patched presentation byte fidelity "<<patchedResult.message<<std::endl;return 1;
         }
         std::cout<<"PASS unchanged PPTX recovery, save and pending-save byte fidelity"<<std::endl;
+        // Edit a real object and text run on an independent copy, reopen it
+        // using Engine V2, then verify the saved package and every slide's
+        // native timing. Never modify or upload the supplied user deck.
+        int editPart=-1;QList<ppttransition::NativeTextRun> runs;
+        QList<ppttransition::NativeGeometry> geometry;
+        for(int part=1;part<entries.size();++part){
+            QByteArray xml;const auto* item=zip.find(entries[part]);
+            if(!item||!zip.read(*item,&xml,&error,32LL*1024*1024))return 1;
+            if(ppttransition::nativeTextRuns(xml,&runs).ok&&!runs.isEmpty()&&
+               ppttransition::nativeGeometry(xml,&geometry).ok&&!geometry.isEmpty()){
+                editPart=part;break;
+            }
+        }
+        if(editPart<0){std::cerr<<"FAIL no editable native Morph slide"<<std::endl;return 1;}
+        const auto textCopy=temp.filePath("native-edit-text.pptx");
+        const auto editCopy=temp.filePath("native-edit-geometry.pptx");
+        const QString revised=runs.first().text+QStringLiteral(" QA");
+        const auto textResult=ppttransition::createNativeTextCopy(args[3],textCopy,editPart+1,0,runs.first(),revised,originalFingerprint);
+        if(!textResult.ok){std::cerr<<"FAIL native text package edit "<<textResult.error.toStdString()<<std::endl;return 1;}
+        auto moved=geometry.first();moved.x+=360000;
+        const auto moveResult=ppttransition::createNativeGeometryCopy(textCopy,editCopy,editPart+1,geometry.first(),moved,
+            ppttransition::sourceFingerprint(textCopy));
+        if(!moveResult.ok){std::cerr<<"FAIL native geometry package edit "<<moveResult.error.toStdString()<<std::endl;return 1;}
+        auto edited=engine->open(pathOf(editCopy),&err);
+        if(!edited||edited->partCount()!=11||!edited->canSaveImportedPptx()||
+           !edited->setPatchedPresentationOrigin(pathOf(args[3]),"Native edit QA")){
+            std::cerr<<"FAIL reopen edited package "<<err<<std::endl;return 1;
+        }
+        edited->waitInputIdle(350,4000);
+        const auto editedSave=temp.filePath("native-edited-saved.pptx");
+        const auto editedResult=edited->saveAs(pathOf(editedSave),dung::SaveOptions{});
+        if(!editedResult.ok||edited->modified()||
+           ppttransition::sourceFingerprint(editedSave)!=ppttransition::sourceFingerprint(editCopy)){
+            std::cerr<<"FAIL edited package save fidelity "<<editedResult.message<<std::endl;return 1;
+        }
+        {
+            ft::ZipReader editedZip;
+            if(!editedZip.open(editedSave,&error)||ppttransition::slideEntries(editedSave,&error)!=entries)return 1;
+            for(int part=0;part<entries.size();++part){
+                QByteArray before,after;
+                const auto* old=zip.find(entries[part]);const auto* now=editedZip.find(entries[part]);
+                if(!old||!now||!zip.read(*old,&before,&error,32LL*1024*1024)||
+                   !editedZip.read(*now,&after,&error,32LL*1024*1024))return 1;
+                QVector<slideshow::PptxEntrance> plans;slideshow::pptxAutomaticEntrances(after,&plans);
+                if(slideshow::nativeSlideTiming(after).morphMs!=expectedMorph[part]||
+                   int(plans.size())!=expectedEffects[part]||(part!=editPart&&before!=after)){
+                    std::cerr<<"FAIL native edit changed unrelated slide or timing "<<part+1<<std::endl;return 1;
+                }
+                if(part==editPart){
+                    QList<ppttransition::NativeTextRun> actualRuns;QList<ppttransition::NativeGeometry> actualObjects;
+                    if(!ppttransition::nativeTextRuns(after,&actualRuns).ok||actualRuns.isEmpty()||actualRuns.first().text!=revised||
+                       !ppttransition::nativeGeometry(after,&actualObjects).ok||actualObjects.isEmpty()||
+                       actualObjects.first().shapeId!=moved.shapeId||actualObjects.first().x!=moved.x){
+                        std::cerr<<"FAIL saved edited content verification"<<std::endl;return 1;
+                    }
+                }
+            }
+        }
+        edited.reset();
+        if(!doc->activateView()||ppttransition::sourceFingerprint(args[3])!=originalFingerprint)return 1;
+        std::cout<<"PASS Engine V2 reopen and save native text/geometry edits; all Morph and entrance timing retained"<<std::endl;
         const int editorPart=doc->currentPart();
         auto* show=new SlideShow(doc.get(),0,nullptr,false);
         QPointer<SlideShow> live(show);
