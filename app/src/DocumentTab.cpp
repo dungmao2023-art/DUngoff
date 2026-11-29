@@ -863,11 +863,41 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 QObject::tr("%1 phương án · Chọn để thiết lập").arg(visible));
         };
         auto resetMore=[moreTasks]{QSignalBlocker block(moreTasks);moreTasks->setChecked(false);};
-        connect(search,&QLineEdit::textChanged,this,[category,refill,resetMore](const QString&){resetMore();category->setCurrentIndex(0);refill();});
+        connect(search,&QLineEdit::textChanged,this,[this,category,follow,refill,resetMore](const QString& value){
+            resetMore();
+            // A search spans every category. Suppress the redundant refill from
+            // currentIndexChanged; a cleared search resumes cached selection.
+            if(!value.trimmed().isEmpty()){
+                QSignalBlocker block(category);
+                category->setCurrentIndex(0);
+            }
+            refill();
+            if(value.trimmed().isEmpty()&&follow->isChecked()&&m_pptIntentRefresh)
+                m_pptIntentRefresh->start();
+        });
         connect(category,&QComboBox::currentIndexChanged,this,[refill,resetMore](int){resetMore();refill();});
-        connect(category,qOverload<int>(&QComboBox::activated),this,[follow](int){follow->setChecked(false);});
+        connect(category,qOverload<int>(&QComboBox::activated),this,[follow,search,refill,resetMore](int){
+            follow->setChecked(false);
+            // Selecting a group explicitly exits global search, rather than
+            // silently filtering the chosen group by the previous query.
+            if(!search->text().isEmpty()){
+                QSignalBlocker block(search);
+                search->clear();
+                resetMore();
+                refill();
+            }
+        });
         connect(moreTasks,&QPushButton::toggled,this,[refill](bool){refill();});
-        connect(follow,&QCheckBox::toggled,this,[this](bool on){if(on&&m_pptIntentRefresh)m_pptIntentRefresh->start();});
+        connect(follow,&QCheckBox::toggled,this,[this,search,refill,resetMore](bool on){
+            if(!on)return;
+            if(!search->text().isEmpty()){
+                QSignalBlocker block(search);
+                search->clear();
+                resetMore();
+                refill();
+            }
+            if(m_pptIntentRefresh)m_pptIntentRefresh->start();
+        });
         refill();
         libLayout->addStretch(1);library->setWidget(body);pptPanes->addWidget(library);library->hide();
         connect(pptLibraryToggle,&QPushButton::toggled,library,&QWidget::setVisible);
@@ -1201,7 +1231,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 // manually locked Animation/Transition workflow.
                 if(host->isHidden()||!follow->isChecked()||group<0||group>=category->count())return;
                 // Keep the user's search and explicitly chosen inspector tab intact.
-                if(!handle->isChecked()||!search->text().isEmpty())return;
+                if(!handle->isChecked()||!search->text().trimmed().isEmpty())return;
                 if(category->currentIndex()!=group)category->setCurrentIndex(group);
             });
             connect(pptLibraryToggle,&QPushButton::toggled,this,[this](bool open){if(open&&m_pptIntentRefresh)m_pptIntentRefresh->start();});
