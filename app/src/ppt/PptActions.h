@@ -8,3 +8,6 @@ bool handlePptAction(DocumentTab* tab, const QString& id);
 // Inline inspector uses the same native transform command as the resize dialog.
 bool resizePptSelection(DocumentTab* tab,int expectedPart,const QString& expectedGraphic,
                         double widthCm,double heightCm);
+
+// Safe direct manipulation of an existing native Morph deck.
+void applyNativeCanvasTransform(DocumentTab* tab,int part,const QString& payload,int handle,int dx,int dy,int angle);
