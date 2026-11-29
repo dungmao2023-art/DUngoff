@@ -737,6 +737,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         auto* textApply=new QPushButton(tr("Áp dụng chữ"),textBox);textApply->setObjectName(QStringLiteral("PptInlineNativeTextApply"));textApply->setEnabled(false);textLayout->addWidget(textApply);
         auto* textClose=new QPushButton(tr("Đóng công cụ"),textBox);textLayout->addWidget(textClose);
         auto* textBrowse=new QPushButton(tr("Tất cả đối tượng chữ"),textBox);textLayout->addWidget(textBrowse);
+        auto* textBatch=new QPushButton(tr("Tìm và thay thế…"),textBox);textLayout->addWidget(textBatch);
+        connect(textBatch,&QPushButton::clicked,this,[this]{handlePptAction(this,QStringLiteral("ppt.nativeTextBatchEdit"));});
         connect(textBrowse,&QPushButton::clicked,this,[this]{
             if(hasPendingNativeTextDrafts()){
                 QMessageBox::information(this,tr("Bản nháp chữ"),tr("Áp dụng hoặc bỏ bản nháp hiện tại trước khi đổi phạm vi."));return;
@@ -935,6 +937,11 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             {4,tr("Vị trí và kích thước giữ Morph"),tr("Di chuyển hoặc đổi kích thước ảnh/hình trong PPTX gốc"),"ppt.nativeGeometryEdit","edit","vi tri toa do kich thuoc anh morph giu hieu ung pptx"},
             {5,tr("Vị trí và kích thước giữ Morph"),tr("Di chuyển hoặc đổi kích thước ảnh/hình trong PPTX gốc"),"ppt.nativeGeometryEdit","edit","vi tri toa do kich thuoc anh morph giu hieu ung pptx"},
             {3,tr("Sửa chữ giữ Morph"),tr("Sửa chữ trong PPTX gốc mà không xuất lại qua engine"),"ppt.nativeTextEdit","edit","sua chu van ban morph giu hieu ung pptx"},
+            {3,tr("Tìm và thay thế"),tr("Tìm theo tên hoặc nội dung, sửa nhiều đoạn chữ cùng lúc"),"ppt.nativeTextBatchEdit","edit","tim kiem thay the hang loat chu text find replace morph"},
+            {3,tr("Xem trước slide"),tr("Kiểm tra chữ và hiệu ứng sau khi áp dụng"),"ppt.preview","play","xem truoc"},
+            {1,tr("Xem trước Animation"),tr("Phát hiệu ứng của slide hiện tại"),"ppt.preview","play","animation preview"},
+            {1,tr("Kiểm tra tương thích"),tr("Kiểm tra hiệu ứng gốc trước khi sửa"),"ppt.compatibility","eye","morph animation"},
+            {2,tr("Xem trước Morph"),tr("Phát chuyển cảnh từ slide trước vào slide này"),"ppt.previewMorph","play","morph xem truoc transition"},
             {8,tr("Kiểm tra tương thích"),tr("Xem Morph, Animation và font thiếu trong PPTX gốc"),"ppt.compatibility","eye","kiem tra loi font morph animation pptx tuong thich compatibility"},
             {2,tr("Kiểm tra Morph gốc"),tr("Xem thời lượng Morph và các slide cần nghiệm thu"),"ppt.compatibility","transition","morph transition goc tuong thich"},
             {8,tr("Chiếu tự động"),tr("Đặt thời gian trình chiếu"),"ppt.showTimed","play","presentation trinh chieu"},
@@ -1024,6 +1031,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 grid->removeWidget(card->parentWidget());card->parentWidget()->hide();
                 const auto hay=card->property("intentSearch").toString();
                 bool match=!overview&&(group==0||card->property("intentGroup").toInt()==group);
+                const auto id=card->property("intentId").toString();
+                if(nativeMorph&&words.isEmpty()&&(id==QLatin1String("ppt.group")||id==QLatin1String("ppt.ungroup")))match=false;
                 for(const auto& word:words)if(!hay.contains(word)){match=false;break;}
                 if(match)matched<<card;
             }
