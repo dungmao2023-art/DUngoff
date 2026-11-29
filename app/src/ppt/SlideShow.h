@@ -9,6 +9,7 @@
 #include <QPointF>
 #include <QPolygonF>
 #include <QElapsedTimer>
+#include <QCache>
 #include "SlideTransitionPlayback.h"
 #include "SimpleEntrance.h"
 #include "MorphRenderer.h"
@@ -64,6 +65,10 @@ private:
     slideshow::MorphPaintPlan m_morphPaintPlan;
     QSizeF m_nativePageEmu;
     int m_morphCachePart=-1;
+    // Additional bounded LRU for revisiting slides. QImage data is shared
+    // with the currently displayed scene until it is no longer needed.
+    QCache<QString,slideshow::MorphScene> m_morphReplayCache{48*1024}; // KiB
+    int m_morphReplayHits=0;
     bool m_morphPlayback=false;
     int m_morphPaintedFrames=0;
     bool m_morphPaintFailed=false;
