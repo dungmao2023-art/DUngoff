@@ -2098,6 +2098,13 @@ void DocumentTab::restorePptWorkspaceFrom(const DocumentTab* previous){
     }
 }
 
+void DocumentTab::clearAppliedNativeTimingDrafts(){
+    m_nativeTimingDrafts.clear();m_nativeTimingDraftFingerprint.clear();
+    if(m_animationList)m_animationList->clear();
+    m_animationInventoryKey.clear();
+    scheduleAnimationPaneRefresh();
+}
+
 bool DocumentTab::animationPaneOpen() const {return m_animationToggle&&m_animationToggle->isChecked();}
 void DocumentTab::showAnimationPane(bool open){
     if(m_animationToggle)m_animationToggle->setChecked(open);
