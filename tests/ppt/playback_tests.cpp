@@ -375,12 +375,20 @@ int main(int argc,char** argv){
         if(refused.ok||QFileInfo::exists(guarded)){
             std::cerr<<"FAIL stale native snapshot save must not export"<<std::endl;return 1;
         }
-        reopened->addImportFeatureRisk({"pptx-morph","Morph","Native package recovery test"});
+        reopened->addImportFeatureRisk({"pptx-morph","Morph","Native package recovery test",totalMorph,false,true});
+        bool registered=false;
+        for(const auto& risk:reopened->featureLoss())if(risk.id=="pptx-morph"&&risk.count>0)registered=true;
+        if(!registered){std::cerr<<"FAIL Morph recovery risk was not registered"<<std::endl;return 1;}
         const auto retained=temp.filePath("retained-recovery.pptx");
-        if(!QFile::copy(editedSave,retained)||
-           reopened->saveRecoveryCopy(pathOf(retained),&err)||
-           ppttransition::sourceFingerprint(retained)!=editedFingerprint){
-            std::cerr<<"FAIL stale Morph recovery must preserve last valid recovery"<<std::endl;return 1;
+        if(!QFile::copy(editedSave,retained)||ppttransition::sourceFingerprint(retained)!=editedFingerprint){
+            std::cerr<<"FAIL prepare last valid recovery fixture"<<std::endl;return 1;
+        }
+        err.clear();
+        if(reopened->saveRecoveryCopy(pathOf(retained),&err)){
+            std::cerr<<"FAIL stale Morph recovery unexpectedly exported"<<std::endl;return 1;
+        }
+        if(ppttransition::sourceFingerprint(retained)!=editedFingerprint){
+            std::cerr<<"FAIL rejected recovery changed previous package: "<<err<<std::endl;return 1;
         }
         std::cout<<"PASS stale native snapshot save blocked; last valid Morph recovery retained"<<std::endl;
         return 0;
