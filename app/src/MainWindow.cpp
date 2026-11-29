@@ -1668,12 +1668,21 @@ int MainWindow::capturePptWorkspace(const QString& file,const QString& dir) {
         const int value1=qRound(duration->value()*1000)+100;
         duration->setValue(value1/1000.0);
         check(apply->isEnabled()&&tab->hasPendingNativeTimingDrafts(),QStringLiteral("stage first slide"));
+        auto verifyTimelineDraft=[&](int expected){
+            auto* row=inventory->itemWidget(inventory->currentItem());
+            return row&&row->property("nativePreviewDraft").toBool()&&
+                row->property("nativePreviewDuration").toInt()==expected&&
+                row->property("nativePreviewScale").toInt()>=
+                    row->property("nativePreviewStart").toInt()+expected;
+        };
+        check(verifyTimelineDraft(value1),QStringLiteral("timeline previews staged duration"));
         if(!selectSlide(2)){check(false,QStringLiteral("slide 3 native timeline"));return 5;}
         const auto shape2=inventory->currentItem()->data(Qt::UserRole).toUInt();
         const int value2=qRound(duration->value()*1000)+200;
         duration->setValue(value2/1000.0);
         if(!selectSlide(1)){check(false,QStringLiteral("return to slide 2"));return 5;}
         check(qRound(duration->value()*1000)==value1&&apply->isEnabled(),QStringLiteral("draft survives slide navigation"));
+        check(verifyTimelineDraft(value1),QStringLiteral("timeline preview survives slide navigation"));
         shot(QStringLiteral("ppt-native-timing-drafts"));
         if(failures)return 5;
         QPointer<DocumentTab> previous(tab);
