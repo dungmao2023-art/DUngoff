@@ -51,6 +51,7 @@ signals:
     void cellSelectionFinished();
     void canvasSelectionFinished();
     void nativeGraphicTransformRequested(int part,const QString& payload,int handle,int dx,int dy,int angle);
+    void nativeTextEditRequested(int part,const QString& payload);
 
 protected:
     void paintEvent(QPaintEvent*) override;
