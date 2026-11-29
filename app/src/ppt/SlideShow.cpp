@@ -245,15 +245,19 @@ bool SlideShow::morphScene(int part,bool initial,slideshow::MorphScene* scene,QS
 }
 bool SlideShow::prepareMorph(int previousPart,const QImage& previous){
     if(m_part<0||m_part>=m_nativeMorphMs.size()||m_nativeMorphMs[m_part]<=0||m_doc->modified())return false;
+    auto fallback=[this](const QString& reason){
+        setProperty("nativeMorphFailure",reason);
+        if(!isFullScreen())setWindowTitle(tr("Xem trước · Slide %1/%2 · Morph chưa chạy: %3").arg(m_part+1).arg(m_count).arg(reason));
+        std::cerr<<"Morph fallback slide "<<m_part+1<<": "<<reason.toStdString()<<std::endl;
+        return false;
+    };
     QString error;
     slideshow::MorphScene from,to;
-    if(!morphScene(previousPart,false,&from,&error)||!morphScene(m_part,true,&to,&error)){
-        std::cerr<<"Morph fallback slide "<<m_part+1<<": "<<error.toStdString()<<std::endl;
-        return false;
-    }
+    if(!morphScene(previousPart,false,&from,&error)||!morphScene(m_part,true,&to,&error))
+        return fallback(error.isEmpty()?tr("Không lấy đủ đối tượng từ engine"):error);
     const auto pairs=slideshow::matchMorphObjects(from.objects,to.objects);
     const auto paintPlan=slideshow::prepareMorphPaint(from,to,pairs);
-    if(!paintPlan.valid)return false;
+    if(!paintPlan.valid)return fallback(tr("Không xác minh được cặp đối tượng"));
     // Reject any unreliable layer mapping, missing objects or background.
     // A native static frame is the independent endpoint reference.
     auto matchesEndpoint=[&](const QImage& reference,qreal progress){
@@ -273,14 +277,13 @@ bool SlideShow::prepareMorph(int previousPart,const QImage& previous){
         const int count=testSize.width()*testSize.height();
         return total<=12LL*count&&severe*10<=count;
     };
-    if(!matchesEndpoint(previous,0)||!matchesEndpoint(m_img,1)){
-        std::cerr<<"Morph fallback slide "<<m_part+1<<": endpoint mismatch"<<std::endl;
-        return false;
-    }
+    if(!matchesEndpoint(previous,0)||!matchesEndpoint(m_img,1))
+        return fallback(tr("Hình đầu hoặc cuối không khớp slide gốc"));
     m_morphFrom=std::move(from);m_morphTo=std::move(to);m_morphPaintPlan=paintPlan;
     m_morphCache=m_morphTo;m_morphCachePart=m_part;
     m_morphPlayback=true;
     setProperty("nativeMorphActive",true);
+    if(!isFullScreen())setWindowTitle(tr("Xem trước · Slide %1/%2 · Morph %3 ms").arg(m_part+1).arg(m_count).arg(m_nativeMorphMs[m_part]));
     m_transitionPlan={slideshow::TransitionKind::Fade,m_nativeMorphMs[m_part],0,0};
     m_transitionClock.start();m_transitionTimer.start();
     std::cerr<<"Morph ready slide "<<m_part+1<<" pairs="<<pairs.size()<<std::endl;
@@ -316,7 +319,9 @@ void SlideShow::render() {
     setProperty("nativePptxEntranceCompleted",false);
     setProperty("nativeMorphCompleted",false);
     setProperty("nativeMorphActive",false);
+    setProperty("nativeMorphFailure",QString());
     setProperty("presentedSlide",m_part+1);
+    if(!isFullScreen())setWindowTitle(tr("Xem trước · Slide %1/%2 · F1 trợ giúp · Esc đóng").arg(m_part+1).arg(m_count));
     if(m_w<=0||m_h<=0)m_doc->documentSize(m_w,m_h);
     if(qEnvironmentVariableIsSet("DUNG_PPT_LAYER_TRACE"))
         std::cerr<<"Render part="<<m_part<<" count="<<m_count<<" doc="<<m_w<<"x"<<m_h<<" window="<<width()<<"x"<<height()<<std::endl;
