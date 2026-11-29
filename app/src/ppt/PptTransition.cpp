@@ -1070,6 +1070,50 @@ Result patchNativeGeometry(const QByteArray& xml,const NativeGeometry& expected,
         return fail(QStringLiteral("Đối tượng ngoài vùng sửa bị thay đổi."));
     *output=text.toUtf8();return {true,{}};
 }
+Result planNativeAlignment(const QList<NativeGeometry>& objects,NativeAlignment alignment,QList<NativeGeometryEdit>* edits){
+    if(!edits||objects.size()<2||objects.size()>32)return fail(QStringLiteral("Chọn từ 2 đến 32 đối tượng."));
+    QSet<unsigned> ids;
+    qint64 left=objects.first().x,top=objects.first().y,right=left,bottom=top;
+    for(const auto& g:objects){
+        if(!validGeometry(g)||!g.shapeId||ids.contains(g.shapeId)||g.rotation%21600000!=0)
+            return fail(QStringLiteral("Chỉ căn các đối tượng có hình học trực tiếp, không xoay."));
+        ids.insert(g.shapeId);left=qMin(left,g.x);top=qMin(top,g.y);
+        right=qMax(right,g.x+g.w);bottom=qMax(bottom,g.y+g.h);
+    }
+    QList<NativeGeometryEdit> result;
+    for(const auto& g:objects){
+        auto changed=g;
+        switch(alignment){
+        case NativeAlignment::Left:changed.x=left;break;
+        case NativeAlignment::Center:changed.x=left+(right-left-g.w)/2;break;
+        case NativeAlignment::Right:changed.x=right-g.w;break;
+        case NativeAlignment::Top:changed.y=top;break;
+        case NativeAlignment::Middle:changed.y=top+(bottom-top-g.h)/2;break;
+        case NativeAlignment::Bottom:changed.y=bottom-g.h;break;
+        default:return fail(QStringLiteral("Kiểu căn không hợp lệ."));
+        }
+        if(!validGeometry(changed))return fail(QStringLiteral("Tọa độ mới vượt giới hạn."));
+        if(!sameGeometry(g,changed))result.append({g,changed});
+    }
+    *edits=std::move(result);return {true,{}};
+}
+Result patchNativeGeometryBatch(const QByteArray& xml,const QList<NativeGeometryEdit>& edits,QByteArray* output){
+    if(!output||edits.isEmpty()||edits.size()>32)return fail(QStringLiteral("Không có thay đổi hợp lệ hoặc vượt giới hạn."));
+    QSet<unsigned> ids;QByteArray candidate=xml;
+    for(const auto& edit:edits){
+        if(ids.contains(edit.expected.shapeId))return fail(QStringLiteral("Đối tượng bị chọn trùng."));
+        ids.insert(edit.expected.shapeId);
+        QByteArray next;const auto result=patchNativeGeometry(candidate,edit.expected,edit.replacement,&next);
+        if(!result.ok)return result;
+        candidate=std::move(next);
+    }
+    *output=std::move(candidate);return {true,{}};
+}
+Result createNativeGeometryBatchCopy(const QString& source,const QString& destination,int slide1,const QList<NativeGeometryEdit>& edits,const QByteArray& expectedSource){
+    return createPatchedCopy(source,destination,slide1,[&](const QByteArray& xml,QByteArray* out){
+        return patchNativeGeometryBatch(xml,edits,out);
+    },expectedSource);
+}
 Result createNativeGeometryCopy(const QString& source,const QString& destination,int slide1,const NativeGeometry& expected,const NativeGeometry& replacement,const QByteArray& expectedSource){
     return createPatchedCopy(source,destination,slide1,[&](const QByteArray& xml,QByteArray* out){
         return patchNativeGeometry(xml,expected,replacement,out);
