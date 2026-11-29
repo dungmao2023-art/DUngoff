@@ -1,0 +1,721 @@
+name: Full Dung Office Windows installer (PPT acceptance)
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+concurrency:
+  group: full-office-ppt-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  LO_VERSION: "26.8.3"
+  ENGINE_TAG: "engine-26.8.3.2-headless"
+  ENGINE_SHA256: "cb7664001dfb51a31467f2b1849e294e6564d607a91baea5c4efa215010ad492"
+  QT_VERSION: "6.8.3"
+
+jobs:
+  windows:
+    if: github.head_ref == 'build/full-office-ppt-20261130'
+    runs-on: windows-2022
+    timeout-minutes: 100
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kiểm cú pháp script PowerShell trước build
+        shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($file in Get-ChildItem scripts -Filter *.ps1 -File -Recurse) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors.Count) {
+              $failed = $true
+              foreach ($err in $errors) { Write-Host "::error file=$($file.FullName),line=$($err.Extent.StartLineNumber)::$($err.Message)" }
+            }
+          }
+          if ($failed) { exit 1 }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Cài Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_msvc2022_64
+          modules: qtpdf qtimageformats
+          cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --only-binary=:all: openpyxl python-docx python-pptx
+      - name: Cache engine headless
+        uses: actions/cache@v4
+        with:
+          path: build/lo/engine
+          key: engine-${{ env.ENGINE_TAG }}-${{ env.ENGINE_SHA256 }}
+      - name: Tải engine headless của dự án (kiểm tra SHA-256 đã ghim)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force report | Out-Null
+          if (-not (Test-Path build/lo/engine/dung-engine-headless.txt)) {
+            try {
+              ./scripts/fetch-engine.ps1 -Tag $env:ENGINE_TAG -Sha256 $env:ENGINE_SHA256 -OutDir build/lo *>&1 | Tee-Object report/windows-fetch.log
+            } catch {
+              "LỖI: $($_.Exception.Message)" | Tee-Object -Append report/windows-fetch.log
+              throw
+            }
+          }
+          Get-ChildItem build/lo/engine/program/mergedlo.dll
+      - name: Tải qpdf (Apache-2.0) cho công cụ PDF
+        run: |
+          # Ghim phiên bản; SHA-256 được in ra để ghim vào QPDF_SHA256 (chưa lấy được băm chính thức từ nhà phát hành).
+          $ver = "12.3.2"
+          $zip = "qpdf-$ver-msvc64.zip"
+          New-Item -ItemType Directory -Force build/qpdf-dl | Out-Null
+          Invoke-WebRequest "https://github.com/qpdf/qpdf/releases/download/v$ver/$zip" -OutFile "build/qpdf-dl/$zip"
+          $h = (Get-FileHash "build/qpdf-dl/$zip" -Algorithm SHA256).Hash.ToLower()
+          "qpdf $zip SHA-256 = $h" | Tee-Object report/windows-qpdf.log
+          if ($env:QPDF_SHA256 -and $env:QPDF_SHA256 -ne $h) { Write-Host "::error::SHA-256 qpdf không khớp"; exit 1 }
+          Expand-Archive "build/qpdf-dl/$zip" -DestinationPath build/qpdf-dl/x
+          $bin = Get-ChildItem build/qpdf-dl/x -Recurse -Filter qpdf.exe | Select-Object -First 1
+          Copy-Item (Join-Path $bin.DirectoryName "*") -Destination (New-Item -ItemType Directory -Force build/qpdf) -Recurse
+          & build/qpdf/qpdf.exe --version
+      - name: Build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/fetch-pdfium-sdk.py windows build/pdfium *>&1 | Tee-Object report/windows-pdfium-sdk.log
+          if ($LASTEXITCODE) { exit 1 }
+          cmake -S . -B build/out -G Ninja -DCMAKE_BUILD_TYPE=Release "-DDUNG_PDFIUM_ROOT=$PWD/build/pdfium" *>&1 | Tee-Object report/windows-configure.log
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build/out --parallel *>&1 | Tee-Object report/windows-build.log
+          if ($LASTEXITCODE) {
+            Select-String -Path report/windows-build.log -Pattern "error" | Select-Object -First 10 | ForEach-Object { Write-Host "::error::$($_.Line)" }
+            exit 1
+          }
+      - name: Tạo và xác minh mẫu PowerPoint có hoạt ảnh
+        run: |
+          python scripts/build-ppt-animations.py templates
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/build-ppt-animations.py templates --verify
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Kiểm thử chuyển cảnh PPTX thật trên Windows
+        run: |
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-ppttransitiontest.exe | Select-Object -First 1
+          if (-not $exe) { exit 1 }
+          & $exe.FullName tests/fixtures/mailmerge/giay-moi.pptx
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Kiểm thử an toàn lưu PDF (Python chuẩn, Windows)
+        run: python -m unittest discover -s tools/pdfcore -p test_pdf_save.py -v
+      - name: Kiểm thử công cụ PDF (qpdf) trên Windows
+        run: |
+          $env:DUNG_QPDF = "$PWD/build/qpdf/qpdf.exe"
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-pdftest.exe | Select-Object -First 1
+          if (-not $exe) { Write-Host "::error::Không thấy dung-pdftest.exe"; exit 1 }
+          & $exe.FullName *>&1 | Tee-Object report/windows-pdftest.log
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Kiểm thử giao diện đọc PDF thật trên Windows
+        run: |
+          $env:DUNG_QPDF = "$PWD/build/qpdf/qpdf.exe"
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-pdfuitest.exe | Select-Object -First 1
+          if (-not $exe) { exit 1 }
+          & $exe.FullName *>&1 | Tee-Object report/windows-pdfuitest.log
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Khôi phục gói OCR đã build (khóa chính xác theo script)
+        id: ocr-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: build/ocr-runtime
+          key: ocr-runtime-windows-2022-${{ runner.arch }}-${{ hashFiles('scripts/build-ocr-windows.py') }}
+      - name: Dựng hoặc xác minh OCR Windows độc lập
+        run: |
+          $valid = $false
+          if (Test-Path build/ocr-runtime) {
+            python scripts/build-ocr-windows.py build/ocr-runtime --verify *>&1 | Tee-Object report/windows-ocr-build.log
+            $valid = ($LASTEXITCODE -eq 0)
+            if (-not $valid) {
+              Write-Warning "Gói OCR cache không đạt xác minh; dựng mới."
+              Remove-Item -Recurse -Force build/ocr-runtime
+            }
+          }
+          if (-not $valid) {
+            python scripts/build-ocr-windows.py build/ocr-runtime --work build/vcpkg-ocr *>&1 | Tee-Object -Append report/windows-ocr-build.log
+            if ($LASTEXITCODE) { exit 1 }
+          }
+      - name: OCR offline thật trên Windows (vi/en, PDF tìm kiếm được)
+        run: |
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-ocrtest.exe | Select-Object -First 1
+          if (-not $exe) { exit 1 }
+          $bundle = Join-Path $exe.DirectoryName "tesseract"
+          Copy-Item -Recurse build/ocr-runtime $bundle
+          $savedPath = $env:PATH
+          try {
+            $env:PATH = "$($exe.DirectoryName);$env:QT_ROOT_DIR\bin;$env:SystemRoot\System32"
+            $env:DUNG_OCR_REQUIRE_BUNDLE = "1"
+            & $exe.FullName *>&1 | Tee-Object report/windows-ocrtest.log
+            if ($LASTEXITCODE) { exit 1 }
+          } finally {
+            $env:PATH = $savedPath
+            Remove-Item Env:DUNG_OCR_REQUIRE_BUNDLE -ErrorAction SilentlyContinue
+            Remove-Item -Recurse -Force $bundle
+          }
+      # Only a successful main run seeds the shared exact-key cache.
+      # Every run still verifies the runtime and executes the real vi/en OCR test.
+      - name: Lưu gói OCR đã qua kiểm thử để dùng cho bản sau
+        if: github.ref == 'refs/heads/main' && steps.ocr-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: build/ocr-runtime
+          key: ${{ steps.ocr-cache.outputs.cache-primary-key }}
+      - name: Kiểm thử tiện ích bảng tính trên Windows
+        run: |
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-tabletest.exe | Select-Object -First 1
+          if (-not $exe) { Write-Host "::error::Không thấy dung-tabletest.exe"; exit 1 }
+          python tests/tableutil/make_query_fixture.py query-fixtures/source.xlsx
+          if ($LASTEXITCODE) { exit 1 }
+          & $exe.FullName query-fixtures/source.xlsx *>&1 | Tee-Object report/windows-tabletest.log
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Kiểm thử quét tính năng sẽ mất trên Windows
+        run: |
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-featurescan-test.exe | Select-Object -First 1
+          if (-not $exe) { Write-Host "::error::Không thấy dung-featurescan-test.exe"; exit 1 }
+          & $exe.FullName tests/fixtures/features *>&1 | Tee-Object report/windows-featurescan.log
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Kiểm thử in / xem trước trên Windows
+        run: |
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-printtest.exe | Select-Object -First 1
+          if (-not $exe) { Write-Host "::error::Không thấy dung-printtest.exe"; exit 1 }
+          $env:DUNG_REQUIRE_PDF = "1"
+          $env:QT_QPA_PLATFORM = "offscreen"
+          & $exe.FullName *>&1 | Tee-Object report/windows-printtest.log
+      - name: Chụp giao diện khung mới trên Windows (native Qt, không cần engine)
+        if: always()
+        run: |
+          $exe = Get-ChildItem build/out -Recurse -Filter DungOffice.exe | Select-Object -First 1
+          if (-not $exe) { Write-Host "::error::Không thấy DungOffice.exe"; exit 1 }
+          New-Item -ItemType Directory -Force report/ui | Out-Null
+          $env:DUNG_UI_SHOT_DIR = (Resolve-Path report/ui).Path
+          # Native Windows font database; offscreen captures in #884 rendered missing-glyph boxes.
+          $env:QT_QPA_PLATFORM = "windows"
+          $p = Start-Process $exe.FullName -PassThru -Wait
+          "mã thoát chế độ chụp: $($p.ExitCode) (3 = có cảnh báo chồng/cắt chữ)" | Tee-Object report/windows-ui-shots.log
+          Get-ChildItem report/ui | Select-Object -First 50 | ForEach-Object { $_.Name }
+          if (!(Test-Path report/ui/ui-check.log)) { exit 1 }
+          Get-Content report/ui/ui-check.log
+          if ($p.ExitCode -ne 0 -or (Select-String -Path report/ui/ui-check.log -Pattern 'BASIC_UI_FAIL|SIDEBAR-OVERLAY .*failure') -or !(Select-String -Path report/ui/ui-check.log -Pattern 'BASIC_UI_PASS TODAY no parameters')) { exit 1 }
+          foreach ($size in @('1366x768','1920x1080','1100x700','800x600')) {
+            if (!(Select-String -Path report/ui/ui-check.log -SimpleMatch "SIDEBAR-OVERLAY PASS $size") -or !(Test-Path "report/ui/ui-sidebar-expanded-$size.png")) { exit 1 }
+          }
+      - name: FloatMenu — vòng đời thu nhỏ/ẩn/khôi phục (Windows)
+        timeout-minutes: 2
+        run: |
+          $exe = Get-ChildItem build/out -Recurse -Filter DungOffice.exe | Select-Object -First 1
+          if (-not $exe) { exit 1 }
+          New-Item -ItemType Directory -Force report/floatmenu | Out-Null
+          $env:DUNG_FLOAT_TEST_DIR = (Resolve-Path report/floatmenu).Path
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $p = Start-Process $exe.FullName -PassThru -Wait
+          Get-Content report/floatmenu/floatmenu-check.log
+          if ($p.ExitCode -ne 0) { exit 1 }
+      - name: Kiểm thử chụp màn hình trên Windows (lõi + widget, nền offscreen)
+        run: |
+          $e1 = Get-ChildItem build/out -Recurse -Filter dung-shottest.exe | Select-Object -First 1
+          $e2 = Get-ChildItem build/out -Recurse -Filter dung-shotwidgettest.exe | Select-Object -First 1
+          if (-not $e1 -or -not $e2) { Write-Host "::error::Không thấy tệp kiểm thử chụp màn hình"; exit 1 }
+          & $e1.FullName *>&1 | Tee-Object report/windows-shottest.log
+          if ($LASTEXITCODE) { exit 1 }
+          & $e2.FullName *>&1 | Tee-Object report/windows-shotwidgettest.log
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Kiểm thử hệ biểu tượng trên Windows (cùng bộ kiểm thử + tờ tổng hợp PNG)
+        run: |
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $e1 = Get-ChildItem build/out -Recurse -Filter dung-icontest.exe | Select-Object -First 1
+          $e2 = Get-ChildItem build/out -Recurse -Filter dung-ribbonicontest.exe | Select-Object -First 1
+          if (-not $e1 -or -not $e2) { Write-Host "::error::Không thấy tệp kiểm thử biểu tượng"; exit 1 }
+          & $e1.FullName report/icons-windows *>&1 | Tee-Object report/windows-icontest.log
+          if ($LASTEXITCODE) { exit 1 }
+          & $e2.FullName *>&1 | Tee-Object report/windows-ribbonicontest.log
+          if ($LASTEXITCODE) { exit 1 }
+          $project = Get-ChildItem build/out -Recurse -Filter dung-projecttest.exe | Select-Object -First 1
+          if (-not $project) { throw "Không thấy dung-projecttest.exe" }
+          & $project.FullName *>&1 | Tee-Object report/windows-projecttest.log
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Kiểm thử điền tên hàng loạt trên Windows
+        run: |
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-mailmergetest.exe | Select-Object -First 1
+          if (-not $exe) { Write-Host "::error::Không thấy dung-mailmergetest.exe"; exit 1 }
+          python -m pip install --quiet openpyxl python-pptx
+          python tests/fixtures/mailmerge/make_mailmerge_fixtures.py mm-fixtures
+          & $exe.FullName mm-fixtures *>&1 | Tee-Object report/windows-mailmergetest.log
+      - name: Kiểm thử tiện ích dữ liệu trên Windows
+        run: |
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-dataassisttest.exe | Select-Object -First 1
+          if (-not $exe) { Write-Host "::error::Không thấy dung-dataassisttest.exe"; exit 1 }
+          New-Item -ItemType Directory -Force da-out | Out-Null
+          $env:DUNG_DA_OUT = "$PWD/da-out"
+          & $exe.FullName *>&1 | Tee-Object report/windows-dataassisttest.log
+          if ($LASTEXITCODE) { exit 1 }
+          python -m pip install --quiet openpyxl
+          if ($LASTEXITCODE) { exit 1 }
+          python tests/dataassist/verify_group_chart.py da-out/group-chart.xlsx
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Kiểm thử công cụ tìm tệp trên Windows
+        run: |
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-filesearchtest.exe | Select-Object -First 1
+          if (-not $exe) { Write-Host "::error::Không thấy dung-filesearchtest.exe"; exit 1 }
+          $env:DUNG_FS_TEMPLATES = "$PWD/templates"
+          & $exe.FullName *>&1 | Tee-Object report/windows-filesearchtest.log
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Kiểm thử an toàn dữ liệu ghi chú và lịch trên Windows
+        run: |
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $test = Get-ChildItem build/out -Recurse -Filter dung-workspacetest.exe | Select-Object -First 1
+          if (-not $test) { throw "Không thấy dung-workspacetest.exe" }
+          & $test.FullName *>&1 | Tee-Object report/windows-workspacetest.log
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Kiểm thử tiện ích văn bản tiếng Việt trên Windows
+        run: |
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-vntexttest.exe | Select-Object -First 1
+          if (-not $exe) { Write-Host "::error::Không thấy dung-vntexttest.exe"; exit 1 }
+          & $exe.FullName *>&1 | Tee-Object report/windows-vntexttest.log
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Kiểm thử Hộp công cụ trên Windows
+        run: |
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-toolboxtest.exe | Select-Object -First 1
+          if (-not $exe) { Write-Host "::error::Không thấy dung-toolboxtest.exe"; exit 1 }
+          & $exe.FullName *>&1 | Tee-Object report/windows-toolboxtest.log
+      - name: Kiểm thử công cụ tệp/thư mục/liên kết trên Windows
+        run: |
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-filetest.exe | Select-Object -First 1
+          if (-not $exe) { Write-Host "::error::Không thấy dung-filetest.exe"; exit 1 }
+          & $exe.FullName *>&1 | Tee-Object report/windows-filetest.log
+      - name: Kiểm thử kiểm tra chính tả theo âm tiết trên Windows
+        run: |
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-syllabletest.exe | Select-Object -First 1
+          if (-not $exe) { Write-Host "::error::Không thấy dung-syllabletest.exe"; exit 1 }
+          & $exe.FullName *>&1 | Tee-Object report/windows-syllabletest.log
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Kiểm thử thư viện mẫu trên Windows
+        run: |
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-templatetest.exe | Select-Object -First 1
+          if (-not $exe) { Write-Host "::error::Không thấy dung-templatetest.exe"; exit 1 }
+          Compress-Archive -Path templates/* -DestinationPath mau-thu.zip -Force
+          $env:DUNG_TEST_ZIP = "$PWD/mau-thu.zip"
+          & $exe.FullName *>&1 | Tee-Object report/windows-templatetest.log
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Kiểm chứng thay phông Aptos (2 mẫu PPT) trên engine Windows
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          $env:PYTHONUTF8 = "1"
+          python -m pip install --quiet pypdf python-docx python-pptx
+          "== Phông có trong engine ==" | Tee-Object report/windows-fonts.log
+          Get-ChildItem build/lo/engine/share/fonts/truetype -ErrorAction SilentlyContinue | ForEach-Object { $_.Name } | Tee-Object -Append report/windows-fonts.log
+          $src = "templates/DUNG_OFFICE_THU_VIEN_BIEU_MAU_2026/06_POWERPOINT/01_Mau_trinh_chieu_chinh_sua_duoc"
+          $dst = "aptos-tpl/DUNG_OFFICE_THU_VIEN_BIEU_MAU_2026/06_POWERPOINT/01_Mau_trinh_chieu_chinh_sua_duoc"
+          New-Item -ItemType Directory -Force $dst | Out-Null
+          Copy-Item "$src/01_Bao_cao_van_hanh_hien_dai.pptx","$src/02_De_xuat_du_an_ky_thuat.pptx" $dst
+          $p = Start-Process build/out/dung-smoketest.exe -ArgumentList @("--program", "$PWD/build/lo/engine/program", "--templates", "aptos-tpl", "--out", "$PWD/smoke-aptos") -PassThru -NoNewWindow `
+                 -RedirectStandardOutput report/windows-aptos.log -RedirectStandardError report/windows-aptos.err.log
+          if (-not $p.WaitForExit(10 * 60 * 1000)) { $p.Kill(); "TREO quá 10 phút" | Add-Content report/windows-aptos.log }
+          Get-Content report/windows-aptos.log | Select-Object -Last 8
+          "== Hồ sơ engine: bảng thay thế phông ==" | Tee-Object -Append report/windows-fonts.log
+          Get-Content smoke-aptos/profile/user/registrymodifications.xcu -ErrorAction SilentlyContinue | Select-String "aptos|Substitution" | Select-Object -First 8 | Tee-Object -Append report/windows-fonts.log
+          python tests/templates/inventory_fidelity.py aptos-tpl smoke-aptos windows *>&1 | Tee-Object report/windows-aptos-inventory.log
+          python tests/templates/check_aptos.py aptos-tpl smoke-aptos *>&1 | Tee-Object report/windows-aptos-check.log
+          # So sánh các biến thể bảng thay thế phông (mỗi biến thể một hồ sơ riêng, hồ sơ đã có mốc nên engine không ghi đè)
+          python tests/templates/make_fontvariants.py fontvar
+          foreach ($v in "v3","v5") {
+            "== BIẾN THỂ $v ==" | Tee-Object -Append report/windows-aptos-variants.log
+            $q = Start-Process build/out/dung-smoketest.exe -ArgumentList @("--program", "$PWD/build/lo/engine/program", "--templates", "aptos-tpl", "--out", "$PWD/fontvar/$v") -PassThru -NoNewWindow `
+                   -RedirectStandardOutput "report/windows-aptos-$v.log" -RedirectStandardError "report/windows-aptos-$v.err.log"
+            if (-not $q.WaitForExit(10 * 60 * 1000)) { $q.Kill(); "TREO" | Add-Content report/windows-aptos-variants.log }
+            # v5 (Always=false) là đối chứng âm tính: đã biết KHÔNG áp dụng thay phông; phủ chữ thấp là kết quả mong đợi
+            $ctl = @(); if ($v -eq "v5") { $ctl = @("--control") }
+            python tests/templates/check_aptos.py aptos-tpl "fontvar/$v" @ctl *>&1 | Tee-Object -Append report/windows-aptos-variants.log
+          }
+          python tests/templates/check_aptos.py aptos-tpl smoke-aptos *>&1 | Out-Null
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Kiểm thử đầy đủ engine trên Windows (nhập liệu, lưu) — chặn job
+        id: full
+        # Engine headless của dự án (engine-26.8.3.1-headless) đã đạt toàn bộ bước này
+        # (run 45340092506), nên đây là bước chặn.
+        timeout-minutes: 15
+        run: |
+          $env:PYTHONUTF8 = "1"
+          # Bước cài Qt có thể đổi trình Python mặc định -> cài gói kiểm thử cho đúng trình đang dùng
+          python -m pip install --quiet openpyxl python-docx python-pptx
+          python tests/fixtures/make_fixtures.py fixtures *>&1 | Tee-Object report/windows-fixtures.log
+          if ($LASTEXITCODE) { Write-Host "::error::Không tạo được tệp mẫu"; exit 1 }
+          Get-ChildItem fixtures | ForEach-Object { "$($_.Name)  $($_.Length)" } | Tee-Object -Append report/windows-fixtures.log
+          $smokeArgs = @("--program", "$PWD/build/lo/engine/program", "--xlsx", "fixtures/mau-doanh-thu.xlsx",
+                    "--csv", "fixtures/mau.csv", "--docx", "fixtures/mau-van-ban.docx",
+                    "--pptx", "fixtures/mau-trinh-chieu.pptx", "--feature-docx", "tests/fixtures/features/features.docx", "--out", "$PWD/smoke")
+          $p = Start-Process build/out/dung-smoketest.exe -ArgumentList $smokeArgs -PassThru -NoNewWindow `
+                 -RedirectStandardOutput report/windows-smoketest.log -RedirectStandardError report/windows-smoketest.err.log
+          # Chẩn đoán treo: sau 50 giây nếu còn chạy -> chụp màn hình + dump ngăn xếp các luồng
+          if (-not $p.WaitForExit(50000)) {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("report/windows-hang-screen.png")
+            Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.ProcessName): $($_.MainWindowTitle)" } | Out-File report/windows-hang-windows.txt
+            $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+            if (Test-Path $cdb) {
+              # Ký hiệu: Microsoft + máy chủ symbol chính thức của LibreOffice (bản phát hành)
+              $sym = "srv*C:\sym*https://msdl.microsoft.com/download/symbols;srv*C:\sym*https://dev-downloads.libreoffice.org/symstore/symbols"
+              $c = Start-Process $cdb -ArgumentList @("-p", $p.Id, "-y", "`"$sym`"", "-c", "`"~*kn 50; qd`"") -PassThru -NoNewWindow `
+                     -RedirectStandardOutput report/windows-hang-stacks.txt
+              if (-not $c.WaitForExit(300000)) { Stop-Process $c -Force; "cdb quá thời gian" | Add-Content report/windows-hang-stacks.txt }
+            } else { "không có cdb" | Out-File report/windows-hang-stacks.txt }
+          }
+          $p.WaitForExit()
+          $mainExit = $p.ExitCode
+          "exit=$mainExit" | Add-Content report/windows-smoketest.log
+          Get-Content report/windows-smoketest.log
+          Get-Content report/windows-smoketest.err.log -ErrorAction SilentlyContinue | Select-Object -First 40
+          if ($mainExit) { exit 1 }
+          @'
+          from zipfile import ZipFile
+          from xml.etree import ElementTree as E
+          with ZipFile("smoke/pdf-edited-persist.odg") as z:
+              root = E.fromstring(z.read("content.xml"))
+          assert "PDF EDIT TEST" in "".join(root.itertext()), "Missing inserted text in saved ODG"
+          print("PASS saved ODG text")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Kiểm thử cơ bản engine trên Windows (mở, hiển thị) — chặn job
+        timeout-minutes: 5
+        run: |
+          $env:PYTHONUTF8 = "1"
+          $basicArgs = @("--program", "$PWD/build/lo/engine/program", "--xlsx", "fixtures/mau-doanh-thu.xlsx",
+                    "--chi-mo", "1", "--out", "$PWD/smoke-co-ban")
+          $p = Start-Process build/out/dung-smoketest.exe -ArgumentList $basicArgs -PassThru -NoNewWindow `
+                 -RedirectStandardOutput report/windows-basic.log -RedirectStandardError report/windows-basic.err.log
+          if (-not $p.WaitForExit(120000)) { Stop-Process $p -Force; "quá thời gian" | Add-Content report/windows-basic.log; exit 1 }
+          Get-Content report/windows-basic.log
+          if ($p.ExitCode) { exit 1 }
+      - name: Thăm dò vẽ lại sau khi gõ chữ (Writer, Calc, Impress) — engine headless
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          $env:PYTHONUTF8 = "1"
+          foreach ($m in @(@("writer","fixtures/mau-van-ban.docx"), @("calc","fixtures/mau-doanh-thu.xlsx"), @("impress","fixtures/mau-trinh-chieu.pptx"))) {
+            $outf = "report/windows-repaint-$($m[0]).log"
+            $p = Start-Process build/out/dung-repaintprobe.exe -PassThru -NoNewWindow `
+                   -ArgumentList @("$PWD/build/lo/engine/program", "$PWD/probe-$($m[0])", "$PWD/$($m[1])", $m[0]) `
+                   -RedirectStandardOutput $outf -RedirectStandardError "$outf.err"
+            if (-not $p.WaitForExit(120000)) { Stop-Process $p -Force; "REPAINT $($m[0]): LỖI quá thời gian" | Add-Content $outf }
+            Get-Content $outf | Select-String "^REPAINT" | ForEach-Object { $_.Line }
+          }
+      - name: Word — định dạng, chèn, undo, tìm thay thế và DOCX lưu thật (Windows)
+        timeout-minutes: 7
+        run: |
+          $env:PYTHONUTF8 = "1"
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          python tests/word/make_list_fixture.py smoke-word/word-list-input.docx
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $p = Start-Process build/out/dung-smoketest.exe -ArgumentList @("--program", "$PWD/build/lo/engine/program", "--out", "$PWD/smoke-word", "--word", "1") -PassThru -NoNewWindow -RedirectStandardOutput report/windows-word.log -RedirectStandardError report/windows-word.err.log
+          if (-not $p.WaitForExit(360000)) { Stop-Process $p -Force; Write-Host "::error::Word test timeout"; exit 1 }
+          Get-Content report/windows-word.log
+          if ($p.ExitCode -ne 0) { exit 1 }
+          python tests/word/verify_docx.py smoke-word/word-dinh-dang.docx --margin-tested-separately 2>&1 | Tee-Object report/windows-word-docx.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Excel — lệnh cơ bản và kiểm nội dung XLSX lưu thật (Windows)
+        if: success() || failure()
+        timeout-minutes: 8
+        run: |
+          $env:PYTHONUTF8 = "1"
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          python -m pip install --quiet openpyxl
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python tests/excel/make_excel_fixture.py fixtures
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $p = Start-Process build/out/dung-smoketest.exe -ArgumentList @("--program", "$PWD/build/lo/engine/program", "--xlsx", "fixtures/excel-co-ban.xlsx", "--excel", "1", "--out", "$PWD/smoke-excel") -PassThru -NoNewWindow -RedirectStandardOutput report/windows-excel.log -RedirectStandardError report/windows-excel.err.log
+          if (-not $p.WaitForExit(420000)) { Stop-Process $p -Force; Write-Host "::error::Excel test timeout"; exit 1 }
+          Get-Content report/windows-excel.log
+          if ($p.ExitCode -ne 0) { exit 1 }
+          python -W ignore tests/excel/verify_excel.py smoke-excel/excel-ket-qua.xlsx 2>&1 | Tee-Object report/windows-excel-verify.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: PowerPoint — thao tác slide, nhập chữ, đối tượng và PPTX lưu thật (Windows)
+        if: success() || failure()
+        timeout-minutes: 8
+        run: |
+          $env:PYTHONUTF8 = "1"
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          if (-not (Test-Path fixtures/mau-trinh-chieu.pptx)) {
+            python -m pip install --quiet openpyxl python-docx python-pptx
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            python tests/fixtures/make_fixtures.py fixtures
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          python tests/ppt/make_layer_fixture.py smoke-ppt/ppt-layer-input.pptx
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $env:DUNG_REQUIRE_NATIVE_ENTRANCE = "1"
+          $env:DUNG_PPT_UI_FIXTURE = "$PWD/smoke-ppt/ppt-ui-animated.pptx"
+          $pb = Get-ChildItem build/out -Recurse -Filter dung-pptplaybacktest.exe | Select-Object -First 1
+          if (-not $pb) { throw "Missing native playback test" }
+          $test = Start-Process $pb.FullName -ArgumentList @("$PWD/build/lo/engine/program", "$PWD/smoke-ppt/ppt-playback-input.pptx") -PassThru -NoNewWindow -RedirectStandardOutput report/windows-ppt-playback.log -RedirectStandardError report/windows-ppt-playback.err.log
+          if (-not $test.WaitForExit(120000)) { Stop-Process $test -Force; throw "Playback test timeout" }
+          Get-Content report/windows-ppt-playback.log
+          Get-Content report/windows-ppt-playback.err.log
+          Remove-Item Env:QT_QPA_PLATFORM
+          Remove-Item Env:DUNG_REQUIRE_NATIVE_ENTRANCE
+          $test.Refresh()
+          if ($null -eq $test.ExitCode -or $test.ExitCode -ne 0 -or !(Select-String -Path report/windows-ppt-playback.log -SimpleMatch 'PASS actual entrance click/back')) { exit 1 }
+          $p = Start-Process build/out/dung-smoketest.exe -ArgumentList @("--program", "$PWD/build/lo/engine/program", "--ppt", "fixtures/mau-trinh-chieu.pptx", "--out", "$PWD/smoke-ppt") -PassThru -NoNewWindow -RedirectStandardOutput report/windows-ppt.log -RedirectStandardError report/windows-ppt.err.log
+          if (-not $p.WaitForExit(420000)) { Stop-Process $p -Force; Write-Host "::error::PowerPoint test timeout"; exit 1 }
+          Get-Content report/windows-ppt.log
+          if ($p.ExitCode -ne 0) { exit 1 }
+          $saved = (Get-Content smoke-ppt/saved-path.txt -Raw -Encoding UTF8).Trim()
+          python tests/ppt/verify_pptx.py "$saved" 2>&1 | Tee-Object report/windows-ppt-verify.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Make non-gating engine probes visible: these are NOT passed user-facing commands.
+          $unknown = @(Get-Content report/windows-ppt.log -Encoding UTF8 | Where-Object { $_ -match '^\[CHƯA HỖ TRỢ\]' })
+          if ($unknown.Count) { $unknown | ForEach-Object { Write-Host "::warning::$_" } }
+      - name: Word đầu trang/chân trang/chú thích — kiểm DOCX thật (Windows)
+        if: (success() || failure()) && hashFiles('build/out/dung-smoketest.exe') != ''
+        timeout-minutes: 4
+        run: |
+          python -m pip install --quiet python-docx
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python tests/word/make_toc_fixture.py smoke-word-structure/toc-input.docx
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $p = Start-Process build/out/dung-smoketest.exe -ArgumentList @("--program", "$PWD/build/lo/engine/program", "--word-structure", "1", "--out", "$PWD/smoke-word-structure") -PassThru -NoNewWindow `
+                 -RedirectStandardOutput report/windows-word-structure.log -RedirectStandardError report/windows-word-structure.err.log
+          if (-not $p.WaitForExit(180000)) { Stop-Process $p -Force; exit 1 }
+          Get-Content report/windows-word-structure.log
+          if ($p.ExitCode) { exit 1 }
+          python tests/word/verify_structure.py smoke-word-structure/word-structure.docx
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Quét lệnh ribbon chưa được kiểm (Calc + Writer) trên engine thật (Windows)
+        if: (success() || failure()) && hashFiles('build/out/dung-smoketest.exe') != ''
+        timeout-minutes: 6
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          python tests/calc/check_validation_protection.py make smoke-sweep
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $p = Start-Process build/out/dung-smoketest.exe -ArgumentList @("--program", "$PWD/build/lo/engine/program", "--sweep", "1", "--pivot-fixture", "tests/fixtures/features/features-pivot.xlsx", "--out", "$PWD/smoke-sweep") -PassThru -NoNewWindow `
+                 -RedirectStandardOutput report/windows-sweep.log -RedirectStandardError report/windows-sweep.err.log
+          if (-not $p.WaitForExit(180000)) { Stop-Process $p -Force; "quá thời gian" | Add-Content report/windows-sweep.log; exit 1 }
+          Get-Content report/windows-sweep.log
+          if ($p.ExitCode) { exit 1 }
+      - name: Cố định ô — kiểm bằng tệp xlsx lưu ra (Windows)
+        if: always()
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          python tests/calc/check_freeze.py smoke-sweep 2>&1 | Tee-Object report/windows-freeze-file.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python tests/calc/check_native_chart.py smoke-sweep/native-chart.xlsx 2>&1 | Tee-Object report/windows-native-chart.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python tests/calc/check_native_pivot.py smoke-sweep/native-pivot.xlsx 2>&1 | Tee-Object report/windows-native-pivot.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python tests/calc/test_create_pivot.py "$PWD/build/lo/engine/program" "$PWD/build/lo/engine/program/python.exe" 2>&1 | Tee-Object report/windows-create-pivot.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python tests/calc/check_validation_protection.py verify smoke-sweep 2>&1 | Tee-Object report/windows-validation-protection.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Phục hồi sau sập + đường dẫn dài trên Windows (250-259, 262, 300 ký tự)
+        run: |
+          $rt = Get-ChildItem build/out -Recurse -Filter dung-recoverytest.exe | Select-Object -First 1
+          if (-not $rt) { Write-Host "::error::Không thấy dung-recoverytest.exe"; exit 1 }
+          $env:QT_QPA_PLATFORM = "offscreen"
+          & $rt.FullName *>&1 | Tee-Object report/windows-recoverytest.log
+          if ($LASTEXITCODE) { exit 1 }
+          & build/out/dung-smoketest.exe --program "$PWD/build/lo/engine/program" --recover 1 --out "$PWD/smoke-recover" *>&1 | Tee-Object report/windows-recover.log
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Đặt lề bằng vá XML trên Windows — đơn vị, gói ZIP, .docx thật, engine thật
+        if: (success() || failure()) && hashFiles('build/out/**/dung-margintest.exe') != ''
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          $mt = Get-ChildItem build/out -Recurse -Filter dung-margintest.exe | Select-Object -First 1
+          if (-not $mt) { Write-Host "::error::Không thấy dung-margintest.exe"; exit 1 }
+          $real = (Get-ChildItem templates -Recurse -Filter *.docx | Sort-Object FullName | Select-Object -First 1).FullName
+          Write-Host "tệp thật thử qua engine: $real"
+          $ErrorActionPreference = 'Continue'
+          & $mt.FullName --docx-dir "$PWD/templates" --program "$PWD/build/lo/engine/program" --out "$PWD/smoke-margin" --docx "$real" *>&1 | Tee-Object report/windows-margin.log
+          $code = $LASTEXITCODE
+          Write-Host "dung-margintest: mã thoát = $code"
+          if ($code) { exit 1 }
+      - name: Từ điển Hunspell vi cho engine trên Windows — kiểm khối đăng ký (bắt buộc) + thăm dò gạch chân đỏ
+        run: |
+          $env:PYTHONUTF8 = "1"
+          & build/out/dung-spelldicttest.exe *>&1 | Tee-Object report/windows-spelldicttest.log
+          if ($LASTEXITCODE) { exit 1 }
+          python tests/spell/make_spell_fixture.py spellfix
+          $dictOk = $false
+          try { ./scripts/fetch-dict-vi.ps1 -OutDir build/dict-vi-probe *>&1 | Tee-Object report/windows-spell-fetch.log; $dictOk = $true } catch { "Không tải được từ điển: $_" | Tee-Object -Append report/windows-spell-fetch.log }
+          foreach ($f in @("spell-good","spell-bad")) {
+            foreach ($mode in @("nodict","dict")) {
+              if ($mode -eq "dict" -and -not $dictOk) { continue }
+              $outf = "report/windows-spellprobe-$mode-$f.log"
+              $args = @("$PWD/build/lo/engine/program", "$PWD/probe-spell-$mode-$f", "$PWD/spellfix/$f.docx")
+              if ($mode -eq "dict") { $args += "$PWD/build/dict-vi-probe" }
+              $p = Start-Process build/out/dung-spellprobe.exe -PassThru -NoNewWindow -ArgumentList $args -RedirectStandardOutput $outf -RedirectStandardError "$outf.err"
+              if (-not $p.WaitForExit(150000)) { Stop-Process $p -Force; "SPELL ${f}/${mode}: LỖI quá thời gian" | Add-Content $outf }
+              Get-Content $outf | Select-String "^SPELL" | ForEach-Object { $_.Line }
+            }
+          }
+          exit 0
+      - name: Chữ đang soạn (preedit) của bộ gõ trên Windows
+        run: |
+          & build/out/dung-smoketest.exe --program "$PWD/build/lo/engine/program" --preedit 1 --out "$PWD/smoke-preedit" *>&1 | Tee-Object report/windows-preedit.log
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Kiểm thử ánh xạ phím/bộ gõ trên Windows
+        run: |
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-keymaptest.exe | Select-Object -First 1
+          if (-not $exe) { Write-Host "::error::Không thấy dung-keymaptest.exe"; exit 1 }
+          $env:QT_QPA_PLATFORM = "offscreen"
+          & $exe.FullName *>&1 | Tee-Object report/windows-keymaptest.log
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Kiểm thử con trỏ nhập liệu / khung ô trên Windows (engine thật, offscreen)
+        run: |
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-carettest.exe | Select-Object -First 1
+          if (-not $exe) { Write-Host "::error::Không thấy dung-carettest.exe"; exit 1 }
+          New-Item -ItemType Directory -Force caret-out | Out-Null
+          python tests/ppt/make_layer_fixture.py caret-out/ppt-layer-input.pptx
+          if ($LASTEXITCODE) { exit 1 }
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $env:DUNG_TRACE_CARET = "$PWD/caret-out/trace.log"
+          & $exe.FullName --program "$PWD/build/lo/engine/program" --out "$PWD/caret-out" --docx fixtures/mau-van-ban.docx --xlsx fixtures/mau-doanh-thu.xlsx --pptx fixtures/mau-trinh-chieu.pptx --graphic caret-out/ppt-layer-input.pptx *>&1 | Tee-Object report/windows-carettest.log
+          $rc = $LASTEXITCODE
+          if (Test-Path caret-out/trace.log) { Copy-Item caret-out/trace.log report/windows-carettest-trace.log }
+          if ($rc) { exit 1 }
+      - name: Kiểm thử cập nhật (SHA-256, phiên bản, URL) và một phiên duy nhất trên Windows
+        run: |
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-updatetest.exe | Select-Object -First 1
+          if (-not $exe) { Write-Host "::error::Không thấy dung-updatetest.exe"; exit 1 }
+          & $exe.FullName *>&1 | Tee-Object report/windows-updatetest.log
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Kiểm tra round-trip XLSX
+        if: steps.full.outcome == 'success'
+        run: |
+          $env:PYTHONUTF8 = "1"
+          $saved = Get-Content smoke/saved-path.txt -Encoding UTF8
+          python tests/verify_roundtrip.py fixtures/mau-doanh-thu.xlsx "$saved" `
+            --expect "Doanh thu!F2=Dũng" --expect "Doanh thu!F3==D5*2" --expect 'Doanh thu!G2=="Tổng: "&D5' `
+            --known tests/known_differences.txt *>&1 | Tee-Object report/windows-roundtrip.log
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Tải từ điển tiếng Việt (GPL, thành phần riêng; kiểm SHA-256)
+        id: dictvi
+        continue-on-error: true
+        run: |
+          ./scripts/fetch-dict-vi.ps1 -OutDir build/dict-vi-src *>&1 | Tee-Object report/windows-fetch-dict-vi.log
+      - name: Đóng gói thư mục chạy được
+        run: |
+          $dict = if ("${{ steps.dictvi.outcome }}" -eq "success") { "build/dict-vi-src" } else { "" }
+          ./scripts/package-windows.ps1 -BuildDir build/out -EngineDir build/lo/engine -QtDir $env:QT_ROOT_DIR -QpdfDir build/qpdf -PdfiumDir build/pdfium -OcrDir build/ocr-runtime -OutDir build/dist -DictViDir $dict *>&1 | Tee-Object report/windows-package.log
+      - name: Kiểm tra từ điển tiếng Việt tách riêng khỏi ứng dụng và engine
+        run: |
+          $app = "build/dist/DungOffice"
+          $bad = @(Get-ChildItem $app -Recurse -File | Where-Object { $_.Name -match '^vi[_-].*\.(dic|aff)$|^vi\.(dic|aff)$' })
+          if ($bad.Count) { $bad | ForEach-Object { Write-Host "::error::Từ điển vi lẫn trong thư mục ứng dụng: $($_.FullName)" }; exit 1 }
+          Write-Host "Thư mục ứng dụng không chứa tệp từ điển tiếng Việt."
+          if ("${{ steps.dictvi.outcome }}" -eq "success") {
+            foreach ($n in "vi-DauMoi.dic","vi-DauMoi.aff","vi-DauCu.dic","GPL-2.0.txt","GPL-3.0.txt","NOTICE-vi.txt","README-en.txt") {
+              if (-not (Test-Path "build/dist/dict-vi/$n")) { Write-Host "::error::Thiếu build/dist/dict-vi/$n"; exit 1 }
+            }
+            Write-Host "Thành phần từ điển (thư mục riêng build/dist/dict-vi) đủ tệp và giấy phép."
+          } else { Write-Host "::warning::Không tải được từ điển; bộ cài sẽ không có thành phần này." }
+          Get-Content build/dist/dict-vi-removed-from-engine.txt -ErrorAction SilentlyContinue
+      - name: Ảnh chụp giao diện thật trên Windows
+        if: steps.full.outcome == 'success'
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($name, $argList) {
+            $p = if ($argList) { Start-Process build/dist/DungOffice/DungOffice.exe -ArgumentList $argList -PassThru } `
+                 else { Start-Process build/dist/DungOffice/DungOffice.exe -PassThru }
+            Start-Sleep 30
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("report/windows-ui-$name.png")
+            "$name : $(if ($p.HasExited) { "DIED exit=$($p.ExitCode)" } else { 'ALIVE' })" | Add-Content report/windows-ui.log
+            if (-not $p.HasExited) { Stop-Process $p -Force }
+            Start-Sleep 2
+          }
+          Shot "home" $null
+          Shot "excel" "`"$PWD/fixtures/mau-doanh-thu.xlsx`""
+          Shot "docx" "`"$PWD/fixtures/mau-van-ban.docx`""
+          Shot "pptx" "`"$PWD/fixtures/mau-trinh-chieu.pptx`""
+          Shot "pdf" "`"$PWD/smoke/Tài liệu thử/ban-in.pdf`""
+      - name: PowerPoint — kiểm UI Tôi muốn, Animation Timeline và Transition trên PPTX thật
+        if: steps.full.outcome == 'success'
+        timeout-minutes: 4
+        run: |
+          New-Item -ItemType Directory -Force report/ppt-workspace | Out-Null
+          $env:DUNG_PPT_UI_ACCEPT_DIR = (Resolve-Path report/ppt-workspace).Path
+          $env:QT_QPA_PLATFORM = "windows"
+          $fixture = (Resolve-Path smoke-ppt/ppt-ui-animated.pptx).Path
+          $p = Start-Process build/dist/DungOffice/DungOffice.exe -ArgumentList ('"' + $fixture + '"') -PassThru
+          if (-not $p.WaitForExit(120000)) { Stop-Process $p -Force; throw "PPT workspace test timeout" }
+          Get-Content report/ppt-workspace/ppt-workspace-check.log
+          if ($p.ExitCode -ne 0) { throw "PPT workspace acceptance failed" }
+      - name: Bộ cài OneClick (Inno Setup) — chỉ khi mọi kiểm thử đã đạt
+        if: success() && steps.full.outcome == 'success'
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          Invoke-WebRequest https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/Vietnamese.isl -OutFile installer/Vietnamese.isl -ErrorAction Stop
+          python installer/prepare_vietnamese.py
+          if ($LASTEXITCODE) { exit 1 }
+          & $iscc /DSourceDir="$PWD\build\dist\DungOffice" /DDictDir="$PWD\build\dist\dict-vi" /DAppVersion="0.1.0" installer/DungOffice.iss *>&1 | Tee-Object report/windows-installer.log
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem installer/Output/*.exe | ForEach-Object { "{0}  {1:N0} MB" -f $_.Name, ($_.Length / 1MB) } | Tee-Object -Append report/windows-installer.log
+      - name: Tạo SHA256SUMS.txt cho các tệp phát hành (bộ cài, zip portable nếu có)
+        if: success() && steps.full.outcome == 'success'
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem installer/Output/* -Include *.exe,*.zip | ForEach-Object { $_.FullName })
+          if (-not $files) { Write-Host "::error::Không có tệp phát hành để băm"; exit 1 }
+          python scripts/make_sha256sums.py -o installer/Output/SHA256SUMS.txt @files *>&1 | Tee-Object report/windows-sha256sums.log
+          if ($LASTEXITCODE) { exit 1 }
+          # Kiểm lại bằng Get-FileHash (cách người dùng sẽ kiểm) — phải khớp từng dòng
+          foreach ($l in Get-Content installer/Output/SHA256SUMS.txt) {
+            $h, $n = $l -split '  ', 2
+            $got = (Get-FileHash (Join-Path installer/Output $n) -Algorithm SHA256).Hash.ToLower()
+            if ($got -ne $h) { Write-Host "::error::Băm lệch: $n"; exit 1 }
+          }
+          Write-Host "SHA256SUMS: khớp Get-FileHash"
+      - name: Quét bảo mật bộ cài và toàn bộ thư mục đóng gói (bắt buộc)
+        if: success() && steps.full.outcome == 'success'
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          ./scripts/scan-defender.ps1 -Paths @("$PWD\build\dist\DungOffice", "$PWD\build\dist\dict-vi", "$PWD\installer\Output") -Report "$PWD\report\windows-antivirus.log"
+      - name: Kiểm bộ cài đầu-cuối (cài im lặng, registry, lối tắt, chạy app đã cài, gỡ, đường dẫn có dấu)
+        if: success() && steps.full.outcome == 'success'
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem installer/Output/*.exe | Select-Object -First 1).FullName
+          ./scripts/test-installer.ps1 -Setup $setup -DistApp "$PWD\build\dist\DungOffice" -DistDict "$PWD\build\dist\dict-vi" -Docx "$PWD\fixtures\mau-van-ban.docx" -Report "$PWD\report"
+      - uses: actions/upload-artifact@v4
+        if: success() && steps.full.outcome == 'success'
+        with:
+          name: DungOffice-Setup-x64
+          path: |
+            installer/Output/*.exe
+            installer/Output/SHA256SUMS.txt
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: word-resize-windows
+          path: smoke-word-structure/word-table-resize-*.docx
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-windows
+          path: report/
