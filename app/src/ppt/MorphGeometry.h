@@ -6,10 +6,16 @@
 #include <QSet>
 #include <QVector>
 #include <QString>
+#include <QImage>
+#include <QSize>
 #include <cmath>
 namespace slideshow {
 // Metadata from the original OOXML, not the engine's process-local pointers.
 // Coordinates include objects beyond the slide edge: do not clamp them.
+struct MorphMediaPreview {
+    QSize sourceSize;
+    QImage thumbnail; // 64x64 premultiplied RGBA, normalized for comparison
+};
 struct MorphObject {
     QString kind,creationId,name,text,mediaKey;
     QRectF bounds;
@@ -17,10 +23,12 @@ struct MorphObject {
     bool flipH=false,flipV=false;
     unsigned shapeId=0;
     bool hidden=false;
+    MorphMediaPreview mediaPreview;
 };
 struct MorphPair {int from=-1,to=-1;};
 inline bool morphObjects(const QByteArray& xml,QVector<MorphObject>* result,
-                         const QHash<QString,QString>& mediaKeys={}){
+                         const QHash<QString,QString>& mediaKeys={},
+                         const QHash<QString,MorphMediaPreview>& previews={}){
     if(!result)return false;
     result->clear();
     const QString p=QStringLiteral("http://schemas.openxmlformats.org/presentationml/2006/main");
@@ -84,8 +92,11 @@ inline bool morphObjects(const QByteArray& xml,QVector<MorphObject>* result,
                 }
             }
             if(ns==a&&name==QLatin1String("t"))textDepth=depth;
-            if(ns==a&&name==QLatin1String("blip")&&current.kind==QLatin1String("pic"))
-                current.mediaKey=mediaKeys.value(attr.value(rel,QStringLiteral("embed")).toString());
+            if(ns==a&&name==QLatin1String("blip")&&current.kind==QLatin1String("pic")){
+                const auto id=attr.value(rel,QStringLiteral("embed")).toString();
+                current.mediaKey=mediaKeys.value(id);
+                current.mediaPreview=previews.value(id);
+            }
         }else if(r.isCharacters()&&object){
             if(textDepth){if(current.text.size()+r.text().size()>65536)return false;current.text+=r.text().toString();}
         }else if(r.isEndElement()){
@@ -108,6 +119,28 @@ inline bool morphObjects(const QByteArray& xml,QVector<MorphObject>* result,
     }
     if(r.hasError()||!root||items.isEmpty())return false;
     *result=items;return true;
+}
+// Re-encoded or slightly resized images can have different package hashes.
+// Compare normalized premultiplied color and alpha, not a filename or a
+// description. Keep the threshold deliberately narrow.
+inline bool nearMorphMedia(const MorphMediaPreview& a,const MorphMediaPreview& b){
+    if(a.sourceSize.isEmpty()||b.sourceSize.isEmpty()||a.thumbnail.size()!=QSize(64,64)||
+       b.thumbnail.size()!=QSize(64,64)||a.thumbnail.format()!=QImage::Format_RGBA8888_Premultiplied||
+       b.thumbnail.format()!=QImage::Format_RGBA8888_Premultiplied)return false;
+    const double ar=double(a.sourceSize.width())/a.sourceSize.height(),
+                 br=double(b.sourceSize.width())/b.sourceSize.height();
+    if(qAbs(ar/br-1.0)>.015)return false;
+    int severe=0,total=0,nonempty=0;
+    for(int y=0;y<64;++y){
+        const auto* x=a.thumbnail.constScanLine(y);const auto* z=b.thumbnail.constScanLine(y);
+        for(int i=0;i<64;++i){
+            const int offset=4*i;
+            if(qMax(x[offset+3],z[offset+3])>16)++nonempty;
+            int d=0;for(int k=0;k<4;++k)d=qMax(d,qAbs(int(x[offset+k])-int(z[offset+k])));
+            total+=d;if(d>32)++severe;
+        }
+    }
+    return nonempty>=128&&total<=4096*2&&severe<=40;
 }
 // Explicit !! names override automatic matching. Every key must be unique
 // on BOTH slides. Ordinary names and transient shape IDs are never enough.
@@ -132,6 +165,24 @@ inline QVector<MorphPair> matchMorphObjects(const QVector<MorphObject>& from,con
     match([](const MorphObject& o){return o.creationId;});
     match([](const MorphObject& o){return o.mediaKey.isEmpty()?QString():o.kind+":"+o.mediaKey;});
     match([](const MorphObject& o){return o.text.isEmpty()?QString():o.kind+":"+o.text;});
+    // Last resort: exactly one reciprocal candidate among unmatched pictures.
+    // Never override a stable ID or an explicit !! name.
+    QHash<int,QVector<int>> nearFrom,nearTo;
+    for(int i=0;i<from.size();++i){
+        if(usedFrom.contains(i)||from[i].kind!="pic"||from[i].name.startsWith("!!"))continue;
+        for(int j=0;j<to.size();++j){
+            if(usedTo.contains(j)||to[j].kind!="pic"||to[j].name.startsWith("!!"))continue;
+            if(nearMorphMedia(from[i].mediaPreview,to[j].mediaPreview)){
+                nearFrom[i].append(j);nearTo[j].append(i);
+            }
+        }
+    }
+    for(int j=0;j<to.size();++j){
+        if(nearTo.value(j).size()!=1)continue;
+        const int i=nearTo.value(j).first();
+        if(nearFrom.value(i).size()!=1)continue;
+        pairs.append({i,j});usedFrom.insert(i);usedTo.insert(j);
+    }
     for(int i=0;i<from.size();++i)if(!usedFrom.contains(i))pairs.append({i,-1});
     for(int j=0;j<to.size();++j)if(!usedTo.contains(j))pairs.append({-1,j});
     return pairs;
