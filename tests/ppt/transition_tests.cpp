@@ -386,6 +386,18 @@ int main(int argc, char** argv) {
                   aligned[0].replacement.y+aligned[0].replacement.h==choices[1].y+choices[1].h,
                   "Native bottom alignment preserves sizes");
             check(!planNativeAlignment(objects,NativeAlignment::Left,&aligned).ok,"Reject rotated alignment");
+            QList<NativeLayer> layers;
+            check(nativeLayers(original,&layers).ok&&layers.size()==2&&layers[0].shapeId==9&&layers[1].shapeId==10,
+                  "Native layer order lists exact top-level IDs");
+            QByteArray reordered;
+            check(patchNativeLayerOrder(original,9,10,1,&reordered).ok&&
+                  nativeLayers(reordered,&layers).ok&&layers[0].shapeId==10&&layers[1].shapeId==9&&
+                  reordered.contains("<p:transition/><p:timing/>"),"Move native layer forward without timing change");
+            QByteArray restored;
+            check(patchNativeLayerOrder(reordered,9,10,-1,&restored).ok&&restored==original,
+                  "Reverse native layer move restores exact bytes");
+            check(!patchNativeLayerOrder(original,9,99,1,&restored).ok&&restored==original,
+                  "Reject stale adjacent layer without output mutation");
             rotateNew.rotation=21600001;
             check(!patchNativeGeometry(original,objects[1],rotateNew,&patched).ok,"Reject invalid rotation");
         }
