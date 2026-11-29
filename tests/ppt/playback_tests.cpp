@@ -21,6 +21,8 @@
 #include <QPixmap>
 #include <QPointer>
 #include <QJsonDocument>
+#include <QJsonArray>
+#include <QFontDatabase>
 #include <iostream>
 #include <cstdlib>
 #include <filesystem>
@@ -115,15 +117,58 @@ int main(int argc,char** argv){
         if(entries.size()!=11||!zip.open(args[3],&error))return 2;
         QVector<int> expectedEffects;
         QVector<int> expectedMorph;
+        // Inventory explicit text fonts independently of the engine's
+        // fallback substitution. A successful animation run alone cannot
+        // establish visual fidelity when the user's fonts are missing.
+        QHash<QString,QSet<int>> declaredFonts;
+        const QString drawingNs=QStringLiteral("http://schemas.openxmlformats.org/drawingml/2006/main");
+        int fontSlide=0;
         int totalEffects=0,totalMorph=0;
         for(const auto& entry:entries){
             const auto* item=zip.find(entry);QByteArray xml;
             if(!item||!zip.read(*item,&xml,&error,32LL*1024*1024))return 2;
+            ++fontSlide;
+            QXmlStreamReader fonts(xml);
+            while(!fonts.atEnd()){
+                fonts.readNext();
+                if(fonts.isDTD())return 2;
+                if(!fonts.isStartElement()||fonts.namespaceUri()!=drawingNs||
+                   (fonts.name()!=QLatin1String("latin")&&fonts.name()!=QLatin1String("ea")&&fonts.name()!=QLatin1String("cs")))continue;
+                const QString family=fonts.attributes().value(QLatin1String("typeface")).toString().trimmed();
+                // Theme aliases require theme/layout resolution; do not
+                // claim they are installed font family names.
+                if(!family.isEmpty()&&!family.startsWith(QLatin1Char('+')))
+                    declaredFonts[family].insert(fontSlide);
+            }
+            if(fonts.hasError())return 2;
             QVector<slideshow::PptxEntrance> plans;
             slideshow::pptxAutomaticEntrances(xml,&plans);
             const auto timing=slideshow::nativeSlideTiming(xml);
             expectedEffects.append(int(plans.size()));expectedMorph.append(timing.morphMs);
             totalEffects+=int(plans.size());if(timing.morphMs>0)++totalMorph;
+        }
+        {
+            QSet<QString> installed;
+            for(const auto& family:QFontDatabase::families())installed.insert(family.toCaseFolded());
+            QStringList names=declaredFonts.keys();names.sort(Qt::CaseInsensitive);
+            QJsonArray declared,missing;
+            for(const auto& name:names){
+                QList<int> indices=declaredFonts.value(name).values();
+                std::sort(indices.begin(),indices.end());
+                QJsonArray parts;for(int index:indices)parts.append(index);
+                const bool available=installed.contains(name.toCaseFolded());
+                declared.append(QJsonObject{{"family",name},{"installed",available},{"slides",parts}});
+                if(!available){missing.append(name);std::cerr<<"WARNING missing explicit font: "<<name.toStdString()<<std::endl;}
+            }
+            bool embedded=false;
+            for(const auto& entry:zip.entries())if(entry.name.startsWith(QLatin1String("ppt/fonts/")))embedded=true;
+            QJsonObject report{{"explicitFonts",declared},{"missingExplicitFonts",missing},
+                {"hasFontParts",embedded},{"allExplicitFontsInstalled",missing.isEmpty()},
+                {"scope","Explicit typefaces in slide XML only; inherited theme fonts and actual engine substitutions are not verified."}};
+            QFile file(QDir(args[4]).filePath("font-preflight.json"));
+            if(!file.open(QIODevice::WriteOnly|QIODevice::Truncate))return 2;
+            const auto bytes=QJsonDocument(report).toJson(QJsonDocument::Indented);
+            if(file.write(bytes)!=bytes.size())return 2;
         }
         const QVector<int> required{0,1,5,1,0,2,6,0,3,0,0};
         if(expectedEffects!=required||totalEffects!=18||totalMorph!=10){
