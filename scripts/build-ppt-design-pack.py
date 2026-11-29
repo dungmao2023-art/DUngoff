@@ -6,6 +6,7 @@ import csv
 import json
 from pathlib import Path
 from zipfile import ZipFile
+from PIL import Image, ImageDraw
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
@@ -105,9 +106,35 @@ def generate(path, deck):
     text(slide,.77,5.77,11.5,.52,"Cảm ơn bạn đã theo dõi",20,tint)
     prs.save(path)
 
+def preview(path, prs):
+    """Layout miniature from the actual cover shapes; no rendering or network at app startup."""
+    width, height = 320, 180
+    slide=prs.slides[0]
+    image=Image.new("RGB",(width,height),"#"+str(slide.background.fill.fore_color.rgb))
+    draw=ImageDraw.Draw(image)
+    for shape in slide.shapes:
+        x=round(shape.left*width/prs.slide_width)
+        y=round(shape.top*height/prs.slide_height)
+        w=max(1,round(shape.width*width/prs.slide_width))
+        h=max(1,round(shape.height*height/prs.slide_height))
+        if shape.has_text_frame and shape.text.strip():
+            # Miniatures intentionally represent text with strokes; preserve the
+            # actual color, location and hierarchy instead of shrinking glyphs.
+            runs=[run for paragraph in shape.text_frame.paragraphs for run in paragraph.runs]
+            if not runs:
+                continue
+            color="#"+str(runs[0].font.color.rgb)
+            size=runs[0].font.size.pt if runs[0].font.size else 12
+            stroke=max(2,round(size/11))
+            length=min(w,max(12,round(len(shape.text)*size/16)))
+            draw.rounded_rectangle((x,y+h//2,x+length,y+h//2+stroke),radius=1,fill=color)
+        else:
+            draw.rounded_rectangle((x,y,x+w,y+h),radius=min(5,w//3,h//3),fill="#"+str(shape.fill.fore_color.rgb))
+    image.save(path)
+
 def verify(root):
     meta=json.loads((root/"manifest.json").read_text(encoding="utf-8"))
-    if meta["id"]!=FOLDER or meta["version"]!="2026.1":
+    if meta["id"]!=FOLDER or meta["version"]!="2026.2":
         raise ValueError("wrong design pack identity")
     with (root/CATALOG).open(encoding="utf-8-sig",newline="") as f:
         rows=list(csv.reader(f))
@@ -126,7 +153,12 @@ def verify(root):
             for shape in slide.shapes:
                 if shape.left<0 or shape.top<0 or shape.left+shape.width>prs.slide_width or shape.top+shape.height>prs.slide_height:
                     raise ValueError(f"out-of-slide shape: {path}")
-        print("PASS",rel,"5 editable slides")
+        with Image.open(path.with_suffix(".png")) as img:
+            img.verify()
+        with Image.open(path.with_suffix(".png")) as img:
+            if img.size!=(320,180):
+                raise ValueError(f"invalid design preview: {path}")
+        print("PASS",rel,"5 editable slides and preview")
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
@@ -137,13 +169,14 @@ def main():
     if not args.verify:
         (root/"01_PowerPoint").mkdir(parents=True,exist_ok=True)
         (root/CATALOG).parent.mkdir(parents=True,exist_ok=True)
-        (root/"manifest.json").write_text(json.dumps({"id":FOLDER,"name":"PowerPoint thiết kế offline","version":"2026.1"},ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+        (root/"manifest.json").write_text(json.dumps({"id":FOLDER,"name":"PowerPoint thiết kế offline","version":"2026.2"},ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
         with (root/CATALOG).open("w",encoding="utf-8-sig",newline="") as f:
             writer=csv.writer(f)
             writer.writerow(HEADER)
             for deck in DECKS:
                 rel="01_PowerPoint/"+deck[0]
                 generate(root/rel,deck)
+                preview((root/rel).with_suffix(".png"),Presentation(root/rel))
                 writer.writerow([rel,"Mẫu tự thiết kế","Dũng Office - 5 slide chỉnh sửa được","","PPTX"])
     verify(root)
 

@@ -357,6 +357,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         hint->setWordWrap(true);
         hint->setObjectName(QStringLiteral("SectionNote"));
         const bool presentation=ext==QLatin1String("pptx");
+        if(presentation)list->setIconSize(QSize(84,48));
         auto* sourceNote=new QLabel(presentation
             ?tr("Chọn mẫu rồi tạo bản làm việc riêng. Bạn có thể đổi nội dung, màu và hình ảnh trong slide.")
             :tr("Mẫu có thể thay đổi theo thời gian. <a href='https://csdl.dichvucong.gov.vn/'>Tra cứu mẫu hiện hành</a> tại cơ quan nhà nước."),templates);
@@ -380,9 +381,24 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                     QString title = fi.completeBaseName();
                     title.remove(QRegularExpression(QStringLiteral("^\\d+[_ ]*")));
                     title.replace(QLatin1Char('_'), QLatin1Char(' '));
-                    if (!title.contains(search->text().trimmed(), Qt::CaseInsensitive) &&
-                        !e.relPath.contains(search->text().trimmed(), Qt::CaseInsensitive)) continue;
+                    if(presentation&&lib.id==QLatin1String("ppt-offline-design")){
+                        if(fi.completeBaseName()==QLatin1String("01_Bai_giang"))title=tr("Bài giảng");
+                        else if(fi.completeBaseName()==QLatin1String("02_Thuyet_trinh_sinh_vien"))title=tr("Thuyết trình sinh viên");
+                        else if(fi.completeBaseName()==QLatin1String("03_Gioi_thieu_du_an"))title=tr("Giới thiệu dự án");
+                    }
+                    const auto query=search->text().trimmed();
+                    if(!title.contains(query,Qt::CaseInsensitive)&&!e.relPath.contains(query,Qt::CaseInsensitive)&&
+                       !e.origin.contains(query,Qt::CaseInsensitive)&&!lib.name.contains(query,Qt::CaseInsensitive))continue;
                     auto* item = new QListWidgetItem(title, list);
+                    if(presentation&&lib.id==QLatin1String("ppt-offline-design")){
+                        const QFileInfo thumbnail(fi.dir().filePath(fi.completeBaseName()+QStringLiteral(".png")));
+                        if(thumbnail.isFile()&&!thumbnail.isSymLink()&&thumbnail.size()<=256*1024&&
+                           thumbnail.canonicalFilePath().startsWith(root+QLatin1Char('/'))){
+                            QPixmap preview(thumbnail.absoluteFilePath());
+                            if(!preview.isNull()&&preview.width()<=640&&preview.height()<=360)item->setIcon(QIcon(preview));
+                        }
+                        item->setSizeHint(QSize(0,64));
+                    }
                     item->setData(Qt::UserRole, e.relPath);
                     item->setData(Qt::UserRole+1,lib.id);
                     item->setToolTip(lib.name+QStringLiteral(" · ")+e.relPath + QStringLiteral(" · ") + e.status);
