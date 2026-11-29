@@ -18,6 +18,12 @@ Result createCopy(const QString& source, const QString& destination, int slide1,
 // Inclusive 1-based slide range, resolved using presentation relationships.
 Result createRangeCopy(const QString& source,const QString& destination,int first,int last,const Options& options, const QByteArray& expectedSource = {});
 struct Shape { unsigned id = 0; QString name; };
+// Individual text runs in top-level editable shapes. Preserve formatting,
+// object identity and every byte outside the selected a:t contents.
+struct NativeTextRun { unsigned shapeId=0; QString shapeName; QString text; };
+Result nativeTextRuns(const QByteArray& xml,QList<NativeTextRun>* runs);
+Result patchNativeTextRun(const QByteArray& xml,int index,const NativeTextRun& expected,const QString& replacement,QByteArray* output);
+Result createNativeTextCopy(const QString& source,const QString& destination,int slide1,int index,const NativeTextRun& expected,const QString& replacement,const QByteArray& expectedSource={});
 enum class AnimationTrigger { Click, WithPrevious, AfterPrevious };
 // Extra transition filters use standard PresentationML animEffect values.
 enum class AnimationFilter { None, Wipe, Blinds, Circle, Diamond, Dissolve, Wheel, Checkerboard, Split, FlyLeft, FlyRight, FlyTop, FlyBottom, Zoom };
