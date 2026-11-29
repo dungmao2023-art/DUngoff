@@ -346,6 +346,25 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         d->command(".uno:DeletePage");
         d->waitInputIdle();
         if(target.tab&&target.tab->document()==d&&target.tab->view())target.tab->view()->setFocus();
+    } else if (id == QLatin1String("ppt.fontName")) {
+        if(d->readOnly())return true;
+        const PptEditTarget target(tab);
+        if(target.selected.empty()){
+            QMessageBox::information(tab,QObject::tr("Text"),QObject::tr("Bôi đen chữ cần đổi phông trước."));
+            return true;
+        }
+        const auto fonts=tab->documentFontFamilies();
+        if(fonts.isEmpty()){
+            QMessageBox::information(tab,QObject::tr("Phông chữ"),QObject::tr("Engine chưa cung cấp danh sách phông."));
+            return true;
+        }
+        bool ok=false;
+        const auto family=QInputDialog::getItem(tab,QObject::tr("Phông chữ"),QObject::tr("Phông có trong engine"),fonts,0,false,&ok);
+        if(ok&&fonts.contains(family)&&target.verify(true)){
+            const auto command=dung::word::fontName(ss(family));
+            d->command(command.first,command.second);
+        }
+        if(target.tab&&target.tab->view())target.tab->view()->setFocus();
     } else if (id == QLatin1String("ppt.fontSize")) {
         if (d->readOnly()) return true;
         const PptEditTarget target(tab);
@@ -561,6 +580,12 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         const auto result=ppttransition::createDiagramCopy(source,dest,page->value(),options(),fingerprint);
         if(result.ok)reportPptxCopy(tab,dest,QObject::tr("Mở bản mới để chỉnh sửa từng hình. Tệp nguồn giữ nguyên."));
         else QMessageBox::warning(tab,QObject::tr("Sơ đồ"),result.error);
+    } else if(id.startsWith(QLatin1String("ppt.shape."))){
+        const char* shapes[]{".uno:BasicShapes.rectangle",".uno:BasicShapes.round-rectangle",
+            ".uno:BasicShapes.ellipse",".uno:BasicShapes.isosceles-triangle",".uno:BasicShapes.diamond",
+            ".uno:ArrowShapes.right-arrow",".uno:StarShapes.star5"};
+        bool ok=false;const int index=id.section(QLatin1Char('.'),-1).toInt(&ok);
+        if(ok&&index>=0&&index<7&&!tab->pptNotesMode())armShape(tab,shapes[index]);
     } else if (id == QLatin1String("ppt.shapes")) {
         if(d->readOnly()||tab->pptNotesMode())return true;
         const PptEditTarget target(tab);
@@ -722,10 +747,15 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             QObject::tr("Ô bàn cờ"),QObject::tr("Tách đôi"),QObject::tr("Bay từ trái"),
             QObject::tr("Bay từ phải"),QObject::tr("Bay từ trên"),QObject::tr("Bay từ dưới"),QObject::tr("Phóng to / thu nhỏ")};
         for(const auto& name:effectNames)effect->addItem(name);
-        const int initialEffect=id==QLatin1String("ppt.animationAppear")?0:
+        int initialEffect=id==QLatin1String("ppt.animationAppear")?0:
             id==QLatin1String("ppt.animationFly")||id==QLatin1String("ppt.animationExitFly")?10:
             id==QLatin1String("ppt.animationZoom")||id==QLatin1String("ppt.animationExitZoom")?14:
             id==QLatin1String("ppt.animationWipe")?2:id==QLatin1String("ppt.animationCircle")?4:1;
+        if(id.startsWith(QLatin1String("ppt.animationEffect."))||id.startsWith(QLatin1String("ppt.animationExitEffect."))){
+            bool ok=false;const int index=id.section(QLatin1Char('.'),-1).toInt(&ok);
+            if(!ok||index<0||index>=effect->count())return true;
+            initialEffect=index;
+        }
         effect->setCurrentIndex(initialEffect);
         auto* direction=new QComboBox;
         direction->addItems({QObject::tr("Xuất hiện"),QObject::tr("Biến mất")});
@@ -1064,7 +1094,13 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         effect->addItems({QObject::tr("Không hiệu ứng"), QObject::tr("Mờ dần"), QObject::tr("Đẩy sang trái"), QObject::tr("Quét sang trái"), QObject::tr("Hòa tan"),
             QObject::tr("Đẩy sang phải"),QObject::tr("Đẩy lên trên"),QObject::tr("Đẩy xuống dưới"),
             QObject::tr("Quét sang phải"),QObject::tr("Quét lên trên"),QObject::tr("Quét xuống dưới")});
-        effect->setCurrentIndex(id==QLatin1String("ppt.transitionPush")?2:id==QLatin1String("ppt.transitionWipe")?3:id==QLatin1String("ppt.transitionDissolve")?4:1);
+        int initialTransition=id==QLatin1String("ppt.transitionPush")?2:id==QLatin1String("ppt.transitionWipe")?3:id==QLatin1String("ppt.transitionDissolve")?4:1;
+        if(id.startsWith(QLatin1String("ppt.transitionEffect."))){
+            bool ok=false;const int index=id.section(QLatin1Char('.'),-1).toInt(&ok);
+            if(!ok||index<0||index>=effect->count())return true;
+            initialTransition=index;
+        }
+        effect->setCurrentIndex(initialTransition);
         auto* speed = new QComboBox; speed->addItems({QObject::tr("Chậm"), QObject::tr("Vừa"), QObject::tr("Nhanh")}); speed->setCurrentIndex(1);
         auto* click = new QCheckBox(QObject::tr("Chuyển khi bấm chuột")); click->setChecked(true);
         auto* seconds = new QSpinBox; seconds->setRange(0, 600); seconds->setSpecialValueText(QObject::tr("Tắt tự chuyển"));

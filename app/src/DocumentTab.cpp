@@ -570,47 +570,140 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         search->setPlaceholderText(tr("Tôi muốn… (vd: chữ bay vào)"));
         search->setClearButtonEnabled(true);libLayout->addWidget(search);
         auto* category=new QComboBox(body);category->setObjectName(QStringLiteral("PptIntentCategory"));
-        category->addItems({tr("Tất cả mục tiêu"),tr("Làm nội dung xuất hiện"),tr("Làm nội dung biến mất"),
-            tr("Trình bày lần lượt / tự động"),tr("Chuyển giữa các slide"),tr("Tạo sơ đồ"),tr("Chèn nội dung"),tr("Thiết kế và sắp xếp")});
+        category->addItems({tr("Tất cả mục tiêu"),tr("Animation"),tr("Transition"),tr("Text · Văn bản"),
+            tr("Image · Hình ảnh"),tr("Shape · Hình khối"),tr("Diagram · Sơ đồ"),tr("Slide · Thiết kế"),
+            tr("Trình chiếu"),tr("Table · Bảng")});
         libLayout->addWidget(category);
         auto* subtitle=new QLabel(tr("Chọn điều bạn muốn thực hiện"),body);
         subtitle->setWordWrap(true);subtitle->setStyleSheet(QStringLiteral("color:#68768A;font-weight:600;"));libLayout->addWidget(subtitle);
+        auto* categories=new QWidget(body);
+        auto* categoryGrid=new QGridLayout(categories);categoryGrid->setContentsMargins(0,0,0,0);categoryGrid->setSpacing(6);
+        for(int k=1;k<category->count();++k){
+            auto* button=new QToolButton(categories);
+            button->setText(category->itemText(k).section(QStringLiteral(" · "),0,0));
+            button->setToolTip(category->itemText(k));button->setAccessibleName(category->itemText(k));
+            button->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);button->setMinimumHeight(40);
+            categoryGrid->addWidget(button,(k-1)/3,(k-1)%3);
+            connect(button,&QToolButton::clicked,this,[category,k]{category->setCurrentIndex(k);});
+        }
+        libLayout->addWidget(categories);
         auto* grid=new QGridLayout;grid->setSpacing(7);libLayout->addLayout(grid);
         struct Tile {int group;QString label,description,id,icon,keywords;};
         const Tile tiles[]{
-            {1,tr("Hiện ngay"),tr("Hiện nội dung từng lần bấm"),"ppt.animationAppear","eye","chu hien xuat hien click"},
-            {1,tr("Mờ dần vào"),tr("Hiện nhẹ nhàng, tự nhiên"),"ppt.animationFade","transition","fade mo dan chu"},
-            {1,tr("Bay vào"),tr("Đưa hình hoặc chữ từ cạnh slide"),"ppt.animationFly","move-up","fly bay chu di chuyen"},
-            {1,tr("Phóng to"),tr("Tạo cảm giác tiến gần"),"ppt.animationZoom","zoom-in","zoom phong to"},
-            {1,tr("Quét vào"),tr("Lộ nội dung theo chiều ngang"),"ppt.animationWipe","transition","wipe quet"},
-            {1,tr("Hiện vòng tròn"),tr("Mở nội dung từ tâm"),"ppt.animationCircle","shape","circle tron"},
-            {2,tr("Mờ dần ra"),tr("Ẩn nội dung một cách nhẹ nhàng"),"ppt.animationExitFade","transition","fade out an bien mat"},
-            {2,tr("Bay ra"),tr("Đưa đối tượng ra khỏi slide"),"ppt.animationExitFly","move-down","fly out bay ra"},
-            {2,tr("Thu nhỏ"),tr("Thu đối tượng về tâm"),"ppt.animationExitZoom","zoom-in","zoom out thu nho"},
-            {3,tr("Từng ý khi bấm"),tr("Mỗi đối tượng hiện ở một lần bấm"),"ppt.animationPresetClick","numbering","bullet click lan luot tung y"},
-            {3,tr("Tự động lần lượt"),tr("Mờ dần, tiếp nối sau hiệu ứng trước"),"ppt.animationPresetAfter","play","auto tu dong lan luot"},
-            {3,tr("Hiện cùng lúc"),tr("Mờ dần đồng thời nhiều đối tượng"),"ppt.animationPresetTogether","transition","dong thoi cung luc"},
-            {4,tr("Chuyển nhẹ"),tr("Transition mờ dần"),"ppt.transitionFade","transition","fade chuyen canh"},
-            {4,tr("Đẩy slide"),tr("Transition đẩy sang slide kế tiếp"),"ppt.transitionPush","transfer","push"},
-            {4,tr("Quét slide"),tr("Transition quét qua nội dung"),"ppt.transitionWipe","slide-new","wipe"},
-            {4,tr("Tự chuyển slide"),tr("Đặt thời gian chuyển tự động"),"ppt.transitionNote","play","tu chuyen thoi gian"},
-            {5,tr("Quy trình"),tr("Các bước thực hiện nối tiếp"),"ppt.diagramCopy","template","process quy trinh"},
-            {5,tr("Timeline"),tr("Các mốc theo thời gian"),"ppt.diagramCopy.timeline","calendar","timeline moc thoi gian"},
-            {5,tr("Sơ đồ tư duy"),tr("Ý tưởng trung tâm và nhánh"),"ppt.diagramCopy.mindmap","template","mindmap so do tu duy"},
-            {5,tr("Thẻ nội dung"),tr("So sánh các ý bằng thẻ"),"ppt.diagramCopy.cards","template","card so sanh"},
-            {5,tr("Phân cấp"),tr("Sơ đồ tổ chức"),"ppt.diagramCopy.hierarchy","template","to chuc hierarchy"},
-            {5,tr("Vòng tuần hoàn"),tr("Minh họa chu trình"),"ppt.diagramCopy.cycle","rotate","cycle vong lap"},
-            {6,tr("Chèn ảnh"),tr("Chọn ảnh từ máy tính"),"ppt.image","image","chen anh hinh"},
-            {6,tr("Hộp văn bản"),tr("Vẽ vùng nhập chữ"),"ppt.textbox","textbox","text chu"},
-            {6,tr("Hình khối"),tr("Chọn hình và vẽ trên slide"),"ppt.shapes","shape","shape hinh khoi"},
-            {6,tr("Slide mới"),tr("Thêm slide sau slide đang chọn"),".uno:InsertPage","slide-new","them moi"},
-            {6,tr("Nhân bản slide"),tr("Sao chép slide hiện tại"),".uno:DuplicatePage","slide-duplicate","copy nhan ban"},
-            {7,tr("Bố cục và màu"),tr("Chọn bố cục trực quan"),"design","template","layout mau thiet ke"},
-            {7,tr("Căn chỉnh"),tr("Căn nhiều đối tượng"),"ppt.alignObjects","align-left","align can chinh"},
-            {7,tr("Đổi kích thước"),tr("Đặt chiều rộng và cao"),"ppt.resizeObject","shape","resize size kich thuoc"},
-            {7,tr("Xoay đối tượng"),tr("Đặt góc xoay"),"ppt.rotateObject","rotate","rotate xoay"},
-            {7,tr("Nhóm đối tượng"),tr("Gộp nhiều hình đã chọn"),"ppt.group","merge-cells","group nhom"},
-            {7,tr("Quản lý Animation"),tr("Xem danh sách hiệu ứng hiện có"),"animation","play","animation danh sach"}
+            {1,tr("Xuất hiện · vào"),tr("Hiện tức thì"),"ppt.animationEffect.0","eye","animation entrance text image shape chu anh hien vao"},
+            {1,tr("Mờ dần · vào"),tr("Hiện nhẹ nhàng"),"ppt.animationEffect.1","transition","animation entrance text image shape chu anh hien vao"},
+            {1,tr("Quét ngang · vào"),tr("Lộ dần theo chiều ngang"),"ppt.animationEffect.2","transition","animation entrance text image shape chu anh hien vao"},
+            {1,tr("Rèm sọc · vào"),tr("Hiện theo dải sọc"),"ppt.animationEffect.3","transition","animation entrance text image shape chu anh hien vao"},
+            {1,tr("Vòng tròn · vào"),tr("Hiện từ vùng tròn"),"ppt.animationEffect.4","shape","animation entrance text image shape chu anh hien vao"},
+            {1,tr("Hình thoi · vào"),tr("Hiện theo vùng hình thoi"),"ppt.animationEffect.5","shape","animation entrance text image shape chu anh hien vao"},
+            {1,tr("Tan biến · vào"),tr("Hiệu ứng phân rã"),"ppt.animationEffect.6","transition","animation entrance text image shape chu anh hien vao"},
+            {1,tr("Bánh xe · vào"),tr("Hiện theo vòng quay"),"ppt.animationEffect.7","rotate","animation entrance text image shape chu anh hien vao"},
+            {1,tr("Ô bàn cờ · vào"),tr("Hiện từng ô"),"ppt.animationEffect.8","table","animation entrance text image shape chu anh hien vao"},
+            {1,tr("Tách đôi · vào"),tr("Hiện từ hai phần"),"ppt.animationEffect.9","transition","animation entrance text image shape chu anh hien vao"},
+            {1,tr("Bay từ trái · vào"),tr("Di chuyển từ cạnh trái"),"ppt.animationEffect.10","move-up","animation entrance text image shape chu anh hien vao"},
+            {1,tr("Bay từ phải · vào"),tr("Di chuyển từ cạnh phải"),"ppt.animationEffect.11","move-down","animation entrance text image shape chu anh hien vao"},
+            {1,tr("Bay từ trên · vào"),tr("Di chuyển từ phía trên"),"ppt.animationEffect.12","move-down","animation entrance text image shape chu anh hien vao"},
+            {1,tr("Bay từ dưới · vào"),tr("Di chuyển từ phía dưới"),"ppt.animationEffect.13","move-up","animation entrance text image shape chu anh hien vao"},
+            {1,tr("Phóng to · vào"),tr("Tăng kích thước từ tâm"),"ppt.animationEffect.14","zoom-in","animation entrance text image shape chu anh hien vao"},
+            {1,tr("Biến mất ngay"),tr("Hiệu ứng thoát của đối tượng"),"ppt.animationExitEffect.0","eye","animation exit text image shape chu anh bien mat an ra"},
+            {1,tr("Mờ dần · ra"),tr("Hiệu ứng thoát của đối tượng"),"ppt.animationExitEffect.1","transition","animation exit text image shape chu anh bien mat an ra"},
+            {1,tr("Quét ngang · ra"),tr("Hiệu ứng thoát của đối tượng"),"ppt.animationExitEffect.2","transition","animation exit text image shape chu anh bien mat an ra"},
+            {1,tr("Rèm sọc · ra"),tr("Hiệu ứng thoát của đối tượng"),"ppt.animationExitEffect.3","transition","animation exit text image shape chu anh bien mat an ra"},
+            {1,tr("Vòng tròn · ra"),tr("Hiệu ứng thoát của đối tượng"),"ppt.animationExitEffect.4","shape","animation exit text image shape chu anh bien mat an ra"},
+            {1,tr("Hình thoi · ra"),tr("Hiệu ứng thoát của đối tượng"),"ppt.animationExitEffect.5","shape","animation exit text image shape chu anh bien mat an ra"},
+            {1,tr("Tan biến · ra"),tr("Hiệu ứng thoát của đối tượng"),"ppt.animationExitEffect.6","transition","animation exit text image shape chu anh bien mat an ra"},
+            {1,tr("Bánh xe · ra"),tr("Hiệu ứng thoát của đối tượng"),"ppt.animationExitEffect.7","rotate","animation exit text image shape chu anh bien mat an ra"},
+            {1,tr("Ô bàn cờ · ra"),tr("Hiệu ứng thoát của đối tượng"),"ppt.animationExitEffect.8","table","animation exit text image shape chu anh bien mat an ra"},
+            {1,tr("Tách đôi · ra"),tr("Hiệu ứng thoát của đối tượng"),"ppt.animationExitEffect.9","transition","animation exit text image shape chu anh bien mat an ra"},
+            {1,tr("Bay từ trái · ra"),tr("Hiệu ứng thoát của đối tượng"),"ppt.animationExitEffect.10","move-up","animation exit text image shape chu anh bien mat an ra"},
+            {1,tr("Bay từ phải · ra"),tr("Hiệu ứng thoát của đối tượng"),"ppt.animationExitEffect.11","move-down","animation exit text image shape chu anh bien mat an ra"},
+            {1,tr("Bay từ trên · ra"),tr("Hiệu ứng thoát của đối tượng"),"ppt.animationExitEffect.12","move-down","animation exit text image shape chu anh bien mat an ra"},
+            {1,tr("Bay từ dưới · ra"),tr("Hiệu ứng thoát của đối tượng"),"ppt.animationExitEffect.13","move-up","animation exit text image shape chu anh bien mat an ra"},
+            {1,tr("Thu nhỏ · ra"),tr("Hiệu ứng thoát của đối tượng"),"ppt.animationExitEffect.14","zoom-in","animation exit text image shape chu anh bien mat an ra"},
+            {1,tr("Từng ý khi bấm"),tr("Mỗi đối tượng xuất hiện ở một lần nhấp"),"ppt.animationPresetClick","numbering","click tung y lan luot"},
+            {1,tr("Tự động lần lượt"),tr("Mờ dần sau hiệu ứng trước"),"ppt.animationPresetAfter","play","auto tu dong lan luot"},
+            {1,tr("Hiện cùng lúc"),tr("Mờ dần nhiều đối tượng cùng lúc"),"ppt.animationPresetTogether","transition","dong thoi"},
+            {1,tr("Bảng Animation"),tr("Xem danh sách hiệu ứng của slide"),"animation","play","quan ly timeline"},
+            {1,tr("Xóa Animation"),tr("Xóa hiệu ứng trong phạm vi slide có xác nhận"),"ppt.clearAnimationCopy","delete","xoa bo"},
+            {2,tr("Không hiệu ứng"),tr("Chọn Transition và tốc độ cho slide"),"ppt.transitionEffect.0","close","transition chuyen slide"},
+            {2,tr("Mờ dần"),tr("Chọn Transition và tốc độ cho slide"),"ppt.transitionEffect.1","transition","transition chuyen slide"},
+            {2,tr("Đẩy sang trái"),tr("Chọn Transition và tốc độ cho slide"),"ppt.transitionEffect.2","transition","transition chuyen slide"},
+            {2,tr("Quét sang trái"),tr("Chọn Transition và tốc độ cho slide"),"ppt.transitionEffect.3","transition","transition chuyen slide"},
+            {2,tr("Hòa tan"),tr("Chọn Transition và tốc độ cho slide"),"ppt.transitionEffect.4","transition","transition chuyen slide"},
+            {2,tr("Đẩy sang phải"),tr("Chọn Transition và tốc độ cho slide"),"ppt.transitionEffect.5","transition","transition chuyen slide"},
+            {2,tr("Đẩy lên trên"),tr("Chọn Transition và tốc độ cho slide"),"ppt.transitionEffect.6","transition","transition chuyen slide"},
+            {2,tr("Đẩy xuống dưới"),tr("Chọn Transition và tốc độ cho slide"),"ppt.transitionEffect.7","transition","transition chuyen slide"},
+            {2,tr("Quét sang phải"),tr("Chọn Transition và tốc độ cho slide"),"ppt.transitionEffect.8","transition","transition chuyen slide"},
+            {2,tr("Quét lên trên"),tr("Chọn Transition và tốc độ cho slide"),"ppt.transitionEffect.9","transition","transition chuyen slide"},
+            {2,tr("Quét xuống dưới"),tr("Chọn Transition và tốc độ cho slide"),"ppt.transitionEffect.10","transition","transition chuyen slide"},
+            {2,tr("Tự chuyển slide"),tr("Đặt thời gian tự chuyển"),"ppt.transitionNote","play","auto timer"},
+            {3,tr("Hộp văn bản"),tr("Vẽ vùng nhập chữ"),"ppt.textbox","textbox","text chen chu"},
+            {3,tr("Đổi phông chữ"),tr("Chọn phông có trong engine"),"ppt.fontName","font-name","font"},
+            {3,tr("Cỡ chữ"),tr("Đặt kích thước chữ theo pt"),"ppt.fontSize","font-size","size"},
+            {3,tr("Màu chữ"),tr("Chọn màu cho chữ"),"ppt.textColor","font-color","color"},
+            {3,tr("In đậm"),tr("Nhấn mạnh chữ đã chọn"),".uno:Bold","bold","bold dam text chu"},
+            {3,tr("In nghiêng"),tr("Tạo chữ nghiêng"),".uno:Italic","italic","italic nghieng text chu"},
+            {3,tr("Gạch chân"),tr("Gạch dưới chữ"),".uno:Underline","underline","underline text chu"},
+            {3,tr("Gạch ngang"),tr("Gạch qua chữ"),".uno:Strikeout","strikethrough","strike text chu"},
+            {3,tr("Căn trái"),tr("Căn đoạn văn về trái"),".uno:LeftPara","align-left","left text chu"},
+            {3,tr("Căn giữa"),tr("Căn đoạn văn vào giữa"),".uno:CenterPara","align-center","center text chu"},
+            {3,tr("Căn phải"),tr("Căn đoạn văn về phải"),".uno:RightPara","align-right","right text chu"},
+            {3,tr("Gạch đầu dòng"),tr("Danh sách ý dạng bullet"),".uno:DefaultBullet","bullets","bullet text chu"},
+            {3,tr("Đánh số"),tr("Danh sách có thứ tự"),".uno:DefaultNumbering","numbering","number text chu"},
+            {3,tr("Xóa định dạng"),tr("Bỏ định dạng trực tiếp của chữ đã chọn"),".uno:ResetAttributes","clear-format","clear text chu"},
+            {4,tr("Chèn ảnh"),tr("Chọn ảnh từ máy tính"),"ppt.image","image","image picture chen anh"},
+            {4,tr("Đổi kích thước"),tr("Chọn ảnh rồi đặt rộng và cao"),"ppt.resizeObject","shape","resize kich thuoc"},
+            {4,tr("Xoay"),tr("Chọn ảnh rồi đặt góc xoay"),"ppt.rotateObject","rotate","rotate xoay"},
+            {4,tr("Căn chỉnh"),tr("Căn các đối tượng đang chọn"),"ppt.alignObjects","align-left","align"},
+            {4,tr("Đưa lên trước"),tr("Đưa ảnh lên một lớp"),"ppt.layerUp","move-up","layer"},
+            {4,tr("Đưa xuống sau"),tr("Đưa ảnh xuống một lớp"),"ppt.layerDown","move-down","layer"},
+            {4,tr("Nhóm đối tượng"),tr("Gộp các đối tượng đã chọn"),"ppt.group","merge-cells","group"},
+            {4,tr("Bỏ nhóm"),tr("Tách nhóm đã chọn"),"ppt.ungroup","shape","ungroup"},
+            {5,tr("Đổi kích thước"),tr("Chọn đối tượng rồi đặt rộng và cao"),"ppt.resizeObject","shape","resize kich thuoc"},
+            {5,tr("Xoay"),tr("Chọn đối tượng rồi đặt góc xoay"),"ppt.rotateObject","rotate","rotate xoay"},
+            {5,tr("Căn chỉnh"),tr("Căn các đối tượng đang chọn"),"ppt.alignObjects","align-left","align"},
+            {5,tr("Đưa lên trước"),tr("Đưa đối tượng lên một lớp"),"ppt.layerUp","move-up","layer"},
+            {5,tr("Đưa xuống sau"),tr("Đưa đối tượng xuống một lớp"),"ppt.layerDown","move-down","layer"},
+            {5,tr("Nhóm đối tượng"),tr("Gộp các đối tượng đã chọn"),"ppt.group","merge-cells","group"},
+            {5,tr("Bỏ nhóm"),tr("Tách nhóm đã chọn"),"ppt.ungroup","shape","ungroup"},
+            {4,tr("Animation cho ảnh"),tr("Chọn kiểu vào, ra hoặc trình bày lần lượt"),"category:1","play","image animation"},
+            {5,tr("Chọn hình khối"),tr("Mở thư viện hình và kéo để vẽ"),"ppt.shapes","shape","shape hinh khoi"},
+            {5,tr("Chữ nhật"),tr("Kéo chuột trên slide để vẽ"),"ppt.shape.0","shape","shape ve hinh"},
+            {5,tr("Bo góc"),tr("Kéo chuột trên slide để vẽ"),"ppt.shape.1","shape","shape ve hinh"},
+            {5,tr("Elip"),tr("Kéo chuột trên slide để vẽ"),"ppt.shape.2","shape","shape ve hinh"},
+            {5,tr("Tam giác"),tr("Kéo chuột trên slide để vẽ"),"ppt.shape.3","shape","shape ve hinh"},
+            {5,tr("Hình thoi"),tr("Kéo chuột trên slide để vẽ"),"ppt.shape.4","shape","shape ve hinh"},
+            {5,tr("Mũi tên"),tr("Kéo chuột trên slide để vẽ"),"ppt.shape.5","shape","shape ve hinh"},
+            {5,tr("Ngôi sao"),tr("Kéo chuột trên slide để vẽ"),"ppt.shape.6","shape","shape ve hinh"},
+            {6,tr("Quy trình"),tr("Các bước nối tiếp · tạo bản PPTX chỉnh sửa được"),"ppt.diagramCopy","template","diagram so do"},
+            {6,tr("Timeline"),tr("Mốc thời gian · tạo bản PPTX chỉnh sửa được"),"ppt.diagramCopy.timeline","template","diagram so do"},
+            {6,tr("Sơ đồ tư duy"),tr("Ý tưởng và các nhánh · tạo bản PPTX chỉnh sửa được"),"ppt.diagramCopy.mindmap","template","diagram so do"},
+            {6,tr("Thẻ nội dung"),tr("So sánh các ý · tạo bản PPTX chỉnh sửa được"),"ppt.diagramCopy.cards","template","diagram so do"},
+            {6,tr("Phân cấp"),tr("Sơ đồ tổ chức · tạo bản PPTX chỉnh sửa được"),"ppt.diagramCopy.hierarchy","template","diagram so do"},
+            {6,tr("Vòng tuần hoàn"),tr("Chu trình · tạo bản PPTX chỉnh sửa được"),"ppt.diagramCopy.cycle","template","diagram so do"},
+            {7,tr("Slide mới"),tr("Thêm slide sau slide hiện tại"),".uno:InsertPage","slide-new","slide thiet ke"},
+            {7,tr("Nhân bản slide"),tr("Sao chép slide hiện tại"),".uno:DuplicatePage","slide-duplicate","slide thiet ke"},
+            {7,tr("Xóa slide"),tr("Xóa slide với xác nhận"),"ppt.deleteSlide","delete","slide thiet ke"},
+            {7,tr("Dời lên"),tr("Đổi vị trí slide lên trước"),".uno:MovePageUp","move-up","slide thiet ke"},
+            {7,tr("Dời xuống"),tr("Đổi vị trí slide xuống sau"),".uno:MovePageDown","move-down","slide thiet ke"},
+            {7,tr("Ẩn slide"),tr("Không chiếu slide này"),".uno:HideSlide","eye-off","slide thiet ke"},
+            {7,tr("Hiện slide"),tr("Bỏ ẩn slide"),".uno:ShowSlide","eye","slide thiet ke"},
+            {7,tr("Bố cục và màu"),tr("Mở bộ bố cục và bảng màu"),"design","template","slide thiet ke"},
+            {7,tr("Slide Master"),tr("Chỉnh bố cục chung của bản trình chiếu"),"ppt.masterView","template","slide thiet ke"},
+            {7,tr("Đến slide"),tr("Chọn số slide cần mở"),"ppt.goto","page-number","slide thiet ke"},
+            {8,tr("Chiếu từ đầu"),tr("Trình chiếu toàn màn hình"),"ppt.show","play","presentation trinh chieu"},
+            {8,tr("Chiếu từ đây"),tr("Bắt đầu từ slide hiện tại"),"ppt.showHere","play","presentation trinh chieu"},
+            {8,tr("Xem trước"),tr("Kiểm tra slide và hiệu ứng"),"ppt.preview","eye","presentation trinh chieu"},
+            {8,tr("Chiếu tự động"),tr("Đặt thời gian trình chiếu"),"ppt.showTimed","play","presentation trinh chieu"},
+            {8,tr("Kiểu trình chiếu"),tr("Chọn cách trình chiếu đặc biệt"),"ppt.showSignature","transition","presentation trinh chieu"},
+            {8,tr("Ghi chú diễn giả"),tr("Chuyển sang vùng ghi chú"),"ppt.notes","text","presentation trinh chieu"},
+            {8,tr("Xuất PDF"),tr("Xuất tài liệu PDF"),"exportPdf","pdf","presentation trinh chieu"},
+            {9,tr("Bảng 2 cột × 2 hàng"),tr("Chèn bảng vào slide"),".uno:InsertTable#{\"Columns\":{\"type\":\"long\",\"value\":\"2\"},\"Rows\":{\"type\":\"long\",\"value\":\"2\"}}","table","table bang"},
+            {9,tr("Bảng 2 cột × 3 hàng"),tr("Chèn bảng vào slide"),".uno:InsertTable#{\"Columns\":{\"type\":\"long\",\"value\":\"2\"},\"Rows\":{\"type\":\"long\",\"value\":\"3\"}}","table","table bang"},
+            {9,tr("Bảng 3 cột × 3 hàng"),tr("Chèn bảng vào slide"),".uno:InsertTable#{\"Columns\":{\"type\":\"long\",\"value\":\"3\"},\"Rows\":{\"type\":\"long\",\"value\":\"3\"}}","table","table bang"},
+            {9,tr("Bảng 3 cột × 4 hàng"),tr("Chèn bảng vào slide"),".uno:InsertTable#{\"Columns\":{\"type\":\"long\",\"value\":\"3\"},\"Rows\":{\"type\":\"long\",\"value\":\"4\"}}","table","table bang"},
+            {9,tr("Bảng 4 cột × 4 hàng"),tr("Chèn bảng vào slide"),".uno:InsertTable#{\"Columns\":{\"type\":\"long\",\"value\":\"4\"},\"Rows\":{\"type\":\"long\",\"value\":\"4\"}}","table","table bang"},
+            {9,tr("Bảng 4 cột × 5 hàng"),tr("Chèn bảng vào slide"),".uno:InsertTable#{\"Columns\":{\"type\":\"long\",\"value\":\"4\"},\"Rows\":{\"type\":\"long\",\"value\":\"5\"}}","table","table bang"}
         };
         QList<QToolButton*> cards;
         for(const auto& tile:tiles){
@@ -623,30 +716,44 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             card->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
             card->setMinimumHeight(76);card->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
             card->setFocusPolicy(Qt::NoFocus);cards<<card;
-            connect(card,&QToolButton::clicked,this,[this,id=tile.id]{
+            connect(card,&QToolButton::clicked,this,[this,id=tile.id,group=tile.group,category]{
                 if(!m_doc||m_doc->readOnly()||m_pptNotes||m_pptMaster||m_rebuildingParts)return;
                 if(id==QLatin1String("design")){
                     if(auto* b=findChild<QPushButton*>(QStringLiteral("PptDesignPanelHandle")))b->setChecked(true);
                 }else if(id==QLatin1String("animation"))showAnimationPane(true);
+                else if(id==QLatin1String("category:1"))category->setCurrentIndex(1);
+                else if(id==QLatin1String("exportPdf"))exportPdf();
                 else if(id.startsWith(QLatin1String(".uno:"))){
-                    if(m_slides&&m_slides->currentRow()==m_doc->currentPart())runCommand(id);
+                    if(!m_slides||m_slides->currentRow()!=m_doc->currentPart())return;
+                    if(group==3){
+                        m_doc->waitInputIdle();
+                        if(m_doc->selectionAs("text/plain;charset=utf-8").empty()){
+                            QMessageBox::information(this,tr("Text"),tr("Bôi đen chữ cần định dạng trước khi chọn công cụ."));
+                            if(m_view)m_view->setFocus();
+                            return;
+                        }
+                    }
+                    runCommand(id);
+                    if(m_view)m_view->setFocus();
                 }else handlePptAction(this,id);
             });
         }
-        auto refill=[cards,category,search,grid,subtitle]{
+        auto refill=[cards,category,search,grid,subtitle,categories]{
             QString query=dataassist::foldVietnamese(search->text());
             query.remove(QStringLiteral("toi muon"));
             const auto words=query.simplified().split(QLatin1Char(' '),Qt::SkipEmptyParts);
+            const bool overview=category->currentIndex()==0&&words.isEmpty();
+            categories->setVisible(overview);
             int visible=0;
             for(auto* card:cards){
                 grid->removeWidget(card);
                 const auto hay=card->property("intentSearch").toString();
-                bool match=category->currentIndex()==0||card->property("intentGroup").toInt()==category->currentIndex();
+                bool match=!overview&&(category->currentIndex()==0||card->property("intentGroup").toInt()==category->currentIndex());
                 for(const auto& word:words)if(!hay.contains(word)){match=false;break;}
                 card->setVisible(match);
                 if(match){grid->addWidget(card,visible/2,visible%2);++visible;}
             }
-            subtitle->setText(visible?QObject::tr("%1 phương án · Chọn để thiết lập").arg(visible):QObject::tr("Không có phương án phù hợp. Thử từ khóa khác."));
+            subtitle->setText(overview?QObject::tr("Chọn nhóm hoặc nhập nhu cầu để xem phương án."):visible?QObject::tr("%1 phương án · Chọn để thiết lập").arg(visible):QObject::tr("Không có phương án phù hợp. Thử từ khóa khác."));
         };
         connect(search,&QLineEdit::textChanged,this,[category,refill](const QString&){category->setCurrentIndex(0);refill();});
         connect(category,&QComboBox::currentIndexChanged,this,[refill](int){refill();});
