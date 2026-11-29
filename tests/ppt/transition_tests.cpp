@@ -154,8 +154,8 @@ int main(int argc, char** argv) {
     QImage blue(20,20,QImage::Format_ARGB32_Premultiplied);blue.fill(Qt::blue);
     const auto textures=slideshow::prepareMorphTexturePair({sprite,QRectF(0,0,1,1)},{blue,QRectF(0,0,1,1)},false,false,false,false);
     const auto blend=slideshow::blendMorphTextures(textures,.5);
-    const QColor mixed=blend.valid()?blend.image.pixelColor(10,10):QColor();
-    check(textures.valid()&&mixed.alpha()>=254&&qAbs(mixed.red()-128)<=2&&qAbs(mixed.blue()-128)<=2&&mixed.green()==0,
+    const QColor blendedPixel=blend.valid()?blend.image.pixelColor(10,10):QColor();
+    check(textures.valid()&&blendedPixel.alpha()>=254&&qAbs(blendedPixel.red()-128)<=2&&qAbs(blendedPixel.blue()-128)<=2&&blendedPixel.green()==0,
           "Morph changed opaque textures remain opaque at midpoint, no background bleed");
     QImage empty(20,20,QImage::Format_ARGB32_Premultiplied);empty.fill(Qt::transparent);
     const auto transparency=slideshow::blendMorphTextures(slideshow::prepareMorphTexturePair({sprite,QRectF(0,0,1,1)},
