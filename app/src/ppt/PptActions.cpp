@@ -492,6 +492,11 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
     const bool previewAction=id==QLatin1String("ppt.show")||id==QLatin1String("ppt.showHere")||
         id==QLatin1String("ppt.preview")||id==QLatin1String("ppt.previewMorph")||
         id==QLatin1String("ppt.showTimed")||id==QLatin1String("ppt.showSignature")||id==QLatin1String("ppt.compatibility");
+    if(previewAction&&tab->hasPendingNativeTextDrafts()){
+        tab->showPptIntent(3);
+        QMessageBox::information(tab,QObject::tr("Chữ chưa áp dụng"),QObject::tr("Áp dụng hoặc bỏ bản nháp chữ trước khi trình chiếu."));
+        return true;
+    }
     if(previewAction&&tab->hasPendingNativeTimingDrafts()){
         tab->showAnimationPane(true);
         QMessageBox::information(tab,QObject::tr("Animation chưa áp dụng"),
