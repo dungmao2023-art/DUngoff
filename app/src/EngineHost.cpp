@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "EngineHost.h"
 #include "ExitTrace.h"
+#include "ppt/PptTransition.h"
+#include "ppt/SlideNavigation.h"
+#include "tools/filetools/ZipLite.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -88,6 +91,28 @@ std::unique_ptr<dung::Document> EngineHost::open(const QString& path, QString* e
     std::string err;
     auto d = m_engine->open(toPath(path), &err);
     if (!d && error) *error = qs(err);
+    if(d&&d->kind()==dung::DocKind::Presentation){
+        const auto imported=QString::fromStdString(dung::toUtf8(d->workingCopy()));
+        if(imported.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive)){
+            QString why;
+            const auto entries=ppttransition::slideEntries(imported,&why);
+            ft::ZipReader zip;
+            int morphs=0;
+            bool complete=!entries.isEmpty()&&entries.size()==d->partCount()&&zip.open(imported,&why);
+            if(complete)for(const auto& entry:entries){
+                const auto* item=zip.find(entry);QByteArray xml;
+                if(!item||!zip.read(*item,&xml,&why,32LL*1024*1024)){complete=false;break;}
+                QXmlStreamReader verify(xml);
+                while(!verify.atEnd())verify.readNext();
+                if(verify.hasError()){complete=false;break;}
+                if(slideshow::nativeSlideTiming(xml).morphMs>0)++morphs;
+            }
+            if(morphs>0)d->addImportFeatureRisk({"pptx-morph","Morph gốc",
+                "Engine có thể bỏ Morph khi xuất lại PPTX. Giữ nguyên tệp gốc; chỉ lưu bản sao sau khi xác nhận.",morphs,false,true});
+            if(!complete)d->addImportFeatureRisk({"pptx-timing-unverified","Transition chưa xác minh",
+                "Không kiểm tra đầy đủ dữ liệu Transition gốc. Không ghi đè tệp nguồn.",1,false,true});
+        }
+    }
     return d;
 }
 
