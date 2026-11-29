@@ -111,6 +111,19 @@ jobs:
           Get-Content report/morph-rich.err.log
           $proc.Refresh()
           if ($null -eq $proc.ExitCode -or $proc.ExitCode -ne 0) { exit 1 }
+      - name: Native timing sidebar real application regression
+        run: |
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:DUNG_LO_PROGRAM = "$PWD/build/lo/engine/program"
+          $env:DUNG_PPT_UI_ACCEPT_DIR = "$PWD/report/native-ui"
+          $env:DUNG_PPT_NATIVE_UI_TEST = '1'
+          $exe = Get-ChildItem build/out -Recurse -Filter DungOffice.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Application missing' }
+          $proc = Start-Process $exe.FullName -ArgumentList @('"' + "$PWD/smoke-ppt/morph-stress.pptx" + '"') -PassThru
+          if (-not $proc.WaitForExit(180000)) { Stop-Process $proc -Force; throw 'Native UI regression timed out' }
+          $proc.Refresh()
+          Get-Content report/native-ui/ppt-workspace-check.log
+          if ($null -eq $proc.ExitCode -or $proc.ExitCode -ne 0) { exit 1 }
       - name: Prepare local original-file acceptance runner (not an installer)
         if: always()
         run: |
