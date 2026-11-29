@@ -18,11 +18,11 @@ Result createCopy(const QString& source, const QString& destination, int slide1,
 // Inclusive 1-based slide range, resolved using presentation relationships.
 Result createRangeCopy(const QString& source,const QString& destination,int first,int last,const Options& options, const QByteArray& expectedSource = {});
 struct Shape { unsigned id = 0; QString name; };
-// Individual text runs in top-level editable shapes. Preserve formatting,
+// Individual text runs in editable shapes, including nested group children. Preserve formatting,
 // object identity and every byte outside the selected a:t contents.
 struct NativeTextRun { unsigned shapeId=0; QString shapeName; QString text; };
-// Direct geometry edits of independent shapes and pictures in EMU.
-// Group children, placeholders without explicit transforms and connectors
+// Direct geometry edits of top-level shapes, pictures and whole groups in EMU.
+// Individual group-child geometry, placeholders without explicit transforms and connectors
 // are not edited by this path.
 struct NativeGeometry { unsigned shapeId=0; QString name; QString kind; qint64 x=0,y=0,w=0,h=0; };
 // A selection rectangle is only a suggestion, not an object identifier.
