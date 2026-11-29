@@ -242,27 +242,41 @@ int main(int argc,char** argv){
         // and verify actual Engine V2 save/reopen and intermediate frames.
         int timingPart=-1;QVector<slideshow::PptxEntrance> timingPlans;
         int bestScore=-1;
+        QMap<int,QVector<slideshow::PptxEntrance>> allTimingPlans;
         for(int part=0;part<entries.size();++part){
             QByteArray xml;const auto* item=zip.find(entries[part]);
             QVector<slideshow::PptxEntrance> plans;
             if(!item||!zip.read(*item,&xml,&error,32LL*1024*1024)||
                !slideshow::pptxAutomaticEntrances(xml,&plans)||plans.isEmpty())continue;
+            allTimingPlans.insert(part,plans);
             int score=int(plans.size());
             for(const auto& plan:plans)if(plan.turnAndGrow&&plans.size()>1)score+=100;
             if(score>bestScore){bestScore=score;timingPart=part;timingPlans=plans;}
         }
         if(timingPart<0||timingPlans.size()<2){std::cerr<<"FAIL no multi-entrance slide for batch QA"<<std::endl;return 1;}
-        QList<ppttransition::NativeTimingEdit> timingEdits;
-        QHash<unsigned,ppttransition::NativeTimingEdit> timingByShape;
-        for(const auto& plan:timingPlans){
-            const int duration=plan.plan.durationMs>=9900?plan.plan.durationMs-100:plan.plan.durationMs+100;
-            const int delay=plan.delayMs<=29900?plan.delayMs+100:plan.delayMs;
-            const ppttransition::NativeTimingEdit edit{plan.shapeId,plan.delayMs,plan.plan.durationMs,delay,duration};
-            timingEdits.append(edit);timingByShape.insert(plan.shapeId,edit);
+        QMap<int,QList<ppttransition::NativeTimingEdit>> timingEdits;
+        QMap<int,QHash<unsigned,ppttransition::NativeTimingEdit>> timingBySlide;
+        int otherPart=-1;
+        for(auto it=allTimingPlans.cbegin();it!=allTimingPlans.cend();++it)
+            if(it.key()!=timingPart&&qAbs(it.key()-timingPart)>1){otherPart=it.key();break;}
+        if(otherPart<0){std::cerr<<"FAIL no noncontiguous slide for timing QA"<<std::endl;return 1;}
+        for(int part:{timingPart,otherPart}){
+            for(const auto& plan:allTimingPlans.value(part)){
+                const int duration=plan.plan.durationMs>=9900?plan.plan.durationMs-100:plan.plan.durationMs+100;
+                const int delay=plan.delayMs<=29900?plan.delayMs+100:plan.delayMs;
+                const ppttransition::NativeTimingEdit edit{plan.shapeId,plan.delayMs,plan.plan.durationMs,delay,duration};
+                timingEdits[part+1].append(edit);timingBySlide[part].insert(plan.shapeId,edit);
+            }
+        }
+        const auto timingFingerprint=ppttransition::sourceFingerprint(editCopy);
+        auto staleEdits=timingEdits;staleEdits[otherPart+1][0].expectedDuration=-1;
+        const auto rejectedTiming=temp.filePath("rejected-native-timing.pptx");
+        if(ppttransition::createNativeAutomaticTimingDeckCopy(editCopy,rejectedTiming,staleEdits,timingFingerprint).ok||
+           QFileInfo::exists(rejectedTiming)||ppttransition::sourceFingerprint(editCopy)!=timingFingerprint){
+            std::cerr<<"FAIL invalid multi-slide timing transaction was not atomic"<<std::endl;return 1;
         }
         const auto timingCopy=temp.filePath("native-edit-timing.pptx");
-        const auto timingResult=ppttransition::createNativeAutomaticTimingBatchCopy(editCopy,timingCopy,timingPart+1,
-            timingEdits,ppttransition::sourceFingerprint(editCopy));
+        const auto timingResult=ppttransition::createNativeAutomaticTimingDeckCopy(editCopy,timingCopy,timingEdits,timingFingerprint);
         if(!timingResult.ok){std::cerr<<"FAIL native timing package edit "<<timingResult.error.toStdString()<<std::endl;return 1;}
         auto edited=engine->open(pathOf(timingCopy),&err);
         if(!edited||edited->partCount()!=11||!edited->canSaveImportedPptx()||
@@ -286,14 +300,15 @@ int main(int argc,char** argv){
                    !editedZip.read(*now,&after,&error,32LL*1024*1024))return 1;
                 QVector<slideshow::PptxEntrance> plans;slideshow::pptxAutomaticEntrances(after,&plans);
                 if(slideshow::nativeSlideTiming(after).morphMs!=expectedMorph[part]||
-                   int(plans.size())!=expectedEffects[part]||(part!=editPart&&part!=timingPart&&before!=after)){
+                   int(plans.size())!=expectedEffects[part]||(part!=editPart&&!timingBySlide.contains(part)&&before!=after)){
                     std::cerr<<"FAIL native edit changed unrelated slide or timing "<<part+1<<std::endl;return 1;
                 }
                 QVector<slideshow::PptxEntrance> oldPlans;slideshow::pptxAutomaticEntrances(before,&oldPlans);
                 if(oldPlans.size()!=plans.size())return 1;
                 for(int i=0;i<plans.size();++i){
                     const auto& oldPlan=oldPlans[i];const auto& actual=plans[i];
-                    const bool selected=part==timingPart&&timingByShape.contains(oldPlan.shapeId);
+                    const auto timingByShape=timingBySlide.value(part);
+                    const bool selected=timingByShape.contains(oldPlan.shapeId);
                     const auto expected=timingByShape.value(oldPlan.shapeId);
                     if(actual.shapeId!=oldPlan.shapeId||actual.plan.kind!=oldPlan.plan.kind||
                        actual.plan.dx!=oldPlan.plan.dx||actual.plan.dy!=oldPlan.plan.dy||
