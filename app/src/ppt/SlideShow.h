@@ -66,6 +66,8 @@ private:
     int m_part;
     int m_count;
     QVector<bool> m_visible;
+    QVector<int> m_nativeAdvanceMs;
+    void readNativeTiming();
     QString m_digits;
     int m_blank = 0; // 0: slide, 1: black, 2: white
     long m_w = 0, m_h = 0; // twip
