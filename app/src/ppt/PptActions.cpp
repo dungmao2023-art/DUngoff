@@ -1426,7 +1426,75 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
             dung::word::argLong("TransformWidth",newW),dung::word::argLong("TransformHeight",newH)}));
         d->waitInputIdle();tab->view()->setFocus();
     } else if (id == QLatin1String("ppt.alignObjects")) {
-        if(d->readOnly()||tab->pptNotesMode())return true;
+        if(d->readOnly()||tab->pptNotesMode()||tab->pptMasterMode())return true;
+        bool morph=false;
+        for(const auto& risk:d->featureLoss())if(risk.id=="pptx-morph")morph=true;
+        if(morph){
+            if(tab->hasPendingNativeTextDrafts()||tab->hasPendingNativeTimingDrafts()){
+                QMessageBox::information(tab,QObject::tr("Căn đối tượng"),QObject::tr("Áp dụng hoặc bỏ bản nháp đang chỉnh trước."));return true;
+            }
+            d->waitInputIdle();
+            if(!d->canSaveImportedPptx()){
+                QMessageBox::warning(tab,QObject::tr("Căn đối tượng"),QObject::tr("Không thể bảo toàn Morph khi bản nguồn đã thay đổi."));return true;
+            }
+            const int part=d->currentPart();
+            const auto source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
+            const auto fingerprint=ppttransition::sourceFingerprint(source);
+            QString error;ft::ZipReader zip;QByteArray xml;QList<ppttransition::NativeGeometry> objects;
+            const auto slides=ppttransition::slideEntries(source,&error);
+            if(fingerprint.size()!=32||part<0||part>=slides.size()||!zip.open(source,&error)){
+                QMessageBox::warning(tab,QObject::tr("Căn đối tượng"),QObject::tr("Không đọc được PPTX gốc."));return true;
+            }
+            const auto* entry=zip.find(slides[part]);
+            if(!entry||!zip.read(*entry,&xml,&error,32LL*1024*1024)||!ppttransition::nativeGeometry(xml,&objects).ok){
+                QMessageBox::warning(tab,QObject::tr("Căn đối tượng"),QObject::tr("Không xác minh được đối tượng slide."));return true;
+            }
+            QDialog dialog(tab);dialog.setWindowTitle(QObject::tr("Căn chỉnh giữ Morph · Slide %1").arg(part+1));
+            auto* layout=new QVBoxLayout(&dialog);
+            auto* note=new QLabel(QObject::tr("Tích chọn ít nhất 2 đối tượng. Căn theo khung bao chung, không thay đổi kích thước, thứ tự lớp hoặc Animation. Đối tượng xoay chưa hỗ trợ."),&dialog);
+            note->setWordWrap(true);layout->addWidget(note);
+            auto* list=new QListWidget(&dialog);
+            for(int i=0;i<objects.size();++i){
+                const auto& g=objects[i];
+                auto* row=new QListWidgetItem(QStringLiteral("%1 (#%2)").arg(g.name).arg(g.shapeId),list);
+                row->setData(Qt::UserRole,i);
+                row->setFlags(row->flags()|Qt::ItemIsUserCheckable);
+                row->setCheckState(Qt::Unchecked);
+                if(g.rotation%21600000!=0)row->setFlags(row->flags()&~Qt::ItemIsEnabled);
+            }
+            layout->addWidget(list,1);
+            auto* mode=new QComboBox(&dialog);
+            mode->addItems({QObject::tr("Trái"),QObject::tr("Giữa ngang"),QObject::tr("Phải"),
+                QObject::tr("Trên"),QObject::tr("Giữa dọc"),QObject::tr("Dưới")});
+            layout->addWidget(mode);
+            auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);layout->addWidget(buttons);
+            auto selected=[&]{
+                QList<ppttransition::NativeGeometry> result;
+                for(int i=0;i<list->count();++i)if(list->item(i)->checkState()==Qt::Checked)
+                    result.append(objects[list->item(i)->data(Qt::UserRole).toInt()]);
+                return result;
+            };
+            buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
+            QObject::connect(list,&QListWidget::itemChanged,&dialog,[&](QListWidgetItem*){
+                const int n=selected().size();buttons->button(QDialogButtonBox::Ok)->setEnabled(n>=2&&n<=32);
+            });
+            QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+            QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+            dialog.resize(460,500);
+            if(dialog.exec()!=QDialog::Accepted)return true;
+            if(d->currentPart()!=part||!d->canSaveImportedPptx())return true;
+            QList<ppttransition::NativeGeometryEdit> edits;
+            const auto plan=ppttransition::planNativeAlignment(selected(),static_cast<ppttransition::NativeAlignment>(mode->currentIndex()),&edits);
+            if(!plan.ok){QMessageBox::warning(tab,QObject::tr("Căn đối tượng"),plan.error);return true;}
+            if(edits.isEmpty())return true;
+            QTemporaryDir output;
+            if(!output.isValid())return true;
+            const auto dest=output.filePath(QStringLiteral("native-alignment.pptx"));
+            const auto result=ppttransition::createNativeGeometryBatchCopy(source,dest,part+1,edits,fingerprint);
+            if(!result.ok)QMessageBox::warning(tab,QObject::tr("Căn đối tượng"),result.error);
+            else emit tab->applyPresentationRequested(dest,part,0);
+            return true;
+        }
         const PptEditTarget target(tab);
         static const QRegularExpression rect(QStringLiteral("^\\s*-?\\d+\\s*,\\s*-?\\d+\\s*,\\s*[1-9]\\d*\\s*,\\s*[1-9]\\d*(?:\\s*,|\\s*$)"));
         if(!rect.match(QString::fromStdString(target.graphic)).hasMatch()||!target.selected.empty()){
