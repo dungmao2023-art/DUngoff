@@ -1,0 +1,105 @@
+name: Compare installer security (no rebuild)
+on:
+  push:
+    branches: [chatgpt/installer-security-20261129]
+    paths:
+      - '.github/workflows/installer-security.yml'
+      - 'scripts/scan-defender.ps1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  defender:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify both original artifacts without executing installers
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $samples = @(
+            @{name='previous'; id=15305070624; zip='aece518993f605826a5cb917e79eec5a006c726c3ad3a787c3899973719cf587'; exe='f1acd2bc760693cf01572c3156b22a8ae132a0b650974475077f0e0c1aaf894d'},
+            @{name='blocked'; id=15304449439; zip='28b4e5bc9716d742b8a637f7d15d42c642f5d476f36c6d206b6f8b0fa722c093'; exe='81c906bda7b7aba002666945e5fdcaa5d88f6415132733b71aeb2b068d5459a7'}
+          )
+          New-Item -ItemType Directory -Force samples, report | Out-Null
+          foreach ($s in $samples) {
+            $zip = "$PWD\samples\$($s.name).zip"
+            curl.exe --fail --silent --show-error --location --retry 2 -H "Authorization: Bearer $env:GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$($s.id)/zip" --output $zip
+            if ($LASTEXITCODE -ne 0) { throw "Artifact download failed: $($s.id)" }
+            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $s.zip) { throw "ZIP digest mismatch: $($s.name)" }
+            Expand-Archive -LiteralPath $zip -DestinationPath "samples/$($s.name)"
+            $exe = @(Get-ChildItem "samples/$($s.name)" -Filter *.exe -Recurse)
+            if ($exe.Count -ne 1 -or (Get-FileHash -LiteralPath $exe[0].FullName -Algorithm SHA256).Hash -ne $s.exe) { throw "Installer digest mismatch: $($s.name)" }
+            "$($s.name) ZIP=$($s.zip) EXE=$($s.exe)" | Tee-Object -FilePath report/verified-hashes.txt -Append
+          }
+      - name: Scan both ZIPs and installers with Microsoft Defender
+        shell: pwsh
+        run: |
+          ./scripts/scan-defender.ps1 -Paths @("$PWD\samples\previous.zip","$PWD\samples\previous","$PWD\samples\blocked.zip","$PWD\samples\blocked") -Report "$PWD\report\defender.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: defender-security-report
+          path: report/
+          if-no-files-found: ignore
+  clamav:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Install independent scanner and Inno Setup extractor
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y clamav innoextract
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam
+          clamscan --version
+      - name: Verify original artifacts and scan archives and extracted payloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p samples report
+          scan_failed=0
+          scan() {
+            if clamscan -r -i --max-filesize=400M --max-scansize=1G --max-files=30000 --max-recursion=30 --alert-exceeds-max=yes "$1" 2>&1 | tee -a report/clamav.log; then
+              echo "Scan passed: $1" | tee -a report/clamav.log
+            else
+              scan_failed=1
+              echo "NOT CLEARED: $1" | tee -a report/clamav.log
+            fi
+          }
+          for row in \
+            'previous 15305070624 aece518993f605826a5cb917e79eec5a006c726c3ad3a787c3899973719cf587 f1acd2bc760693cf01572c3156b22a8ae132a0b650974475077f0e0c1aaf894d' \
+            'blocked 15304449439 28b4e5bc9716d742b8a637f7d15d42c642f5d476f36c6d206b6f8b0fa722c093 81c906bda7b7aba002666945e5fdcaa5d88f6415132733b71aeb2b068d5459a7'; do
+            read -r name id zip_sha exe_sha <<< "$row"
+            curl --fail --silent --show-error --location --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$id/zip" -o "samples/$name.zip"
+            printf '%s  %s\n' "$zip_sha" "samples/$name.zip" | sha256sum -c | tee -a report/hashes.log
+            scan "samples/$name.zip"
+            mkdir -p "samples/$name"
+            unzip -q "samples/$name.zip" -d "samples/$name"
+            mapfile -t installers < <(find "samples/$name" -type f -iname '*.exe')
+            test "${#installers[@]}" -eq 1
+            printf '%s  %s\n' "$exe_sha" "${installers[0]}" | sha256sum -c | tee -a report/hashes.log
+            scan "${installers[0]}"
+            if innoextract --extract --output-dir "samples/$name-payload" "${installers[0]}" > "report/$name-extract.log" 2>&1; then
+              test -n "$(find "samples/$name-payload" -type f -print -quit)"
+              scan "samples/$name-payload"
+              find "samples/$name-payload" -type f -printf '%P\n' | sort > "report/$name-inventory.txt"
+            else
+              scan_failed=1
+              echo "NOT CLEARED: cannot extract $name payload" | tee -a report/clamav.log
+            fi
+          done
+          test "$scan_failed" -eq 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clamav-security-report
+          path: report/
+          if-no-files-found: ignore

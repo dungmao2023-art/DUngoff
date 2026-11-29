@@ -56,7 +56,11 @@ Ribbon::Ribbon(QWidget* parent) : QWidget(parent) {
         m_collapse->setArrowType(collapsed?Qt::DownArrow:Qt::UpArrow);
         m_collapse->setToolTip(collapsed?tr("Mở thanh công cụ (Ctrl+F1)"):tr("Thu gọn thanh công cụ (Ctrl+F1)"));
     });
-    connect(m_tabs,&QTabBar::tabBarClicked,this,[this](int index){if(index>=0&&m_collapse->isChecked())m_collapse->setChecked(false);});
+    connect(m_tabs,&QTabBar::tabBarClicked,this,[this](int index){
+        if(index<0)return;
+        if(m_collapse->isChecked())m_collapse->setChecked(false);
+        if(m_lastKind==int(DocKind::Presentation)&&m_tabs->tabText(index)==tr("Animation"))emit animationTabSelected();
+    });
     connect(m_tabs, &QTabBar::currentChanged, m_pages, &QStackedWidget::setCurrentIndex);
 }
 

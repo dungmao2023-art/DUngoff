@@ -79,10 +79,10 @@ namespace {
 // click group; never display an invented start time for unknown metadata.
 class AnimationTimelineRow final:public QWidget {
 public:
-    AnimationTimelineRow(QString label,QString details,int start,int end,int scale,bool exit,QWidget* parent=nullptr)
-        :QWidget(parent),m_label(std::move(label)),m_details(std::move(details)),m_start(start),m_end(end),m_scale(qMax(1,scale)),m_exit(exit){
+    AnimationTimelineRow(QString label,QString target,QString details,int start,int end,int scale,bool exit,QWidget* parent=nullptr)
+        :QWidget(parent),m_label(std::move(label)),m_target(std::move(target)),m_details(std::move(details)),m_start(start),m_end(end),m_scale(qMax(1,scale)),m_exit(exit){
         setAttribute(Qt::WA_TransparentForMouseEvents);
-        setAccessibleName(m_label+QStringLiteral(" · ")+m_details);
+        setAccessibleName(m_label+QStringLiteral(" · ")+m_target+QStringLiteral(" · ")+m_details);
     }
 protected:
     void paintEvent(QPaintEvent*)override{
@@ -92,19 +92,20 @@ protected:
         p.setPen(foreground);auto f=p.font();f.setBold(true);p.setFont(f);
         p.drawText(QRect(8,3,w,19),Qt::AlignLeft|Qt::AlignVCenter,QFontMetrics(f).elidedText(m_label,Qt::ElideRight,w));
         f.setBold(false);f.setPointSizeF(qMax(8.0,f.pointSizeF()-1));p.setFont(f);
-        p.setPen(palette().color(QPalette::PlaceholderText));
-        p.drawText(QRect(8,23,w,18),Qt::AlignLeft|Qt::AlignVCenter,QFontMetrics(f).elidedText(m_details,Qt::ElideRight,w));
+        p.setPen(palette().color(QPalette::Text));
+        p.drawText(QRect(8,23,w,18),Qt::AlignLeft|Qt::AlignVCenter,QFontMetrics(f).elidedText(m_target,Qt::ElideRight,w));
+        p.drawText(QRect(8,42,w,18),Qt::AlignLeft|Qt::AlignVCenter,QFontMetrics(f).elidedText(m_details,Qt::ElideRight,w));
         if(m_start<0||m_end<m_start)return;
-        const QRectF track(8,46,w,8);
+        const QRectF track(8,64,w,8);
         p.setPen(Qt::NoPen);p.setBrush(QColor("#E2E8F0"));p.drawRoundedRect(track,4,4);
         const qreal x=track.left()+track.width()*m_start/m_scale;
         const qreal end=track.left()+track.width()*m_end/m_scale;
         const qreal left=qMin(x,track.right()-3);
         p.setBrush(m_exit?QColor("#C65B36"):QColor("#15836D"));
-        p.drawRoundedRect(QRectF(left,46,qMin(track.right()-left,qMax(qreal(3),end-left)),8),4,4);
+        p.drawRoundedRect(QRectF(left,64,qMin(track.right()-left,qMax(qreal(3),end-left)),8),4,4);
     }
 private:
-    QString m_label,m_details;
+    QString m_label,m_target,m_details;
     int m_start,m_end,m_scale;
     bool m_exit;
 };
@@ -1737,7 +1738,7 @@ void DocumentTab::refreshAnimationPane(){
         QString target=effect.target;
         if(target.isEmpty()&&effect.targetNumber>0)target=tr("Đối tượng Animation %1").arg(effect.targetNumber);
         QString details=trigger;
-        if(!target.isEmpty())details+=(details.isEmpty()?QString():QStringLiteral(" · "))+target;
+        if(target.isEmpty())target=tr("Đối tượng chưa xác định");
         if(effect.durationMs>=0){
             const auto duration=effect.durationMs<=1?tr("Tức thời"):tr("%1 giây").arg(effect.durationMs/1000.0,0,'f',2);
             details+=(details.isEmpty()?QString():QStringLiteral(" · "))+duration;
@@ -1748,10 +1749,10 @@ void DocumentTab::refreshAnimationPane(){
             .arg(effect.startMs/1000.0,0,'f',2).arg(effect.endMs/1000.0,0,'f',2)+QStringLiteral(" · ")+details;
         else details+=QStringLiteral(" · ")+tr("Chưa rõ vị trí thời gian");
         auto* item=new QListWidgetItem(m_animationList);
-        item->setData(Qt::AccessibleTextRole,title+QStringLiteral(" · ")+details);
-        item->setSizeHint(QSize(0,known?62:47));
-        item->setToolTip(title+QStringLiteral("\n")+details+QStringLiteral("\n")+effect.preset);
-        auto* row=new AnimationTimelineRow(title,details,effect.startMs,effect.endMs,groupScale.value(effect.clickGroup,1000),
+        item->setData(Qt::AccessibleTextRole,title+QStringLiteral(" · ")+target+QStringLiteral(" · ")+details);
+        item->setSizeHint(QSize(0,known?80:65));
+        item->setToolTip(title+QStringLiteral("\n")+target+QStringLiteral("\n")+details+QStringLiteral("\n")+effect.preset);
+        auto* row=new AnimationTimelineRow(title,target,details,effect.startMs,effect.endMs,groupScale.value(effect.clickGroup,1000),
             effect.category.compare(QStringLiteral("Exit"),Qt::CaseInsensitive)==0||effect.preset.startsWith("ooo-exit-"),m_animationList);
         m_animationList->setItemWidget(item,row);
     }
