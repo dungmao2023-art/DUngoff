@@ -195,10 +195,14 @@ public:
     // Lấy payload gần nhất của một loại sự kiện (vd. LOK_CALLBACK_CELL_ADDRESS).
     std::string lastPayload(int type);
 
-    bool modified() const { return m_modified; }
+    bool modified() const { return m_modified || m_importPendingSave; }
     // The immutable import package describes the live document only until
     // its first edit; saving may clear modified without updating that package.
     bool importSnapshotCurrent() const { return !m_modified && !m_importSnapshotStale; }
+    bool canSaveImportedPptx() const;
+    // A validated XML-patched deck needs saving, but the engine has not edited
+    // the package. Keep this pending-save state separate from content edits.
+    bool setPatchedPresentationOrigin(const fs::path& originalPath,const std::string& displayName);
 
     // --- Lưu an toàn ---
     // Gợi ý đường dẫn "Lưu thành" mặc định: cùng thư mục với tệp gốc, tên mới,
@@ -233,6 +237,7 @@ private:
     void emitSynthetic();
     std::atomic<bool> m_modified{false};
     std::atomic<bool> m_importSnapshotStale{false};
+    std::atomic<bool> m_importPendingSave{false};
     std::atomic<long long> m_lastInputMs{0};   // lần gửi phím/lệnh/chuột gần nhất (steady_clock, ms)
     std::atomic<long long> m_lastEventMs{0};   // sự kiện thật gần nhất từ engine
     fs::path m_original;
