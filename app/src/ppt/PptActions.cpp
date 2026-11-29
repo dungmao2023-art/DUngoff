@@ -694,11 +694,14 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         }
         QDialog dialog(tab);dialog.setWindowTitle(QObject::tr("Sửa chữ giữ Morph · Slide %1").arg(part+1));
         auto* root=new QVBoxLayout(&dialog);
-        auto* tip=new QLabel(QObject::tr("Chọn đoạn chữ cần sửa. Giữ nguyên định dạng, ID đối tượng và hiệu ứng. Mỗi lần sửa một đoạn; hỗ trợ cả chữ trong nhóm; chưa hỗ trợ bảng hoặc trường tự động."),&dialog);
-        tip->setText(QObject::tr("Chọn các đoạn chữ cần sửa. Mỗi đoạn giữ định dạng riêng, ID và hiệu ứng. Các thay đổi được áp dụng cùng lúc; chưa hỗ trợ bảng hoặc trường tự động."));
+        auto* tip=new QLabel(QObject::tr("Sửa chữ trên slide này, giữ định dạng từng đoạn và hiệu ứng Morph/Animation. Tìm nhanh theo nội dung hoặc tên đối tượng."),&dialog);
         tip->setWordWrap(true);root->addWidget(tip);
+        auto* search=new QLineEdit(&dialog);
+        search->setPlaceholderText(QObject::tr("Tìm nội dung hoặc tên đối tượng…"));
+        search->setClearButtonEnabled(true);root->addWidget(search);
         auto* list=new QListWidget(&dialog);
         auto* edit=new QLineEdit(&dialog);edit->setMaxLength(65536);
+        edit->setPlaceholderText(QObject::tr("Chọn một đoạn để sửa"));
         auto* filter=new QCheckBox(QObject::tr("Chỉ hiện chữ của đối tượng đang chọn"),&dialog);
         QList<ppttransition::NativeGeometry> objects;
         const auto bounds=pptintent::graphicBounds(QString::fromStdString(d->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)));
@@ -709,31 +712,78 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         bool hasSelectedText=false;for(const auto& run:runs)if(selected&&run.shapeId==selected)hasSelectedText=true;
         filter->setEnabled(hasSelectedText);filter->setChecked(hasSelectedText);root->addWidget(filter);
         root->addWidget(list,1);root->addWidget(edit);
+        auto* bulk=new QCheckBox(QObject::tr("Tìm và thay thế nhiều đoạn"),&dialog);
+        root->addWidget(bulk);
+        auto* bulkPanel=new QWidget(&dialog);
+        auto* bulkLayout=new QVBoxLayout(bulkPanel);bulkLayout->setContentsMargins(0,0,0,0);
+        auto* find=new QLineEdit(bulkPanel);find->setPlaceholderText(QObject::tr("Chữ cần tìm (phân biệt hoa thường)"));
+        auto* replace=new QLineEdit(bulkPanel);replace->setPlaceholderText(QObject::tr("Thay bằng (để trống nếu muốn xóa)"));
+        find->setMaxLength(65536);replace->setMaxLength(65536);
+        auto* stage=new QPushButton(QObject::tr("Thay trong các đoạn đang hiện"),bulkPanel);
+        stage->setAutoDefault(false);stage->setEnabled(false);
+        auto* bulkHint=new QLabel(QObject::tr("Chỉ thay trong từng đoạn cùng định dạng, không ghép qua ranh giới định dạng. Chưa ghi vào file cho đến khi Áp dụng."),bulkPanel);
+        bulkHint->setWordWrap(true);
+        bulkLayout->addWidget(find);bulkLayout->addWidget(replace);bulkLayout->addWidget(stage);bulkLayout->addWidget(bulkHint);
+        root->addWidget(bulkPanel);bulkPanel->hide();
+        QObject::connect(bulk,&QCheckBox::toggled,bulkPanel,&QWidget::setVisible);
         auto* count=new QLabel(&dialog);root->addWidget(count);
         auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);root->addWidget(buttons);
+        buttons->button(QDialogButtonBox::Ok)->setText(QObject::tr("Áp dụng"));
         QHash<int,QString> drafts;
         auto updateCount=[&]{
-            count->setText(QObject::tr("%1 đoạn đã sửa").arg(drafts.size()));
+            count->setText(QObject::tr("%1 / %2 đoạn đang hiện · %3 đoạn đã sửa").arg(list->count()).arg(runs.size()).arg(drafts.size()));
             buttons->button(QDialogButtonBox::Ok)->setEnabled(!drafts.isEmpty()&&drafts.size()<=256);
+            stage->setEnabled(!find->text().isEmpty()&&list->count()>0&&find->text()!=replace->text());
         };
-        auto rebuild=[&]{
-            const QSignalBlocker b(list);
-            list->clear();
-            for(int i=0;i<runs.size();++i){
-                const auto& run=runs[i];if(filter->isChecked()&&run.shapeId!=selected)continue;
-                const auto value=drafts.value(i,run.text);
-                auto* item=new QListWidgetItem(QStringLiteral("%1 (#%2) · %3%4").arg(run.shapeName).arg(run.shapeId).arg(value.left(100)).arg(drafts.contains(i)?QStringLiteral(" *"):QString()),list);
-                item->setData(Qt::UserRole,i);item->setToolTip(value);
-            }
-            list->setCurrentRow(-1);edit->clear();edit->setEnabled(false);
-            updateCount();
-        };
-        QObject::connect(filter,&QCheckBox::toggled,&dialog,[&](bool){rebuild();});
-        QObject::connect(list,&QListWidget::currentRowChanged,&dialog,[&](int row){
+        auto loadRow=[&](int row){
             const auto* item=row>=0?list->item(row):nullptr;
             const int index=item?item->data(Qt::UserRole).toInt():-1;
             edit->setEnabled(index>=0&&index<runs.size());
             edit->setText(index>=0&&index<runs.size()?drafts.value(index,runs[index].text):QString());
+        };
+        auto rebuild=[&]{
+            const auto* current=list->currentItem();
+            const int prior=current?current->data(Qt::UserRole).toInt():-1;
+            const auto query=search->text().trimmed();
+            const QSignalBlocker b(list);
+            list->clear();int retained=-1;
+            for(int i=0;i<runs.size();++i){
+                const auto& run=runs[i];if(filter->isChecked()&&run.shapeId!=selected)continue;
+                const auto value=drafts.value(i,run.text);
+                if(!query.isEmpty()&&!value.contains(query,Qt::CaseInsensitive)&&
+                   !run.shapeName.contains(query,Qt::CaseInsensitive)&&
+                   !run.text.contains(query,Qt::CaseInsensitive))continue;
+                auto* item=new QListWidgetItem(QStringLiteral("%1 (#%2) · %3%4").arg(run.shapeName).arg(run.shapeId).arg(value.left(100)).arg(drafts.contains(i)?QStringLiteral(" *"):QString()),list);
+                item->setData(Qt::UserRole,i);item->setToolTip(value);
+                if(i==prior)retained=list->count()-1;
+            }
+            list->setCurrentRow(retained>=0?retained:list->count()==1?0:-1);
+            loadRow(list->currentRow());updateCount();
+        };
+        QObject::connect(filter,&QCheckBox::toggled,&dialog,[&](bool){rebuild();});
+        QObject::connect(search,&QLineEdit::textChanged,&dialog,[&](const QString&){rebuild();});
+        QObject::connect(list,&QListWidget::currentRowChanged,&dialog,loadRow);
+        QObject::connect(list,&QListWidget::itemDoubleClicked,&dialog,[&](QListWidgetItem*){edit->setFocus();edit->selectAll();});
+        QObject::connect(find,&QLineEdit::textChanged,&dialog,[&](const QString&){updateCount();});
+        QObject::connect(replace,&QLineEdit::textChanged,&dialog,[&](const QString&){updateCount();});
+        QObject::connect(stage,&QPushButton::clicked,&dialog,[&]{
+            const auto needle=find->text(),value=replace->text();
+            if(needle.isEmpty()||needle==value)return;
+            auto next=drafts;int affected=0;
+            for(int row=0;row<list->count();++row){
+                const int i=list->item(row)->data(Qt::UserRole).toInt();
+                if(i<0||i>=runs.size())return;
+                auto text=next.value(i,runs[i].text);
+                const auto hits=text.count(needle,Qt::CaseSensitive);
+                if(!hits)continue;
+                const qint64 length=qint64(text.size())+qint64(hits)*(qint64(value.size())-needle.size());
+                if(length>65536){bulkHint->setText(QObject::tr("Đoạn chữ vượt giới hạn. Chưa thay đổi bản nháp."));return;}
+                text.replace(needle,value,Qt::CaseSensitive);++affected;
+                if(text==runs[i].text)next.remove(i);else next.insert(i,text);
+            }
+            if(next.size()>256){bulkHint->setText(QObject::tr("Tối đa 256 đoạn mỗi lần. Chưa thay đổi bản nháp."));return;}
+            drafts=std::move(next);rebuild();
+            bulkHint->setText(QObject::tr("%1 đoạn đã thay trong bản nháp. Kiểm tra trước khi Áp dụng.").arg(affected));
         });
         QObject::connect(edit,&QLineEdit::textEdited,&dialog,[&](const QString& value){
             auto* item=list->currentItem();if(!item)return;
@@ -743,10 +793,9 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
             item->setToolTip(value);updateCount();
         });
         rebuild();
-        if(hasSelectedText&&list->count()==1)list->setCurrentRow(0);
         QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
         QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-        dialog.resize(620,420);
+        dialog.resize(680,520);
         if(dialog.exec()!=QDialog::Accepted)return true;
         if(drafts.isEmpty()||drafts.size()>256)return true;
         QList<ppttransition::NativeTextEdit> edits;
