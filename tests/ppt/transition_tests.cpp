@@ -3,6 +3,7 @@
 #include "SlideNavigation.h"
 #include "SimpleEntrance.h"
 #include "MorphGeometry.h"
+#include "MorphRenderer.h"
 #include <QJsonDocument>
 #include <QCoreApplication>
 #include <QFile>
@@ -76,6 +77,37 @@ int main(int argc, char** argv) {
         const auto duplicatePairs=slideshow::matchMorphObjects(from,to);
         check(duplicatePairs.size()==3,"Morph rejects ambiguous duplicate text matches");
     }
+    // A real pixel test, not merely a check of the geometry data model.
+    slideshow::MorphScene sceneA,sceneB;
+    sceneA.pageEmu=sceneB.pageEmu=QSizeF(100,60);
+    sceneA.background=QImage(100,60,QImage::Format_ARGB32_Premultiplied);
+    sceneA.background.fill(Qt::white);sceneB.background=sceneA.background;
+    slideshow::MorphObject moving;
+    moving.kind="pic";moving.creationId="{M}";moving.bounds=QRectF(-20,20,20,20);
+    sceneA.objects.append(moving);
+    moving.bounds.moveLeft(60);sceneB.objects.append(moving);
+    QImage sprite(20,20,QImage::Format_ARGB32_Premultiplied);sprite.fill(Qt::red);
+    sceneA.sprites.append({sprite,QRectF(0,0,1,1)});sceneB.sprites=sceneA.sprites;
+    sceneA.visible.append(true);sceneB.visible.append(true);
+    const auto movingPairs=slideshow::matchMorphObjects(sceneA.objects,sceneB.objects);
+    auto morphFrame=[&](qreal progress){
+        QImage image(100,60,QImage::Format_ARGB32_Premultiplied);image.fill(Qt::black);
+        QPainter painter(&image);
+        const bool ok=slideshow::paintMorph(painter,QRectF(0,0,100,60),sceneA,sceneB,movingPairs,progress);
+        painter.end();
+        return ok?image:QImage();
+    };
+    const auto initialMorph=morphFrame(0),middleMorph=morphFrame(.5),finalMorph=morphFrame(1);
+    check(!initialMorph.isNull()&&!middleMorph.isNull()&&!finalMorph.isNull()&&
+          initialMorph.pixelColor(30,30)==QColor(Qt::white)&&
+          middleMorph.pixelColor(30,30)==QColor(Qt::red)&&
+          finalMorph.pixelColor(30,30)==QColor(Qt::white)&&
+          finalMorph.pixelColor(70,30)==QColor(Qt::red),
+          "Morph renders off-slide object moving through intermediate pixels, not full-slide Fade");
+    sceneB.visible[0]=false;
+    const auto hiddenEnd=morphFrame(1);
+    check(!hiddenEnd.isNull()&&hiddenEnd.pixelColor(70,30)==QColor(Qt::white),
+          "Morph respects destination initial animation visibility");
     QString target;
     const auto entrance=QJsonDocument::fromJson(R"({"nodeName":"Seq","children":[{"nodeName":"Par","nodeType":"OnClick","children":[{"nodeName":"Set","attributeName":"Visibility","to":"visible","targetElement":"shape1"}]}]})").object();
     check(slideshow::findSimpleEntrance(entrance,&target)&&target=="shape1","native single on-click visibility entrance plan");
