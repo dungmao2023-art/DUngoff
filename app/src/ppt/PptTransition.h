@@ -42,6 +42,25 @@ inline int suggestNativeGeometry(const QList<NativeGeometry>& objects,qint64 x,q
     }
     return found;
 }
+// Apply a canvas gesture in LOK twips to verified unrotated geometry.
+// Handles 1..8 resize, 9 rotates, 10 translates. Reject crossing handles
+// instead of silently flipping a shape or changing its identity.
+inline bool nativeCanvasTransform(const NativeGeometry& original,int handle,qint64 dx,qint64 dy,qint64 angle,NativeGeometry* out){
+    if(!out||handle<1||handle>10||dx< -1000000||dx>1000000||dy< -1000000||dy>1000000||
+       angle< -10800000||angle>10800000||original.rotation%21600000!=0)return false;
+    auto g=original;const qint64 x=dx*635,y=dy*635;
+    if(handle==10){g.x+=x;g.y+=y;}
+    else if(handle==9){g.rotation=(g.rotation+angle)%21600000;}
+    else{
+        if(handle==1||handle==4||handle==6){g.x+=x;g.w-=x;}
+        if(handle==3||handle==5||handle==8)g.w+=x;
+        if(handle==1||handle==2||handle==3){g.y+=y;g.h-=y;}
+        if(handle==6||handle==7||handle==8)g.h+=y;
+    }
+    if(g.x< -1000000000LL||g.x>1000000000LL||g.y< -1000000000LL||g.y>1000000000LL||
+       g.w<=0||g.w>1000000000LL||g.h<=0||g.h>1000000000LL)return false;
+    *out=g;return true;
+}
 Result nativeGeometry(const QByteArray& xml,QList<NativeGeometry>* objects);
 // Pair two explicitly selected top-level objects by a unique PowerPoint
 // Morph name, preserving shape IDs and existing animation targets.
