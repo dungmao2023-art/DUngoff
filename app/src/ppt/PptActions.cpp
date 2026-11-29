@@ -339,6 +339,88 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
     dung::Document* d = tab->document();
     std::unique_ptr<QTemporaryDir> snapshot;
     if(id==QLatin1String("ppt.intent")){tab->showPptIntent();return true;}
+    if(id==QLatin1String("ppt.nativeGeometryEdit")){
+        if(!d||tab->readOnly()||tab->pptNotesMode()||tab->pptMasterMode())return true;
+        d->waitInputIdle();
+        if(!d->canSaveImportedPptx()){
+            QMessageBox::information(tab,QObject::tr("Vị trí và kích thước giữ Morph"),QObject::tr("Cần bản PPTX chưa chỉnh trực tiếp qua engine. Không xuất lại vì có thể mất Morph."));
+            return true;
+        }
+        const auto source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
+        const auto fingerprint=ppttransition::sourceFingerprint(source);
+        const int part=d->currentPart();
+        QString error;ft::ZipReader zip;
+        const auto entries=ppttransition::slideEntries(source,&error);
+        QByteArray xml;
+        if(fingerprint.isEmpty()||part<0||part>=entries.size()||!zip.open(source,&error)){
+            QMessageBox::warning(tab,QObject::tr("Vị trí và kích thước giữ Morph"),QObject::tr("Không đọc được slide gốc."));return true;
+        }
+        const auto* entry=zip.find(entries[part]);
+        if(!entry||!zip.read(*entry,&xml,&error,32LL*1024*1024)){
+            QMessageBox::warning(tab,QObject::tr("Vị trí và kích thước giữ Morph"),error);return true;
+        }
+        QList<ppttransition::NativeGeometry> objects;
+        const auto listed=ppttransition::nativeGeometry(xml,&objects);
+        if(!listed.ok||objects.isEmpty()){
+            QMessageBox::information(tab,QObject::tr("Vị trí và kích thước giữ Morph"),listed.ok?QObject::tr("Không có ảnh hoặc hình khối độc lập có tọa độ trực tiếp."):listed.error);return true;
+        }
+        QDialog dialog(tab);dialog.setWindowTitle(QObject::tr("Vị trí và kích thước giữ Morph · Slide %1").arg(part+1));
+        auto* root=new QVBoxLayout(&dialog);
+        auto* note=new QLabel(QObject::tr("Sửa tọa độ gốc theo cm, kể cả ngoài slide. Giữ nguyên tên, ID, góc xoay và hiệu ứng. Không áp dụng cho nhóm, đường nối hoặc bảng."),&dialog);
+        note->setWordWrap(true);root->addWidget(note);
+        auto* select=new QComboBox(&dialog);
+        for(const auto& object:objects)select->addItem(QStringLiteral("%1 (#%2) · %3").arg(object.name).arg(object.shapeId).arg(object.kind==QLatin1String("pic")?QObject::tr("Ảnh"):QObject::tr("Hình")));
+        root->addWidget(select);
+        auto* form=new QFormLayout;
+        auto field=[&](const QString& title,bool size){
+            auto* spin=new QDoubleSpinBox(&dialog);
+            spin->setDecimals(5);spin->setRange(size?0.00001:-2777.77777,2777.77777);
+            spin->setSingleStep(.1);spin->setSuffix(QStringLiteral(" cm"));form->addRow(title,spin);return spin;
+        };
+        auto* x=field(QObject::tr("X"),false);auto* y=field(QObject::tr("Y"),false);
+        auto* w=field(QObject::tr("Rộng"),true);auto* h=field(QObject::tr("Cao"),true);
+        auto* locked=new QCheckBox(QObject::tr("Khóa tỷ lệ"),&dialog);locked->setChecked(true);form->addRow(locked);
+        root->addLayout(form);
+        constexpr double emuPerCm=360000.0;
+        auto load=[&](int index){
+            if(index<0||index>=objects.size())return;
+            const auto& g=objects[index];const QSignalBlocker bx(x),by(y),bw(w),bh(h);
+            x->setValue(g.x/emuPerCm);y->setValue(g.y/emuPerCm);w->setValue(g.w/emuPerCm);h->setValue(g.h/emuPerCm);
+        };
+        QObject::connect(select,&QComboBox::currentIndexChanged,&dialog,load);
+        QObject::connect(w,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double value){
+            const int i=select->currentIndex();if(!locked->isChecked()||i<0)return;
+            const QSignalBlocker b(h);h->setValue(value*double(objects[i].h)/objects[i].w);
+        });
+        QObject::connect(h,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double value){
+            const int i=select->currentIndex();if(!locked->isChecked()||i<0)return;
+            const QSignalBlocker b(w);w->setValue(value*double(objects[i].w)/objects[i].h);
+        });
+        load(select->currentIndex());
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);root->addWidget(buttons);
+        QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+        QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        if(dialog.exec()!=QDialog::Accepted)return true;
+        const int i=select->currentIndex();if(i<0||i>=objects.size())return true;
+        const auto old=objects[i];auto changed=old;
+        auto emu=[&](QDoubleSpinBox* spin,qint64 original){
+            const double displayed=qRound64(double(original)/emuPerCm*100000)/100000.0;
+            return qAbs(spin->value()-displayed)<.000001?original:qRound64(spin->value()*emuPerCm);
+        };
+        changed.x=emu(x,old.x);changed.y=emu(y,old.y);changed.w=emu(w,old.w);changed.h=emu(h,old.h);
+        if(changed.x==old.x&&changed.y==old.y&&changed.w==old.w&&changed.h==old.h)return true;
+        if(!d->canSaveImportedPptx()||d->currentPart()!=part){
+            QMessageBox::warning(tab,QObject::tr("Vị trí và kích thước giữ Morph"),QObject::tr("Slide đã thay đổi. Chưa áp dụng."));return true;
+        }
+        QTemporaryDir output;if(!output.isValid()){
+            QMessageBox::warning(tab,QObject::tr("Vị trí và kích thước giữ Morph"),QObject::tr("Không tạo được thư mục tạm."));return true;
+        }
+        const auto dest=output.filePath(QStringLiteral("native-geometry.pptx"));
+        const auto result=ppttransition::createNativeGeometryCopy(source,dest,part+1,old,changed,fingerprint);
+        if(!result.ok)QMessageBox::warning(tab,QObject::tr("Vị trí và kích thước giữ Morph"),result.error);
+        else emit tab->applyPresentationRequested(dest,part,0);
+        return true;
+    }
     if(id==QLatin1String("ppt.nativeTextEdit")){
         if(!d||tab->readOnly()||tab->pptNotesMode()||tab->pptMasterMode())return true;
         d->waitInputIdle();
