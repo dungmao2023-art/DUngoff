@@ -11,21 +11,21 @@ namespace slideshow {
 struct ClickEntrance {QString target;TransitionPlan plan;};
 // Accept one entire-shape entrance per click. Other timing trees are left
 // intact and rendered statically; do not approximate unsupported animations.
-inline bool findEntrancePlans(const QJsonObject& root,QVector<ClickEntrance>* output){
-    if(!output)return false;
+inline bool findEntrancePlans(const QJsonObject& root,QVector<ClickEntrance>* output,int maxGroups=8){
+    if(!output||maxGroups<1||maxGroups>32)return false;
     output->clear();
     struct Group {QString target,filterTarget;TransitionPlan plan;bool hasSet=false,hasFilter=false;QVector<QJsonObject> motion;};
     QVector<Group> groups;QSet<QString> seen;
     int nodes=0;bool valid=true;
     auto visit=[&](auto&& self,const QJsonObject& node,int depth,int click)->void{
-        if(!valid||depth>32||++nodes>128){valid=false;return;}
+        if(!valid||depth>32||++nodes>qMax(128,maxGroups*12)){valid=false;return;}
         const auto type=node.value("nodeType").toString(),kind=node.value("nodeName").toString();
         if(type=="InteractiveSequence"||type=="WithPrevious"||type=="AfterPrevious"||
            node.contains("repeatCount")||node.contains("repeatDur")||node.contains("autoreverse")){
             valid=false;return;
         }
         if(type=="OnClick"){
-            if(click>=0||groups.size()>=8){valid=false;return;}
+            if(click>=0||groups.size()>=maxGroups){valid=false;return;}
             click=int(groups.size());groups.append(Group{});
         }
         const auto begin=node.value("begin").toString();
