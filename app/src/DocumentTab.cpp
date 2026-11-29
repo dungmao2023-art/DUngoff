@@ -767,6 +767,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             {8,tr("Chiếu từ đầu"),tr("Trình chiếu toàn màn hình"),"ppt.show","play","presentation trinh chieu"},
             {8,tr("Chiếu từ đây"),tr("Bắt đầu từ slide hiện tại"),"ppt.showHere","play","presentation trinh chieu"},
             {8,tr("Xem trước"),tr("Kiểm tra slide và hiệu ứng"),"ppt.preview","eye","presentation trinh chieu"},
+            {8,tr("Kiểm tra tương thích"),tr("Xem Morph, Animation và font thiếu trong PPTX gốc"),"ppt.compatibility","eye","kiem tra loi font morph animation pptx tuong thich compatibility"},
+            {2,tr("Kiểm tra Morph gốc"),tr("Xem thời lượng Morph và các slide cần nghiệm thu"),"ppt.compatibility","transition","morph transition goc tuong thich"},
             {8,tr("Chiếu tự động"),tr("Đặt thời gian trình chiếu"),"ppt.showTimed","play","presentation trinh chieu"},
             {8,tr("Kiểu trình chiếu"),tr("Chọn cách trình chiếu đặc biệt"),"ppt.showSignature","transition","presentation trinh chieu"},
             {8,tr("Ghi chú diễn giả"),tr("Chuyển sang vùng ghi chú"),"ppt.notes","text","presentation trinh chieu"},
@@ -796,7 +798,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             explanation->setStyleSheet(QStringLiteral("color:#68768A;font-size:10px;padding-left:5px;"));
             cardLayout->addWidget(explanation);
             connect(card,&QToolButton::clicked,this,[this,id=tile.id,group=tile.group,category]{
-                if(!m_doc||m_doc->readOnly()||m_pptNotes||m_pptMaster||m_rebuildingParts)return;
+                if(!m_doc||(m_doc->readOnly()&&id!=QLatin1String("ppt.compatibility"))||m_pptNotes||m_pptMaster||m_rebuildingParts)return;
                 if(id==QLatin1String("design")){
                     if(auto* b=findChild<QPushButton*>(QStringLiteral("PptDesignPanelHandle")))b->setChecked(true);
                 }else if(id==QLatin1String("animation"))showAnimationPane(true);
@@ -819,7 +821,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 }else handlePptAction(this,id);
             });
         }
-        const QStringList hints{tr("Chọn một đối tượng hoặc nhóm nhu cầu dưới đây."),
+        const QStringList hints{tr("Chọn một đối tượng hoặc nhóm nhu cầu dưới đây. Tìm “kiểm tra tương thích” để xem Morph, Animation và font gốc."),
             tr("Chọn hiệu ứng vào/ra; kiểm tra đối tượng, thời lượng và độ trễ trước khi áp dụng."),
             tr("Transition áp dụng giữa các slide, không phải cho từng đối tượng."),
             tr("Bôi đen chữ để định dạng; chọn hộp chữ để thêm Animation."),
@@ -848,8 +850,16 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 for(const auto& word:words)if(!hay.contains(word)){match=false;break;}
                 if(match)matched<<card;
             }
-            for(const auto& id:pptintent::recommendedCommands(group)){
-                for(auto* card:matched)if(card->property("intentId").toString()==id&&!ordered.contains(card)){ordered<<card;break;}
+            if(words.isEmpty()){
+                for(const auto& id:pptintent::recommendedCommands(group)){
+                    for(auto* card:matched)if(card->property("intentId").toString()==id&&!ordered.contains(card)){ordered<<card;break;}
+                }
+                if(group==8||group==2){
+                    for(auto* card:matched)if(card->property("intentId").toString()==QLatin1String("ppt.compatibility")){
+                        if(!ordered.contains(card))ordered.insert(qMin(2,int(ordered.size())),card);
+                        break;
+                    }
+                }
             }
             for(auto* card:matched)if(!ordered.contains(card))ordered<<card;
             const bool compact=words.isEmpty()&&group>0&&ordered.size()>4;
