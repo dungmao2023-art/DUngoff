@@ -60,6 +60,11 @@ jobs:
         run: |
           set -o pipefail
           ./build/app/dung-ppttransitiontest tests/fixtures/mailmerge/giay-moi.pptx
+      - name: PowerPoint — kiểm sớm Animation trên PPT mới và trình chiếu thật (Linux)
+        run: |
+          set -o pipefail
+          python3 tests/ppt/make_layer_fixture.py smoke-ppt/ppt-layer-input.pptx
+          QT_QPA_PLATFORM=offscreen timeout 120s ./build/app/dung-pptplaybacktest /usr/lib/libreoffice/program smoke-ppt/ppt-playback-input.pptx 2>&1 | tee report/linux-ppt-playback.log
       - name: Kiểm thử an toàn lưu PDF (Python chuẩn, không cần engine)
         run: python3 -m unittest discover -s tools/pdfcore -p test_pdf_save.py -v
       - name: Kiểm thử công cụ PDF (qpdf)
@@ -296,8 +301,6 @@ jobs:
       - name: PowerPoint — lệnh UNO Impress trên engine thật + kiểm tệp PPTX đã lưu
         run: |
           set -o pipefail
-          python3 tests/ppt/make_layer_fixture.py smoke-ppt/ppt-layer-input.pptx
-          QT_QPA_PLATFORM=offscreen timeout 120s ./build/app/dung-pptplaybacktest /usr/lib/libreoffice/program smoke-ppt/ppt-playback-input.pptx 2>&1 | tee report/linux-ppt-playback.log
           ./build/dung-smoketest --program /usr/lib/libreoffice/program --ppt fixtures/mau-trinh-chieu.pptx \
             --out smoke-ppt 2>&1 | tee report/linux-ppt.log
           python3 tests/ppt/verify_pptx.py "$(cat smoke-ppt/saved-path.txt)" 2>&1 | tee report/linux-ppt-verify.log
