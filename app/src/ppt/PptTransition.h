@@ -23,6 +23,10 @@ struct Shape { unsigned id = 0; QString name; };
 // Individual text runs in editable shapes, including nested group children. Preserve formatting,
 // object identity and every byte outside the selected a:t contents.
 struct NativeTextRun { unsigned shapeId=0; QString shapeName; QString text; };
+struct NativeTextStyle {int size=-1,bold=-1,italic=-1;}; // size in 1/100 pt; -1 unchanged/inherited
+Result nativeTextStyles(const QByteArray& xml,QList<NativeTextStyle>* styles);
+Result patchNativeTextStyle(const QByteArray& xml,int index,const NativeTextRun& expected,const NativeTextStyle& changes,QByteArray* output);
+Result createNativeTextStyleCopy(const QString& source,const QString& destination,int slide1,int index,const NativeTextRun& expected,const NativeTextStyle& changes,const QByteArray& expectedSource={});
 // Direct geometry edits of top-level shapes, pictures and whole groups in EMU.
 // Individual group-child geometry, placeholders without explicit transforms and connectors
 // are not edited by this path.
