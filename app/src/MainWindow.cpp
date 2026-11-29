@@ -1227,7 +1227,6 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         auto* working=new DocumentTab(std::move(candidate));
         working->setPptWorkingCopy(original);
         working->setZoom(tab->zoom());
-        working->showAnimationPane(tab->animationPaneOpen());
         const int index=m_tabs->indexOf(tab);
         if(index<0){delete working;tab->document()->activateView();return;}
         // The signal is synchronous; keep the old sender alive until the
@@ -1241,6 +1240,7 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         m_groupChanging=false;
         m_effectPrevious.insert(working,tab);
         addTab(working,index);
+        working->restorePptWorkspaceFrom(tab);
         statusBar()->showMessage(tr("Đã áp dụng trên tab hiện tại. Quay lại hiệu ứng trước trong ribbon Animation; Ctrl+S để lưu."),8000);
     });
     // Bản sao có lề mới (Word, Windows): mở trong thẻ mới, thẻ cũ giữ nguyên.
