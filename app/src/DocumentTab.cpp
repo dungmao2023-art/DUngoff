@@ -2252,7 +2252,9 @@ bool DocumentTab::doSave(const QString& path, bool confirmedReplace) {
             return false;
         opts.allowLossyExport = true;
     }
+    if(m_doc->kind()==DocKind::Presentation)m_doc->waitInputIdle();
     const bool verbatim=path.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive)&&m_doc->canSaveImportedPptx();
+    opts.requireVerbatimPptx=verbatim;
     if (!isPdf && !verbatim && !m_doc->featureLoss().empty()) {
         if (!m_featureLossConfirmed) {
             // Nêu CHÍNH XÁC từng thành phần sẽ mất; chưa ghi gì cho tới khi người dùng đồng ý.
