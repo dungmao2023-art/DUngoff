@@ -937,6 +937,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             {4,tr("Vị trí và kích thước giữ Morph"),tr("Di chuyển hoặc đổi kích thước ảnh/hình trong PPTX gốc"),"ppt.nativeGeometryEdit","edit","vi tri toa do kich thuoc anh morph giu hieu ung pptx"},
             {5,tr("Vị trí và kích thước giữ Morph"),tr("Di chuyển hoặc đổi kích thước ảnh/hình trong PPTX gốc"),"ppt.nativeGeometryEdit","edit","vi tri toa do kich thuoc anh morph giu hieu ung pptx"},
             {3,tr("Sửa chữ giữ Morph"),tr("Sửa chữ trong PPTX gốc mà không xuất lại qua engine"),"ppt.nativeTextEdit","edit","sua chu van ban morph giu hieu ung pptx"},
+            {3,tr("Định dạng chữ giữ Morph"),tr("Đổi cỡ, đậm hoặc nghiêng mà không xuất lại PPTX"),"ppt.nativeTextStyle","font-size","font size co chu dam nghieng morph"},
             {3,tr("Tìm và thay thế"),tr("Tìm theo tên hoặc nội dung, sửa nhiều đoạn chữ cùng lúc"),"ppt.nativeTextBatchEdit","edit","tim kiem thay the hang loat chu text find replace morph"},
             {3,tr("Xem trước slide"),tr("Kiểm tra chữ và hiệu ứng sau khi áp dụng"),"ppt.preview","play","xem truoc"},
             {1,tr("Xem trước Animation"),tr("Phát hiệu ứng của slide hiện tại"),"ppt.preview","play","animation preview"},
