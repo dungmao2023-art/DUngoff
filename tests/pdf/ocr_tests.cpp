@@ -4,6 +4,8 @@
 #include <QImage>
 #include <QPainter>
 #include <QFont>
+#include <QRawFont>
+#include <QPainterPath>
 #include <QTemporaryDir>
 #include <QFile>
 #include <QDir>
@@ -23,13 +25,32 @@ static bool sample(const QString& dest, const QStringList& lines) {
     QPainter p(&img);
     p.setPen(Qt::black);
 #ifdef Q_OS_WIN
-    QFont font(QStringLiteral("Arial"));
+    // Offscreen Qt may use a box font. Render actual font outlines for OCR
+    // fixtures without relying on the platform font matcher.
+    const QRawFont font(QDir(qEnvironmentVariable("WINDIR")).filePath(QStringLiteral("Fonts/arial.ttf")),52.0,QFont::PreferNoHinting);
+    if(!font.isValid())return false;
+    p.setRenderHint(QPainter::Antialiasing,true);
+    p.setPen(Qt::NoPen);p.setBrush(Qt::black);
+    int y=160;
+    for(const auto& line:lines){
+        const auto glyphs=font.glyphIndexesForString(line.normalized(QString::NormalizationForm_C));
+        const auto advances=font.advancesForGlyphIndexes(glyphs);
+        if(glyphs.isEmpty()||glyphs.size()!=advances.size())return false;
+        qreal x=100;
+        for(qsizetype i=0;i<glyphs.size();++i){
+            if(!glyphs[i])return false;
+            const auto outline=font.pathForGlyph(glyphs[i]);
+            if(!outline.isEmpty())p.drawPath(outline.translated(x,y));
+            x+=advances[i].x();
+        }
+        y+=105;
+    }
 #else
     QFont font(QStringLiteral("DejaVu Sans"));
+    font.setPixelSize(52);p.setFont(font);
+    int y=160;
+    for(const auto& line:lines){p.drawText(100,y,line);y+=105;}
 #endif
-    font.setPixelSize(52); p.setFont(font);
-    int y = 160;
-    for (const auto& line : lines) { p.drawText(100, y, line); y += 105; }
     p.end();
     return img.save(dest, "PNG");
 }
@@ -62,7 +83,21 @@ int main(int argc, char** argv) {
 #endif
     if(dungpdf::bundledTesseract(package)!=QFileInfo(dummy).absoluteFilePath())return 1;
     if(!probe.remove()||!dungpdf::bundledTesseract(package).isEmpty())return 1;
-    const QString en = temp.filePath(QStringLiteral("english.png")), vi = temp.filePath(QStringLiteral("vietnamese.png"));
+#ifdef Q_OS_WIN
+    const QString programRoot=temp.filePath(QStringLiteral("Program Files test"));
+    const QString installed=QDir(programRoot).filePath(QStringLiteral("Tesseract-OCR/tesseract.exe"));
+    if(!QDir().mkpath(QFileInfo(installed).absolutePath()))return 1;
+    if(!dungpdf::installedTesseract({QStringLiteral("."),programRoot}).isEmpty())return 1;
+    QFile installedProbe(installed);
+    if(!installedProbe.open(QIODevice::WriteOnly)||installedProbe.write("discovery only")!=14)return 1;
+    installedProbe.close();
+    if(dungpdf::installedTesseract({QStringLiteral("."),programRoot})!=QFileInfo(installed).absoluteFilePath())return 1;
+    if(!installedProbe.remove()||!dungpdf::installedTesseract({programRoot}).isEmpty())return 1;
+#endif
+    const QString samples=temp.filePath(QStringLiteral("Ảnh kiểm thử"));
+    if(!QDir().mkpath(samples))return 1;
+    const QString en=QDir(samples).filePath(QStringLiteral("English test.png"));
+    const QString vi=QDir(samples).filePath(QStringLiteral("Tiếng Việt có dấu.png"));
     if (!sample(en, {QStringLiteral("DUNG OFFICE 12345"), QStringLiteral("DOCUMENT TEST 67890"), QStringLiteral("HELLO WORLD")}) ||
         !sample(vi, {QStringLiteral("CỘNG HÒA XÃ HỘI"), QStringLiteral("ĐỘC LẬP TỰ DO"), QStringLiteral("VIỆT NAM 12345")})) return 1;
     for (const int mode : {3, 6, 7, 11}) if (!dungpdf::validOcrLayout(mode)) return 1;
@@ -95,12 +130,17 @@ int main(int argc, char** argv) {
     std::cout << a.error.toStdString() << '\n' << a.text.toStdString() << '\n' << b.error.toStdString() << '\n' << b.text.toStdString() << '\n';
     const bool good = a.ok && a.text.contains(QStringLiteral("DUNG OFFICE"), Qt::CaseInsensitive) && a.text.contains(QStringLiteral("12345")) &&
         b.ok && bt.contains(QStringLiteral("VIỆT NAM"), Qt::CaseInsensitive) && bt.contains(QStringLiteral("12345"));
-    const QString pdf = temp.filePath(QStringLiteral("searchable.pdf"));
+    const QString pdf = QDir(samples).filePath(QStringLiteral("Bản nhận dạng.pdf"));
+    QFile original(vi);
+    if(!original.open(QIODevice::ReadOnly))return 1;
+    const QByteArray sourceBytes=original.readAll();original.close();
     const auto generated = dungpdf::searchableImagePdf(vi,QStringLiteral("vie"),300,pdf,6);
     QFile file(pdf);
     const bool header = file.open(QIODevice::ReadOnly) && file.read(5) == "%PDF-";
     file.close();
     const bool refusesOverwrite = !dungpdf::searchableImagePdf(vi,QStringLiteral("vie"),300,pdf).ok;
+    const bool sourcePreserved=!sourceBytes.isEmpty()&&original.open(QIODevice::ReadOnly)&&original.readAll()==sourceBytes;
+    original.close();
     const bool refusesBadDpi = !dungpdf::searchableImagePdf(vi,QStringLiteral("vie"),0,temp.filePath(QStringLiteral("invalid.pdf"))).ok;
     bool searchable = false;
     const QString extractor = QStandardPaths::findExecutable(QStringLiteral("pdftotext"));
@@ -134,5 +174,5 @@ int main(int argc, char** argv) {
     std::cout<<"OCR checks: languages="<<good<<" singleLine="<<lineGood
              <<" generated="<<generated.ok<<" header="<<header<<" overwriteGuard="<<refusesOverwrite
              <<" dpiGuard="<<refusesBadDpi<<" layoutGuard="<<refusesLayout<<" searchable="<<searchable<<std::endl;
-    return good && lineGood && generated.ok && header && refusesOverwrite && refusesBadDpi && refusesLayout && searchable ? 0 : 1;
+    return good && lineGood && generated.ok && header && refusesOverwrite && sourcePreserved && refusesBadDpi && refusesLayout && searchable ? 0 : 1;
 }
