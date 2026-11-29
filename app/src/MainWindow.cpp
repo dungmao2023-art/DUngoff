@@ -68,6 +68,7 @@
 #include <QClipboard>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QTextEdit>
 #include "pdf/PdfToolsDialog.h"
 #include "tableutil/TableToolsDialog.h"
 #include <QTabWidget>
@@ -282,10 +283,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     statusBar()->addPermanentWidget(m_saveLabel);
     statusBar()->addPermanentWidget(m_roLabel);
     auto zoomButton=[this](const QString& id,const QString& label,int delta){
-        auto* b=new QToolButton(this);b->setFixedSize(26,25);b->setIcon(dung::ui::icon(dung::ui::iconNameForCommand(id),theme::kBlueDark));
+        auto* b=new QToolButton(this);b->setObjectName(QStringLiteral("StatusZoomButton"));b->setFixedSize(26,25);b->setIcon(dung::ui::icon(dung::ui::iconNameForCommand(id),theme::kBlueDark));
         b->setIconSize(QSize(17,17));b->setToolTip(label);b->setAccessibleName(label);b->setFocusPolicy(Qt::NoFocus);
         b->setStyleSheet(QStringLiteral("QToolButton{background:#E8F0FF;border:1px solid #CBD8EC;border-radius:5px;} QToolButton:hover{background:#CEDFFF;}"));
-        connect(b,&QToolButton::clicked,this,[this,delta]{if(current())m_zoom->setValue(qBound(25,m_zoom->value()+delta,400));});
+        connect(b,&QToolButton::clicked,this,[this,delta]{if(m_stack->currentWidget()==m_docArea&&current())m_zoom->setValue(qBound(25,m_zoom->value()+delta,400));});
         return b;
     };
     statusBar()->addPermanentWidget(zoomButton(QStringLiteral("zoomOut"),tr("Thu nhỏ tài liệu"),-10));
@@ -324,7 +325,23 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         auto* a = new QAction(this);
         a->setShortcut(ks);
         a->setShortcutContext(Qt::WindowShortcut);
-        connect(a, &QAction::triggered, this, [this, id] { onAppAction(id); });
+        connect(a, &QAction::triggered, this, [this, id] {
+            // A window shortcut must not edit the document behind an active
+            // search box, formula field, comment or other text input.
+            if(id==QLatin1String("copy")||id==QLatin1String("cut")||id==QLatin1String("paste")){
+                auto edit=[&](auto* field){
+                    if(!field)return false;
+                    if(id==QLatin1String("copy"))field->copy();
+                    else if(!field->isReadOnly()){
+                        if(id==QLatin1String("cut"))field->cut();else field->paste();
+                    }
+                    return true;
+                };
+                auto* focus=QApplication::focusWidget();
+                if(edit(qobject_cast<QLineEdit*>(focus))||edit(qobject_cast<QPlainTextEdit*>(focus))||edit(qobject_cast<QTextEdit*>(focus)))return;
+            }
+            onAppAction(id);
+        });
         addAction(a);
     };
     auto* navPinAction=new QAction(this);
@@ -1352,6 +1369,7 @@ void MainWindow::refreshStatus() {
     m_roLabel->setVisible(docs && t->readOnly()&&!t->hasNativePdfReader());
     m_zoom->setVisible(docs&&!t->hasNativePdfReader());
     m_zoomLabel->setVisible(docs&&!t->hasNativePdfReader());
+    for(auto* button:findChildren<QToolButton*>(QStringLiteral("StatusZoomButton")))button->setVisible(docs&&!t->hasNativePdfReader());
     QString title = tr("Dũng Office");
     if (docs) title = t->title() + QStringLiteral(" — ") + title;
     if(windowTitle()!=title)setWindowTitle(title);
@@ -1445,8 +1463,8 @@ void MainWindow::onAppAction(const QString& id) {
     else if (id == QLatin1String("cut")) t->cut();
     else if (id == QLatin1String("paste")) t->paste();
     else if (id == QLatin1String("pasteText")) t->paste(true);
-    else if (id == QLatin1String("zoomIn")) t->setZoom(t->zoom() + 10);
-    else if (id == QLatin1String("zoomOut")) t->setZoom(t->zoom() - 10);
+    else if (id == QLatin1String("zoomIn")) t->stepZoom(1);
+    else if (id == QLatin1String("zoomOut")) t->stepZoom(-1);
     else if (id == QLatin1String("zoom100")) t->setZoom(100);
     else if (dung::word::handleAction(id, t, this)) {}
 }

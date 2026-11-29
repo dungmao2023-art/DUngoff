@@ -718,8 +718,13 @@ void TileView::mousePressEvent(QMouseEvent* e) {
             m_graphicDragBounds=m_graphicBounds;m_graphicDragPayload=m_graphicPayload;
             m_graphicPart=m_doc->currentPart();m_graphicDragMoved=false;
             if(handle<=8){
-                const QPoint start=toTwips(graphicHandles().at(handle-1));m_graphicNativeStart=start;
-                m_doc->setGraphicSelection(LOK_SETGRAPHICSELECTION_START,start.x(),start.y());
+                // Use exact twip geometry rather than a round trip through
+                // device pixels; delay native start until a committed gesture.
+                const QRect r=m_graphicDragBounds;
+                const int x=r.x(),y=r.y(),right=x+r.width(),bottom=y+r.height();
+                const int cx=x+r.width()/2,cy=y+r.height()/2;
+                const QPoint points[]={QPoint(x,y),QPoint(cx,y),QPoint(right,y),QPoint(x,cy),QPoint(right,cy),QPoint(x,bottom),QPoint(cx,bottom),QPoint(right,bottom)};
+                m_graphicNativeStart=points[handle-1];
             }
             e->accept();return;
         }
@@ -765,9 +770,12 @@ void TileView::mouseReleaseEvent(QMouseEvent* e) {
             if(handle<=8){
                 // Preserve the original handle offset: clicking a handle without
                 // moving must never resize the object, including at high DPI.
-                const QPoint target=m_graphicNativeStart+(end-m_graphicStart);
-                const QPoint finalPoint=(end-m_graphicStart).manhattanLength()<=twipsPerPx()*3?m_graphicNativeStart:target;
-                m_doc->setGraphicSelection(LOK_SETGRAPHICSELECTION_END,finalPoint.x(),finalPoint.y());
+                const QPoint delta=end-m_graphicStart;
+                if(delta.manhattanLength()>twipsPerPx()*3&&m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)==m_graphicDragPayload.toStdString()){
+                    const QPoint target=m_graphicNativeStart+delta;
+                    m_doc->setGraphicSelection(LOK_SETGRAPHICSELECTION_START,m_graphicNativeStart.x(),m_graphicNativeStart.y());
+                    m_doc->setGraphicSelection(LOK_SETGRAPHICSELECTION_END,target.x(),target.y());
+                }
             }else if(m_graphicDragMoved&&m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)==m_graphicDragPayload.toStdString()){
                 const QPoint center=m_graphicDragBounds.center();
                 const QPoint a=m_graphicStart-center,b=end-center;
@@ -1058,10 +1066,7 @@ void TileView::drawGraphicSelection(QPainter& p) {
 
 void TileView::cancelGraphicDrag() {
     if(!m_graphicDrag)return;
-    const int handle=m_graphicDrag;m_graphicDrag=0;
-    if(handle<=8&&m_doc->currentPart()==m_graphicPart){
-        // End at the original native handle, not the last preview position.
-        m_doc->setGraphicSelection(LOK_SETGRAPHICSELECTION_END,m_graphicNativeStart.x(),m_graphicNativeStart.y());
-    }
+    // Only the preview is active until release; cancellation never edits the document.
+    m_graphicDrag=0;
     viewport()->unsetCursor();viewport()->update();
 }

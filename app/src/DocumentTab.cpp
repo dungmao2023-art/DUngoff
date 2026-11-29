@@ -199,11 +199,13 @@ DocumentTab::DocumentTab(std::unique_ptr<dung::Document> doc, QWidget* parent)
         fh->setContentsMargins(8, 4, 8, 4);
         m_nameBox = new QLineEdit(fb);
         m_nameBox->setFixedWidth(90);
+        m_nameBox->setAccessibleName(tr("Địa chỉ ô hoặc vùng Excel"));
         m_nameBox->setToolTip(tr("Nhập ô hoặc vùng trong sheet hiện tại (B12, A1:C5), rồi Enter"));
         auto* fx = new QLabel(QStringLiteral("ƒx"), fb);
         fx->setToolTip(tr("Thanh công thức"));
         fx->setObjectName(QStringLiteral("Fx"));
         m_formula = new QLineEdit(fb);
+        m_formula->setAccessibleName(tr("Thanh công thức Excel"));
         m_formula->setPlaceholderText(tr("Nội dung hoặc công thức của ô"));
         m_formula->setToolTip(tr("Sửa nội dung một ô; Enter hoặc rời ô nhập để xác nhận, Esc để huỷ. Nếu vị trí đã thay đổi, nội dung sẽ không bị ghi sang ô khác."));
         m_formula->setReadOnly(m_doc->readOnly());
@@ -242,7 +244,8 @@ DocumentTab::DocumentTab(std::unique_ptr<dung::Document> doc, QWidget* parent)
                 m_doc->lastPayload(LOK_CALLBACK_CELL_ADDRESS));
         });
         auto commitFormula = [this, edit](bool focusView) {
-            if (!m_doc || !m_view || m_doc->readOnly() || !edit->active) return;
+            if (!m_doc || !m_view || m_doc->readOnly())return;
+            if(!edit->active){if(focusView)m_view->setFocus();return;}
             const QString draft=m_formula->text();
             // Clear before invoking a modal dialog or changing focus to avoid double commits.
             edit->active=false;
@@ -1834,6 +1837,12 @@ void DocumentTab::paste(bool plainText) {
     if (!ok && (!html.isEmpty() || !text.isEmpty()))
         QMessageBox::warning(this, tr("Chưa dán được"), tr("Engine chưa xác nhận thao tác dán."));
     if (m_view) m_view->setFocus();
+}
+
+void DocumentTab::stepZoom(int direction){
+    if(!direction)return;
+    if(m_pdfReader){m_pdfReader->zoomReader(direction>0?1:-1);return;}
+    if(m_view)setZoom(zoom()+(direction>0?10:-10));
 }
 
 void DocumentTab::setZoom(int percent) {

@@ -1416,6 +1416,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     searchPanel->hide();
     auto* note=new QLabel(tr("Đọc và kéo chọn chữ trực tiếp trên trang, không cần tìm từ khóa. Tìm kiếm trong lớp chữ (tối đa 200 trang/lượt). PDF chỉ có ảnh cần OCR."),w);
     note->setWordWrap(true);root->addWidget(note);
+    if(m_embedded)note->hide(); // tooltips and status already provide contextual guidance
     auto* actions=new QHBoxLayout;
     auto* browse=new QPushButton(tr("Đọc / sửa trực tiếp"),w);
     auto* go=new QPushButton(tr("Tìm trong PDF"),w);
@@ -1442,6 +1443,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         searchPanel->setVisible(on);findToggle->setText(on?tr("Ẩn tìm kiếm"):tr("Tìm chữ…"));
         if(on)query->setFocus();
     });
+    connect(query,&QLineEdit::returnPressed,go,&QPushButton::click);
     root->addLayout(actions);root->addLayout(historyBar);
     if(m_embedded){
         // The tab owns the source; don't allow silently switching to another file.
@@ -1514,12 +1516,21 @@ QWidget* PdfToolsDialog::buildSearch() {
     auto* edit=new QPushButton(tr("Sửa chữ"),w);edit->setToolTip(tr("Thay đối tượng chữ gốc đã chọn"));bottom->addWidget(edit);edit->setEnabled(false);
     auto* annotate=new QPushButton(tr("Thêm ghi chú"),w);annotate->setObjectName("pdfAddNote");annotate->setCheckable(true);annotate->setEnabled(false);bottom->addWidget(annotate);
     auto* addText=new QPushButton(tr("Chèn chữ"),w);addText->setObjectName("pdfInsertText");addText->setCheckable(true);addText->setEnabled(false);bottom->addWidget(addText);
-    auto* imageTools=new QHBoxLayout;root->addLayout(imageTools);
-    imageTools->addWidget(new QLabel(tr("Ảnh:"),w));
+    auto* imageToggle=new QPushButton(tr("Công cụ ảnh…"),w);imageToggle->setObjectName(QStringLiteral("pdfImageToolsToggle"));imageToggle->setCheckable(true);
+    imageToggle->setToolTip(tr("Hiện nhóm chèn, thay, chỉnh và xóa ảnh"));
+    bottom->addWidget(imageToggle);
+    auto* imagePanel=new QWidget(w);imagePanel->setObjectName(QStringLiteral("pdfImageToolsPanel"));
+    auto* imageTools=new QHBoxLayout(imagePanel);imageTools->setContentsMargins(0,0,0,0);root->addWidget(imagePanel);
+    imagePanel->hide();
+    imageTools->addWidget(new QLabel(tr("Ảnh:"),imagePanel));
     auto* insertImage=new QPushButton(tr("Chèn ảnh"),w);insertImage->setCheckable(true);insertImage->setEnabled(false);imageTools->addWidget(insertImage);
     auto* moveImage=new QPushButton(tr("Chỉnh ảnh"),w);moveImage->setCheckable(true);moveImage->setEnabled(false);imageTools->addWidget(moveImage);
     auto* replaceImage=new QPushButton(tr("Thay ảnh"),w);replaceImage->setCheckable(true);replaceImage->setEnabled(false);imageTools->addWidget(replaceImage);
     auto* deleteImage=new QPushButton(tr("Xóa ảnh"),w);deleteImage->setObjectName("pdfDeleteImage");deleteImage->setCheckable(true);deleteImage->setEnabled(false);imageTools->addWidget(deleteImage);imageTools->addStretch();
+    connect(imageToggle,&QPushButton::toggled,w,[=](bool on){
+        if(!on){insertImage->setChecked(false);moveImage->setChecked(false);replaceImage->setChecked(false);deleteImage->setChecked(false);}
+        imagePanel->setVisible(on);imageToggle->setText(on?tr("Ẩn công cụ ảnh"):tr("Công cụ ảnh…"));
+    });
     auto imageStart=std::make_shared<std::optional<QPointF>>();
     auto imageIdentity=std::make_shared<QByteArray>();
     auto* highlight=new QPushButton(tr("Tô sáng"),w);auto* underline=new QPushButton(tr("Gạch chân"),w);
