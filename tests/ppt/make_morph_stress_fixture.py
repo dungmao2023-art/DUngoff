@@ -89,16 +89,28 @@ def rich_assets(slide, i):
     painter.ellipse((16,20,111,115), fill=(235,185,80,255))
     painter.polygon([(12,172),(64,75),(116,172)], fill=(40,156,120,255))
     if i in (6,7):
-        image = image.resize((129,193), Image.Resampling.LANCZOS)
+        # Independent synthetic art at near-identical source resolutions.
+        # Test a tall image initially entirely below the viewport, then
+        # moving into it, without explicit !! names or a shared media hash.
+        # Sizes are stress-test values, not copied user content.
+        image = image.resize((1268,2472), Image.Resampling.BICUBIC)
+        if i == 7:
+            image = image.resize((1269,2473), Image.Resampling.LANCZOS)
     buf = BytesIO()
     image.save(buf, format="PNG")
     buf.seek(0)
-    picture = slide.shapes.add_picture(buf, Inches(10.0-i*.25), Inches(-.8+i*.22),
-                                       Inches(2.1+i*.04), Inches(3.0))
-    picture.name = "!!Synthetic illustration"
-    picture.rotation = (i*7)%30
-    picture.crop_top = .03
-    picture.crop_bottom = .04
+    if i in (6,7):
+        pos = (3.7,8.1,11.2,21.8) if i==6 else (.1,.3,7.2,14.0)
+        picture = slide.shapes.add_picture(buf, *(Inches(value) for value in pos))
+        picture.name = "Large illustration %d"%(i+1)
+        picture.rotation = 2.5
+    else:
+        picture = slide.shapes.add_picture(buf, Inches(10.0-i*.25), Inches(-.8+i*.22),
+                                           Inches(2.1+i*.04), Inches(3.0))
+        picture.name = "!!Synthetic illustration"
+        picture.rotation = (i*7)%30
+        picture.crop_top = .03
+        picture.crop_bottom = .04
     if i in (1,2,6):
         group = slide.shapes.add_group_shape()
         group.name = "!!Grouped diagram"
