@@ -233,8 +233,8 @@ int main(int argc, char** argv) {
     auto expectedGrow=grow;expectedGrow.replace("dur=\"1000\"","dur=\"1400\"");
     check(patchNativeAutomaticTiming(grow,22,500,1000,500,1400,&retimed).ok&&retimed==expectedGrow,
           "Native retiming preserves all turn-and-grow channels and retimes them together");
-    auto duplicateTiming=grow;duplicateTiming.replace("id=\"8\"","id=\"7\"");
-    check(!patchNativeAutomaticTiming(duplicateTiming,22,500,1000,500,1400,&retimed).ok&&retimed==expectedGrow,
+    auto duplicateNativeTiming=grow;duplicateNativeTiming.replace("id=\"8\"","id=\"7\"");
+    check(!patchNativeAutomaticTiming(duplicateNativeTiming,22,500,1000,500,1400,&retimed).ok&&retimed==expectedGrow,
           "Native retiming rejects duplicate timing node identities");
     const auto automaticInventory=pptpane::inspectAutomaticXml(nativeAuto);
     check(automaticInventory.available&&automaticInventory.effects.size()==1&&
