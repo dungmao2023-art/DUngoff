@@ -1214,14 +1214,14 @@ Result createNativeGeometryCopy(const QString& source,const QString& destination
     },expectedSource);
 }
 namespace {
-struct TextRunSpan { NativeTextRun run; qsizetype start=-1,end=-1; };
+struct TextRunSpan { NativeTextRun run; qsizetype start=-1,end=-1; qsizetype styleStart=-1,styleEnd=-1; NativeTextStyle style; };
 Result scanNativeText(const QString& text,QList<TextRunSpan>* spans){
     if(!spans||text.size()>32*1024*1024)return fail(QStringLiteral("XML slide quá lớn."));
     const QString a=QStringLiteral("http://schemas.openxmlformats.org/drawingml/2006/main");
     QXmlStreamReader r(text);QList<TextRunSpan> found;QSet<unsigned> ids;
     int depth=0,common=0,tree=0,shape=0,nv=0,body=0,paragraph=0,run=0,leaf=0;
     QList<int> groups;
-    bool root=false,unsupportedLeaf=false;unsigned id=0;QString name;TextRunSpan current;
+    bool root=false,unsupportedLeaf=false;unsigned id=0;QString name;TextRunSpan current,format;
     while(!r.atEnd()){
         r.readNext();if(r.isDTD())return fail(QStringLiteral("Không hỗ trợ DTD."));
         if(r.isStartElement()){
@@ -1243,14 +1243,29 @@ Result scanNativeText(const QString& text,QList<TextRunSpan>* spans){
             }
             if(shape&&depth==shape+1&&ns==P&&n==QLatin1String("txBody"))body=depth;
             if(body&&depth==body+1&&ns==a&&n==QLatin1String("p"))paragraph=depth;
-            if(paragraph&&depth==paragraph+1&&ns==a&&n==QLatin1String("r"))run=depth;
+            if(paragraph&&depth==paragraph+1&&ns==a&&n==QLatin1String("r")){run=depth;format={};}
+            if(run&&depth==run+1&&ns==a&&n==QLatin1String("rPr")){
+                const auto end=r.characterOffset();
+                const auto begin=end>0&&end<=text.size()?text.lastIndexOf(QLatin1Char('<'),end-1):-1;
+                if(begin>=0&&text.at(end-1)==QLatin1Char('>')&&format.styleStart<0){
+                    format.styleStart=begin;format.styleEnd=end;
+                    const auto attrs=r.attributes();
+                    bool ok=false;const auto sz=attrs.value(QLatin1String("sz")).toInt(&ok);
+                    if(ok&&sz>=100&&sz<=400000)format.style.size=sz;
+                    auto flag=[&](const QString& key){
+                        const auto v=attrs.value(key);return v==QLatin1String("1")||v==QLatin1String("true")?1:
+                            v==QLatin1String("0")||v==QLatin1String("false")?0:-1;
+                    };
+                    format.style.bold=flag(QStringLiteral("b"));format.style.italic=flag(QStringLiteral("i"));
+                }
+            }
             if(run&&depth==run+1&&ns==a&&n==QLatin1String("t")){
                 if(!id)return fail(QStringLiteral("Thiếu ID văn bản."));
                 const auto off=r.characterOffset();
                 if(off<2||off>text.size()||text.at(off-1)!=QLatin1Char('>'))return fail(QStringLiteral("Không xác minh được vị trí chữ."));
                 // Skip self-closing runs; their insertion needs a different XML edit.
                 if(text.at(off-2)==QLatin1Char('/'))continue;
-                leaf=depth;unsupportedLeaf=false;current={{id,name,{}},off,-1};
+                leaf=depth;unsupportedLeaf=false;current=format;current.run={id,name,{}};current.start=off;current.end=-1;
             }else if(leaf)return fail(QStringLiteral("Đoạn chữ chứa XML lồng nhau."));
         }else if(leaf&&(r.isComment()||r.isProcessingInstruction()||r.isCDATA())){
             // Such runs contain markup that a text replacement would erase.
@@ -1284,6 +1299,63 @@ Result nativeTextRuns(const QByteArray& xml,QList<NativeTextRun>* runs){
     if(!result.ok)return result;
     QList<NativeTextRun> out;for(const auto& span:spans)out.append(span.run);
     *runs=std::move(out);return {true,{}};
+}
+Result nativeTextStyles(const QByteArray& xml,QList<NativeTextStyle>* styles){
+    if(!styles)return fail(QStringLiteral("Thiếu danh sách định dạng."));
+    const auto text=QString::fromUtf8(xml);if(text.toUtf8()!=xml)return fail(QStringLiteral("Chỉ hỗ trợ XML UTF-8."));
+    QList<TextRunSpan> spans;const auto scan=scanNativeText(text,&spans);if(!scan.ok)return scan;
+    QList<NativeTextStyle> result;for(const auto& span:spans)result.append(span.style);
+    *styles=std::move(result);return {true,{}};
+}
+Result patchNativeTextStyle(const QByteArray& xml,int index,const NativeTextRun& expected,const NativeTextStyle& changes,QByteArray* output){
+    if(!output||index<0||(changes.size!=-1&&(changes.size<100||changes.size>400000))||
+       changes.bold< -1||changes.bold>1||changes.italic< -1||changes.italic>1)
+        return fail(QStringLiteral("Định dạng chữ không hợp lệ."));
+    QString text=QString::fromUtf8(xml);if(text.toUtf8()!=xml)return fail(QStringLiteral("Chỉ hỗ trợ XML UTF-8."));
+    QList<TextRunSpan> spans;const auto scan=scanNativeText(text,&spans);if(!scan.ok)return scan;
+    if(index>=spans.size())return fail(QStringLiteral("Đoạn chữ không tồn tại."));
+    const auto& span=spans[index];
+    if(span.run.shapeId!=expected.shapeId||span.run.shapeName!=expected.shapeName||span.run.text!=expected.text||
+       span.styleStart<0||span.styleEnd<=span.styleStart||span.styleEnd>span.start)
+        return fail(QStringLiteral("Đoạn chữ đã đổi hoặc chưa có định dạng trực tiếp."));
+    QString tag=text.mid(span.styleStart,span.styleEnd-span.styleStart);
+    auto set=[&](const QString& key,int value){
+        if(value<0)return true;
+        // Tokenize quoted attributes rather than matching text inside a
+        // different attribute value (e.g. language or hyperlink metadata).
+        const QRegularExpression token(QStringLiteral(R"re(\s+([\w:.-]+)\s*=\s*(["'])(.*?)\2)re"));
+        auto matches=token.globalMatch(tag);int count=0;qsizetype start=-1,length=0;
+        while(matches.hasNext()){
+            const auto m=matches.next();if(m.captured(1)!=key)continue;
+            ++count;start=m.capturedStart(3);length=m.capturedLength(3);
+        }
+        if(count>1)return false;
+        if(count==1)tag.replace(start,length,QString::number(value));
+        else{
+            const int end=tag.endsWith(QLatin1String("/>"))?2:1;
+            tag.insert(tag.size()-end,QStringLiteral(" %1=\"%2\"").arg(key).arg(value));
+        }
+        return true;
+    };
+    if(!set(QStringLiteral("sz"),changes.size)||!set(QStringLiteral("b"),changes.bold)||!set(QStringLiteral("i"),changes.italic))
+        return fail(QStringLiteral("Thuộc tính định dạng không duy nhất."));
+    text.replace(span.styleStart,span.styleEnd-span.styleStart,tag);
+    QList<TextRunSpan> after;const auto checked=scanNativeText(text,&after);
+    if(!checked.ok||after.size()!=spans.size())return fail(QStringLiteral("XML định dạng sau sửa không hợp lệ."));
+    for(int i=0;i<after.size();++i){
+        const auto& a=after[i];const auto& b=spans[i];
+        if(a.run.shapeId!=b.run.shapeId||a.run.shapeName!=b.run.shapeName||a.run.text!=b.run.text||
+           a.style.size!=(i==index&&changes.size>=0?changes.size:b.style.size)||
+           a.style.bold!=(i==index&&changes.bold>=0?changes.bold:b.style.bold)||
+           a.style.italic!=(i==index&&changes.italic>=0?changes.italic:b.style.italic))
+            return fail(QStringLiteral("Định dạng ngoài vùng sửa bị thay đổi."));
+    }
+    *output=text.toUtf8();return {true,{}};
+}
+Result createNativeTextStyleCopy(const QString& source,const QString& destination,int slide1,int index,const NativeTextRun& expected,const NativeTextStyle& changes,const QByteArray& expectedSource){
+    return createPatchedCopy(source,destination,slide1,[&](const QByteArray& xml,QByteArray* out){
+        return patchNativeTextStyle(xml,index,expected,changes,out);
+    },expectedSource);
 }
 Result patchNativeTextBatch(const QByteArray& xml,const QList<NativeTextEdit>& edits,QByteArray* output){
     if(!output||edits.isEmpty()||edits.size()>256)return fail(QStringLiteral("Chọn từ 1 đến 256 đoạn chữ."));
