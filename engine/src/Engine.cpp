@@ -847,7 +847,7 @@ std::string Document::recoveryExt() const {
     }
 }
 
-bool Document::saveRecoveryCopy(const fs::path& dest, std::string* error) {
+bool Document::saveRecoveryCopy(const fs::path& dest, std::string* error, bool forceEngineExport) {
     auto fail = [&](const std::string& m) { if (error) *error = m; return false; };
     if (m_workDir.empty()) return fail("Chưa có thư mục làm việc tạm.");
     const std::string ext = lowerExt(dest);
@@ -856,7 +856,7 @@ bool Document::saveRecoveryCopy(const fs::path& dest, std::string* error) {
     const bool wasModified = m_modified;
     fs::path stage = m_workDir / fs::u8path("~rec-" + randomToken() + "." + ext);
     const std::string url = toFileUrl(stage);
-    const bool verbatim=ext=="pptx"&&canSaveImportedPptx();
+    const bool verbatim=!forceEngineExport&&ext=="pptx"&&canSaveImportedPptx();
     const bool ok=verbatim?
         fs::copy_file(longPath(m_working),longPath(stage),fs::copy_options::none,ec):
         onEngine([&] { return m_doc->saveAs(url.c_str(), ext.c_str(), nullptr); });
