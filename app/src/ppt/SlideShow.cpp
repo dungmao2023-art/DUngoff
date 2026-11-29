@@ -1,6 +1,8 @@
 #include "SlideShow.h"
 #include "SlideNavigation.h"
 #include "SimpleEntrance.h"
+#include "PptTransition.h"
+#include "../tools/filetools/ZipLite.h"
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QHash>
@@ -48,6 +50,7 @@ SlideShow::SlideShow(dung::Document* doc, int startPart, QWidget* parent, bool f
     m_doc->documentSize(m_w, m_h);
     for(int i=0;i<m_count;++i) m_visible.append(!hidden(i));
     m_part=slideshow::firstVisible(m_visible,startPart);
+    readNativeTiming();
     if (fullscreen) {
         if (targetScreen) {
             // Create the native window before assigning its screen, then place it
@@ -69,6 +72,24 @@ bool SlideShow::hidden(int part) {
     return QString::fromStdString(m_doc->partInfo(part)).contains(re);
 }
 
+void SlideShow::readNativeTiming(){
+    m_nativeAdvanceMs.fill(-1,m_count);
+    if(m_doc->modified())return;
+    // Working copy is the exact file loaded by the engine. Do not re-export:
+    // LibreOffice can discard extended transition metadata during export.
+    const auto path=QString::fromStdString(dung::toUtf8(m_doc->workingCopy()));
+    if(!path.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive))return;
+    QString error;
+    const auto entries=ppttransition::slideEntries(path,&error);
+    if(entries.size()!=m_count)return;
+    ft::ZipReader zip;
+    if(!zip.open(path,&error))return;
+    for(int i=0;i<entries.size();++i){
+        const auto* entry=zip.find(entries[i]);QByteArray xml;
+        if(!entry||!zip.read(*entry,&xml,&error,32LL*1024*1024))continue;
+        m_nativeAdvanceMs[i]=slideshow::nativeSlideTiming(xml).advanceMs;
+    }
+}
 bool SlideShow::hasPendingEffects() const {
     return m_entrancePart==m_part&&!m_entranceFrames.isEmpty()&&
            m_entranceStep+1<m_entranceFrames.size();
@@ -77,6 +98,9 @@ int SlideShow::advanceDelay() const {
     if(m_transitionTimer.isActive()||m_help||m_inkMode)return 0;
     if(!m_automaticPlans.isEmpty()&&hasPendingEffects()&&m_entranceStep==0&&
        !m_paused&&!m_blank&&m_digits.isEmpty()&&!m_img.isNull())return 1;
+    if(m_intervalMs==0&&!m_doc->modified()&&!m_paused&&!m_blank&&m_digits.isEmpty()&&!m_img.isNull()&&
+       m_part>=0&&m_part<m_nativeAdvanceMs.size()&&slideshow::adjacentVisible(m_visible,m_part,1)>=0)
+        return slideshow::nativeAdvanceDelay(m_nativeAdvanceMs[m_part],hasPendingEffects());
     return slideshow::autoAdvanceDelay(m_visible,m_part,m_intervalMs,m_paused,m_blank!=0,
                                        !m_digits.isEmpty(),!m_img.isNull(),hasPendingEffects());
 }
