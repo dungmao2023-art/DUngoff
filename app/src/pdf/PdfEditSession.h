@@ -45,16 +45,18 @@ struct PdfEditSession {
         }
     }
 };
-inline bool publishSession(const PdfEditSession& session,const QString& dest){
-    if(!session.active()||session.changes<=0||session.identity.size()!=32||
-       dungpdf::fingerprint(session.current)!=session.identity)return false;
+inline bool publishVerifiedPdf(const QString& source,const QByteArray& identity,const QString& dest){
+    if(identity.size()!=32||dungpdf::fingerprint(source)!=identity)return false;
     const QFileInfo target(dest);
     if(target.exists()||target.isSymLink())return false;
     QTemporaryDir temp(QDir(target.absolutePath()).filePath(QStringLiteral("~dung-pdf-final-XXXXXX")));
     if(!temp.isValid())return false;
     const auto staged=temp.filePath(QStringLiteral("final.pdf"));
-    if(!QFile::copy(session.current,staged)||dungpdf::fingerprint(staged)!=session.identity||
-       dungpdf::fingerprint(session.current)!=session.identity||!dungpdf::info(staged).ok)return false;
+    if(!QFile::copy(source,staged)||dungpdf::fingerprint(staged)!=identity||
+       dungpdf::fingerprint(source)!=identity||!dungpdf::info(staged).ok)return false;
     return QFile::rename(staged,target.absoluteFilePath());
+}
+inline bool publishSession(const PdfEditSession& session,const QString& dest){
+    return session.active()&&session.changes>0&&publishVerifiedPdf(session.current,session.identity,dest);
 }
 } // namespace dungpdf

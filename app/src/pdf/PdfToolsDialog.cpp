@@ -1645,7 +1645,10 @@ QWidget* PdfToolsDialog::buildSearch() {
         }
     };
     auto editDest=[=](const QString& source,const QString& label){
-        if(!session->active())return pickDest(this,source,label);
+        if(!session->active()){
+            const auto dest=pickDest(this,source,label);
+            return !dest.isEmpty()&&m_destinationCheck&&!m_destinationCheck(dest)?QString():dest;
+        }
         if(source!=session->current||dungpdf::fingerprint(source)!=session->identity){
             status->setText(tr("Bản đang sửa đã thay đổi. Không thể ghi thêm."));return QString();
         }
@@ -1742,8 +1745,24 @@ QWidget* PdfToolsDialog::buildSearch() {
         if(endSession(session->original)&&m_embedded)startSession->click();
     });
     if(m_embedded){
-        m_saveReader=[=]{
-            if(!m_readerDirty)return true;
+        m_saveReader=[=](bool copy){
+            if(!m_readerDirty){
+                if(!copy)return true;
+                if(!snapshot->has_value()||!snapshot->value().unchanged())return false;
+                const auto source=snapshot->value().path;
+                const auto identity=dungpdf::fingerprint(source);
+                const auto dest=pickDest(this,m_readerPath,tr("Bản sao"));
+                if(dest.isEmpty()||(m_destinationCheck&&!m_destinationCheck(dest)))return false;
+                if(!publishVerifiedPdf(source,identity,dest)){
+                    QMessageBox::warning(this,tr("Lưu PDF"),tr("Không tạo được bản sao an toàn."));return false;
+                }
+                // A clean Save As must update the visible source as well.
+                if(!endSession(dest)){
+                    QMessageBox::warning(this,tr("Lưu PDF"),tr("Đã tạo bản sao nhưng chưa mở lại được: %1").arg(dest));return false;
+                }
+                m_readerPath=dest;emit readerSaved(dest);startSession->click();emit readerChanged();
+                return true;
+            }
             const bool ok=exportSession();
             if(ok&&!session->active())startSession->click();
             return ok;
@@ -1756,7 +1775,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         m_findReader=[=]{findToggle->setChecked(true);query->setFocus();query->selectAll();};
         m_copyReader=copyCurrent;
         m_stepReader=[=](int delta){canvas->turnPage(delta);};
-        m_zoomReader=[=](int delta){stepZoom(delta);};
+        m_zoomReader=[=](int delta){if(delta==0)zoom->setCurrentIndex(2);else stepZoom(delta);};
         m_undoReader=[=](bool redo){navigateHistory(redo?1:-1);};
     }
     m_confirmClose=[=]{

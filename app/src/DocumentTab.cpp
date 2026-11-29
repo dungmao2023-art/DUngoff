@@ -913,6 +913,8 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
                 // now share one persistent page workspace in this same tab.
                 for(int i=0;i<v->count();++i)if(auto* w=v->itemAt(i)->widget())w->hide();
                 for(int i=0;i<middle->count();++i)if(auto* w=middle->itemAt(i)->widget())w->hide();
+                v->removeItem(middle);
+                delete middle; // children remain owned by the document tab
                 v->addWidget(m_pdfReader,1);
                 m_pdfReader->setDestinationCheck([this](const QString& p){return checkSaveConflict(p);});
                 connect(m_pdfReader,&PdfToolsDialog::readerChanged,this,[this]{emit titleChanged();emit statusChanged();});
@@ -1428,7 +1430,7 @@ void DocumentTab::paste(bool plainText) {
 }
 
 void DocumentTab::setZoom(int percent) {
-    if(m_pdfReader){m_pdfReader->zoomReader(percent<100?-1:1);return;}
+    if(m_pdfReader){m_pdfReader->zoomReader(percent==100?0:percent<100?-1:1);return;}
     m_view->setZoom(percent);
 }
 
@@ -1618,7 +1620,7 @@ bool DocumentTab::save() {
 }
 
 bool DocumentTab::saveAs() {
-    if(m_pdfReader)return m_pdfReader->saveReader();
+    if(m_pdfReader)return m_pdfReader->saveReader(true);
     const auto natives = dung::nativeSaveFormats(m_doc->kind());
     if (natives.empty()) {
         QMessageBox::information(this, tr("Lưu thành"),
@@ -1661,7 +1663,7 @@ bool DocumentTab::saveAs() {
 }
 
 bool DocumentTab::exportPdf() {
-    if(m_pdfReader)return m_pdfReader->saveReader();
+    if(m_pdfReader)return m_pdfReader->saveReader(true);
     QString base = m_savedPath.isEmpty() ? fromPath(m_doc->suggestSaveAsPath("pdf"))
                                          : QFileInfo(m_savedPath).absolutePath() + QLatin1Char('/') +
                                                QFileInfo(m_savedPath).completeBaseName() + QStringLiteral(".pdf");

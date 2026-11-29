@@ -28,7 +28,7 @@ public:
     static PdfToolsDialog* createEmbeddedReader(QWidget* parent,const QString& path);
     bool readerDirty() const { return m_readerDirty; }
     bool confirmReaderClose() { return !m_confirmClose || m_confirmClose(); }
-    bool saveReader() { return m_saveReader && m_saveReader(); }
+    bool saveReader(bool copy=false) { return m_saveReader && m_saveReader(copy); }
     QString readerPath() const { return m_readerPath; }
     QString readerRevision() const { return m_readerRevision ? m_readerRevision() : QString(); }
     void focusReader() { if(m_focusReader)m_focusReader(); }
@@ -50,7 +50,7 @@ private:
     explicit PdfToolsDialog(QWidget* parent,bool embedded=false);
     bool m_embedded=false,m_readerDirty=false,m_readerReady=false;
     QString m_readerPath;
-    std::function<bool()> m_saveReader;
+    std::function<bool(bool)> m_saveReader;
     std::function<QString()> m_readerRevision;
     std::function<void()> m_focusReader,m_findReader,m_copyReader;
     std::function<void(int)> m_stepReader,m_zoomReader;
