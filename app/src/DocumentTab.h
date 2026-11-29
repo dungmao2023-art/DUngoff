@@ -5,6 +5,7 @@
 #include "recovery/RecoveryStore.h"
 
 #include <QHash>
+#include "ppt/PptTransition.h"
 #include <QByteArray>
 #include <QStringList>
 #include <QSet>
@@ -73,6 +74,7 @@ public:
     void restorePptWorkspaceFrom(const DocumentTab* previous);
     void showAnimationPane(bool open=true);
     bool animationPaneOpen() const;
+    bool hasPendingNativeTimingDrafts() const {return !m_nativeTimingDrafts.isEmpty();}
 
 signals:
     void titleChanged();
@@ -125,6 +127,8 @@ private:
     QListWidget* m_animationList = nullptr;
     QLabel* m_animationSummary = nullptr;
     QByteArray m_animationInventoryKey;
+    QMap<int,QList<ppttransition::NativeTimingEdit>> m_nativeTimingDrafts;
+    QByteArray m_nativeTimingDraftFingerprint;
     QPushButton* m_animationAdd = nullptr;
     QPushButton* m_animationExit = nullptr;
     QTimer* m_animationRefresh = nullptr;
