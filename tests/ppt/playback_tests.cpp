@@ -237,7 +237,24 @@ int main(int argc,char** argv){
         const auto moveResult=ppttransition::createNativeGeometryCopy(textCopy,editCopy,editPart+1,geometry.first(),moved,
             ppttransition::sourceFingerprint(textCopy));
         if(!moveResult.ok){std::cerr<<"FAIL native geometry package edit "<<moveResult.error.toStdString()<<std::endl;return 1;}
-        auto edited=engine->open(pathOf(editCopy),&err);
+        // Retime one verified automatic entrance on a disposable copy, then
+        // exercise the same save/reopen/render path as the text and geometry edit.
+        int timingPart=-1;slideshow::PptxEntrance changedTiming;
+        for(int part=0;part<entries.size();++part){
+            QByteArray xml;const auto* item=zip.find(entries[part]);
+            QVector<slideshow::PptxEntrance> plans;
+            if(item&&zip.read(*item,&xml,&error,32LL*1024*1024)&&slideshow::pptxAutomaticEntrances(xml,&plans)){
+                timingPart=part;changedTiming=plans.first();break;
+            }
+        }
+        if(timingPart<0)return 1;
+        const int newDuration=changedTiming.plan.durationMs>=9900?changedTiming.plan.durationMs-100:changedTiming.plan.durationMs+100;
+        const auto timingCopy=temp.filePath("native-edit-timing.pptx");
+        const auto timingResult=ppttransition::createNativeAutomaticTimingCopy(editCopy,timingCopy,timingPart+1,
+            changedTiming.shapeId,changedTiming.delayMs,changedTiming.plan.durationMs,changedTiming.delayMs,newDuration,
+            ppttransition::sourceFingerprint(editCopy));
+        if(!timingResult.ok){std::cerr<<"FAIL native timing package edit "<<timingResult.error.toStdString()<<std::endl;return 1;}
+        auto edited=engine->open(pathOf(timingCopy),&err);
         if(!edited||edited->partCount()!=11||!edited->canSaveImportedPptx()||
            !edited->setPatchedPresentationOrigin(pathOf(args[3]),"Native edit QA")){
             std::cerr<<"FAIL reopen edited package "<<err<<std::endl;return 1;
@@ -246,7 +263,7 @@ int main(int argc,char** argv){
         const auto editedSave=temp.filePath("native-edited-saved.pptx");
         const auto editedResult=edited->saveAs(pathOf(editedSave),dung::SaveOptions{});
         if(!editedResult.ok||edited->modified()||
-           ppttransition::sourceFingerprint(editedSave)!=ppttransition::sourceFingerprint(editCopy)){
+           ppttransition::sourceFingerprint(editedSave)!=ppttransition::sourceFingerprint(timingCopy)){
             std::cerr<<"FAIL edited package save fidelity "<<editedResult.message<<std::endl;return 1;
         }
         {
@@ -259,8 +276,19 @@ int main(int argc,char** argv){
                    !editedZip.read(*now,&after,&error,32LL*1024*1024))return 1;
                 QVector<slideshow::PptxEntrance> plans;slideshow::pptxAutomaticEntrances(after,&plans);
                 if(slideshow::nativeSlideTiming(after).morphMs!=expectedMorph[part]||
-                   int(plans.size())!=expectedEffects[part]||(part!=editPart&&before!=after)){
+                   int(plans.size())!=expectedEffects[part]||(part!=editPart&&part!=timingPart&&before!=after)){
                     std::cerr<<"FAIL native edit changed unrelated slide or timing "<<part+1<<std::endl;return 1;
+                }
+                QVector<slideshow::PptxEntrance> oldPlans;slideshow::pptxAutomaticEntrances(before,&oldPlans);
+                if(oldPlans.size()!=plans.size())return 1;
+                for(int i=0;i<plans.size();++i){
+                    const auto& oldPlan=oldPlans[i];const auto& actual=plans[i];
+                    const bool selected=part==timingPart&&oldPlan.shapeId==changedTiming.shapeId;
+                    if(actual.shapeId!=oldPlan.shapeId||actual.plan.kind!=oldPlan.plan.kind||
+                       actual.turnAndGrow!=oldPlan.turnAndGrow||actual.delayMs!=oldPlan.delayMs||
+                       actual.plan.durationMs!=(selected?newDuration:oldPlan.plan.durationMs)){
+                        std::cerr<<"FAIL saved automatic timing verification "<<part+1<<std::endl;return 1;
+                    }
                 }
                 if(part==editPart){
                     QList<ppttransition::NativeTextRun> actualRuns;QList<ppttransition::NativeGeometry> actualObjects;
@@ -275,7 +303,7 @@ int main(int argc,char** argv){
         }
         edited.reset();
         if(!doc->activateView()||ppttransition::sourceFingerprint(args[3])!=originalFingerprint)return 1;
-        std::cout<<"PASS Engine V2 reopen and save native text/geometry edits; all Morph and entrance timing retained"<<std::endl;
+        std::cout<<"PASS Engine V2 reopen and save native text/geometry/timing edits; all Morph and entrance effects retained"<<std::endl;
         // Verify pixels and actual timers on BOTH the source and the edited,
         // saved package. The source's checksum is rechecked for each run.
         auto runDeck=[&](dung::Document* deck,const QString& reportDir,const char* label)->int{
