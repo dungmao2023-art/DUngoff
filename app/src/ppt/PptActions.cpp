@@ -77,21 +77,48 @@ class AnimationTimelineGraphic final : public QLabel {
 public:
     using QLabel::QLabel;
     QList<int> visibleRows;
+    QRectF selectedBar;
+    int selectedRow=-1,spanMs=1;
+    bool selectedTimed=false;
     std::function<void(int)> rowSelected;
+    std::function<void(int,int,bool)> timingDragged;
 protected:
     void mousePressEvent(QMouseEvent* event) override {
-        if(event->button()==Qt::LeftButton&&height()>0){
+        dragRow=-1;
+        if(event->button()==Qt::LeftButton&&height()>0&&width()>0){
             const int y=event->pos().y()*104/height();
+            const qreal x=event->pos().x()*560.0/width();
             if(y>=22){
                 const int index=(y-22)/19;
-                if(index>=0&&index<visibleRows.size()&&rowSelected){
-                    rowSelected(visibleRows.at(index));
+                if(index>=0&&index<visibleRows.size()){
+                    const int row=visibleRows.at(index);
+                    if(row==selectedRow&&selectedBar.adjusted(-4,-3,4,3).contains(QPointF(x,y))){
+                        dragRow=row;dragX=event->pos().x();dragWidth=width();dragSpan=spanMs;
+                        resizeEnd=selectedTimed&&qAbs(x-selectedBar.right())<=8;
+                        setCursor(resizeEnd?Qt::SizeHorCursor:Qt::ClosedHandCursor);
+                    }else if(rowSelected)rowSelected(row);
                     event->accept();return;
                 }
             }
         }
         QLabel::mousePressEvent(event);
     }
+    void mouseReleaseEvent(QMouseEvent* event) override {
+        if(dragRow>=0&&event->button()==Qt::LeftButton){
+            const int row=dragRow;dragRow=-1;
+            setCursor(Qt::PointingHandCursor);
+            const int dx=event->pos().x()-dragX;
+            if(qAbs(dx)>=4&&dragWidth==width()&&selectedRow==row&&timingDragged){
+                const double delta=double(dx)*560.0/dragWidth*dragSpan/468.0;
+                timingDragged(row,qRound(qBound(-600000.0,delta,600000.0)),resizeEnd);
+            }
+            event->accept();return;
+        }
+        QLabel::mouseReleaseEvent(event);
+    }
+private:
+    int dragRow=-1,dragX=0,dragWidth=1,dragSpan=1;
+    bool resizeEnd=false;
 };
 
 // A modal dialog may process queued engine callbacks. Revalidate the original
@@ -986,8 +1013,8 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         list->setDropIndicatorShown(true);
         list->setToolTip(QObject::tr("Kéo thả dòng để đổi thứ tự phát"));
         sequenceLayout->addWidget(list,1);
-        // Read-only visual timing for the selected click group. The list stays
-        // the source of truth for reordering and editing, even on small screens.
+        // Select or adjust the active timeline bar; the validated sequence
+        // remains the source of truth for timing and playback order.
         auto* timelineCaption=new QLabel(&dialog);
         timelineCaption->setWordWrap(true);
         auto* timelineGraphic=new AnimationTimelineGraphic(&dialog);
@@ -996,7 +1023,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         timelineGraphic->setAlignment(Qt::AlignCenter);
         timelineGraphic->setScaledContents(true);
         timelineGraphic->setAccessibleName(QObject::tr("Biểu đồ thời gian Animation của nhóm nhấp đang chọn"));
-        timelineGraphic->setToolTip(QObject::tr("Nhấp thanh thời gian để chọn hiệu ứng tương ứng trong danh sách"));
+        timelineGraphic->setToolTip(QObject::tr("Nhấp để chọn. Kéo thanh đang chọn để chỉnh độ trễ; kéo mép phải để chỉnh thời lượng."));
         timelineGraphic->setCursor(Qt::PointingHandCursor);
         timelineGraphic->rowSelected=[list](int row){if(row>=0&&row<list->count()){list->setCurrentRow(row);list->scrollToItem(list->item(row));}};
         sequenceLayout->addWidget(timelineCaption);sequenceLayout->addWidget(timelineGraphic);
@@ -1021,6 +1048,8 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             QList<ppttransition::AnimationTiming> plan;
             const auto valid=ppttransition::planAnimation(effects,&plan);
             timelineGraphic->visibleRows.clear();
+            timelineGraphic->selectedRow=-1;
+            timelineGraphic->selectedBar=QRectF();
             timelineGraphic->setVisible(valid.ok&&!plan.isEmpty());
             timelineCaption->setVisible(valid.ok&&!plan.isEmpty());
             if(!valid.ok||plan.isEmpty())return;
@@ -1035,7 +1064,8 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             const int w=560,h=104,axisLeft=76,axisRight=w-16,axisWidth=axisRight-axisLeft;
             QPixmap pix(w,h);pix.fill(QColor("#FFFFFF"));
             QPainter painter(&pix);painter.setRenderHint(QPainter::Antialiasing);
-            const int span=qMax(1,total);
+            const int span=qMax(1000,total);
+            timelineGraphic->spanMs=span;
             painter.setPen(QColor("#64748B"));auto font=painter.font();font.setPixelSize(10);painter.setFont(font);
             for(int tick=0;tick<=4;++tick){
                 const int x=axisLeft+axisWidth*tick/4;
@@ -1057,6 +1087,15 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 painter.setBrush(o.exit?QColor("#B45309"):QColor("#0F766E"));
                 painter.setPen(row==selected?QPen(QColor("#172554"),2):QPen(Qt::NoPen));
                 painter.drawRoundedRect(bar,3,3);
+                if(row==list->currentRow()){
+                    timelineGraphic->selectedRow=row;
+                    timelineGraphic->selectedBar=bar;
+                    timelineGraphic->selectedTimed=ppttransition::timedEffect(o);
+                    if(timelineGraphic->selectedTimed){
+                        painter.setPen(QPen(QColor("#FFFFFF"),2));
+                        painter.drawLine(QPointF(bar.right()-2,bar.top()+2),QPointF(bar.right()-2,bar.bottom()-2));
+                    }
+                }
             }
             painter.end();
             timelineGraphic->setPixmap(pix);
@@ -1091,6 +1130,26 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             drawTimeline();
             edit->setEnabled(row>=0);remove->setEnabled(row>=0);
             up->setEnabled(row>0);down->setEnabled(row>=0&&row+1<effects.size());
+        };
+        timelineGraphic->timingDragged=[&](int row,int deltaMs,bool resizeEnd){
+            if(row!=list->currentRow()||row<0||row>=effects.size())return;
+            if(!sameEffect(read(),effects[row])){
+                note->setText(QObject::tr("Hãy cập nhật thông số đang sửa trước khi kéo Timeline."));
+                return;
+            }
+            auto proposed=effects;
+            auto& o=proposed[row];
+            if(resizeEnd){
+                if(!ppttransition::timedEffect(o))return;
+                o.durationMs=qBound(100,o.durationMs+deltaMs,10000);
+            }else o.delayMs=qBound(0,o.delayMs+deltaMs,30000);
+            QList<ppttransition::AnimationTiming> plan;
+            const auto valid=ppttransition::planAnimation(proposed,&plan);
+            if(!valid.ok){note->setText(valid.error);return;}
+            if(sameEffect(o,effects[row]))return;
+            effects=proposed;
+            refresh(row);
+            note->setText(QObject::tr("Đã chỉnh Timeline. Bấm Áp dụng để lưu vào slide."));
         };
         auto syncOrder=[&] {
             if(list->count()!=effects.size())return false;
