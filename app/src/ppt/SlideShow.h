@@ -9,6 +9,7 @@
 #include <QPolygonF>
 #include <QElapsedTimer>
 #include "SlideTransitionPlayback.h"
+#include "SimpleEntrance.h"
 
 class QScreen;
 
@@ -53,6 +54,9 @@ private:
     QRect m_entranceTransitionBounds;
     QImage m_entranceTransitionOld,m_entranceTransitionNew;
     QVector<slideshow::TransitionPlan> m_entrancePlans;
+    QVector<slideshow::AutomaticEntrance> m_automaticPlans;
+    bool m_automaticPlayback=false;
+    void paintAutomaticEntrance(QPainter& painter,const QRectF& slide,int elapsedMs);
     struct MotionLayer {QImage bitmap;int firstStep;QRect bounds;};
     QVector<MotionLayer> m_motionLayers;
     void paintObjectMotion(QPainter& painter,const QRectF& slide,qreal progress);
