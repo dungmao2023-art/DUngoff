@@ -824,7 +824,7 @@ std::string Document::displayName() const {
 void Document::setRecoveredOrigin(const fs::path& originalPath, const std::string& displayName) {
     m_recoveredOrigin = originalPath;
     m_recoveredName = displayName.empty() ? std::string("Tài liệu khôi phục") : displayName;
-    m_modified = true; // bản khôi phục luôn coi là chưa lưu
+    markModified(); // bản khôi phục luôn coi là chưa lưu
 }
 
 std::string Document::recoveryExt() const {
@@ -1156,7 +1156,9 @@ void Document::onEvent(int type, const char* payload) {
         std::lock_guard<std::mutex> g(m_mutex);
         if (type == LOK_CALLBACK_STATE_CHANGED) {
             if (ev.payload.rfind(".uno:ModifiedStatus=", 0) == 0)
-                m_modified = ev.payload.find("true") != std::string::npos;
+                const bool changed = ev.payload.find("true") != std::string::npos;
+                if (changed) m_importSnapshotStale = true;
+                m_modified = changed;
         }
         bool found = false;
         const auto key = [&](const std::string& pl) { return pl.substr(0, pl.find('=')); };
