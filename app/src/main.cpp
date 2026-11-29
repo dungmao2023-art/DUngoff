@@ -50,6 +50,9 @@ int main(int argc, char* argv[]) {
 
     // Real engine + real document UI regression; never modify the fixture.
     if(qEnvironmentVariableIsSet("DUNG_PPT_UI_ACCEPT_DIR")) {
+        // Do not use the installed application's profile, recovery or settings.
+        QApplication::setOrganizationName(QStringLiteral("DungOfficeQA"));
+        QApplication::setApplicationName(QStringLiteral("DungOfficePptQA"));
         const auto args=QApplication::arguments();
         if(args.size()!=2)return 5;
         MainWindow w;
