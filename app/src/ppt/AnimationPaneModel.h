@@ -9,7 +9,7 @@
 #include <cmath>
 #include "PptxAutomaticPlayback.h"
 namespace pptpane {
-struct Effect {QString preset,category,trigger,target;int targetNumber=0;int durationMs=-1;int clickGroup=0,startMs=-1,endMs=-1;};
+struct Effect {QString preset,category,trigger,target;int targetNumber=0;int durationMs=-1;int clickGroup=0,startMs=-1,endMs=-1,baseDelayMs=0;};
 inline int secondsMs(const QString& value){
     if(!value.endsWith(QLatin1Char('s')))return -1;
     bool ok=false;const double seconds=value.chopped(1).toDouble(&ok);
@@ -44,7 +44,7 @@ inline Inspection inspectAutomaticXml(const QByteArray& xml){
         e.category=QStringLiteral("Entrance");e.trigger=QStringLiteral("SlideStart");
         if(!duplicate.contains(plan.shapeId))e.target=names.value(plan.shapeId);
         e.targetNumber=int(plan.shapeId<=2147483647U?plan.shapeId:0U);
-        e.durationMs=plan.plan.durationMs;e.startMs=plan.delayMs;e.endMs=plan.delayMs+plan.plan.durationMs;
+        e.baseDelayMs=plan.baseDelayMs;e.durationMs=plan.plan.durationMs;e.startMs=plan.delayMs;e.endMs=plan.delayMs+plan.plan.durationMs;
         result.effects.append(e);
     }
     return result;
