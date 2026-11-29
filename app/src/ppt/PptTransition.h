@@ -78,6 +78,13 @@ inline bool nativeCanvasTransform(const NativeGeometry& original,int handle,qint
        g.w<=0||g.w>1000000000LL||g.h<=0||g.h>1000000000LL)return false;
     *out=g;return true;
 }
+// Inspector size is absolute, not a delta calculated from rounded engine bounds.
+inline bool nativeInspectorResize(const NativeGeometry& original,qint64 widthTwips,qint64 heightTwips,NativeGeometry* out){
+    if(!out||original.rotation%21600000!=0||widthTwips<=0||heightTwips<=0||
+       widthTwips>1000000||heightTwips>1000000)return false;
+    auto changed=original;changed.w=widthTwips*635;changed.h=heightTwips*635;
+    *out=changed;return true;
+}
 Result nativeGeometry(const QByteArray& xml,QList<NativeGeometry>* objects);
 // Pair two explicitly selected top-level objects by a unique PowerPoint
 // Morph name, preserving shape IDs and existing animation targets.
