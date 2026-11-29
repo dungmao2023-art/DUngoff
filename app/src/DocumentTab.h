@@ -72,6 +72,8 @@ public:
     void setEffectHistoryPaused(bool paused);
     void showPptIntent(int group=-1);
     bool showNativeTextSelection();
+    bool hasPendingNativeTextDrafts() const {return property("nativeTextPending").toBool();}
+    void clearAppliedNativeTextDrafts();
     void restorePptWorkspaceFrom(const DocumentTab* previous);
     void showAnimationPane(bool open=true);
     bool animationPaneOpen() const;
