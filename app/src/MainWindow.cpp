@@ -62,6 +62,7 @@
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QComboBox>
+#include <QListWidget>
 #include <QRegularExpression>
 #include <QUrl>
 #include <QDesktopServices>
@@ -1595,6 +1596,60 @@ int MainWindow::checkFloatLifecycle(const QString& dir) {
     if(m_floatMenu)m_floatMenu->hide();
     log << "Failures: " << failures << '\n';
     return failures;
+}
+
+int MainWindow::capturePptWorkspace(const QString& file,const QString& dir) {
+    if(!QDir().mkpath(dir))return 5;
+    QFile out(dir+QStringLiteral("/ppt-workspace-check.log"));
+    if(!out.open(QIODevice::WriteOnly|QIODevice::Text))return 5;
+    QTextStream log(&out);
+    int failures=0;
+    auto check=[&](bool ok,const QString& label){log<<(ok?"PASS ":"FAIL ")<<label<<"\n";log.flush();if(!ok)++failures;};
+    auto pump=[](int ms){QEventLoop loop;QTimer::singleShot(ms,&loop,&QEventLoop::quit);loop.exec();};
+    QString error;
+    auto doc=EngineHost::instance().open(file,&error);
+    if(!doc){check(false,QStringLiteral("open PPTX: ")+error);return 5;}
+    resize(1366,768);show();
+    addTab(new DocumentTab(std::move(doc)));
+    pump(800);
+    auto* tab=current();
+    if(!tab||tab->kind()!=dung::DocKind::Presentation){check(false,QStringLiteral("active presentation"));return 5;}
+    auto* host=tab->findChild<QWidget*>(QStringLiteral("PptInspector"));
+    auto* library=tab->findChild<QWidget*>(QStringLiteral("PptSlideLibrary"));
+    auto* category=tab->findChild<QComboBox*>(QStringLiteral("PptIntentCategory"));
+    auto* follow=tab->findChild<QCheckBox*>(QStringLiteral("PptIntentFollowSelection"));
+    auto* more=tab->findChild<QPushButton*>(QStringLiteral("PptIntentMoreTasks"));
+    auto* ribbonTabs=m_ribbon->findChild<QTabBar*>(QStringLiteral("RibbonTabs"));
+    auto* pane=tab->findChild<QWidget*>(QStringLiteral("PptAnimationPane"));
+    auto* inventory=tab->findChild<QListWidget*>(QStringLiteral("PptAnimationInventory"));
+    if(!host||!library||!category||!follow||!more||!ribbonTabs||!pane||!inventory){check(false,QStringLiteral("PPT UI widgets"));return 5;}
+    auto shot=[&](const QString& name){check(grab().save(dir+QLatin1Char('/')+name+QStringLiteral(".png")),name+QStringLiteral(" screenshot"));};
+    check(host->isVisible()&&library->isVisible()&&follow->isChecked(),QStringLiteral("assistant visible by default"));
+    shot(QStringLiteral("ppt-assistant-default"));
+    follow->setChecked(false);
+    auto visibleCards=[&](){int n=0;for(auto* button:library->findChildren<QToolButton*>(QStringLiteral("PptLibraryCard")))if(button->isVisible())++n;return n;};
+    for(int group:{3,4,5,7,9}){
+        category->setCurrentIndex(group);pump(80);
+        check(visibleCards()==4&&more->isVisible(),QStringLiteral("four contextual suggestions group %1").arg(group));
+        more->click();pump(80);check(visibleCards()>4,QStringLiteral("expanded catalog group %1").arg(group));
+        more->click();pump(80);check(visibleCards()==4,QStringLiteral("collapsed catalog group %1").arg(group));
+        shot(QStringLiteral("ppt-context-%1").arg(group));
+    }
+    auto clickRibbon=[&](const QString& name){
+        for(int i=0;i<ribbonTabs->count();++i)if(ribbonTabs->tabText(i)==name){
+            ribbonTabs->setCurrentIndex(i);
+            return QMetaObject::invokeMethod(ribbonTabs,"tabBarClicked",Qt::DirectConnection,Q_ARG(int,i));
+        }return false;
+    };
+    check(clickRibbon(tr("Animation")),QStringLiteral("Animation ribbon tab"));
+    for(int i=0;i<20&&inventory->count()==0;++i)pump(250);
+    check(host->isVisible()&&pane->isVisible()&&!library->isVisible(),QStringLiteral("visible Animation dock"));
+    check(inventory->count()>0,QStringLiteral("real animation timeline inventory"));
+    shot(QStringLiteral("ppt-animation-timeline"));
+    check(clickRibbon(tr("Transition")),QStringLiteral("Transition ribbon tab"));pump(150);
+    check(library->isVisible()&&!pane->isVisible()&&category->currentIndex()==2,QStringLiteral("Transition assistant visible"));
+    shot(QStringLiteral("ppt-transition"));
+    return failures?5:0;
 }
 
 int MainWindow::captureShots(const QString& dir) {

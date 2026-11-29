@@ -21,6 +21,7 @@
 #include "tools/dataassist/ExcelBridge.h"
 #include <QScrollArea>
 #include <QComboBox>
+#include <QSignalBlocker>
 #include <QCheckBox>
 #include "ppt/PptIntentContext.h"
 #include "tools/dataassist/FormulaCatalog.h"

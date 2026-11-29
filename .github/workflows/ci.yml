@@ -995,6 +995,18 @@ jobs:
           Shot "docx" "`"$PWD/fixtures/mau-van-ban.docx`""
           Shot "pptx" "`"$PWD/fixtures/mau-trinh-chieu.pptx`""
           Shot "pdf" "`"$PWD/smoke/Tài liệu thử/ban-in.pdf`""
+      - name: PowerPoint — kiểm UI Tôi muốn, Animation Timeline và Transition trên PPTX thật
+        if: steps.full.outcome == 'success'
+        timeout-minutes: 4
+        run: |
+          New-Item -ItemType Directory -Force report/ppt-workspace | Out-Null
+          $env:DUNG_PPT_UI_ACCEPT_DIR = (Resolve-Path report/ppt-workspace).Path
+          $env:QT_QPA_PLATFORM = "windows"
+          $fixture = (Resolve-Path smoke-ppt/ppt-playback-input.pptx).Path
+          $p = Start-Process build/dist/DungOffice/DungOffice.exe -ArgumentList ('"' + $fixture + '"') -PassThru
+          if (-not $p.WaitForExit(120000)) { Stop-Process $p -Force; throw "PPT workspace test timeout" }
+          Get-Content report/ppt-workspace/ppt-workspace-check.log
+          if ($p.ExitCode -ne 0) { throw "PPT workspace acceptance failed" }
       - name: Bộ cài OneClick (Inno Setup) — chỉ khi mọi kiểm thử đã đạt
         if: success() && steps.full.outcome == 'success'
         run: |
