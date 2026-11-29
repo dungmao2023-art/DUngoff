@@ -1183,7 +1183,10 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
             tab->document()->activateView();
             QMessageBox::warning(this,tr("Chưa áp dụng hiệu ứng"),reason+tr("\nBản đang soạn vẫn giữ nguyên."));
         };
-        if(!candidate||candidate->readOnly()||!candidate->featureLoss().empty()||candidate->partCount()!=tab->document()->partCount()){
+        bool onlyMorphRisk=candidate&&!candidate->featureLoss().empty();
+        if(candidate)for(const auto& risk:candidate->featureLoss())if(risk.id!="pptx-morph")onlyMorphRisk=false;
+        if(!candidate||candidate->readOnly()||(!candidate->featureLoss().empty()&&!onlyMorphRisk)||
+           candidate->partCount()!=tab->document()->partCount()||!candidate->canSaveImportedPptx()){
             fail(error.isEmpty()?tr("Engine không mở hoặc không bảo toàn được bản làm việc."):error);return;
         }
         candidate->waitInputIdle();
@@ -1193,7 +1196,10 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
            (expectation<0&&ppteffect::hasAnimation(info,part))){
             fail(tr("Engine không xác nhận được Animation hoặc slide."));return;
         }
-        // Check a real engine export/reopen, before changing the visible editor.
+        // A native Morph package must be retained byte-for-byte. An engine
+        // roundtrip is not evidence of Morph fidelity; the engine may drop it.
+        // Keep the existing validation for other patched decks.
+        if(!onlyMorphRisk){
         QTemporaryDir check;
         std::string saveError;
         if(!check.isValid()||!candidate->saveRecoveryCopy(toPath(check.filePath("roundtrip.pptx")),&saveError)){
@@ -1206,6 +1212,7 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
             fail(tr("Hiệu ứng chưa được engine bảo toàn khi lưu và mở lại."));return;
         }
         reopened.reset();
+        }
         if(!candidate->activateView()){
             fail(tr("Không khôi phục được khung nhìn PowerPoint."));return;
         }
@@ -1213,8 +1220,9 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         QString name=tab->title();if(name.endsWith(QStringLiteral(" •")))name.chop(2);
         if(name.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive))name.chop(5);
         if(!name.endsWith(tr(" - hiệu ứng")))name+=tr(" - hiệu ứng");
-        candidate->setRecoveredOrigin(toPath(original),ss(name));
-        candidate->markModified();
+        if(!candidate->setPatchedPresentationOrigin(toPath(original),ss(name))){
+            fail(tr("Bản PPTX đã thay đổi trong lúc kiểm tra. Chưa áp dụng."));return;
+        }
         candidate->setPart(qBound(0,part,candidate->partCount()-1));
         auto* working=new DocumentTab(std::move(candidate));
         working->setPptWorkingCopy(original);
