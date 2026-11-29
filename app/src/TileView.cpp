@@ -23,6 +23,7 @@
 #include <QRegion>
 #include <QScrollBar>
 #include <QWheelEvent>
+#include <QRegularExpression>
 #include <cmath>
 
 namespace {
@@ -50,7 +51,7 @@ TileView::TileView(dung::Document* doc, QWidget* parent)
     setFocusPolicy(Qt::StrongFocus);
     setAttribute(Qt::WA_InputMethodEnabled, !m_doc->readOnly());
     viewport()->setAttribute(Qt::WA_OpaquePaintEvent, true);
-    viewport()->setMouseTracking(false);
+    viewport()->setMouseTracking(doc->kind()==dung::DocKind::Presentation);
     setFrameShape(QFrame::NoFrame);
     horizontalScrollBar()->setSingleStep(40);
     verticalScrollBar()->setSingleStep(40);
@@ -154,11 +155,14 @@ void TileView::setZoom(int percent) {
 }
 
 void TileView::resetForPartChange() {
+    cancelGraphicDrag();
     m_visibleAreaSent=false;
     clearDragMove();m_dragStarted=false;m_pressButtons=0;
     m_hasCell = false; m_cellCursor = QRect(); m_rows.clear(); m_cols.clear(); m_pickValid = false; m_pickComplete = false;
     m_tiles.clear(); m_dirtyTiles.clear(); m_deferredPaint=QRegion(); m_tilePaintTimer.stop();
     m_selection.clear();
+    m_graphicBounds=QRect();m_graphicPayload.clear();m_graphicDrag=0;
+    viewport()->unsetCursor();
     m_cellArea = QRect();
     m_autoFillArea = QRect(); m_nativeFillDrag = false;
     m_hasCaret = false;
@@ -366,6 +370,7 @@ void TileView::paintEvent(QPaintEvent* ev) {
             p.fillRect(toView(m_autoFillArea), theme::kExcel);
     }
     drawCaret(p);
+    drawGraphicSelection(p);
     p.restore();
 
     // ---- Tiêu đề hàng/cột (Excel) ----
@@ -455,6 +460,7 @@ QRegion TileView::selectionPaintRegion() const {
     if(m_isCalc&&!m_autoFillArea.isEmpty())region|=toView(m_autoFillArea).adjusted(-2,-2,2,2).intersected(clip);
     for(const auto& rect:m_selection)
         region|=toView(rect).adjusted(-2,-2,2,2).intersected(clip);
+    if(!m_graphicBounds.isEmpty())region|=toView(m_graphicBounds).adjusted(-10,-38,10,10).intersected(clip);
     return region;
 }
 
@@ -573,6 +579,29 @@ void TileView::handleEvent(int type, const QString& payload) {
         }
         break;
     }
+    case LOK_CALLBACK_GRAPHIC_SELECTION: {
+        if(m_doc->kind()!=dung::DocKind::Presentation)break;
+        const auto old=selectionPaintRegion();
+        m_graphicBounds=QRect();m_graphicPayload.clear();m_graphicResizable=false;m_graphicRotatable=false;
+        // The engine supplies document twips, angle and optional capability JSON.
+        static const QRegularExpression re(QStringLiteral(R"(^\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,|\s*$))"));
+        const auto match=re.match(payload);
+        if(match.hasMatch()){
+            bool xOk=false,yOk=false,wOk=false,hOk=false;
+            const int x=match.captured(1).toInt(&xOk),y=match.captured(2).toInt(&yOk),
+                      w=match.captured(3).toInt(&wOk),h=match.captured(4).toInt(&hOk);
+            if(xOk&&yOk&&wOk&&hOk&&qAbs(qint64(x))<=100000&&qAbs(qint64(y))<=100000&&w>0&&h>0&&w<=100000&&h<=100000){
+                m_graphicBounds=QRect(x,y,w,h);m_graphicPayload=payload;
+                const int jsonStart=payload.indexOf(QLatin1Char('{'));
+                const auto props=jsonStart<0?QJsonObject():QJsonDocument::fromJson(payload.mid(jsonStart).toUtf8()).object();
+                m_graphicResizable=props.value(QStringLiteral("isResizable")).toBool(true);
+                m_graphicRotatable=props.value(QStringLiteral("isRotatable")).toBool(true);
+            }
+        }
+        if(m_graphicBounds.isEmpty())viewport()->unsetCursor();
+        viewport()->update(old|selectionPaintRegion());
+        break;
+    }
     case LOK_CALLBACK_CELL_CURSOR: {
         const auto old=selectionPaintRegion();
         const auto oldCursor=m_cellCursor;
@@ -674,6 +703,20 @@ void TileView::sendMouse(int type, QMouseEvent* e, int count) {
 
 void TileView::mousePressEvent(QMouseEvent* e) {
     flushDragMove();
+    if(e->button()==Qt::LeftButton&&!m_doc->readOnly()&&e->modifiers()==Qt::NoModifier){
+        const int handle=graphicHandleAt(e->position().toPoint());
+        if(handle&&m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)==m_graphicPayload.toStdString()){
+            cancelComposition();setFocus();
+            m_graphicDrag=handle;m_graphicStart=toTwips(e->position().toPoint());m_graphicEnd=m_graphicStart;
+            m_graphicDragBounds=m_graphicBounds;m_graphicDragPayload=m_graphicPayload;
+            m_graphicPart=m_doc->currentPart();m_graphicDragMoved=false;
+            if(handle<=8){
+                const QPoint start=toTwips(graphicHandles().at(handle-1));m_graphicNativeStart=start;
+                m_doc->setGraphicSelection(LOK_SETGRAPHICSELECTION_START,start.x(),start.y());
+            }
+            e->accept();return;
+        }
+    }
     m_dragStarted=false;
     m_nativeFillDrag=false;
     if(m_isCalc&&e->button()==Qt::LeftButton&&!(m_hasCaret&&m_caretVisible)&&!m_autoFillArea.isEmpty()&&
@@ -708,6 +751,26 @@ void TileView::mousePressEvent(QMouseEvent* e) {
     sendMouse(LOK_MOUSEEVENT_MOUSEBUTTONDOWN, e, m_clickCount);
 }
 void TileView::mouseReleaseEvent(QMouseEvent* e) {
+    if(m_graphicDrag&&e->button()==Qt::LeftButton){
+        const int handle=m_graphicDrag;m_graphicDrag=0;
+        const QPoint end=toTwips(e->position().toPoint());
+        if(m_doc->currentPart()==m_graphicPart&&!m_doc->readOnly()){
+            if(handle<=8){
+                m_doc->setGraphicSelection(LOK_SETGRAPHICSELECTION_END,end.x(),end.y());
+            }else if(m_graphicDragMoved&&m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)==m_graphicDragPayload.toStdString()){
+                const QPoint center=m_graphicDragBounds.center();
+                const QPoint a=m_graphicStart-center,b=end-center;
+                double delta=(std::atan2(double(a.y()),double(a.x()))-std::atan2(double(b.y()),double(b.x())))*18000.0/3.141592653589793;
+                while(delta>18000)delta-=36000;while(delta< -18000)delta+=36000;
+                if(qAbs(delta)>=5){
+                    const auto args=QStringLiteral(R"({"TransformRotationDeltaAngle":{"type":"long","value":"%1"},"TransformRotationX":{"type":"long","value":"%2"},"TransformRotationY":{"type":"long","value":"%3"}})")
+                        .arg(qRound(delta)).arg(center.x()).arg(center.y());
+                    m_doc->command(".uno:TransformDialog",args.toStdString());
+                }
+            }
+        }
+        viewport()->unsetCursor();viewport()->update();emit canvasSelectionFinished();e->accept();return;
+    }
     flushDragMove(); // final queued position must reach engine before release
     if(m_dragStarted&&!m_nativeFillDrag&&m_pressButtons){
         QPoint end=e->position().toPoint();
@@ -778,7 +841,24 @@ void TileView::flushDragMove() {
 }
 
 void TileView::mouseMoveEvent(QMouseEvent* e) {
-    if(e->buttons()==Qt::NoButton){flushDragMove();return;}
+    if(m_graphicDrag){
+        m_graphicEnd=toTwips(e->position().toPoint());
+        m_graphicDragMoved=m_graphicDragMoved||(m_graphicEnd-m_graphicStart).manhattanLength()>twipsPerPx()*3;
+        viewport()->update();e->accept();return;
+    }
+    if(e->buttons()==Qt::NoButton){
+        flushDragMove();
+        if(m_doc->kind()==dung::DocKind::Presentation){
+            const int h=graphicHandleAt(e->position().toPoint());
+            if(h==1||h==8)viewport()->setCursor(Qt::SizeFDiagCursor);
+            else if(h==3||h==6)viewport()->setCursor(Qt::SizeBDiagCursor);
+            else if(h==2||h==7)viewport()->setCursor(Qt::SizeVerCursor);
+            else if(h==4||h==5)viewport()->setCursor(Qt::SizeHorCursor);
+            else if(h==9)viewport()->setCursor(Qt::OpenHandCursor);
+            else viewport()->unsetCursor();
+        }
+        return;
+    }
     // Coalesce ordinary pointer moves across Writer/Calc/Impress to
     // a short frame interval. First movement and final endpoint are delivered.
     // Preserve every native fill or modifier-assisted movement.
@@ -824,6 +904,7 @@ void TileView::wheelEvent(QWheelEvent* e) {
 }
 
 void TileView::keyPressEvent(QKeyEvent* e) {
+    if(m_graphicDrag&&e->key()==Qt::Key_Escape){cancelGraphicDrag();e->accept();return;}
     flushDragMove();
     if(m_isCalc&&!m_autoFillArea.isEmpty()){
         const auto old=selectionPaintRegion();m_autoFillArea=QRect();viewport()->update(old);
@@ -891,6 +972,7 @@ void TileView::cancelComposition() {
 }
 
 void TileView::focusOutEvent(QFocusEvent* e) {
+    cancelGraphicDrag();
     flushDragMove();
     carettrace::log("focus: RA");
     cancelComposition();
@@ -903,4 +985,65 @@ QVariant TileView::inputMethodQuery(Qt::InputMethodQuery q) const {
     if (q == Qt::ImEnabled) return !m_doc->readOnly();
     if (q == Qt::ImHints) return int(Qt::ImhNone);
     return QAbstractScrollArea::inputMethodQuery(q);
+}
+
+QVector<QPoint> TileView::graphicHandles() const {
+    if(m_graphicBounds.isEmpty())return {};
+    const QRect r=toView(m_graphicBounds);
+    const int x=r.center().x(),y=r.center().y();
+    return {r.topLeft(),QPoint(x,r.top()),r.topRight(),QPoint(r.left(),y),
+        QPoint(r.right(),y),r.bottomLeft(),QPoint(x,r.bottom()),r.bottomRight(),QPoint(x,r.top()-24)};
+}
+
+int TileView::graphicHandleAt(const QPoint& p) const {
+    if(m_doc->readOnly()||m_graphicBounds.isEmpty()||(m_hasCaret&&m_caretVisible))return 0;
+    const auto handles=graphicHandles();
+    for(int i=0;i<handles.size();++i){
+        if((i<8&&!m_graphicResizable)||(i==8&&!m_graphicRotatable))continue;
+        if((handles[i]-p).manhattanLength()<=8)return i+1;
+    }
+    return 0;
+}
+
+void TileView::drawGraphicSelection(QPainter& p) {
+    if(m_graphicBounds.isEmpty()||(m_hasCaret&&m_caretVisible))return;
+    const QRect r=toView(m_graphicBounds);
+    const auto handles=graphicHandles();
+    p.save();
+    p.setPen(QPen(theme::kBlue,1.5));p.setBrush(Qt::NoBrush);p.drawRect(r);
+    if(!m_doc->readOnly()){
+        p.setBrush(Qt::white);
+        if(m_graphicResizable)for(int i=0;i<8;++i)p.drawRect(QRect(handles[i]-QPoint(4,4),QSize(8,8)));
+        if(m_graphicRotatable){
+            p.drawLine(handles[1],handles[8]);p.drawEllipse(handles[8],5,5);
+        }
+    }
+    if(m_graphicDrag&&m_graphicDragMoved){
+        p.setPen(QPen(theme::kBlue,1,Qt::DashLine));p.setBrush(Qt::NoBrush);
+        QRect preview=toView(m_graphicDragBounds);
+        const QPoint d=toView(QRect(m_graphicEnd, QSize(1,1))).topLeft()-toView(QRect(m_graphicStart,QSize(1,1))).topLeft();
+        const int h=m_graphicDrag;
+        if(h==9){
+            const QPoint a=m_graphicStart-m_graphicDragBounds.center(),b=m_graphicEnd-m_graphicDragBounds.center();
+            const double angle=(std::atan2(double(b.y()),double(b.x()))-std::atan2(double(a.y()),double(a.x())))*180.0/3.141592653589793;
+            p.translate(preview.center());p.rotate(angle);p.translate(-preview.center());
+        }else{
+            if(h==1||h==4||h==6)preview.setLeft(preview.left()+d.x());
+            if(h==3||h==5||h==8)preview.setRight(preview.right()+d.x());
+            if(h==1||h==2||h==3)preview.setTop(preview.top()+d.y());
+            if(h==6||h==7||h==8)preview.setBottom(preview.bottom()+d.y());
+        }
+        p.drawRect(preview.normalized());
+    }
+    p.restore();
+}
+
+void TileView::cancelGraphicDrag() {
+    if(!m_graphicDrag)return;
+    const int handle=m_graphicDrag;m_graphicDrag=0;
+    if(handle<=8&&m_doc->currentPart()==m_graphicPart){
+        // End at the original native handle, not the last preview position.
+        m_doc->setGraphicSelection(LOK_SETGRAPHICSELECTION_END,m_graphicNativeStart.x(),m_graphicNativeStart.y());
+    }
+    viewport()->unsetCursor();viewport()->update();
 }

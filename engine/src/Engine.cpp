@@ -1020,6 +1020,13 @@ void Document::postMouse(int type, int x, int y, int count, int buttons, int mod
     if (type != LOK_MOUSEEVENT_MOUSEMOVE) emitSynthetic();
 }
 
+void Document::setGraphicSelection(int type,int x,int y) {
+    if(m_readOnly)return;
+    m_lastInputMs=steadyMs();
+    onEngine([&]{m_doc->setGraphicSelection(type,x,y);});
+    if(type==LOK_SETGRAPHICSELECTION_END)emitSynthetic();
+}
+
 void Document::postExtTextInput(int type, const std::string& utf8Text) {
     if (m_readOnly) return; // IME must obey the same read-only contract as postKey/paste.
     m_lastInputMs = steadyMs();

@@ -521,7 +521,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         pptSplit->addWidget(m_view);
         pptPaneHost=new QWidget(pptSplit);
         pptPaneHost->setObjectName(QStringLiteral("PptInspector"));
-        pptPaneHost->setMinimumWidth(244);pptPaneHost->setMaximumWidth(520);
+        pptPaneHost->setMinimumWidth(208);pptPaneHost->setMaximumWidth(360);
         pptPanes=new QVBoxLayout(pptPaneHost);
         pptPanes->setContentsMargins(0,0,0,0);pptPanes->setSpacing(0);
         pptSplit->addWidget(pptPaneHost);
@@ -537,17 +537,17 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
     if(m_doc->kind()==DocKind::Presentation){
         pptRail=new QWidget(this);
         pptRail->setObjectName(QStringLiteral("PptRightRail"));
-        pptRail->setFixedWidth(48);
+        pptRail->setFixedWidth(38);
         pptRail->setAttribute(Qt::WA_StyledBackground,true);
         pptRail->setStyleSheet(QStringLiteral("QWidget#PptRightRail{background:#F6F1EE;border-left:1px solid #E7DDD8;}"));
         pptRailActions=new QVBoxLayout(pptRail);
-        pptRailActions->setContentsMargins(3,8,3,8);pptRailActions->setSpacing(6);
+        pptRailActions->setContentsMargins(2,6,2,6);pptRailActions->setSpacing(4);
     }
     auto rightTab=[&](const QString& label,const QString& name,const QString& iconName){
         auto* button=panelHandle(pptRail,false,label,name);
         button->setIcon(dung::ui::icon(iconName,QColor("#A94728")));
-        button->setMinimumWidth(0);button->setFixedSize(40,40);
-        button->setText(QString());button->setIconSize(QSize(23,23));
+        button->setMinimumWidth(0);button->setFixedSize(32,32);
+        button->setText(QString());button->setIconSize(QSize(19,19));
         button->setStyleSheet(QStringLiteral(
             "QPushButton{background:transparent;color:#80523E;border:1px solid transparent;border-radius:6px;padding:3px;font-size:10px;text-align:center;}"
             "QPushButton:hover{background:#FCEDE6;border-color:#E7C6B8;}"
@@ -567,9 +567,9 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             "QToolButton{background:#F9FAFC;border:1px solid #DCE2EB;border-radius:7px;padding:5px;}"
             "QToolButton:hover,QToolButton:focus{background:#FCEDE6;border-color:#C45530;}"
             "QLineEdit{background:white;border:1px solid #DCE2EB;border-radius:5px;padding:7px;}"));
-        auto* libLayout=new QVBoxLayout(body);libLayout->setContentsMargins(12,12,12,12);libLayout->setSpacing(9);
-        auto* title=new QLabel(tr("Tôi muốn · PowerPoint"),body);
-        title->setStyleSheet(QStringLiteral("font-size:17px;font-weight:700;color:#263449;"));libLayout->addWidget(title);
+        auto* libLayout=new QVBoxLayout(body);libLayout->setContentsMargins(8,8,8,8);libLayout->setSpacing(5);
+        auto* title=new QLabel(tr("Tôi muốn · PowerPoint"),body);title->setMinimumHeight(24);
+        title->setStyleSheet(QStringLiteral("font-size:14px;font-weight:700;color:#263449;"));libLayout->addWidget(title);
         auto* search=new QLineEdit(body);search->setObjectName(QStringLiteral("PptIntentSearch"));
         search->setPlaceholderText(tr("Tôi muốn… (vd: chữ bay vào)"));
         search->setClearButtonEnabled(true);libLayout->addWidget(search);
@@ -593,12 +593,12 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             auto* button=new QToolButton(categories);
             button->setText(category->itemText(k).section(QStringLiteral(" · "),0,0));
             button->setToolTip(category->itemText(k));button->setAccessibleName(category->itemText(k));
-            button->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);button->setMinimumHeight(40);
-            categoryGrid->addWidget(button,(k-1)/3,(k-1)%3);
+            button->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);button->setMinimumHeight(30);
+            categoryGrid->addWidget(button,(k-1)/2,(k-1)%2);
             connect(button,&QToolButton::clicked,this,[category,k]{category->setCurrentIndex(k);});
         }
         libLayout->addWidget(categories);
-        auto* grid=new QGridLayout;grid->setSpacing(7);libLayout->addLayout(grid);
+        auto* grid=new QGridLayout;grid->setSpacing(4);libLayout->addLayout(grid);
         struct Tile {int group;QString label,description,id,icon,keywords;};
         const Tile tiles[]{
             {1,tr("Xuất hiện · vào"),tr("Hiện tức thì"),"ppt.animationEffect.0","eye","animation entrance text image shape chu anh hien vao"},
@@ -723,9 +723,9 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             card->setText(tile.label);card->setToolTip(tile.description);card->setAccessibleName(tile.label+QStringLiteral(" · ")+tile.description);
             card->setProperty("intentGroup",tile.group);card->setProperty("intentId",tile.id);
             card->setProperty("intentSearch",dataassist::foldVietnamese(tile.label+QLatin1Char(' ')+tile.description+QLatin1Char(' ')+tile.keywords));
-            card->setIcon(dung::ui::icon(tile.icon,QColor("#B34D2D")));card->setIconSize(QSize(34,34));
-            card->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-            card->setMinimumHeight(76);card->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
+            card->setIcon(dung::ui::icon(tile.icon,QColor("#B34D2D")));card->setIconSize(QSize(19,19));
+            card->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+            card->setMinimumHeight(32);card->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
             card->setFocusPolicy(Qt::NoFocus);cards<<card;
             connect(card,&QToolButton::clicked,this,[this,id=tile.id,group=tile.group,category]{
                 if(!m_doc||m_doc->readOnly()||m_pptNotes||m_pptMaster||m_rebuildingParts)return;
@@ -762,7 +762,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 bool match=!overview&&(category->currentIndex()==0||card->property("intentGroup").toInt()==category->currentIndex());
                 for(const auto& word:words)if(!hay.contains(word)){match=false;break;}
                 card->setVisible(match);
-                if(match){grid->addWidget(card,visible/2,visible%2);++visible;}
+                if(match){grid->addWidget(card,visible,0);++visible;}
             }
             subtitle->setText(overview?QObject::tr("Chọn nhóm hoặc nhập nhu cầu để xem phương án."):visible?QObject::tr("%1 phương án · Chọn để thiết lập").arg(visible):QObject::tr("Không có phương án phù hợp. Thử từ khóa khác."));
         };
@@ -1025,7 +1025,10 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             bool any=false;for(auto* b:tabs)if(b&&b->isChecked())any=true;
             const bool wasHidden=pptPaneHost->isHidden();
             pptPaneHost->setVisible(any);
-            if(any&&wasHidden)pptSplit->setSizes({qMax(300,pptSplit->width()-320),320});
+            if(any&&wasHidden){
+                const int width=qBound(208,pptSplit->width()/4,244);
+                pptSplit->setSizes({qMax(200,pptSplit->width()-width),width});
+            }
         });
         pptRailActions->addStretch(1);
         middle->addWidget(pptRail);
@@ -1053,9 +1056,9 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 // Do not reopen a deliberately collapsed pane or interrupt a
                 // manually locked Animation/Transition workflow.
                 if(host->isHidden()||!follow->isChecked()||group<0||group>=category->count())return;
-                if(!search->text().isEmpty())search->clear();
-                category->setCurrentIndex(group);
-                handle->setChecked(true);
+                // Keep the user's search and explicitly chosen inspector tab intact.
+                if(!handle->isChecked()||!search->text().isEmpty())return;
+                if(category->currentIndex()!=group)category->setCurrentIndex(group);
             });
             connect(m_view,&TileView::canvasSelectionFinished,this,[this]{
                 if(m_pptIntentRefresh)m_pptIntentRefresh->start();
