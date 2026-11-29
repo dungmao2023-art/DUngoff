@@ -1,4 +1,4 @@
-name: PowerPoint playback QA and full installer
+name: PowerPoint playback QA (no installer)
 on:
   pull_request:
     branches: [main]
@@ -19,6 +19,7 @@ jobs:
   windows-ppt:
     if: github.event_name == 'workflow_dispatch' || github.head_ref == 'fix/ppt-tran-quoc-tuan-playback-20261130'
     runs-on: windows-2022
+    name: Full Windows Office setup and PPT acceptance
     timeout-minutes: 120
     permissions:
       contents: read
