@@ -1318,8 +1318,8 @@ Result createCopy(const QString& source, const QString& destination, int slide1,
     if(options.effect==Effect::Morph&&slide1<2)return fail(QStringLiteral("Morph cần slide trước đó. Hãy chọn từ slide 2."));
     return createPatchedCopy(source, destination, slide1, [&](const QByteArray& xml, QByteArray* out) { return patchXml(xml, options, out); },expectedSource);
 }
-static Result createPatchedRangeCopy(const QString& source,const QString& destination,int first,int last,
-    const std::function<Result(const QByteArray&,QByteArray*)>& patch,const QByteArray& expectedSource){
+static Result createPatchedSlidesCopy(const QString& source,const QString& destination,const QList<int>& positions,
+    const std::function<Result(int,const QByteArray&,QByteArray*)>& patch,const QByteArray& expectedSource){
     const auto expected=expectedSource.isEmpty()?sourceFingerprint(source):expectedSource;
     if(!unchanged(source,expected))return staleSource();
     const QFileInfo dst(destination),src(source);
@@ -1327,19 +1327,26 @@ static Result createPatchedRangeCopy(const QString& source,const QString& destin
        dst.exists()||dst.isSymLink()||!QDir(dst.absolutePath()).exists()||!src.isFile())
         return fail(QStringLiteral("Chọn nguồn PPTX và tên PPTX mới chưa tồn tại."));
     QString error;const auto slides=slideEntries(source,&error);
-    if(first<1||last<first||last>slides.size()||last-first+1>100)
-        return fail(error.isEmpty()?QStringLiteral("Chọn khoảng slide hợp lệ, tối đa 100 slide mỗi lần."):error);
-    if(first==last)return createPatchedCopy(source,destination,first,patch,expected);
+    if(positions.isEmpty()||positions.size()>100)
+        return fail(QStringLiteral("Chọn từ 1 đến 100 slide mỗi lần."));
+    QSet<int> seen;
+    for(int i:positions){
+        if(i<1||i>slides.size()||seen.contains(i))
+            return fail(error.isEmpty()?QStringLiteral("Slide không hợp lệ hoặc bị trùng."):error);
+        seen.insert(i);
+    }
+    if(positions.size()==1)return createPatchedCopy(source,destination,positions.first(),
+        [&](const QByteArray& xml,QByteArray* out){return patch(positions.first(),xml,out);},expected);
     // Single streaming ZIP pass, independent of number of patched slides.
     // Keep an explicit package size limit and bounded XML memory below.
     if(src.size()>512LL*1024*1024)
         return fail(QStringLiteral("Gói PPTX vượt giới hạn 512 MiB cho chỉnh sửa hàng loạt."));
     ft::ZipReader original;if(!original.open(source,&error))return fail(error);
     QHash<QString,QByteArray> patches;qint64 totalXml=0;
-    for(int i=first;i<=last;++i){
+    for(int i:positions){
         QByteArray xml,patched;const auto entry=slides.at(i-1);
         if(!read(original,entry,&xml,&error))return fail(error);
-        const auto result=patch(xml,&patched);
+        const auto result=patch(i,xml,&patched);
         if(!result.ok)return fail(QStringLiteral("Slide %1: ").arg(i)+result.error);
         totalXml+=patched.size();
         if(totalXml>64LL*1024*1024)return fail(QStringLiteral("Tổng XML slide quá lớn; hãy chia nhỏ khoảng."));
@@ -1348,7 +1355,7 @@ static Result createPatchedRangeCopy(const QString& source,const QString& destin
     QTemporaryDir temp(QDir(dst.absolutePath()).filePath(QStringLiteral(".DungOffice-ppt-XXXXXX")));
     if(!temp.isValid())return fail(QStringLiteral("Không tạo được thư mục tạm."));
     const QString current=temp.filePath(QStringLiteral("patched.pptx"));
-    if(patches.size()!=last-first+1)return fail(QStringLiteral("Khoảng chọn có mục slide trùng lặp."));
+    if(patches.size()!=positions.size())return fail(QStringLiteral("Khoảng chọn có mục slide trùng lặp."));
     if(!dung::word::replaceZipEntries(source,current,patches,&error))return fail(error);
     {
         ft::ZipReader check;
@@ -1368,6 +1375,18 @@ static Result createPatchedRangeCopy(const QString& source,const QString& destin
     if(!unchanged(source,expected))return staleSource();
     if(!QFile::rename(current,destination))return fail(QStringLiteral("Không đặt được tên đích; không ghi đè."));
     return {true,{}};
+}
+static Result createPatchedRangeCopy(const QString& source,const QString& destination,int first,int last,
+    const std::function<Result(const QByteArray&,QByteArray*)>& patch,const QByteArray& expectedSource){
+    if(first<1||last<first||qint64(last)-first>=100)return fail(QStringLiteral("Khoảng slide không hợp lệ."));
+    QList<int> positions;
+    for(qint64 i=first;i<=last;++i)positions.append(int(i));
+    return createPatchedSlidesCopy(source,destination,positions,
+        [&](int,const QByteArray& xml,QByteArray* out){return patch(xml,out);},expectedSource);
+}
+Result createNativeAutomaticTimingDeckCopy(const QString& source,const QString& destination,const QMap<int,QList<NativeTimingEdit>>& edits,const QByteArray& expectedSource){
+    return createPatchedSlidesCopy(source,destination,edits.keys(),
+        [&](int slide,const QByteArray& xml,QByteArray* out){return patchNativeAutomaticTimingBatch(xml,edits.value(slide),out);},expectedSource);
 }
 Result patchMorphObjectName(const QByteArray& xml,const NativeGeometry& expected,const QString& name,QByteArray* output){
     if(!output||!name.startsWith(QLatin1String("!!"))||name.size()<3||name.size()>128)
