@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 #include "MorphGeometry.h"
+#include "MorphScratch.h"
+#include "../word/PageMargins.h"
+#include <QTemporaryDir>
+#include <QFile>
 #include "../tools/filetools/ZipLite.h"
 #include <QDir>
 #include <QFileInfo>
@@ -50,5 +54,43 @@ inline QHash<QString,QString> morphMediaKeys(ft::ZipReader& zip,const QString& s
         }else if(r.isEndElement())--depth;
     }
     return r.hasError()?QHash<QString,QString>{}:result;
+}
+inline bool createMorphScratchCopy(const QString& source,const QString& slideEntry,const QSizeF& page,
+                                   const QVector<MorphObject>& objects,const QTemporaryDir& temp,
+                                   QString* destination,MorphScratch* scratch,QString* error){
+    if(!destination||!scratch||!temp.isValid()||objects.isEmpty())return false;
+    destination->clear();
+    ft::ZipReader zip;
+    if(!zip.open(source,error))return false;
+    const auto* s=zip.find(slideEntry);
+    const auto* p=zip.find(QStringLiteral("ppt/presentation.xml"));
+    QByteArray slide,presentation,newPresentation;
+    if(!s||!p||!zip.read(*s,&slide,error,32LL*1024*1024)||
+       !zip.read(*p,&presentation,error,4LL*1024*1024))return false;
+    MorphScratch plan;
+    if(!morphScratchSlide(slide,objects,page,&plan)||
+       !morphScratchPresentation(presentation,plan.canvasEmu,&newPresentation)){
+        if(error)*error=QStringLiteral("Không thể cô lập đối tượng Morph an toàn.");
+        return false;
+    }
+    const auto intermediate=temp.filePath(QStringLiteral("geometry.pptx"));
+    const auto output=temp.filePath(QStringLiteral("sprites.pptx"));
+    if(QFile::exists(intermediate)||QFile::exists(output))return false;
+    if(!dung::word::replaceZipEntry(source,intermediate,slideEntry,plan.slideXml,error)||
+       !dung::word::replaceZipEntry(intermediate,output,QStringLiteral("ppt/presentation.xml"),newPresentation,error)){
+        QFile::remove(intermediate);QFile::remove(output);return false;
+    }
+    QFile::remove(intermediate);
+    ft::ZipReader verify;
+    if(!verify.open(output,error)){QFile::remove(output);return false;}
+    const auto* vs=verify.find(slideEntry);
+    const auto* vp=verify.find(QStringLiteral("ppt/presentation.xml"));
+    QByteArray checkSlide,checkPresentation;
+    if(!vs||!vp||!verify.read(*vs,&checkSlide,error,32LL*1024*1024)||
+       !verify.read(*vp,&checkPresentation,error,4LL*1024*1024)||
+       checkSlide!=plan.slideXml||checkPresentation!=newPresentation){
+        QFile::remove(output);return false;
+    }
+    *scratch=std::move(plan);*destination=output;return true;
 }
 }
