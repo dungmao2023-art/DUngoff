@@ -229,7 +229,9 @@ int main(int argc,char** argv){
         const auto textCopy=temp.filePath("native-edit-text.pptx");
         const auto editCopy=temp.filePath("native-edit-geometry.pptx");
         const QString revised=runs.first().text+QStringLiteral(" QA");
-        const auto textResult=ppttransition::createNativeTextCopy(args[3],textCopy,editPart+1,0,runs.first(),revised,originalFingerprint);
+        QList<ppttransition::NativeTextEdit> textEdits{{0,runs.first(),revised}};
+        if(runs.size()>1)textEdits.append({int(runs.size())-1,runs.last(),runs.last().text+QStringLiteral(" QA")});
+        const auto textResult=ppttransition::createNativeTextBatchCopy(args[3],textCopy,editPart+1,textEdits,originalFingerprint);
         if(!textResult.ok){std::cerr<<"FAIL native text package edit "<<textResult.error.toStdString()<<std::endl;return 1;}
         auto moved=geometry.first();moved.x+=360000;
         const auto moveResult=ppttransition::createNativeGeometryCopy(textCopy,editCopy,editPart+1,geometry.first(),moved,
@@ -262,7 +264,8 @@ int main(int argc,char** argv){
                 }
                 if(part==editPart){
                     QList<ppttransition::NativeTextRun> actualRuns;QList<ppttransition::NativeGeometry> actualObjects;
-                    if(!ppttransition::nativeTextRuns(after,&actualRuns).ok||actualRuns.isEmpty()||actualRuns.first().text!=revised||
+                    if(!ppttransition::nativeTextRuns(after,&actualRuns).ok||actualRuns.size()!=runs.size()||actualRuns.first().text!=revised||
+                       (textEdits.size()>1&&actualRuns.last().text!=textEdits.last().replacement)||
                        !ppttransition::nativeGeometry(after,&actualObjects).ok||actualObjects.isEmpty()||
                        actualObjects.first().shapeId!=moved.shapeId||actualObjects.first().x!=moved.x){
                         std::cerr<<"FAIL saved edited content verification"<<std::endl;return 1;
