@@ -812,8 +812,9 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             {8,tr("Chiếu từ đầu"),tr("Trình chiếu toàn màn hình"),"ppt.show","play","presentation trinh chieu"},
             {8,tr("Chiếu từ đây"),tr("Bắt đầu từ slide hiện tại"),"ppt.showHere","play","presentation trinh chieu"},
             {8,tr("Xem trước"),tr("Kiểm tra slide và hiệu ứng"),"ppt.preview","eye","presentation trinh chieu"},
-            {8,tr("Vị trí và kích thước giữ Morph"),tr("Di chuyển hoặc đổi kích thước ảnh/hình trong PPTX gốc"),"ppt.nativeGeometryEdit","edit","vi tri toa do kich thuoc anh morph giu hieu ung pptx"},
-            {8,tr("Sửa chữ giữ Morph"),tr("Sửa chữ trong PPTX gốc mà không xuất lại qua engine"),"ppt.nativeTextEdit","edit","sua chu van ban morph giu hieu ung pptx"},
+            {4,tr("Vị trí và kích thước giữ Morph"),tr("Di chuyển hoặc đổi kích thước ảnh/hình trong PPTX gốc"),"ppt.nativeGeometryEdit","edit","vi tri toa do kich thuoc anh morph giu hieu ung pptx"},
+            {5,tr("Vị trí và kích thước giữ Morph"),tr("Di chuyển hoặc đổi kích thước ảnh/hình trong PPTX gốc"),"ppt.nativeGeometryEdit","edit","vi tri toa do kich thuoc anh morph giu hieu ung pptx"},
+            {3,tr("Sửa chữ giữ Morph"),tr("Sửa chữ trong PPTX gốc mà không xuất lại qua engine"),"ppt.nativeTextEdit","edit","sua chu van ban morph giu hieu ung pptx"},
             {8,tr("Kiểm tra tương thích"),tr("Xem Morph, Animation và font thiếu trong PPTX gốc"),"ppt.compatibility","eye","kiem tra loi font morph animation pptx tuong thich compatibility"},
             {2,tr("Kiểm tra Morph gốc"),tr("Xem thời lượng Morph và các slide cần nghiệm thu"),"ppt.compatibility","transition","morph transition goc tuong thich"},
             {8,tr("Chiếu tự động"),tr("Đặt thời gian trình chiếu"),"ppt.showTimed","play","presentation trinh chieu"},
@@ -878,7 +879,12 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             tr("Thiết kế bố cục, màu, chuyển slide hoặc thêm trang mới."),
             tr("Xem trước hiệu ứng thật, chọn điểm bắt đầu và cách trình chiếu."),
             tr("Chọn số hàng và cột để chèn bảng mới.")};
-        auto refill=[cards,category,search,grid,subtitle,categories,moreTasks,intentHint,hints]{
+        auto hasNativeMorph=[this]{
+            if(!m_doc)return false;
+            for(const auto& risk:m_doc->featureLoss())if(risk.id=="pptx-morph")return true;
+            return false;
+        };
+        auto refill=[this,cards,category,search,grid,subtitle,categories,moreTasks,intentHint,hints,hasNativeMorph]{
             QString query=dataassist::foldVietnamese(search->text());
             query.remove(QStringLiteral("toi muon"));
             query.remove(QStringLiteral("lam cho"));
@@ -887,7 +893,11 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             const int group=category->currentIndex();
             const bool overview=group==0&&words.isEmpty();
             categories->setVisible(overview);
-            intentHint->setText(hints.value(group,hints.first()));
+            const bool nativeMorph=hasNativeMorph();
+            intentHint->setText(nativeMorph&&(group==3||group==4||group==5)?
+                (m_doc->canSaveImportedPptx()?tr("PPTX có Morph: dùng công cụ giữ Morph để chỉnh nội dung hoặc hình học. Chỉnh trực tiếp qua engine có thể làm mất hiệu ứng khi lưu."):
+                 tr("PPTX có Morph đã bị chỉnh trực tiếp qua engine. Chưa bảo toàn được Morph khi lưu; cần quay lại bản PPTX nguyên gốc.")):
+                hints.value(group,hints.first()));
             intentHint->setVisible(words.isEmpty());
             QList<QToolButton*> matched,ordered;
             for(auto* card:cards){
@@ -898,7 +908,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 if(match)matched<<card;
             }
             if(words.isEmpty()){
-                for(const auto& id:pptintent::recommendedCommands(group)){
+                for(const auto& id:pptintent::recommendedCommands(group,nativeMorph)){
                     for(auto* card:matched)if(card->property("intentId").toString()==id&&!ordered.contains(card)){ordered<<card;break;}
                 }
                 if(group==8||group==2){
@@ -1300,7 +1310,9 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                         .arg(bounds.x()*cm,0,'f',2).arg(bounds.y()*cm,0,'f',2));
                 }else geometry->clear();
                 const double cm=2.54/1440.0;
-                const bool resizeVisible=bounds.isValid()&&bounds.width()*cm>=.1&&bounds.height()*cm>=.1&&
+                bool hasMorphRisk=false;
+                for(const auto& risk:m_doc->featureLoss())if(risk.id=="pptx-morph")hasMorphRisk=true;
+                const bool resizeVisible=!hasMorphRisk&&bounds.isValid()&&bounds.width()*cm>=.1&&bounds.height()*cm>=.1&&
                     bounds.width()*cm<=100&&bounds.height()*cm<=100&&showGeometry&&!host->isHidden()&&handle->isChecked();
                 resizeBox->setVisible(resizeVisible);
                 if(resizeVisible){
