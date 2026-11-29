@@ -527,6 +527,8 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
     } else if (id.startsWith(QLatin1String("ppt.diagramCopy"))) {
         if(tab->pptMasterMode()||tab->pptNotesMode())return true;
         QPointer<DocumentTab> safe(tab);
+        const PptEditTarget target(tab);
+        const auto initialHash=d->partHash(d->currentPart());
         const auto source=choosePptxSource(tab,snapshot);
         if(source.isEmpty()||!safe||safe->document()!=d)return true;
         const auto fingerprint=ppttransition::sourceFingerprint(source);
@@ -534,7 +536,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         if(fingerprint.isEmpty()||slides.isEmpty()){QMessageBox::warning(tab,QObject::tr("Sơ đồ"),error);return true;}
         QDialog dialog(tab);dialog.setWindowTitle(QObject::tr("Tạo sơ đồ nhanh"));dialog.resize(670,470);
         auto* root=new QVBoxLayout(&dialog);
-        auto* hint=new QLabel(QObject::tr("Nhập nội dung, chọn bố cục và màu. Xuất vào slide trống của bản PPTX mới; chữ và hình đều chỉnh sửa được."),&dialog);
+        auto* hint=new QLabel(QObject::tr("Nhập nội dung, chọn bố cục và màu. Áp dụng vào slide trống ngay trong tài liệu; chữ và hình đều chỉnh sửa được."),&dialog);
         hint->setWordWrap(true);root->addWidget(hint);
         auto* row=new QHBoxLayout;auto* form=new QFormLayout;
         auto* page=new QSpinBox(&dialog);page->setRange(1,int(slides.size()));page->setValue(qBound(1,d->currentPart()+1,int(slides.size())));
@@ -553,13 +555,13 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         auto* preview=new QLabel(&dialog);preview->setMinimumSize(280,180);preview->setAlignment(Qt::AlignCenter);row->addWidget(preview,2);root->addLayout(row,1);
         auto* status=new QLabel(&dialog);status->setWordWrap(true);root->addWidget(status);
         auto* bb=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
-        bb->button(QDialogButtonBox::Ok)->setText(QObject::tr("Tạo PPTX mới…"));root->addWidget(bb);
+        bb->button(QDialogButtonBox::Ok)->setText(QObject::tr("Áp dụng vào slide"));root->addWidget(bb);
         auto options=[&]{pptdiagram::Options o;o.title=title->text();o.items=items->toPlainText().split(QLatin1Char('\n'),Qt::SkipEmptyParts);
             o.layout=static_cast<pptdiagram::Layout>(layout->currentIndex());o.palette=palette->currentIndex();return o;};
         auto refresh=[&]{
             QList<pptdiagram::Node> nodes;const bool valid=pptdiagram::plan(options(),&nodes);
             bb->button(QDialogButtonBox::Ok)->setEnabled(valid);
-            status->setText(valid?QObject::tr("Xem trước minh họa 16:9. Chọn slide trống để xuất."):QObject::tr("Nhập tiêu đề và 2–6 ý, mỗi ý tối đa 64 ký tự."));
+            status->setText(valid?QObject::tr("Xem trước minh họa 16:9. Chọn slide trống để áp dụng."):QObject::tr("Nhập tiêu đề và 2–6 ý, mỗi ý tối đa 64 ký tự."));
             QPixmap pix(320,180);pix.fill(QColor("#F8FAFC"));QPainter p(&pix);p.setRenderHint(QPainter::Antialiasing);
             for(const auto& edge:pptdiagram::edges(options(),nodes)){
                 const QPointF start(edge.start.x()*320,edge.start.y()*180),end(edge.end.x()*320,edge.end.y()*180);
@@ -587,12 +589,15 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         QObject::connect(bb,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         refresh();
         if(dialog.exec()!=QDialog::Accepted||!safe||safe->document()!=d)return true;
-        const QFileInfo f(source);
-        const auto dest=QFileDialog::getSaveFileName(tab,QObject::tr("Lưu sơ đồ"),suggestedPptxOutput(tab,QStringLiteral(" - so do")),QObject::tr("PowerPoint (*.pptx)"));
-        if(dest.isEmpty())return true;
+        if(!target.verify(false)||initialHash.empty()||d->partHash(d->currentPart())!=initialHash){
+            QMessageBox::warning(tab,QObject::tr("Thiết kế"),QObject::tr("Slide đã thay đổi hoặc chưa xác minh được nội dung. Hãy mở lại công cụ."));return true;
+        }
+        QTemporaryDir output;
+        if(!output.isValid()){QMessageBox::warning(tab,QObject::tr("Thiết kế"),QObject::tr("Không tạo được bản làm việc tạm."));return true;}
+        const auto dest=output.filePath(QStringLiteral("designed.pptx"));
         const auto result=ppttransition::createDiagramCopy(source,dest,page->value(),options(),fingerprint);
-        if(result.ok)reportPptxCopy(tab,dest,QObject::tr("Mở bản mới để chỉnh sửa từng hình. Tệp nguồn giữ nguyên."));
-        else QMessageBox::warning(tab,QObject::tr("Sơ đồ"),result.error);
+        if(result.ok)emit tab->applyPresentationRequested(dest,page->value()-1,2);
+        else QMessageBox::warning(tab,QObject::tr("Thiết kế"),result.error);
     } else if(id.startsWith(QLatin1String("ppt.shape."))){
         const char* shapes[]{".uno:BasicShapes.rectangle",".uno:BasicShapes.round-rectangle",
             ".uno:BasicShapes.ellipse",".uno:BasicShapes.isosceles-triangle",".uno:BasicShapes.diamond",

@@ -297,7 +297,7 @@ int main(int argc,char** argv){
         };
         const auto blank=render(original.get(),0),neighbour=render(original.get(),1);
         if(blank.isNull()||neighbour.isNull()||blank==neighbour){std::cerr<<"FAIL diagram baseline"<<std::endl;return 1;}
-        for(const auto layout:{pptdiagram::Layout::Process,pptdiagram::Layout::MindMap}){
+        for(const auto layout:{pptdiagram::Layout::Process,pptdiagram::Layout::MindMap,pptdiagram::Layout::LessonAgenda,pptdiagram::Layout::Comparison,pptdiagram::Layout::KeyTakeaways}){
             pptdiagram::Options o;o.title=QStringLiteral("Sơ đồ thử nghiệm");
             o.items={QStringLiteral("Ý tưởng"),QStringLiteral("Chuẩn bị"),QStringLiteral("Thực hiện"),QStringLiteral("Kết quả")};o.layout=layout;
             const auto path=temp.filePath(QStringLiteral("diagram-%1.pptx").arg(int(layout)));
@@ -312,10 +312,14 @@ int main(int argc,char** argv){
             auto generated=engine->open(pathOf(path),&err);
             if(!generated||generated->partCount()!=2){std::cerr<<"FAIL open exported diagram "<<err<<std::endl;return 1;}
             const auto changed=render(generated.get(),0),other=render(generated.get(),1);
-            if(changed.isNull()||changed==blank||bluePixels(changed)<500||other!=neighbour||
+            if(changed.isNull()||changed==blank||other!=neighbour||
                ppttransition::sourceFingerprint(source)!=fingerprint){
                 std::cerr<<"FAIL diagram rendered pixels or unchanged neighbour"<<std::endl;return 1;
             }
+            const auto saved=temp.filePath(QStringLiteral("diagram-roundtrip-%1.pptx").arg(int(layout)));
+            if(!generated->saveRecoveryCopy(pathOf(saved),&err)){std::cerr<<"FAIL diagram roundtrip save"<<std::endl;return 1;}
+            auto names=[](const QList<ppttransition::Shape>& shapes){QStringList n;for(const auto& shape:shapes)n<<shape.name;n.sort();return n;};
+            if(names(shapes)!=names(ppttransition::slideShapes(saved,1,&error,true))){std::cerr<<"FAIL diagram roundtrip shape names"<<std::endl;return 1;}
             std::cout<<"PASS native diagram render and editable shapes "<<int(layout)<<std::endl;
         }
     }

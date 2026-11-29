@@ -7,6 +7,7 @@
 
 #include "DocumentTab.h"
 #include "ppt/PptEffectVerification.h"
+#include "ppt/PptTransition.h"
 #include "SavePathPolicy.h"
 #include "EngineHost.h"
 #include "recovery/RecoveryDialog.h"
@@ -1188,8 +1189,10 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         }
         candidate->waitInputIdle();
         const auto info=QByteArray::fromStdString(candidate->presentationInfo());
+        const bool design=expectation==2;
         if(ppteffect::slide(info,part).isEmpty()||
-           (expectation>0&&!ppteffect::hasAnimation(info,part))||
+           (design&&!ppteffect::equivalent(QByteArray::fromStdString(tab->document()->presentationInfo()),info,candidate->partCount()))||
+           (expectation==1&&!ppteffect::hasAnimation(info,part))||
            (expectation<0&&ppteffect::hasAnimation(info,part))){
             fail(tr("Engine không xác nhận được Animation hoặc slide."));return;
         }
@@ -1198,6 +1201,17 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         std::string saveError;
         if(!check.isValid()||!candidate->saveRecoveryCopy(toPath(check.filePath("roundtrip.pptx")),&saveError)){
             fail(tr("Không xác minh được bản lưu: %1").arg(qs(saveError)));return;
+        }
+        if(design){
+            auto shapeNames=[](const QString& file,int part){
+                QString error;QStringList names;
+                for(const auto& shape:ppttransition::slideShapes(file,part+1,&error,true))names<<shape.name;
+                names.sort();return names;
+            };
+            const auto names=shapeNames(path,part);
+            if(names.size()<3||names!=shapeNames(check.filePath("roundtrip.pptx"),part)){
+                fail(tr("Không xác minh được các đối tượng thiết kế sau khi lưu PPTX."));return;
+            }
         }
         auto reopened=EngineHost::instance().open(check.filePath("roundtrip.pptx"),&error);
         if(!reopened||reopened->partCount()!=candidate->partCount()||
@@ -1212,7 +1226,7 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         const QString original=tab->pptWorkingOrigin();
         QString name=tab->title();if(name.endsWith(QStringLiteral(" •")))name.chop(2);
         if(name.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive))name.chop(5);
-        if(!name.endsWith(tr(" - hiệu ứng")))name+=tr(" - hiệu ứng");
+        if(!name.endsWith(tr(" - hiệu ứng"))&&!name.endsWith(tr(" - thiết kế")))name+=design?tr(" - thiết kế"):tr(" - hiệu ứng");
         candidate->setRecoveredOrigin(toPath(original),ss(name));
         candidate->markModified();
         candidate->setPart(qBound(0,part,candidate->partCount()-1));
@@ -1220,6 +1234,7 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         working->setPptWorkingCopy(original);
         working->setZoom(tab->zoom());
         working->showAnimationPane(tab->animationPaneOpen());
+        if(design)working->showPptIntent(7);
         const int index=m_tabs->indexOf(tab);
         if(index<0){delete working;tab->document()->activateView();return;}
         // The signal is synchronous; keep the old sender alive until the
@@ -1233,7 +1248,7 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         m_groupChanging=false;
         m_effectPrevious.insert(working,tab);
         addTab(working,index);
-        statusBar()->showMessage(tr("Đã áp dụng trên tab hiện tại. Quay lại hiệu ứng trước trong ribbon Animation; Ctrl+S để lưu."),8000);
+        statusBar()->showMessage(design?tr("Đã áp dụng thiết kế. Dùng Quay lại phiên bản trong tab Thiết kế; Ctrl+S để lưu."):tr("Đã áp dụng trên tab hiện tại. Quay lại phiên bản trước trong ribbon Animation; Ctrl+S để lưu."),8000);
     });
     // Bản sao có lề mới (Word, Windows): mở trong thẻ mới, thẻ cũ giữ nguyên.
     connect(tab, &DocumentTab::openCopyRequested, this, [this](const QString& path, const QString& original, const QString& name) {
@@ -1279,9 +1294,9 @@ void MainWindow::discardEffectHistory(DocumentTab* tab){
 void MainWindow::revertPresentationEffect(DocumentTab* tab){
     if(!tab||tab->kind()!=DocKind::Presentation)return;
     auto* previous=m_effectPrevious.value(tab,nullptr);
-    if(!previous){statusBar()->showMessage(tr("Không có bản hiệu ứng trước để quay lại."),4000);return;}
-    if(QMessageBox::question(this,tr("Quay lại hiệu ứng trước"),
-       tr("Khôi phục phiên bản trước lần áp dụng hiệu ứng gần nhất? Các chỉnh sửa sau lần áp dụng đó sẽ bị bỏ. Tệp đã lưu không thay đổi."),
+    if(!previous){statusBar()->showMessage(tr("Không có phiên bản trước để quay lại."),4000);return;}
+    if(QMessageBox::question(this,tr("Quay lại phiên bản trước"),
+       tr("Khôi phục phiên bản trước lần áp dụng thiết kế hoặc hiệu ứng gần nhất? Các chỉnh sửa sau lần áp dụng đó sẽ bị bỏ. Tệp đã lưu không thay đổi."),
        QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
     const int index=m_tabs->indexOf(tab);
     if(index<0||!previous->document()->activateView())return;
@@ -1296,7 +1311,7 @@ void MainWindow::revertPresentationEffect(DocumentTab* tab){
     m_groupChanging=false;
     selectDocumentTab(restored);
     showDocuments();
-    statusBar()->showMessage(tr("Đã quay lại phiên bản trước hiệu ứng."),5000);
+    statusBar()->showMessage(tr("Đã quay lại phiên bản trước."),5000);
 }
 
 bool MainWindow::closeTab(int index) {
