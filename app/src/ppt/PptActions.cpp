@@ -483,6 +483,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
     // Ribbon, context menu and intent cards all use this single edit path.
     // Block nested/repeated actions while a modal editor or snapshot apply is active.
     if(tab->property("pptActionBusy").toBool())return true;
+    if(id==QLatin1String("ppt.nativeTextEdit")&&tab->showNativeTextSelection(true))return true;
     struct ActionGuard {
         QPointer<DocumentTab> tab;
         explicit ActionGuard(DocumentTab* t):tab(t){t->setProperty("pptActionBusy",true);}
