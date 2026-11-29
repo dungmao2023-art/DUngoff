@@ -50,6 +50,7 @@ signals:
     void zoomChanged(int percent);
     void cellSelectionFinished();
     void canvasSelectionFinished();
+    void nativeGraphicTransformRequested(int part,const QString& payload,int handle,int dx,int dy,int angle);
 
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -88,6 +89,7 @@ private:
     void clearDragMove();
     QVector<QPoint> graphicHandles() const;
     int graphicHandleAt(const QPoint&) const;
+    bool nativeMorphCanvas() const;
     void drawGraphicSelection(QPainter&);
     void cancelGraphicDrag();
     QRect m_graphicBounds,m_graphicDragBounds;
