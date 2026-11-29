@@ -19,7 +19,11 @@ inline QRect graphicBounds(const QString& payload){
     return QRect(x,y,w,h);
 }
 // Order useful tasks ahead of the full catalog, never infer a write target.
-inline QStringList recommendedCommands(int group) {
+inline QStringList recommendedCommands(int group,bool nativeMorph=false) {
+    if(nativeMorph){
+        if(group==3)return {"ppt.nativeTextEdit","category:1","ppt.compatibility"};
+        if(group==4||group==5)return {"ppt.nativeGeometryEdit","category:1","ppt.compatibility"};
+    }
     switch(group) {
     case 1: return {"animation","ppt.animationEffect.1","ppt.animationEffect.10","ppt.animationPresetClick"};
     case 2: return {"ppt.transitionEffect.11","ppt.transitionEffect.1","ppt.transitionEffect.2","ppt.transitionNote"};
