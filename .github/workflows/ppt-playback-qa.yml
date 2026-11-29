@@ -1,20 +1,21 @@
 name: PowerPoint playback QA (no installer)
 on:
-  push:
-    branches: [fix/ppt-tran-quoc-tuan-playback-20261130]
-    paths: ['.github/workflows/ppt-playback-qa.yml']
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: ppt-playback-qa-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 env:
   ENGINE_TAG: engine-26.8.3.2-headless
   ENGINE_SHA256: cb7664001dfb51a31467f2b1849e294e6564d607a91baea5c4efa215010ad492
   QT_VERSION: '6.8.3'
 jobs:
   windows-ppt:
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'fix/ppt-tran-quoc-tuan-playback-20261130'
     runs-on: windows-2022
     timeout-minutes: 35
     defaults:
@@ -47,11 +48,11 @@ jobs:
             ./scripts/fetch-engine.ps1 -Tag $env:ENGINE_TAG -Sha256 $env:ENGINE_SHA256 -OutDir build/lo
           }
           if (-not (Test-Path build/lo/engine/program/mergedlo.dll)) { throw 'Engine missing' }
-      - name: Compile only PowerPoint test executables
+      - name: Compile application and PowerPoint tests (no installer)
         run: |
           cmake -S . -B build/out -G Ninja -DCMAKE_BUILD_TYPE=Release *>&1 | Tee-Object report/configure.log
           if ($LASTEXITCODE) { exit 1 }
-          cmake --build build/out --parallel 4 --target dung-ppttransitiontest dung-pptplaybacktest *>&1 | Tee-Object report/build.log
+          cmake --build build/out --parallel 4 --target dung-ppttransitiontest dung-pptplaybacktest DungOffice *>&1 | Tee-Object report/build.log
           if ($LASTEXITCODE) { exit 1 }
       - name: Prepare synthetic fixtures
         run: |
