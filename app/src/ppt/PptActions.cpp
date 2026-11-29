@@ -13,6 +13,8 @@
 #include "../tools/filetools/ZipLite.h"
 #include <QFontDatabase>
 #include <QTreeWidget>
+#include <QTableWidget>
+#include <QHeaderView>
 #include <QXmlStreamReader>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -831,43 +833,70 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
                 if(fingerprint.isEmpty())return true;
                 QDialog dialog(tab);dialog.setWindowTitle(QObject::tr("Chỉnh Animation tự chạy · Slide %1").arg(part+1));
                 auto* root=new QVBoxLayout(&dialog);
-                auto* note=new QLabel(QObject::tr("Đổi thời gian bắt đầu và thời lượng. Giữ nguyên hiệu ứng, đối tượng, thứ tự và Morph. Chọn từng hiệu ứng rồi áp dụng vào tab hiện tại."),&dialog);
+                auto* note=new QLabel(QObject::tr("Chỉnh nhiều hiệu ứng trong một lần. Giữ nguyên đối tượng, kiểu hiệu ứng và Morph. Thời gian tính từ lúc mở slide; độ trễ không thể nhỏ hơn độ trễ nhóm gốc."),&dialog);
                 note->setWordWrap(true);root->addWidget(note);
-                auto* form=new QFormLayout;
-                auto* select=new QComboBox(&dialog);
+                auto* table=new QTableWidget(int(plans.size()),3,&dialog);
+                table->setHorizontalHeaderLabels({QObject::tr("Đối tượng / Animation"),QObject::tr("Bắt đầu (ms)"),QObject::tr("Thời lượng (ms)")});
+                table->horizontalHeader()->setSectionResizeMode(0,QHeaderView::Stretch);
+                table->horizontalHeader()->setSectionResizeMode(1,QHeaderView::ResizeToContents);
+                table->horizontalHeader()->setSectionResizeMode(2,QHeaderView::ResizeToContents);
+                table->verticalHeader()->hide();table->setAlternatingRowColors(true);
+                table->setSelectionBehavior(QAbstractItemView::SelectRows);
+                table->setSelectionMode(QAbstractItemView::SingleSelection);
+                table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+                root->addWidget(table,1);
                 QList<ppttransition::NativeGeometry> shapes;
                 ppttransition::nativeGeometry(xml,&shapes);
-                for(const auto& plan:plans){
-                    QString name;
+                QVector<QSpinBox*> delays,durations;
+                int initial=nativeEditSelected?-1:0;
+                for(int i=0;i<plans.size();++i){
+                    const auto& plan=plans[i];QString name;
                     for(const auto& shape:shapes)if(shape.shapeId==plan.shapeId){name=shape.name;break;}
                     if(name.isEmpty())name=QObject::tr("Đối tượng #%1").arg(plan.shapeId);
                     const auto effect=plan.turnAndGrow?QObject::tr("Xoay và phóng to"):plan.plan.kind==slideshow::TransitionKind::Wipe?QObject::tr("Quét"):QObject::tr("Mờ dần");
-                    select->addItem(QStringLiteral("%1 · %2").arg(name,effect));
+                    auto* item=new QTableWidgetItem(QStringLiteral("%1 · %2").arg(name,effect));
+                    item->setToolTip(item->text());table->setItem(i,0,item);
+                    auto* delay=new QSpinBox(table);delay->setRange(plan.baseDelayMs,30000);delay->setSingleStep(50);delay->setValue(plan.delayMs);
+                    auto* duration=new QSpinBox(table);duration->setRange(100,10000);duration->setSingleStep(50);duration->setValue(plan.plan.durationMs);
+                    delay->setAccessibleName(QObject::tr("Bắt đầu: %1").arg(name));duration->setAccessibleName(QObject::tr("Thời lượng: %1").arg(name));
+                    table->setCellWidget(i,1,delay);table->setCellWidget(i,2,duration);delays.append(delay);durations.append(duration);
+                    if(nativeEditSelected&&plan.shapeId==requestedShape)initial=i;
                 }
-                form->addRow(QObject::tr("Hiệu ứng"),select);
-                auto* delay=new QSpinBox(&dialog);delay->setRange(0,30000);delay->setSingleStep(50);delay->setSuffix(QStringLiteral(" ms"));
-                auto* duration=new QSpinBox(&dialog);duration->setRange(100,10000);duration->setSingleStep(50);duration->setSuffix(QStringLiteral(" ms"));
-                form->addRow(QObject::tr("Bắt đầu sau"),delay);form->addRow(QObject::tr("Thời lượng"),duration);root->addLayout(form);
+                if(initial<0)return true;
+                auto* count=new QLabel(&dialog);root->addWidget(count);
                 auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);root->addWidget(buttons);
-                buttons->button(QDialogButtonBox::Ok)->setText(QObject::tr("Áp dụng"));
-                auto load=[&](int i){if(i<0||i>=plans.size())return;delay->setMinimum(plans[i].baseDelayMs);delay->setValue(plans[i].delayMs);duration->setValue(plans[i].plan.durationMs);};
-                QObject::connect(select,&QComboBox::currentIndexChanged,&dialog,load);
+                auto* apply=buttons->button(QDialogButtonBox::Ok);apply->setText(QObject::tr("Áp dụng"));
+                auto* reset=buttons->addButton(QObject::tr("Khôi phục thời gian gốc"),QDialogButtonBox::ResetRole);
+                auto collect=[&]{
+                    QList<ppttransition::NativeTimingEdit> edits;
+                    for(int i=0;i<plans.size();++i){
+                        const auto& plan=plans[i];const int delay=delays[i]->value(),duration=durations[i]->value();
+                        if(delay!=plan.delayMs||duration!=plan.plan.durationMs)
+                            edits.append({plan.shapeId,plan.delayMs,plan.plan.durationMs,delay,duration});
+                    }
+                    return edits;
+                };
+                auto refresh=[&]{
+                    const auto edits=collect();int span=0;
+                    for(int i=0;i<plans.size();++i)span=qMax(span,delays[i]->value()+durations[i]->value());
+                    count->setText(QObject::tr("%1 hiệu ứng đã sửa · Kết thúc sau %2 giây").arg(edits.size()).arg(span/1000.0,0,'f',2));
+                    apply->setEnabled(!edits.isEmpty());reset->setEnabled(!edits.isEmpty());
+                };
+                for(auto* spin:delays)QObject::connect(spin,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&](int){refresh();});
+                for(auto* spin:durations)QObject::connect(spin,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&](int){refresh();});
+                QObject::connect(reset,&QPushButton::clicked,&dialog,[&]{
+                    for(int i=0;i<plans.size();++i){delays[i]->setValue(plans[i].delayMs);durations[i]->setValue(plans[i].plan.durationMs);}
+                    refresh();
+                });
                 QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
                 QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-                int initial=0;
-                if(nativeEditSelected){
-                    initial=-1;for(int i=0;i<plans.size();++i)if(plans[i].shapeId==requestedShape)initial=i;
-                    if(initial<0)return true;
-                }
-                select->setCurrentIndex(initial);load(initial);dialog.resize(460,240);
+                table->selectRow(initial);table->scrollToItem(table->item(initial,0));refresh();dialog.resize(700,420);
                 if(dialog.exec()!=QDialog::Accepted)return true;
-                const int i=select->currentIndex();if(i<0||i>=plans.size())return true;
-                const auto& plan=plans[i];
-                if(delay->value()==plan.delayMs&&duration->value()==plan.plan.durationMs)return true;
+                const auto edits=collect();if(edits.isEmpty())return true;
                 if(!d->canSaveImportedPptx()||d->currentPart()!=part)return true;
                 QTemporaryDir temp;if(!temp.isValid())return true;
                 const auto dest=temp.filePath(QStringLiteral("native-retiming.pptx"));
-                const auto result=ppttransition::createNativeAutomaticTimingCopy(source,dest,part+1,plan.shapeId,plan.delayMs,plan.plan.durationMs,delay->value(),duration->value(),fingerprint);
+                const auto result=ppttransition::createNativeAutomaticTimingBatchCopy(source,dest,part+1,edits,fingerprint);
                 if(!result.ok)QMessageBox::warning(tab,QObject::tr("Chỉnh Animation"),result.error);
                 else emit tab->applyPresentationRequested(dest,part,0);
                 return true;
