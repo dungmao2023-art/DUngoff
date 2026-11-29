@@ -29,6 +29,16 @@
 
 SlideShow::SlideShow(dung::Document* doc, int startPart, QWidget* parent, bool fullscreen, QScreen* targetScreen, int intervalMs, slideshow::SignatureStyle signature)
     : QWidget(parent, Qt::Window), m_signature(signature), m_doc(doc), m_part(startPart), m_count(doc->partCount()), m_intervalMs(intervalMs) {
+    m_resizeRender.setSingleShot(true);
+    m_resizeRender.setInterval(180);
+    connect(&m_resizeRender,&QTimer::timeout,this,[this]{
+        // Keep the running slide and its timer intact during window resizing.
+        // Existing frames scale immediately in paintEvent. Only re-render a
+        // static slide when there is no animation/auto-advance to interrupt.
+        if(!m_readyToRender||m_transitionTimer.isActive()||m_advance.isActive()||
+           m_entrancePart==m_part)return;
+        render();restartAdvance();update();
+    });
     m_advance.setSingleShot(true);
     m_advance.setTimerType(Qt::PreciseTimer);
     connect(&m_advance,&QTimer::timeout,this,[this]{
@@ -68,6 +78,7 @@ SlideShow::SlideShow(dung::Document* doc, int startPart, QWidget* parent, bool f
         showFullScreen();
     }
     else { setWindowTitle(tr("Xem trước slide — F1 trợ giúp · G chọn slide · L laser · Esc đóng")); resize(960, 600); show(); }
+    m_readyToRender=true;
     render();
     restartAdvance();
     setFocus(Qt::OtherFocusReason);
@@ -276,6 +287,7 @@ void SlideShow::startTransition(const QImage& previous,int previousPart){
 }
 
 void SlideShow::render() {
+    m_resizeRender.stop();
     stopTransition();
     m_inking=false;
     if(m_inkPart!=m_part){m_ink.clear();m_inkPart=m_part;}
@@ -756,7 +768,14 @@ void SlideShow::paintEvent(QPaintEvent*) {
     }
 }
 
-void SlideShow::resizeEvent(QResizeEvent*) { render(); restartAdvance(); }
+void SlideShow::resizeEvent(QResizeEvent*) {
+    // QWidget emits resize during show()/showFullScreen() as well as every
+    // drag pixel. Do not duplicate the first render or interrupt an effect.
+    if(!m_readyToRender)return;
+    update();
+    if(!m_transitionTimer.isActive()&&!m_advance.isActive()&&m_entrancePart!=m_part)
+        m_resizeRender.start();
+}
 
 void SlideShow::keyPressEvent(QKeyEvent* e) {
     if(m_help){
@@ -795,7 +814,7 @@ void SlideShow::keyPressEvent(QKeyEvent* e) {
     const bool wasEntering=!m_digits.isEmpty();
     m_digits.clear();
     if(wasEntering) restartAdvance();
-    if (m_intervalMs>0 && e->key()==Qt::Key_T &&
+    if (e->key()==Qt::Key_T &&
         !(e->modifiers() & (Qt::ControlModifier|Qt::AltModifier|Qt::MetaModifier))) {
         if(!e->isAutoRepeat()){
             m_paused=!m_paused;
