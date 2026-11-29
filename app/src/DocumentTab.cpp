@@ -812,6 +812,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             {8,tr("Chiếu từ đầu"),tr("Trình chiếu toàn màn hình"),"ppt.show","play","presentation trinh chieu"},
             {8,tr("Chiếu từ đây"),tr("Bắt đầu từ slide hiện tại"),"ppt.showHere","play","presentation trinh chieu"},
             {8,tr("Xem trước"),tr("Kiểm tra slide và hiệu ứng"),"ppt.preview","eye","presentation trinh chieu"},
+            {8,tr("Sửa chữ giữ Morph"),tr("Sửa chữ trong PPTX gốc mà không xuất lại qua engine"),"ppt.nativeTextEdit","edit","sua chu van ban morph giu hieu ung pptx"},
             {8,tr("Kiểm tra tương thích"),tr("Xem Morph, Animation và font thiếu trong PPTX gốc"),"ppt.compatibility","eye","kiem tra loi font morph animation pptx tuong thich compatibility"},
             {2,tr("Kiểm tra Morph gốc"),tr("Xem thời lượng Morph và các slide cần nghiệm thu"),"ppt.compatibility","transition","morph transition goc tuong thich"},
             {8,tr("Chiếu tự động"),tr("Đặt thời gian trình chiếu"),"ppt.showTimed","play","presentation trinh chieu"},
