@@ -6,6 +6,8 @@
 #include "MorphRenderer.h"
 #include "PptxAutomaticPlayback.h"
 #include "MorphScratch.h"
+#include "../../app/src/word/PageMargins.h"
+#include "../../app/src/tools/filetools/ZipLite.h"
 #include <QJsonDocument>
 #include <QCoreApplication>
 #include <QFile>
@@ -496,6 +498,41 @@ int main(int argc, char** argv) {
         check(!entries.isEmpty(), "read actual PPTX slide order");
         o.effect = Effect::Fade;
         const auto expected=sourceFingerprint(src);
+        // Change two entries together, while verifying every other entry's
+        // compressed data metadata and uncompressed content stay unchanged.
+        {
+            ft::ZipReader original;QString why;
+            const auto multi=temp.filePath(QStringLiteral("multi-entry.pptx"));
+            const auto missing=temp.filePath(QStringLiteral("missing-entry.pptx"));
+            const QString first=QStringLiteral("ppt/presentation.xml"),second=QStringLiteral("[Content_Types].xml");
+            bool ok=original.open(src,&why);
+            QByteArray one,two;
+            const auto* p=original.find(first);const auto* ct=original.find(second);
+            ok=ok&&p&&ct&&original.read(*p,&one,&why)&&original.read(*ct,&two,&why);
+            if(ok){
+                // XML comments are harmless and provide distinct payloads.
+                one.append("<!--multi-one-->");two.append("<!--multi-two-->");
+                ok=dung::word::replaceZipEntries(src,multi,{{first,one},{second,two}},&why);
+                ft::ZipReader copied;
+                ok=ok&&copied.open(multi,&why)&&copied.entries().size()==original.entries().size();
+                if(ok)for(const auto& old:original.entries()){
+                    const auto* item=copied.find(old.name);QByteArray data;
+                    if(!item||!copied.read(*item,&data,&why)){ok=false;break;}
+                    if(old.name==first){if(data!=one)ok=false;}
+                    else if(old.name==second){if(data!=two)ok=false;}
+                    else {
+                        QByteArray before;
+                        if(old.crc!=item->crc||old.method!=item->method||old.csize!=item->csize||
+                           !original.read(old,&before,&why)||before!=data)ok=false;
+                    }
+                    if(!ok)break;
+                }
+            }
+            check(ok&&sourceFingerprint(src)==expected,"one-pass ZIP replacements preserve all untouched entries and original source");
+            check(!dung::word::replaceZipEntries(src,missing,{{first,one},{"not-a-real-entry",two}},&why)&&
+                  !QFile::exists(missing)&&!dung::word::replaceZipEntries(src,multi,{{first,one}},&why),
+                  "one-pass ZIP replacements reject missing targets and existing destination");
+        }
         check(expected.size()==32,"capture SHA256 of actual PPTX");
         const QString changed=temp.filePath("changed-source.pptx");
         check(QFile::copy(src,changed),"make isolated source-change fixture");
