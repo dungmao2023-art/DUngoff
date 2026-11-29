@@ -4,12 +4,15 @@
 import argparse
 import csv
 import json
+import importlib.util
+import io
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from zipfile import ZipFile
 from PIL import Image, ImageDraw
 from pptx import Presentation
 from pptx.dml.color import RGBColor
-from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Inches, Pt
 
@@ -39,6 +42,52 @@ DECKS = [
 CATALOG = "00_HUONG_DAN_VA_DANH_MUC/DANH_MUC_TAP_TIN.csv"
 FOLDER = "ppt-offline-design"
 HEADER = ["Duong_dan","Tinh_trang","Nguon_goc","URL","Dinh_dang"]
+SPEC = importlib.util.spec_from_file_location("ppt_animations", Path(__file__).with_name("build-ppt-animations.py"))
+ANIM = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(ANIM)
+ASSETS = ("book.png", "research.png", "project.png")
+
+def illustration(path, index, colors):
+    # Original transparent illustrations, no downloaded artwork or fonts.
+    ink, _, accent, tint = colors
+    im = Image.new("RGBA", (512,512))
+    d = ImageDraw.Draw(im)
+    d.ellipse((42,42,470,470), fill="#"+tint)
+    white = "#FFFFFF"
+    dark = "#"+ink
+    main = "#"+accent
+    if index == 0:
+        d.rounded_rectangle((103,140,409,365),radius=24,fill=dark)
+        for coords in [(119,154,249,349),(263,154,393,349)]:
+            d.rounded_rectangle(coords,radius=12,fill=white)
+        for y in (193,222,251,280,309):
+            d.rounded_rectangle((139,y,229,y+8),radius=4,fill=main)
+            d.rounded_rectangle((283,y,373,y+8),radius=4,fill=main)
+        d.line((256,153,256,352),fill=dark,width=9)
+    elif index == 1:
+        d.rounded_rectangle((114,99,364,392),radius=20,fill=white,outline=dark,width=9)
+        for x,h in [(145,72),(195,115),(245,156)]:
+            d.rounded_rectangle((x,319-h,x+32,319),radius=7,fill=main)
+        d.ellipse((270,250,413,393),fill=white,outline=dark,width=16)
+        d.line((379,366,443,430),fill=dark,width=22)
+    else:
+        d.polygon([(256,90),(330,198),(330,328),(182,328),(182,198)],fill=white)
+        d.polygon([(256,90),(330,198),(182,198)],fill=main)
+        d.ellipse((221,213,291,283),fill=dark)
+        d.polygon([(182,253),(124,338),(182,328)],fill=main)
+        d.polygon([(330,253),(388,338),(330,328)],fill=main)
+        d.polygon([(220,338),(292,338),(256,423)],fill=main)
+    im.save(path)
+
+def named_targets(root):
+    ids=[]
+    for shape in root.findall("p:cSld/p:spTree/*", ANIM.NS):
+        prop=shape.find(".//p:cNvPr",ANIM.NS)
+        if prop is not None and prop.get("name","").startswith("DungReveal"):
+            ids.append(int(prop.get("id")))
+    if not ids or len(ids)!=len(set(ids)):
+        raise ValueError("missing or duplicate named animation targets")
+    return ids
 
 def rgb(value):
     return RGBColor.from_string(value)
@@ -65,8 +114,9 @@ def text(slide,x,y,w,h,value,pt,color,bold=False):
     r.font.size = Pt(pt)
     r.font.bold = bold
     r.font.color.rgb = rgb(color)
+    return shape
 
-def generate(path, deck):
+def generate(path, deck, asset):
     _, label, colors, title, subtitle, pages, close, summary = deck
     ink, paper, accent, tint = colors
     prs = Presentation()
@@ -83,11 +133,9 @@ def generate(path, deck):
         return slide
     slide=page(1,True)
     box(slide,9.5,1.35,3.08,4.83,accent)
-    for x,y,w,h,color in [(10.06,1.91,1.95,1.08,tint),(10.06,3.21,1.95,.22,"FFFFFF"),
-                           (10.06,3.66,1.45,.22,"FFFFFF"),(10.06,4.3,1.95,1.08,tint)]:
-        box(slide,x,y,w,h,color)
+    slide.shapes.add_picture(str(asset),Inches(9.65),Inches(2.18),width=Inches(2.78),height=Inches(2.78)).name="DungIllustration"
     text(slide,.8,1.65,8,2.2,title,51,"FFFFFF",True)
-    text(slide,.83,4.1,7.7,1.05,subtitle,22,tint)
+    text(slide,.83,4.1,7.7,1.05,subtitle,22,tint).name="DungRevealSubtitle"
     text(slide,.83,5.7,7.5,.52,"Thay nội dung bằng thông tin của bạn",15,"FFFFFF")
     for i,(heading,cards) in enumerate(pages,2):
         slide=page(i,False)
@@ -98,11 +146,11 @@ def generate(path, deck):
             box(slide,x+.26,2.46,.72,.55,tint)
             text(slide,x+.39,2.52,.53,.42,f"{k+1:02d}",15,accent,True)
             text(slide,x+.26,3.27,3.28,.76,name,25,ink,True)
-            text(slide,x+.26,4.23,3.24,1.5,body,19,ink)
+            text(slide,x+.26,4.23,3.24,1.5,body,19,ink).name=f"DungRevealCard{k+1}"
     slide=page(5,True)
     text(slide,.75,1.17,11.7,1.15,close,39,"FFFFFF",True)
     box(slide,.75,2.73,11.82,2.55,accent)
-    text(slide,1.17,3.06,10.95,1.8,summary,33,"FFFFFF",True)
+    text(slide,1.17,3.06,10.95,1.8,summary,33,"FFFFFF",True).name="DungRevealSummary"
     text(slide,.77,5.77,11.5,.52,"Cảm ơn bạn đã theo dõi",20,tint)
     prs.save(path)
 
@@ -117,7 +165,10 @@ def preview(path, prs):
         y=round(shape.top*height/prs.slide_height)
         w=max(1,round(shape.width*width/prs.slide_width))
         h=max(1,round(shape.height*height/prs.slide_height))
-        if shape.has_text_frame and shape.text.strip():
+        if shape.shape_type==MSO_SHAPE_TYPE.PICTURE:
+            icon=Image.open(io.BytesIO(shape.image.blob)).convert("RGBA").resize((w,h),Image.Resampling.LANCZOS)
+            image.paste(icon,(x,y),icon)
+        elif shape.has_text_frame and shape.text.strip():
             # Miniatures intentionally represent text with strokes; preserve the
             # actual color, location and hierarchy instead of shrinking glyphs.
             runs=[run for paragraph in shape.text_frame.paragraphs for run in paragraph.runs]
@@ -134,18 +185,30 @@ def preview(path, prs):
 
 def verify(root):
     meta=json.loads((root/"manifest.json").read_text(encoding="utf-8"))
-    if meta["id"]!=FOLDER or meta["version"]!="2026.2":
+    if meta["id"]!=FOLDER or meta["version"]!="2026.3":
         raise ValueError("wrong design pack identity")
     with (root/CATALOG).open(encoding="utf-8-sig",newline="") as f:
         rows=list(csv.reader(f))
     expected=["01_PowerPoint/"+d[0] for d in DECKS]
     if rows[0]!=HEADER or [r[0] for r in rows[1:]]!=expected:
         raise ValueError("invalid design catalog")
+    for asset in ASSETS:
+        with Image.open(root/"assets"/asset) as img:
+            if img.mode!="RGBA" or img.size!=(512,512) or img.getpixel((0,0))[3]!=0:
+                raise ValueError("invalid transparent asset")
+            img.verify()
     for rel in expected:
         path=root/rel
         with ZipFile(path) as z:
             if z.testzip() is not None:
                 raise ValueError(f"bad zip {path}")
+            slides=[z.read(n) for n in z.namelist() if ANIM.SLIDE.fullmatch(n)]
+            for xml in slides:
+                root=ET.fromstring(xml)
+                if ANIM.animation_count(xml)!=len(named_targets(root)) or root.find("p:transition/p:fade",ANIM.NS) is None:
+                    raise ValueError(f"missing animation or transition: {path}")
+            if len(slides)!=5 or not any(n.startswith("ppt/media/") for n in z.namelist()):
+                raise ValueError(f"missing embedded illustration: {path}")
         prs=Presentation(path)
         if len(prs.slides)!=5 or any(sum(bool(s.has_text_frame and s.text.strip()) for s in slide.shapes)<3 for slide in prs.slides):
             raise ValueError(f"not five editable slides: {path}")
@@ -168,14 +231,18 @@ def main():
     root=args.templates/FOLDER
     if not args.verify:
         (root/"01_PowerPoint").mkdir(parents=True,exist_ok=True)
+        (root/"assets").mkdir(parents=True,exist_ok=True)
         (root/CATALOG).parent.mkdir(parents=True,exist_ok=True)
-        (root/"manifest.json").write_text(json.dumps({"id":FOLDER,"name":"PowerPoint thiết kế offline","version":"2026.2"},ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+        (root/"manifest.json").write_text(json.dumps({"id":FOLDER,"name":"PowerPoint thiết kế offline","version":"2026.3"},ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
         with (root/CATALOG).open("w",encoding="utf-8-sig",newline="") as f:
             writer=csv.writer(f)
             writer.writerow(HEADER)
-            for deck in DECKS:
+            for index,deck in enumerate(DECKS):
                 rel="01_PowerPoint/"+deck[0]
-                generate(root/rel,deck)
+                asset=root/"assets"/ASSETS[index]
+                illustration(asset,index,deck[2])
+                generate(root/rel,deck,asset)
+                ANIM.process(root/rel,False,named_targets,True)
                 preview((root/rel).with_suffix(".png"),Presentation(root/rel))
                 writer.writerow([rel,"Mẫu tự thiết kế","Dũng Office - 5 slide chỉnh sửa được","","PPTX"])
     verify(root)

@@ -332,7 +332,11 @@ int main(int argc,char** argv){
             if(!ready||ready->partCount()!=3||render(ready.get(),0)!=blank||
                render(ready.get(),2)!=neighbour||render(ready.get(),1).isNull()||
                render(ready.get(),1)==blank||ppttransition::sourceFingerprint(source)!=fingerprint){
-                std::cerr<<"FAIL inserted recipe changed original neighbours"<<std::endl;return 1;
+                std::cerr<<"FAIL inserted recipe changed original neighbours";
+                if(ready)std::cerr<<" parts="<<ready->partCount()<<" firstSame="<<(render(ready.get(),0)==blank)
+                    <<" lastSame="<<(render(ready.get(),2)==neighbour)<<" middleNull="<<render(ready.get(),1).isNull()
+                    <<" middleBlank="<<(render(ready.get(),1)==blank);
+                std::cerr<<" sourceSame="<<(ppttransition::sourceFingerprint(source)==fingerprint)<<std::endl;return 1;
             }
             std::cout<<"PASS native recipe insertion preserves old slide order and content"<<std::endl;
         }
