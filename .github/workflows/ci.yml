@@ -400,7 +400,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install --only-binary=:all: openpyxl python-docx python-pptx
+      - run: |
+          python -m pip install --only-binary=:all: openpyxl python-docx python-pptx
+          if ($LASTEXITCODE) { exit 1 }
       - name: Cache engine headless
         uses: actions/cache@v4
         with:
