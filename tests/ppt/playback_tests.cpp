@@ -237,6 +237,47 @@ int main(int argc,char** argv){
         const auto moveResult=ppttransition::createNativeGeometryCopy(textCopy,editCopy,editPart+1,geometry.first(),moved,
             ppttransition::sourceFingerprint(textCopy));
         if(!moveResult.ok){std::cerr<<"FAIL native geometry package edit "<<moveResult.error.toStdString()<<std::endl;return 1;}
+        // Native layer order: move the first object forward, validate
+        // the complete reversible package and reopen with Engine V2.
+        // This uses the source's real top-level IDs, including groups.
+        {
+            QByteArray originalXml,reorderedXml,restoredXml;
+            const auto* item=zip.find(entries[editPart]);
+            QList<ppttransition::NativeLayer> layers,reordered;
+            if(!item||!zip.read(*item,&originalXml,&error,32LL*1024*1024)||
+               !ppttransition::nativeLayers(originalXml,&layers).ok||layers.size()<2){
+                std::cerr<<"FAIL native layer inventory"<<std::endl;return 1;
+            }
+            const auto first=layers[0].shapeId,second=layers[1].shapeId;
+            const auto layerCopy=temp.filePath("native-edit-layer-order.pptx");
+            const auto layerResult=ppttransition::createNativeLayerOrderCopy(args[3],layerCopy,editPart+1,first,second,1,originalFingerprint);
+            if(!layerResult.ok){
+                std::cerr<<"FAIL native layer copy "<<layerResult.error.toStdString()<<std::endl;return 1;
+            }
+            ft::ZipReader layerZip;
+            if(!layerZip.open(layerCopy,&error))return 1;
+            for(int part=0;part<entries.size();++part){
+                QByteArray before,after;
+                const auto* old=zip.find(entries[part]);const auto* now=layerZip.find(entries[part]);
+                if(!old||!now||!zip.read(*old,&before,&error,32LL*1024*1024)||
+                   !layerZip.read(*now,&after,&error,32LL*1024*1024))return 1;
+                if(part==editPart)reorderedXml=after;
+                else if(before!=after)return 1;
+            }
+            if(!ppttransition::nativeLayers(reorderedXml,&reordered).ok||
+               reordered.size()!=layers.size()||reordered[0].shapeId!=second||reordered[1].shapeId!=first||
+               !ppttransition::patchNativeLayerOrder(reorderedXml,first,second,-1,&restoredXml).ok||restoredXml!=originalXml){
+                std::cerr<<"FAIL layer order or exact reverse verification"<<std::endl;return 1;
+            }
+            auto layered=engine->open(pathOf(layerCopy),&err);
+            if(!layered||layered->partCount()!=11||!layered->canSaveImportedPptx())return 1;
+            const auto layerSaved=temp.filePath("layer-order-saved.pptx");
+            if(!layered->saveAs(pathOf(layerSaved),dung::SaveOptions{}).ok||
+               ppttransition::sourceFingerprint(layerSaved)!=ppttransition::sourceFingerprint(layerCopy))return 1;
+            layered.reset();
+            if(!doc->activateView())return 1;
+            std::cout<<"PASS native layer order, exact reverse and Engine V2 save"<<std::endl;
+        }
         // Exercise native multi-object alignment on a separate copy first.
         // Use the original object's geometry rather than fabricated bounds.
         QList<ppttransition::NativeGeometry> alignable;
