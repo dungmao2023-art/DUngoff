@@ -4,12 +4,14 @@
 #include <QWidget>
 #include <QVector>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QPointF>
 #include <QPolygonF>
 #include <QElapsedTimer>
 #include "SlideTransitionPlayback.h"
 #include "SimpleEntrance.h"
+#include "MorphRenderer.h"
 
 class QScreen;
 
@@ -39,7 +41,17 @@ private:
     bool prepareEntrance();
     void resetEntrance();
     void stopTransition();
-    void startTransition(const QImage& previous);
+    void startTransition(const QImage& previous,int previousPart);
+    bool prepareMorph(int previousPart,const QImage& previous);
+    bool morphScene(int part,bool initial,slideshow::MorphScene* scene,QString* error);
+    QVector<int> m_nativeMorphMs;
+    QString m_morphSource;
+    QStringList m_morphEntries;
+    QVector<QVector<slideshow::MorphObject>> m_morphObjects;
+    slideshow::MorphScene m_morphFrom,m_morphTo,m_morphCache;
+    QVector<slideshow::MorphPair> m_morphPairs;
+    int m_morphCachePart=-1;
+    bool m_morphPlayback=false;
     void chooseSlide();
     void toggleHelp();
     void paintHelp(QPainter& painter);
