@@ -147,12 +147,20 @@ jobs:
           pause
           '@ | Set-Content -Encoding ASCII ppt-qa/Check-Original.cmd
           @'
+          @echo off
+          powershell.exe -NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0check-original.ps1" -OpenPreview %*
+          echo.
+          pause
+          '@ | Set-Content -Encoding ASCII ppt-qa/Open-PPT-Preview.cmd
+          @'
           Extract this entire ZIP. Double-click Check-Original.cmd and select the original PPTX.
           Use the headless Engine V2 engine/program folder from Dung Office; the runner checks its marker.
           The source deck remains unchanged. Logs, screenshots and acceptance.json stay in a local report folder.
           When DungOffice.exe is included, the runner also tests the actual Animation sidebar using an isolated QA profile.
           exactReferenceAccepted requires the reference hash, playback, edited replay, fonts and application UI test to pass.
-          This is a QA runner, not the application installer.
+          Open-PPT-Preview.cmd starts the interactive application with a verified copy of your chosen PPTX.
+          Preview uses a separate application profile and single-instance channel; it does not replace the installed Office.
+          This is a QA runner and preview, not the application installer.
           '@ | Set-Content -Encoding UTF8 ppt-qa/README.txt
       - uses: actions/upload-artifact@v4
         if: always()
