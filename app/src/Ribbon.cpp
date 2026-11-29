@@ -470,7 +470,7 @@ QWidget* Ribbon::buildPage(const Tab& t) {
         const bool labeled=(presentation && !fontGroup &&
             (!home || g.title==tr("Trang chiếu") || g.title==tr("Sắp xếp slide") || g.title==tr("Bố cục"))) ||
             (office&&!fontGroup&&!styles&&!number&&(!home||clipboard));
-        const int rows=fontGroup?(office?2:1):(clipboard?3:(styles?1:(labeled||g.buttons.size()>3?2:1)));
+        const int rows=fontGroup?((office||presentation)?2:1):(clipboard?3:(styles?1:(labeled||g.buttons.size()>3?2:1)));
         for (const Btn& b : g.buttons) {
             if(fontGroup && b.id==QLatin1String("word:font"))continue;
             if(m_lastKind==int(DocKind::Spreadsheet)&&b.id==QLatin1String("xl:fontName"))continue;
@@ -553,7 +553,7 @@ QWidget* Ribbon::buildPage(const Tab& t) {
             else if(clipboard)row->addWidget(tb,(buttonIndex-1)%3,1+(buttonIndex-1)/3);
             else if(numberMenu)row->addWidget(tb,0,0,1,5);
             else if(number)row->addWidget(tb,1,buttonIndex-1);
-            else if(office&&fontGroup){const int cols=(g.buttons.size()+1)/2;row->addWidget(tb,buttonIndex/cols,buttonIndex%cols);}
+            else if((office||presentation)&&fontGroup){const int cols=(g.buttons.size()+1)/2;row->addWidget(tb,buttonIndex/cols,buttonIndex%cols);}
             else row->addWidget(tb,buttonIndex%rows,buttonIndex/rows);
             ++buttonIndex;
         }
