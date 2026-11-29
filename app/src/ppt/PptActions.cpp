@@ -9,6 +9,7 @@
 #include "PptEffectVerification.h"
 #include "SlideNavigation.h"
 #include "PptxAutomaticPlayback.h"
+#include "MorphSceneLoader.h"
 #include "../tools/filetools/ZipLite.h"
 #include <QFontDatabase>
 #include <QTreeWidget>
@@ -44,6 +45,7 @@
 #include <QPointer>
 #include <QRegularExpression>
 #include <QGuiApplication>
+#include <QApplication>
 #include <QScreen>
 #include <QGridLayout>
 #include <QScrollArea>
@@ -2134,6 +2136,65 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             previewCache.insert(part,frame);return frame;
         };
         QTimer timer;timer.setInterval(16);QElapsedTimer clock;slideshow::TransitionPlan plan;
+        slideshow::MorphScene morphFrom,morphTo;
+        slideshow::MorphPaintPlan morphPaint;
+        int morphPreviewPart=-1;
+        bool playingMorph=false;
+        QRectF morphViewport;
+        auto clearMorphPreview=[&]{
+            playingMorph=false;morphPreviewPart=-1;morphFrom={};morphTo={};morphPaint={};
+        };
+        auto prepareMorphPreview=[&]()->QString{
+            const int target=page->value()-1;
+            if(target<1)return QObject::tr("Morph cần slide trước đó.");
+            if(morphPreviewPart==target&&morphPaint.valid)return {};
+            clearMorphPreview();
+            if(!previewTab||previewTab->document()!=d||!d->importSnapshotCurrent()||
+                source!=QString::fromStdString(dung::toUtf8(d->workingCopy())))
+                return QObject::tr("Cần mở bản PPTX đã lưu để xem Morph thật. Bản chưa lưu không được xuất lại chỉ để xem trước.");
+            if(!d->supportsSlideLayers())return QObject::tr("Engine hiện tại chưa hỗ trợ lớp đối tượng.");
+            int previous=target-1;
+            static const QRegularExpression hidden(QStringLiteral("\\\"visible\\\"\\s*:\\s*\\\"?0"));
+            while(previous>=0&&QString::fromStdString(d->partInfo(previous)).contains(hidden))--previous;
+            if(previous<0)return QObject::tr("Không có slide trước đang hiển thị.");
+            ft::ZipReader zip;QString error;QByteArray presentation;
+            if(!zip.open(source,&error))return error.isEmpty()?QObject::tr("Không đọc được PPTX."):error;
+            const auto* pres=zip.find(QStringLiteral("ppt/presentation.xml"));
+            if(!pres||!zip.read(*pres,&presentation,&error,4LL*1024*1024))return QObject::tr("Không đọc được kích thước slide gốc.");
+            const auto emu=slideshow::nativePageEmu(presentation);
+            if(!emu.isValid()||emu.isEmpty())return QObject::tr("Kích thước slide không hợp lệ.");
+            const QSize pixels=emu.toSize().scaled(QSize(640,360),Qt::KeepAspectRatio);
+            if(pixels.isEmpty())return QObject::tr("Kích thước xem trước không hợp lệ.");
+            QHash<QString,QString> digests;
+            QHash<QString,slideshow::MorphMediaPreview> mediaCache;
+            auto load=[&](int part,bool initial,slideshow::MorphScene* scene){
+                const auto* entry=zip.find(slides[part]);QByteArray xml;
+                if(!entry||!zip.read(*entry,&xml,&error,32LL*1024*1024))return false;
+                QVector<slideshow::MorphObject> objects;
+                QHash<QString,slideshow::MorphMediaPreview> media;
+                const auto keys=slideshow::morphMediaKeys(zip,slides[part],digests,&media,&mediaCache);
+                if(!slideshow::morphObjects(xml,&objects,keys,media))return false;
+                return slideshow::loadMorphScene(*d,source,slides[part],part,emu,objects,initial,pixels.width(),pixels.height(),scene,&error);
+            };
+            slideshow::MorphScene from,to;
+            if(!load(previous,false,&from)||!load(target,true,&to))return error.isEmpty()?QObject::tr("Không tách được đối tượng Morph."):error;
+            auto prepared=slideshow::prepareMorphPaint(from,to,slideshow::matchMorphObjects(from.objects,to.objects));
+            if(!prepared.valid)return QObject::tr("Không tạo được cặp đối tượng Morph.");
+            // Independently verify the rendered endpoints before offering a live preview.
+            auto verify=[&](qreal f,const QImage& reference){
+                QImage frame(pixels,QImage::Format_ARGB32_Premultiplied);frame.fill(Qt::black);
+                QPainter p(&frame);
+                const bool ok=slideshow::paintMorph(p,QRectF(QPointF(),QSizeF(pixels)),from,to,prepared,f);
+                p.end();
+                return ok&&slideshow::morphFrameMatches(frame,reference);
+            };
+            if(!verify(0,from.nativeFinal)||!verify(1,to.nativeInitial))return QObject::tr("Hình đầu hoặc cuối không khớp slide gốc.");
+            morphFrom=std::move(from);morphTo=std::move(to);morphPaint=std::move(prepared);
+            morphPreviewPart=target;
+            const QSize fit=pixels.scaled(QSize(320,180),Qt::KeepAspectRatio);
+            morphViewport=QRectF((320-fit.width())/2.0,(180-fit.height())/2.0,fit.width(),fit.height());
+            return {};
+        };
         QTimer previewDelay;previewDelay.setSingleShot(true);previewDelay.setInterval(120);
         auto loadFrames=[&]{
             const int target=page->value()-1;
@@ -2156,19 +2217,26 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         };
         auto draw=[&](qreal f){
             QImage frame(320,180,QImage::Format_ARGB32_Premultiplied);frame.fill(Qt::black);
-            QPainter painter(&frame);slideshow::paintTransition(painter,QRectF(0,0,320,180),before,after,plan,f);
+            QPainter painter(&frame);
+            if(playingMorph){
+                if(!slideshow::paintMorph(painter,morphViewport,morphFrom,morphTo,morphPaint,f)){
+                    painter.end();timer.stop();playingMorph=false;
+                    sample->setPixmap(QPixmap::fromImage(after));
+                    description->setText(QObject::tr("Không render được Morph. Hiển thị ảnh đích tĩnh, không thay bằng Fade."));return;
+                }
+            }else slideshow::paintTransition(painter,QRectF(0,0,320,180),before,after,plan,f);
             painter.end();sample->setPixmap(QPixmap::fromImage(frame));
         };
         auto play=[&]{
             if(effect->currentIndex()==morphIndex){
-                timer.stop();draw(1);
-                // Static endpoint preview only. Never present a Fade as Morph.
+                timer.stop();playingMorph=false;
                 sample->setPixmap(QPixmap::fromImage(after));
                 description->setText(page->value()<2?
                     QObject::tr("Morph cần slide trước. Chọn slide 2 trở đi."):
-                    QObject::tr("Slide %1 · Morph %2 ms. Đây là hình đích tĩnh; áp dụng rồi dùng Xem chuyển cảnh để kiểm tra chuyển động thật.").arg(page->value()).arg(morphDuration->value()));
-                return;
+                    QObject::tr("Slide %1 · Morph %2 ms. Bấm Xem lại để xem chuyển động đối tượng thực tế trước khi áp dụng.").arg(page->value()).arg(morphDuration->value()));
+                replay->setEnabled(page->value()>1);return;
             }
+            playingMorph=false;replay->setEnabled(true);
             using K=slideshow::TransitionKind;
             const int ms[]={1100,700,350};
             const int duration=ms[qBound(0,speed->currentIndex(),2)];
@@ -2181,15 +2249,32 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             clock.start();draw(0);timer.start();
         };
         QObject::connect(&timer,&QTimer::timeout,&dialog,[&]{
-            const auto f=qMin(qreal(1),qreal(clock.elapsed())/qMax(1,plan.durationMs));draw(f);if(f>=1)timer.stop();
+            const int duration=playingMorph?morphDuration->value():plan.durationMs;
+            const auto f=qMin(qreal(1),qreal(clock.elapsed())/qMax(1,duration));draw(f);if(f>=1)timer.stop();
         });
-        QObject::connect(replay,&QPushButton::clicked,&dialog,play);
+        QObject::connect(replay,&QPushButton::clicked,&dialog,[&]{
+            if(effect->currentIndex()!=morphIndex){play();return;}
+            timer.stop();previewDelay.stop();
+            replay->setEnabled(false);
+            description->setText(QObject::tr("Đang tách lớp đối tượng Morph…"));
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+            const auto error=prepareMorphPreview();
+            QApplication::restoreOverrideCursor();
+            replay->setEnabled(true);
+            if(!error.isEmpty()){
+                playingMorph=false;sample->setPixmap(QPixmap::fromImage(after));
+                description->setText(QObject::tr("Chưa xem được Morph thật: %1").arg(error));return;
+            }
+            playingMorph=true;clock.start();
+            description->setText(QObject::tr("Morph thật · %1 ms · %2 → %3 đối tượng").arg(morphDuration->value()).arg(morphFrom.objects.size()).arg(morphTo.objects.size()));
+            draw(0);if(playingMorph)timer.start();
+        });
         QObject::connect(effect,&QComboBox::currentIndexChanged,&dialog,[&](int){play();});
         QObject::connect(speed,&QComboBox::currentIndexChanged,&dialog,[&](int){play();});
         QObject::connect(morphDuration,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&](int){if(effect->currentIndex()==morphIndex)play();});
         QObject::connect(&previewDelay,&QTimer::timeout,&dialog,[&]{loadFrames();play();});
         QObject::connect(page,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&](int){
-            timer.stop();description->setText(QObject::tr("Đang tải slide đã chọn…"));previewDelay.start();
+            timer.stop();clearMorphPreview();description->setText(QObject::tr("Đang tải slide đã chọn…"));previewDelay.start();
         });
         loadFrames();play();
         auto* note = new QLabel(QObject::tr("Chọn hiệu ứng rồi áp dụng vào bản làm việc. Ctrl+S khi cần lưu; có thể quay lại phiên bản trước bằng nút Quay lại hiệu ứng. Tối đa 100 slide mỗi lần.")); note->setWordWrap(true); root->addWidget(note);
