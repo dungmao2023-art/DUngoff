@@ -857,6 +857,9 @@ bool Document::saveRecoveryCopy(const fs::path& dest, std::string* error, bool f
     fs::path stage = m_workDir / fs::u8path("~rec-" + randomToken() + "." + ext);
     const std::string url = toFileUrl(stage);
     const bool verbatim=!forceEngineExport&&ext=="pptx"&&canSaveImportedPptx();
+    if(!forceEngineExport&&ext=="pptx"&&!verbatim&&
+        std::any_of(m_featureLoss.begin(),m_featureLoss.end(),[](const auto& risk){return risk.id=="pptx-morph";}))
+        return fail("Chưa thể tự lưu phục hồi mà giữ Morph sau khi chỉnh trực tiếp qua engine. Bản phục hồi trước được giữ nguyên.");
     const bool ok=verbatim?
         fs::copy_file(longPath(m_working),longPath(stage),fs::copy_options::none,ec):
         onEngine([&] { return m_doc->saveAs(url.c_str(), ext.c_str(), nullptr); });
@@ -1304,6 +1307,9 @@ SaveResult Document::saveAs(const fs::path& target, const SaveOptions& opts) {
         }
     }
     const bool verbatim=ext=="pptx"&&canSaveImportedPptx();
+    if(opts.requireVerbatimPptx&&!verbatim){
+        r.message="Bản PPTX không còn đồng bộ với gói gốc; chưa lưu để tránh mất hiệu ứng.";return r;
+    }
     if (!isPdf && !verbatim && !m_featureLoss.empty() && !opts.allowFeatureLoss) {
         r.message = "Bản lưu sẽ KHÔNG giữ các thành phần sau của tệp gốc:\n" + describeFeatureLoss(m_featureLoss) +
                     "Cần xác nhận trước khi lưu. Tệp gốc sẽ không bị thay đổi.";
