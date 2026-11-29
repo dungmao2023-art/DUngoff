@@ -196,6 +196,10 @@ int main(int argc, char** argv) {
     check(!clearAnimationXml(animXml,&cleared).ok&&cleared==animXml,"no timing rejected without changing output");
     QByteArray emptyTiming=animXml;emptyTiming.replace("<p:extLst/>","<p:timing/><p:extLst/>");
     check(clearAnimationXml(emptyTiming,&cleared).ok&&cleared==animXml,"clear self-closing timing only");
+    QByteArray filledEmpty,emptyRestored;
+    check(patchAnimationXml(emptyTiming,anim,&filledEmpty).ok&&clearAnimationXml(filledEmpty,&emptyRestored).ok&&emptyRestored==animXml,"add Animation to an empty engine timing container");
+    QByteArray emptyLists=emptyTiming;emptyLists.replace("<p:timing/>","<p:timing><p:tnLst/><p:bldLst/></p:timing>");
+    check(patchAnimationXml(emptyLists,anim,&filledEmpty).ok&&clearAnimationXml(filledEmpty,&emptyRestored).ok&&emptyRestored==animXml,"add Animation to empty timing lists");
     QByteArray duplicateTiming=emptyTiming;duplicateTiming.replace("<p:extLst/>","<p:timing/><p:extLst/>");
     check(!clearAnimationXml(duplicateTiming,&cleared).ok,"reject duplicate timing");
     QByteArray complexTiming=animXml;complexTiming.replace("<p:extLst/>","<p:timing><p:tnLst><!-- keep parsing --><p:par/></p:tnLst></p:timing><p:extLst/>");

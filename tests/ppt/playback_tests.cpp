@@ -174,6 +174,30 @@ int main(int argc,char** argv){
     std::string err;
     auto engine=dung::Engine::create(pathOf(args[1]),pathOf(temp.filePath("profile")),pathOf(temp.filePath("work")),&err);
     if(!engine){std::cerr<<err<<std::endl;return 1;}
+    // Regression for a brand-new, never-saved presentation: reproduce the
+    // actual editor snapshot route rather than using a pre-authored PPTX.
+    {
+        auto fresh=engine->createNew(dung::DocKind::Presentation,&err);
+        if(!fresh){std::cerr<<"FAIL create fresh PPT "<<err<<std::endl;return 1;}
+        fresh->setClientView(512,512,7680,7680,0,0,7680,7680);
+        QImage frame(512,512,QImage::Format_ARGB32_Premultiplied);
+        fresh->paintPartTile(frame.bits(),0,512,512,0,0,7680,7680);
+        fresh->command(".uno:BasicShapes.rectangle");
+        // LOK mouse enum: down=0, up=1, move=2; same gesture as native shape smoke.
+        fresh->postMouse(0,1500,1500,1,1,0);fresh->postMouse(2,4000,3000,1,1,0);fresh->postMouse(1,4000,3000,1,1,0);
+        fresh->waitInputIdle(350,4000);
+        const auto source=temp.filePath("fresh-unsaved-snapshot.pptx");
+        if(!fresh->saveRecoveryCopy(pathOf(source),&err)){std::cerr<<"FAIL export fresh PPT "<<err<<std::endl;return 1;}
+        QString why;const auto targets=ppttransition::slideShapes(source,1,&why);
+        if(targets.isEmpty()){std::cerr<<"FAIL fresh PPT Animation target discovery: "<<why.toStdString()<<std::endl;return 1;}
+        ppttransition::AnimationOptions effect;effect.shapeId=targets.last().id;effect.fade=true;effect.durationMs=750;
+        const auto dest=temp.filePath("fresh-animated.pptx");const auto hash=ppttransition::sourceFingerprint(source);
+        const auto result=ppttransition::createAnimationCopy(source,dest,1,effect,hash);
+        if(!result.ok){std::cerr<<"FAIL fresh PPT Animation: "<<result.error.toStdString()<<std::endl;return 1;}
+        auto reopened=engine->open(pathOf(dest),&err);
+        if(!reopened||!ppteffect::hasAnimation(QByteArray::fromStdString(reopened->presentationInfo()),0)||ppttransition::sourceFingerprint(source)!=hash){std::cerr<<"FAIL fresh PPT Animation reopen/preservation "<<err<<std::endl;return 1;}
+        std::cout<<"PASS create new unsaved presentation, snapshot, add Animation, reopen with native metadata"<<std::endl;
+    }
     // The diagram must be a real editable PPTX rendered by the engine,
     // not just well-formed XML or an image preview.
     {
