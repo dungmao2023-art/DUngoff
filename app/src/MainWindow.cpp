@@ -72,6 +72,7 @@
 #include <QDesktopServices>
 #include <QClipboard>
 #include <QLineEdit>
+#include <QKeyEvent>
 #include <QPlainTextEdit>
 #include <QTextEdit>
 #include "pdf/PdfToolsDialog.h"
@@ -1699,7 +1700,7 @@ int MainWindow::capturePptWorkspace(const QString& file,const QString& dir) {
             check(false,QStringLiteral("apply replaces verified working tab"));return 5;
         }
         check(updated->document()->currentPart()==1&&updated->animationPaneOpen(),QStringLiteral("keep slide and sidebar"));
-        const auto source=QString::fromStdString(dung::toUtf8(updated->document()->workingCopy()));
+        auto source=QString::fromStdString(dung::toUtf8(updated->document()->workingCopy()));
         QString why;ft::ZipReader zip;
         const auto entries=ppttransition::slideEntries(source,&why);
         if(entries.size()!=11||!zip.open(source,&why)){check(false,QStringLiteral("read patched package"));return 5;}
@@ -1714,6 +1715,84 @@ int MainWindow::capturePptWorkspace(const QString& file,const QString& dir) {
             check(found,QStringLiteral("native timing actually updated slide %1").arg(part+1));
         }
         shot(QStringLiteral("ppt-native-timing-applied"));
+        if(failures)return 5;
+        // Browse actual slide text runs through the same user-facing action.
+        // This avoids fabricated selection rectangles and also works when
+        // artwork overlaps or text is hard to click.
+        int textPart=-1;
+        QByteArray textXml;
+        QList<ppttransition::NativeTextRun> expectedRuns;
+        for(int part=0;part<entries.size();++part){
+            QByteArray xml;QList<ppttransition::NativeTextRun> runs;
+            const auto* entry=zip.find(entries[part]);
+            if(!entry||!zip.read(*entry,&xml,&why,32LL*1024*1024)||
+               !ppttransition::nativeTextRuns(xml,&runs).ok||runs.size()<2)continue;
+            int count=0;
+            for(const auto& run:runs)
+                if(run.text.size()<65535&&!run.text.contains(QLatin1Char('\n'))&&!run.text.contains(QLatin1Char('\r')))++count;
+            if(count>=2){textPart=part;textXml=xml;expectedRuns=runs;break;}
+        }
+        if(textPart<0){check(false,QStringLiteral("two editable native text runs"));return 5;}
+        updated->document()->setPart(textPart);pump(350);
+        if(updated->document()->currentPart()!=textPart||!updated->showNativeTextSelection(true)){
+            check(false,QStringLiteral("open native slide text browser"));return 5;
+        }
+        pump(200);
+        auto* textBox=updated->findChild<QWidget*>(QStringLiteral("PptInlineNativeText"));
+        auto* textRuns=updated->findChild<QComboBox*>(QStringLiteral("PptInlineNativeTextRuns"));
+        auto* textEdit=updated->findChild<QLineEdit*>(QStringLiteral("PptInlineNativeTextValue"));
+        auto* textApply=updated->findChild<QPushButton*>(QStringLiteral("PptInlineNativeTextApply"));
+        if(!textBox||!textBox->isVisible()||!textRuns||!textEdit||!textApply||textRuns->count()<2){
+            check(false,QStringLiteral("visible native text browser controls"));return 5;
+        }
+        QList<ppttransition::NativeTextEdit> textEdits;
+        QList<int> rows;
+        for(int row=0;row<textRuns->count()&&rows.size()<2;++row){
+            const int index=textRuns->itemData(row,Qt::UserRole).toInt();
+            if(index<0||index>=expectedRuns.size())continue;
+            const auto original=expectedRuns[index].text;
+            if(original.size()>=65535||original.contains(QLatin1Char('\n'))||original.contains(QLatin1Char('\r')))continue;
+            textRuns->setCurrentIndex(row);textEdit->setFocus();textEdit->end(false);
+            const auto suffix=rows.isEmpty()?QStringLiteral("X"):QStringLiteral("Y");
+            QKeyEvent press(QEvent::KeyPress,rows.isEmpty()?Qt::Key_X:Qt::Key_Y,Qt::NoModifier,suffix);
+            QApplication::sendEvent(textEdit,&press);
+            if(textEdit->text()!=original+suffix){
+                check(false,QStringLiteral("edit actual text field"));return 5;
+            }
+            rows.append(row);textEdits.append({index,expectedRuns[index],original+suffix});
+        }
+        if(rows.size()!=2){check(false,QStringLiteral("stage two text runs"));return 5;}
+        textRuns->setCurrentIndex(rows.first());
+        check(textApply->isEnabled()&&updated->hasPendingNativeTextDrafts()&&
+              textEdit->text()==textEdits.first().replacement,QStringLiteral("retain two text drafts across row changes"));
+        if(failures)return 5;
+        QByteArray expectedXml;
+        if(!ppttransition::patchNativeTextBatch(textXml,textEdits,&expectedXml).ok)return 5;
+        shot(QStringLiteral("ppt-native-text-drafts"));
+        QPointer<DocumentTab> beforeText(updated);
+        textApply->click();pump(600);
+        updated=current();
+        if(!updated||updated==beforeText.data()||updated->hasPendingNativeTextDrafts()||
+           !updated->document()->canSaveImportedPptx()){
+            check(false,QStringLiteral("apply actual text draft batch"));return 5;
+        }
+        source=QString::fromStdString(dung::toUtf8(updated->document()->workingCopy()));
+        ft::ZipReader textZip;QByteArray actualXml;
+        const auto textEntries=ppttransition::slideEntries(source,&why);
+        bool textOk=textEntries==entries&&textZip.open(source,&why);
+        if(textOk){
+            const auto* entry=textZip.find(textEntries[textPart]);
+            textOk=entry&&textZip.read(*entry,&actualXml,&why,32LL*1024*1024)&&actualXml==expectedXml;
+            for(int part=0;textOk&&part<entries.size();++part){
+                if(part==textPart)continue;
+                QByteArray oldXml,newXml;
+                const auto* old=zip.find(entries[part]);const auto* now=textZip.find(textEntries[part]);
+                textOk=old&&now&&zip.read(*old,&oldXml,&why,32LL*1024*1024)&&
+                    textZip.read(*now,&newXml,&why,32LL*1024*1024)&&oldXml==newXml;
+            }
+        }
+        check(textOk,QStringLiteral("text edits exact; unrelated slides and native timing preserved"));
+        shot(QStringLiteral("ppt-native-text-applied"));
         // Exercise the actual working document's save path. Use a disposable
         // output, never the user's original or existing report file.
         QTemporaryDir savedDir;
