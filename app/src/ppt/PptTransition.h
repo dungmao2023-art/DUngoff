@@ -21,6 +21,13 @@ struct Shape { unsigned id = 0; QString name; };
 // Individual text runs in top-level editable shapes. Preserve formatting,
 // object identity and every byte outside the selected a:t contents.
 struct NativeTextRun { unsigned shapeId=0; QString shapeName; QString text; };
+// Direct geometry edits of independent shapes and pictures in EMU.
+// Group children, placeholders without explicit transforms and connectors
+// are not edited by this path.
+struct NativeGeometry { unsigned shapeId=0; QString name; QString kind; qint64 x=0,y=0,w=0,h=0; };
+Result nativeGeometry(const QByteArray& xml,QList<NativeGeometry>* objects);
+Result patchNativeGeometry(const QByteArray& xml,const NativeGeometry& expected,const NativeGeometry& replacement,QByteArray* output);
+Result createNativeGeometryCopy(const QString& source,const QString& destination,int slide1,const NativeGeometry& expected,const NativeGeometry& replacement,const QByteArray& expectedSource={});
 Result nativeTextRuns(const QByteArray& xml,QList<NativeTextRun>* runs);
 Result patchNativeTextRun(const QByteArray& xml,int index,const NativeTextRun& expected,const QString& replacement,QByteArray* output);
 Result createNativeTextCopy(const QString& source,const QString& destination,int slide1,int index,const NativeTextRun& expected,const QString& replacement,const QByteArray& expectedSource={});
