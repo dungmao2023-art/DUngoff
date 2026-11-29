@@ -89,6 +89,15 @@ public:
         setAttribute(Qt::WA_TransparentForMouseEvents);
         setAccessibleName(m_label+QStringLiteral(" · ")+m_target+QStringLiteral(" · ")+m_details);
     }
+    void setNativeTiming(int start,int duration,int scale,bool draft){
+        m_start=start;m_end=start+duration;m_scale=qMax(1,scale);m_draft=draft;
+        m_details=QObject::tr("%1–%2 s · %3").arg(start/1000.0,0,'f',2)
+            .arg(m_end/1000.0,0,'f',2).arg(draft?QObject::tr("Chưa áp dụng"):QObject::tr("Tự chạy"));
+        setProperty("nativePreviewStart",start);setProperty("nativePreviewDuration",duration);
+        setProperty("nativePreviewScale",m_scale);setProperty("nativePreviewDraft",draft);
+        setAccessibleName(m_label+QStringLiteral(" · ")+m_target+QStringLiteral(" · ")+m_details);
+        setToolTip(accessibleName());update();
+    }
 protected:
     void paintEvent(QPaintEvent*)override{
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
@@ -106,14 +115,35 @@ protected:
         const qreal x=track.left()+track.width()*m_start/m_scale;
         const qreal end=track.left()+track.width()*m_end/m_scale;
         const qreal left=qMin(x,track.right()-3);
-        p.setBrush(m_exit?QColor("#C65B36"):QColor("#15836D"));
+        p.setBrush(m_draft?QColor("#B7791F"):m_exit?QColor("#C65B36"):QColor("#15836D"));
         p.drawRoundedRect(QRectF(left,64,qMin(track.right()-left,qMax(qreal(3),end-left)),8),4,4);
     }
 private:
     QString m_label,m_target,m_details;
     int m_start,m_end,m_scale;
     bool m_exit;
+    bool m_draft=false;
 };
+static void refreshNativeTimelinePreview(QListWidget* list,int part){
+    if(!list)return;
+    auto value=[](const QListWidgetItem* item,int originalRole,int draftRole){
+        return item->data(draftRole).isValid()?item->data(draftRole).toInt():item->data(originalRole).toInt();
+    };
+    int scale=1000;
+    for(int i=0;i<list->count();++i){
+        const auto* item=list->item(i);
+        if(!item->data(Qt::UserRole).toUInt()||item->data(Qt::UserRole+1).toInt()!=part)continue;
+        scale=qMax(scale,value(item,Qt::UserRole+2,Qt::UserRole+5)+value(item,Qt::UserRole+3,Qt::UserRole+6));
+    }
+    for(int i=0;i<list->count();++i){
+        auto* item=list->item(i);
+        if(!item->data(Qt::UserRole).toUInt()||item->data(Qt::UserRole+1).toInt()!=part)continue;
+        auto* row=dynamic_cast<AnimationTimelineRow*>(list->itemWidget(item));if(!row)continue;
+        const int start=value(item,Qt::UserRole+2,Qt::UserRole+5),duration=value(item,Qt::UserRole+3,Qt::UserRole+6);
+        row->setNativeTiming(start,duration,scale,start!=item->data(Qt::UserRole+2).toInt()||duration!=item->data(Qt::UserRole+3).toInt());
+        item->setToolTip(row->accessibleName());
+    }
+}
 // Panel target state is independent of visibility. Keep the engine canvas stable
 // and make repeated toggle clicks resolve immediately.
 bool panelExpanded(QWidget* panel) {
@@ -1354,6 +1384,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 }
                 draft->setText(message);draft->setVisible(!message.isEmpty());
                 apply->setText(changed?tr("Áp dụng (%1)").arg(count):tr("Áp dụng thời gian"));
+                if(m_animationPane->property("nativeAutomaticTimeline").toBool())
+                    refreshNativeTimelinePreview(m_animationList,m_doc->currentPart());
             };
             auto stage=[=]{
                 auto* item=selected();if(!item)return;
@@ -2349,6 +2381,7 @@ void DocumentTab::refreshAnimationPane(){
         m_animationList->setItemWidget(item,row);
     }
     if(automatic&&m_animationList->count()>0){
+        refreshNativeTimelinePreview(m_animationList,part);
         int row=0;
         const auto shape=m_animationPane->property("restoreNativeShape").toUInt();
         if(shape&&m_animationPane->property("restoreNativePart").toInt()==part){
