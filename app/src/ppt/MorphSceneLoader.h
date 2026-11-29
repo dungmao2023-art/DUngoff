@@ -33,14 +33,16 @@ inline QRect morphAlphaBounds(const QImage& image){
     }
     return r<l?QRect():QRect(QPoint(l,t),QPoint(r,b));
 }
-inline bool morphOriginalBackground(dung::Document& doc,int part,int width,int height,QImage* result){
-    if(!result)return false;
+inline bool morphOriginalFrames(dung::Document& doc,int part,int width,int height,MorphScene* scene){
+    if(!scene)return false;
     const auto hash=morphSlideInfo(doc,part).value("hash").toString();
     dung::Document::SlideLayers layers;
     if(hash.isEmpty()||!doc.renderSlideLayers(part,hash.toStdString(),width,height,layers))return false;
     QImage background(layers.width,layers.height,QImage::Format_ARGB32_Premultiplied);
     if(background.isNull())return false;
     background.fill(Qt::white);
+    QImage initial=background.copy(),final=background.copy();
+    if(initial.isNull()||final.isNull())return false;
     QHash<QString,const dung::Document::SlideLayer*> fields;
     QSet<QString> used;
     for(const auto& layer:layers.layers){
@@ -51,11 +53,26 @@ inline bool morphOriginalBackground(dung::Document& doc,int part,int width,int h
         if(id.isEmpty()||fields.contains(id)||morphLayerImage(layers,layer).isNull())return false;
         fields.insert(id,&layer);
     }
-    QPainter painter(&background);bool gotBackground=false;
+    QPainter painter(&background),first(&initial),last(&final);bool gotBackground=false;
+    auto drawBase=[&](const QImage& image){
+        painter.drawImage(0,0,image);first.drawImage(0,0,image);last.drawImage(0,0,image);
+    };
     for(const auto& layer:layers.layers){
         const auto info=morphLayerInfo(layer);
         const auto group=info.value("group").toString(),type=info.value("type").toString();
-        if(group=="DrawPage"||group=="TextFields")continue;
+        if(group=="TextFields")continue;
+        if(group=="DrawPage"){
+            const auto image=morphLayerImage(layers,layer);
+            if(image.isNull())return false;
+            if(type=="bitmap"){first.drawImage(0,0,image);last.drawImage(0,0,image);}
+            else if(type=="animated"){
+                const auto visible=info.value("content").toObject().value("initVisible");
+                if(!visible.isBool())return false;
+                if(visible.toBool())first.drawImage(0,0,image);
+                last.drawImage(0,0,image);
+            }else return false;
+            continue;
+        }
         if(group!="Background"&&group!="MasterPage")return false;
         if(group=="MasterPage"&&type=="placeholder"){
             const auto content=info.value("content").toObject();
@@ -65,7 +82,7 @@ inline bool morphOriginalBackground(dung::Document& doc,int part,int width,int h
             const auto* field=fields.value(id,nullptr);
             if(field){
                 if(morphLayerInfo(*field).value("content").toObject().value("type").toString()!=kind)return false;
-                painter.drawImage(0,0,morphLayerImage(layers,*field));
+                drawBase(morphLayerImage(layers,*field));
             }else if(kind!="DateTime"&&kind!="Footer"&&kind!="SlideNumber")return false;
             continue;
         }
@@ -73,19 +90,20 @@ inline bool morphOriginalBackground(dung::Document& doc,int part,int width,int h
         const auto image=morphLayerImage(layers,layer);
         if(image.isNull())return false;
         if(group=="Background")gotBackground=true;
-        painter.drawImage(0,0,image);
+        drawBase(image);
     }
-    painter.end();
+    painter.end();first.end();last.end();
     for(auto it=fields.cbegin();it!=fields.cend();++it)if(!used.contains(it.key()))return false;
     if(!gotBackground)return false;
-    *result=std::move(background);return true;
+    scene->background=std::move(background);
+    scene->nativeInitial=std::move(initial);scene->nativeFinal=std::move(final);return true;
 }
 inline bool loadMorphScene(dung::Document& doc,const QString& source,const QString& entry,int part,
                            const QSizeF& page,const QVector<MorphObject>& objects,bool initial,
                            int width,int height,MorphScene* result,QString* error){
     if(!result||!doc.importSnapshotCurrent()||objects.isEmpty()||width<1||height<1)return false;
     MorphScene scene;scene.pageEmu=page;scene.objects=objects;
-    if(!morphOriginalBackground(doc,part,width,height,&scene.background)){
+    if(!morphOriginalFrames(doc,part,width,height,&scene)){
         if(error)*error=QStringLiteral("Không lấy được nền slide gốc.");
         return false;
     }
@@ -93,7 +111,6 @@ inline bool loadMorphScene(dung::Document& doc,const QString& source,const QStri
     QString scratchFile;MorphScratch scratch;
     if(!createMorphScratchCopy(source,entry,page,objects,temp,&scratchFile,&scratch,error))return false;
     scene.sprites.resize(objects.size());scene.visible=scratch.initiallyVisible;
-    if(!initial)for(int i=0;i<objects.size();++i)scene.visible[i]=!objects[i].hidden;
     const auto success=doc.withScratchPresentation(dung::fromUtf8(scratchFile.toUtf8().toStdString()),[&](dung::Document& copy){
         const auto metadata=morphSlideInfo(copy,part);
         const auto hash=metadata.value("hash").toString();
@@ -148,6 +165,14 @@ inline bool loadMorphScene(dung::Document& doc,const QString& source,const QStri
         if(error)*error=QStringLiteral("Engine chưa trả đủ bitmap Morph độc lập.");
         return false;
     }
+    // Compare isolated sprites with the independent original slide layers.
+    // This also detects misordered scratch shape targets or lost text styling.
+    if(!morphFrameMatches(composeMorphScene(scene,true),scene.nativeInitial)||
+       !morphFrameMatches(composeMorphScene(scene,false),scene.nativeFinal)){
+        if(error)*error=QStringLiteral("Bitmap đối tượng không khớp hình ảnh của slide gốc.");
+        return false;
+    }
+    if(!initial)for(int i=0;i<objects.size();++i)scene.visible[i]=!objects[i].hidden;
     *result=std::move(scene);return true;
 }
 }
