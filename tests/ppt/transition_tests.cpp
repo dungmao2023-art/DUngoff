@@ -136,6 +136,27 @@ int main(int argc, char** argv) {
     check(patchAnimationXml(animXml,anim,&animated).ok && animated.contains("spid=\"42\"") && animated.contains("dur=\"750\"") &&
         animated.contains("presetID=\"10\"") && animated.indexOf("<p:timing") > animated.indexOf("<p:transition") &&
         animated.indexOf("<p:timing") < animated.indexOf("<p:extLst"), "animation targets real shape and preserves transition order");
+    // Real OOXML producers wrap newer transitions with a fallback.
+    const QByteArray compatTransition=R"(<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main"><mc:Choice Requires="p14"><p:transition p14:dur="500"><p14:flash/></p:transition></mc:Choice><mc:Fallback><p:transition><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>)";
+    QByteArray compatSlide=animXml;
+    compatSlide.replace("<p:transition/>",compatTransition);
+    // Locate the existing transition regardless of the fixture's concrete effect.
+    if(!compatSlide.contains(compatTransition)){
+        const auto start=compatSlide.indexOf("<p:transition");
+        const auto end=compatSlide.indexOf("</p:transition>",start);
+        if(start>=0&&end>=start)compatSlide.replace(start,end+qsizetype(sizeof("</p:transition>")-1)-start,compatTransition);
+    }
+    QByteArray compatAnimated,compatCleared;
+    check(compatSlide.contains(compatTransition)&&patchAnimationXml(compatSlide,anim,&compatAnimated).ok&&
+          compatAnimated.contains(compatTransition)&&compatAnimated.indexOf("<p:timing")>compatAnimated.indexOf("</mc:AlternateContent>")&&
+          clearAnimationXml(compatAnimated,&compatCleared).ok&&compatCleared==compatSlide,
+          "Animation supports compatible Transition wrapper, preserves exact original bytes");
+    QByteArray hiddenTiming=compatSlide;
+    hiddenTiming.replace("<p:transition><p:fade/></p:transition>","<p:timing/>");
+    check(!patchAnimationXml(hiddenTiming,anim,&out).ok,"reject alternate timing rather than overwrite it");
+    QByteArray unknownExtension=animXml;
+    unknownExtension.replace("<p:extLst/>","<custom:unknown xmlns:custom=\"urn:unknown\"/><p:extLst/>");
+    check(!patchAnimationXml(unknownExtension,anim,&out).ok,"reject unrecognized root extension");
     // All eight added filter families support both entrance and exit.
     const QList<QPair<AnimationFilter,QByteArray>> extraFilters{
         {AnimationFilter::Wipe,"wipe(left)"},{AnimationFilter::Blinds,"blinds(vertical)"},

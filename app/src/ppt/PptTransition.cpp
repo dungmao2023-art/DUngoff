@@ -190,6 +190,10 @@ AnimScan scanAnimation(const QString& text) {
     QStringList path;
     QSet<unsigned> ids;
     bool root = false, common = false;
+    // PowerPoint and Impress can wrap a transition in mc:AlternateContent.
+    // Accept only a verified transition-only wrapper, without rewriting it.
+    bool alternateTransition=false, seenTransition=false, seenChoice=false, seenFallback=false;
+    int branchTransitions=0;
     auto tokenStart = [&]() -> qsizetype {
         const qsizetype off = xr.characterOffset();
         if (off <= 0 || off > text.size() || text.at(off-1) != QLatin1Char('>')) return -1;
@@ -207,7 +211,16 @@ AnimScan scanAnimation(const QString& text) {
                 root = n == QLatin1String("sld");
                 if (!root) return bad(QStringLiteral("Không phải slide PresentationML."));
             } else if (path.size() == 2) {
-                if (!isP) return bad(QStringLiteral("Slide có cấu trúc mở rộng chưa hỗ trợ."));
+                if (!isP) {
+                    if(xr.namespaceUri()!=MC||xr.name()!=QLatin1String("AlternateContent")||
+                       !common||seenTransition||out.hasTiming||out.insertion>=0)
+                        return bad(QStringLiteral("Slide có phần mở rộng chưa nhận diện; chưa thay đổi Animation."));
+                    alternateTransition=true;seenTransition=true;seenChoice=false;seenFallback=false;
+                } else if(n==QLatin1String("transition")){
+                    if(seenTransition||out.hasTiming||out.insertion>=0)
+                        return bad(QStringLiteral("Thứ tự Transition không hợp lệ."));
+                    seenTransition=true;
+                }
                 if (n == QLatin1String("cSld")) common = true;
                 if(n==QLatin1String("timing")){
                     if(out.hasTiming)return bad(QStringLiteral("Slide chứa nhiều phần timing."));
@@ -217,6 +230,23 @@ AnimScan scanAnimation(const QString& text) {
                 if (n == QLatin1String("extLst") && out.insertion < 0) {
                     out.insertion = tokenStart();
                     if (out.insertion < 0) return bad(QStringLiteral("Không xác minh vị trí timing."));
+                }
+            }
+            if(alternateTransition&&path.size()>2){
+                if(path.size()==3){
+                    const bool choice=xr.namespaceUri()==MC&&xr.name()==QLatin1String("Choice");
+                    const bool fallback=xr.namespaceUri()==MC&&xr.name()==QLatin1String("Fallback");
+                    if((!choice&&!fallback)||seenFallback||(choice&&xr.attributes().value(QStringLiteral("Requires")).isEmpty())||
+                       (fallback&&!seenChoice))
+                        return bad(QStringLiteral("Phần tương thích Transition có nhánh chưa hỗ trợ."));
+                    if(choice)seenChoice=true;
+                    if(fallback)seenFallback=true;
+                    branchTransitions=0;
+                }else if(path.size()==4){
+                    if(n!=QLatin1String("transition")||++branchTransitions!=1)
+                        return bad(QStringLiteral("Phần tương thích không chỉ chứa Transition; giữ nguyên Animation."));
+                }else if(n==QLatin1String("timing")||n==QLatin1String("cNvPr")){
+                    return bad(QStringLiteral("Phần tương thích chứa timing hoặc đối tượng; giữ nguyên."));
                 }
             }
             if (n == QLatin1String("cNvPr")) {
@@ -239,6 +269,14 @@ AnimScan scanAnimation(const QString& text) {
                 }
             }
         } else if (xr.isEndElement()) {
+            if(alternateTransition){
+                if(path.size()==3&&branchTransitions!=1)
+                    return bad(QStringLiteral("Nhánh Transition tương thích không hợp lệ."));
+                if(path.size()==2){
+                    if(!seenChoice)return bad(QStringLiteral("Phần tương thích thiếu Choice."));
+                    alternateTransition=false;
+                }
+            }
             if(path.size()==2&&path.last()==QLatin1String("timing")){
                 out.timingEnd=xr.characterOffset();
                 if(out.timingEnd<=out.timingStart||out.timingEnd>text.size()||text.at(out.timingEnd-1)!=QLatin1Char('>'))
