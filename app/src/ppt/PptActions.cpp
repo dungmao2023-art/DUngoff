@@ -726,9 +726,21 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         const auto slides = ppttransition::slideEntries(source, &error);
         if (slides.isEmpty()) { QMessageBox::warning(tab, QObject::tr("Animation"), error); return true; }
         const int page=qBound(1,d->currentPart()+1,int(slides.size()));
-        const auto shapes = ppttransition::slideShapes(source, page, &error);
+        const bool editRequested=id==QLatin1String("ppt.animationEdit");
+        const bool replaceRequested=id==QLatin1String("ppt.animationReplace");
+        bool hasTiming=false;
+        const auto shapes = ppttransition::slideShapes(source,page,&error,true,&hasTiming);
         if (shapes.isEmpty()) { QMessageBox::warning(tab, QObject::tr("Animation"), error); return true; }
-        QDialog dialog(tab); dialog.setWindowTitle(QObject::tr("Bảng Animation · Slide %1").arg(page)); dialog.resize(660, 530);
+        const bool replacing=replaceRequested&&hasTiming;
+        const bool editing=hasTiming&&!replacing;
+        const bool appendMode=editing&&!editRequested;
+        QList<ppttransition::AnimationOptions> existing;
+        if(editing){
+            const auto loaded=ppttransition::readAnimationSequence(source,page,&existing);
+            if(!loaded.ok){QMessageBox::information(tab,QObject::tr("Chỉnh Animation"),loaded.error);return true;}
+        }
+        tab->showAnimationPane(true);
+        QDialog dialog(tab); dialog.setWindowTitle((editing?QObject::tr("Chỉnh Animation · Slide %1"):replacing?QObject::tr("Thay danh sách Animation · Slide %1"):QObject::tr("Bảng Animation · Slide %1")).arg(page)); dialog.resize(660, 530);
         dialog.setStyleSheet(QStringLiteral(R"(
 QDialog{background:#F4F8FF;} QListWidget{background:white;border:1px solid #DCE5F2;border-radius:8px;padding:5px;}
 QListWidget::item{padding:10px;border-radius:5px;} QListWidget::item:selected{background:#FDF0EA;color:#C45530;}
@@ -737,8 +749,12 @@ QPushButton:hover{background:#FDF0EA;border-color:#C45530;} QPushButton:disabled
 QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
 )"));
         auto* root = new QVBoxLayout(&dialog);
-        auto* heading = new QLabel(QObject::tr("1. Chọn đối tượng · 2. Chọn hiệu ứng · 3. Sắp thứ tự"), &dialog);
+        auto* heading = new QLabel(appendMode?QObject::tr("Thêm vào danh sách hiện có · chọn đối tượng và hiệu ứng"):QObject::tr("1. Chọn đối tượng · 2. Chọn hiệu ứng · 3. Sắp thứ tự"), &dialog);
         heading->setStyleSheet(QStringLiteral("font-weight:700;font-size:15px;color:#17294D;")); root->addWidget(heading);
+        if(replacing){
+            auto* replaceHint=new QLabel(QObject::tr("Tạo danh sách mới thay cho toàn bộ Animation cũ của slide này, không phải sửa từng hiệu ứng. Hủy để giữ nguyên. Chưa thay đổi tài liệu cho đến khi Áp dụng và xác nhận."),&dialog);
+            replaceHint->setWordWrap(true);replaceHint->setStyleSheet(QStringLiteral("color:#92400E;background:#FFF7ED;padding:8px;border-radius:6px;"));root->addWidget(replaceHint);
+        }
         auto* form = new QFormLayout;
         auto* shape = new QComboBox;
         QHash<QString,int> names;
@@ -771,10 +787,10 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         auto effectIndex=[](const ppttransition::AnimationOptions& o){
             return o.filter!=ppttransition::AnimationFilter::None?int(o.filter)+1:(o.fade?1:0);
         };
-        auto* duration = new QDoubleSpinBox; duration->setRange(0.1,10.0); duration->setDecimals(1); duration->setSingleStep(0.1); duration->setValue(0.5); duration->setSuffix(QObject::tr(" giây"));
+        auto* duration = new QDoubleSpinBox; duration->setRange(0.1,10.0); duration->setDecimals(3); duration->setSingleStep(0.1); duration->setValue(0.5); duration->setSuffix(QObject::tr(" giây"));
         auto* trigger=new QComboBox;
         trigger->addItems({QObject::tr("Khi nhấp chuột"),QObject::tr("Cùng hiệu ứng trước"),QObject::tr("Sau hiệu ứng trước")});
-        auto* delay = new QDoubleSpinBox; delay->setRange(0,30); delay->setDecimals(1); delay->setSingleStep(0.1); delay->setSuffix(QObject::tr(" giây"));
+        auto* delay = new QDoubleSpinBox; delay->setRange(0,30); delay->setDecimals(3); delay->setSingleStep(0.1); delay->setSuffix(QObject::tr(" giây"));
         QObject::connect(effect, &QComboBox::currentIndexChanged, duration, [duration](int n) { duration->setEnabled(n>0); });
         form->addRow(QObject::tr("Đối tượng"),shape); form->addRow(QObject::tr("Hiệu ứng"),effect);
         form->addRow(QObject::tr("Kiểu"),direction);
@@ -926,11 +942,15 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         order->addWidget(up); order->addWidget(down); order->addStretch(); order->addWidget(remove); root->addLayout(order);
         auto* note = new QLabel(QObject::tr("Kéo thả để đổi thứ tự. Dòng đầu phải là khi nhấp chuột. Các dòng sau có thể cùng/sau hiệu ứng trước. Thời gian tính từ lần nhấp của nhóm. Chỉ dùng slide chưa có Animation; có thể quay lại phiên bản trước bằng nút Quay lại hiệu ứng. Đây là timeline dự kiến."), &dialog); note->setWordWrap(true); root->addWidget(note);
         auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel); bb->button(QDialogButtonBox::Ok)->setText(QObject::tr("Áp dụng")); root->addWidget(bb);
-        QList<ppttransition::AnimationOptions> effects;
+        QList<ppttransition::AnimationOptions> effects=existing;
         auto read = [&] {
             ppttransition::AnimationOptions o; o.shapeId=shape->currentData().toUInt(); o.fade=effect->currentIndex()==1; o.exit=direction->currentIndex()==1;
             if(effect->currentIndex()>1)o.filter=static_cast<ppttransition::AnimationFilter>(effect->currentIndex()-1);
             o.durationMs=qRound(duration->value()*1000); o.delayMs=qRound(delay->value()*1000); o.trigger=ppttransition::AnimationTrigger(trigger->currentIndex()); return o;
+        };
+        auto sameEffect=[](const ppttransition::AnimationOptions& x,const ppttransition::AnimationOptions& y){
+            return x.shapeId==y.shapeId&&x.fade==y.fade&&x.exit==y.exit&&x.filter==y.filter&&
+                x.trigger==y.trigger&&x.delayMs==y.delayMs&&(!ppttransition::timedEffect(x)||x.durationMs==y.durationMs);
         };
         auto drawTimeline=[&]{
             QList<ppttransition::AnimationTiming> plan;
@@ -988,9 +1008,10 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                     .arg(i+1).arg(shape->itemText(ix)).arg(direction->itemText(o.exit?1:0)+QStringLiteral(" · ")+effect->itemText(effectIndex(o)))
                     .arg(trigger->itemText(int(o.trigger)),time));
             }
-            bb->button(QDialogButtonBox::Ok)->setEnabled(result.ok);
+            bb->button(QDialogButtonBox::Ok)->setEnabled(result.ok||effects.isEmpty());
+            bb->button(QDialogButtonBox::Ok)->setText(effects.isEmpty()?(editing?QObject::tr("Xóa hết Animation"):QObject::tr("Áp dụng hiệu ứng này")):QObject::tr("Áp dụng %1 hiệu ứng").arg(effects.size()));
             drawTimeline();
-            note->setText(effects.isEmpty()?QObject::tr("Thêm hiệu ứng; dòng đầu phải là khi nhấp chuột."):
+            note->setText(effects.isEmpty()?(editing?QObject::tr("Đã bỏ tất cả hiệu ứng khỏi danh sách. Áp dụng để xác nhận xóa trên slide này."):QObject::tr("Bấm Áp dụng để tạo một hiệu ứng hoặc + Thêm để soạn nhiều hiệu ứng.")):
                 result.ok?QObject::tr("Timeline dự kiến theo từng lần nhấp. Mỗi đối tượng có tối đa một hiệu ứng vào rồi một hiệu ứng ra, không chồng thời gian. Chưa phát thử trực tiếp; kiểm tra trong PowerPoint sau khi xuất."):result.error);
         };
         auto refresh = [&](int row) {
@@ -1062,19 +1083,62 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         QObject::connect(remove,&QPushButton::clicked,&dialog,[&] {const int row=list->currentRow();if(row>=0){effects.removeAt(row);refresh(qMin(row,int(effects.size())-1));}});
         QObject::connect(bb,&QDialogButtonBox::accepted,&dialog,[&]{
             if(!syncOrder()){QMessageBox::warning(&dialog,QObject::tr("Animation"),QObject::tr("Thứ tự chưa hợp lệ; chưa xuất."));return;}
+            if(editing&&effects.isEmpty()){
+                if(QMessageBox::question(&dialog,QObject::tr("Xóa Animation"),
+                    QObject::tr("Xóa tất cả Animation trên slide %1? Các slide khác giữ nguyên.").arg(page),
+                    QMessageBox::Yes|QMessageBox::No,QMessageBox::No)==QMessageBox::Yes)dialog.accept();
+                return;
+            }
+            const int selected=list->currentRow();
+            if(selected>=0&&selected<effects.size()&&!sameEffect(read(),effects[selected])){
+                const auto answer=QMessageBox::question(&dialog,QObject::tr("Cập nhật dòng Animation"),
+                    QObject::tr("Thông số của dòng %1 đã thay đổi. Áp dụng thay đổi này vào dòng đang chọn trước khi lưu?").arg(selected+1),
+                    QMessageBox::Yes|QMessageBox::No|QMessageBox::Cancel,QMessageBox::Yes);
+                if(answer==QMessageBox::Cancel)return;
+                if(answer==QMessageBox::Yes){
+                    const auto changed=read();
+                    if(duplicate(changed,selected)){
+                        QMessageBox::information(&dialog,QObject::tr("Animation"),QObject::tr("Đối tượng đã có hiệu ứng cùng loại vào/ra ở dòng khác."));return;
+                    }
+                    auto proposed=effects;proposed[selected]=changed;
+                    QList<ppttransition::AnimationTiming> validation;
+                    const auto validChange=ppttransition::planAnimation(proposed,&validation);
+                    if(!validChange.ok){note->setText(validChange.error);return;}
+                    effects=proposed;refresh(selected);
+                }
+            }
+            auto candidate=effects;
+            if(candidate.isEmpty())candidate.append(read());
             QList<ppttransition::AnimationTiming> plan;
-            const auto valid=ppttransition::planAnimation(effects,&plan);
+            const auto valid=ppttransition::planAnimation(candidate,&plan);
             if(!valid.ok){refresh(list->currentRow());note->setText(valid.error);return;}
+            if(replacing && QMessageBox::question(&dialog,QObject::tr("Thay toàn bộ Animation"),
+                QObject::tr("Thay toàn bộ Animation cũ trên slide %1 bằng %2 hiệu ứng mới? Các slide khác không thay đổi.").arg(page).arg(candidate.size()),
+                QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+            effects=candidate;
             dialog.accept();
         }); QObject::connect(bb,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-        refresh(-1);
-        if (dialog.exec()!=QDialog::Accepted || effects.isEmpty()) return true;
+        refresh(editing&&!appendMode?0:-1);
+        if (dialog.exec()!=QDialog::Accepted || (effects.isEmpty()&&!editing)) return true;
+        // Opening and applying an untouched editor should not replace the document or its undo history.
+        if(editing&&effects.size()==existing.size()){
+            bool same=true;
+            for(int i=0;i<effects.size();++i){
+                const auto& x=effects[i];const auto& y=existing[i];
+                if(!sameEffect(x,y)){
+                    same=false;break;
+                }
+            }
+            if(same)return true;
+        }
         QTemporaryDir output;
         if(!output.isValid()){QMessageBox::warning(tab,QObject::tr("Animation"),QObject::tr("Không tạo được bản làm việc tạm."));return true;}
         const auto dest=output.filePath(QStringLiteral("applied.pptx"));
-        const auto result=ppttransition::createAnimationSequenceCopy(source,dest,page,effects,expectedSource);
+        const auto result=effects.isEmpty()?ppttransition::createClearAnimationCopy(source,dest,page,expectedSource):
+            (replacing||editing)?ppttransition::createReplaceAnimationSequenceCopy(source,dest,page,effects,expectedSource):
+            ppttransition::createAnimationSequenceCopy(source,dest,page,effects,expectedSource);
         if(!result.ok)QMessageBox::warning(tab,QObject::tr("Animation"),result.error);
-        else emit tab->applyPresentationRequested(dest,page-1,1);
+        else emit tab->applyPresentationRequested(dest,page-1,effects.isEmpty()?-1:1);
     } else if (transitionQuick) {
          const QString source = choosePptxSource(tab,snapshot);
         if (source.isEmpty()) return true;

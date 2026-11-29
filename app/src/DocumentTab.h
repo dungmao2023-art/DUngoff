@@ -5,6 +5,7 @@
 #include "recovery/RecoveryStore.h"
 
 #include <QHash>
+#include <QByteArray>
 #include <QStringList>
 #include <QSet>
 #include <QWidget>
@@ -55,6 +56,7 @@ public:
     void showExcelTools(int page);
     void excelAction(const QString& id);  // xl:* — cài đặt trong excel/ExcelUi.cpp
     void setZoom(int percent);
+    void stepZoom(int direction);
     int zoom() const;
     void adoptRecovered(const recovery::Entry& e);  // bản mở từ phục hồi: xoá bản cũ sau khi đã có bản tự lưu mới / đã lưu
     void setPptNotesMode(bool notes);
@@ -120,6 +122,9 @@ private:
     QPushButton* m_animationToggle = nullptr;
     QListWidget* m_animationList = nullptr;
     QLabel* m_animationSummary = nullptr;
+    QByteArray m_animationInventoryKey;
+    QPushButton* m_animationAdd = nullptr;
+    QPushButton* m_animationExit = nullptr;
     QTimer* m_animationRefresh = nullptr;
     QTimer* m_pptIntentRefresh = nullptr;
     int m_pptIntentGroup = -1;

@@ -183,13 +183,15 @@ Result patchXml(const QByteArray& xml, const Options& o, QByteArray* output) {
     *output = patched.toUtf8(); return {true, {}};
 }
 namespace {
-struct AnimScan { QString error; QList<Shape> shapes; qsizetype insertion = -1; bool hasTiming = false; qsizetype timingStart=-1,timingEnd=-1; };
+struct AnimScan { QString error; QList<Shape> shapes; qsizetype insertion = -1; bool hasTiming = false, emptyTiming=false; qsizetype timingStart=-1,timingEnd=-1; };
 AnimScan scanAnimation(const QString& text) {
     AnimScan out;
     QXmlStreamReader xr(text);
     QStringList path;
     QSet<unsigned> ids;
     bool root = false, common = false;
+    bool transitionSeen = false, alternate = false, fallbackSeen = false;
+    int choices = 0, branchTransitions = 0;
     auto tokenStart = [&]() -> qsizetype {
         const qsizetype off = xr.characterOffset();
         if (off <= 0 || off > text.size() || text.at(off-1) != QLatin1Char('>')) return -1;
@@ -207,16 +209,50 @@ AnimScan scanAnimation(const QString& text) {
                 root = n == QLatin1String("sld");
                 if (!root) return bad(QStringLiteral("Không phải slide PresentationML."));
             } else if (path.size() == 2) {
-                if (!isP) return bad(QStringLiteral("Slide có cấu trúc mở rộng chưa hỗ trợ."));
+                if (!isP) {
+                    // Preserve transition-only compatibility alternatives verbatim.
+                    // Never allow hidden timing to be overwritten.
+                    if (xr.namespaceUri() != MC || xr.name() != QLatin1String("AlternateContent") ||
+                        !common || transitionSeen || out.hasTiming || out.insertion >= 0)
+                        return bad(QStringLiteral("Slide có cấu trúc mở rộng chưa hỗ trợ: %1.").arg(xr.qualifiedName().toString()));
+                    alternate = true; transitionSeen = true; choices = 0; fallbackSeen = false;
+                }
                 if (n == QLatin1String("cSld")) common = true;
+                if (n == QLatin1String("transition")) {
+                    if (transitionSeen || out.hasTiming || out.insertion >= 0)
+                        return bad(QStringLiteral("Thứ tự Transition không hợp lệ."));
+                    transitionSeen = true;
+                }
                 if(n==QLatin1String("timing")){
                     if(out.hasTiming)return bad(QStringLiteral("Slide chứa nhiều phần timing."));
-                    out.hasTiming=true;out.timingStart=tokenStart();
+                    out.hasTiming=true;out.emptyTiming=xr.attributes().isEmpty();out.timingStart=tokenStart();
                     if(out.timingStart<0)return bad(QStringLiteral("Không xác minh được đầu timing."));
                 }
                 if (n == QLatin1String("extLst") && out.insertion < 0) {
                     out.insertion = tokenStart();
                     if (out.insertion < 0) return bad(QStringLiteral("Không xác minh vị trí timing."));
+                }
+            }
+            // Also accept empty tnLst/bldLst emitted by the engine, but never unknown descendants.
+            if(path.size()>2&&path.at(1)==QLatin1String("timing")&&
+               (path.size()!=3||(n!=QLatin1String("tnLst")&&n!=QLatin1String("bldLst"))||!xr.attributes().isEmpty()))out.emptyTiming=false;
+            if (alternate && path.size() >= 3) {
+                if (path.size() == 3) {
+                    if (xr.namespaceUri() != MC)
+                        return bad(QStringLiteral("Nhánh tương thích Transition không hợp lệ."));
+                    if (xr.name() == QLatin1String("Choice") && !fallbackSeen &&
+                        !xr.attributes().value(QStringLiteral("Requires")).toString().trimmed().isEmpty()) {
+                        ++choices;
+                    } else if (xr.name() == QLatin1String("Fallback") && choices > 0 && !fallbackSeen) {
+                        fallbackSeen = true;
+                    } else return bad(QStringLiteral("Nhánh tương thích Transition không hợp lệ."));
+                    branchTransitions = 0;
+                } else if (path.size() == 4) {
+                    if (n != QLatin1String("transition") || ++branchTransitions != 1)
+                        return bad(QStringLiteral("Nhánh tương thích không chỉ chứa Transition; giữ nguyên slide."));
+                } else if (n == QLatin1String("timing") || n == QLatin1String("cNvPr") ||
+                           n == QLatin1String("cSld") || n == QLatin1String("spTree")) {
+                    return bad(QStringLiteral("Nhánh tương thích chứa nội dung hoặc timing chưa hỗ trợ."));
                 }
             }
             if (n == QLatin1String("cNvPr")) {
@@ -238,7 +274,18 @@ AnimScan scanAnimation(const QString& text) {
                     out.shapes.append({id, label});
                 }
             }
+        } else if (xr.isCharacters()&&!xr.isWhitespace()&&path.size()>=2&&path.at(1)==QLatin1String("timing")){
+            out.emptyTiming=false;
+        } else if ((xr.isComment()||xr.isProcessingInstruction())&&path.size()>=2&&path.at(1)==QLatin1String("timing")){
+            out.emptyTiming=false;
         } else if (xr.isEndElement()) {
+            if (alternate && path.size() == 3 && branchTransitions != 1 && !(fallbackSeen&&branchTransitions==0))
+                return bad(QStringLiteral("Nhánh tương thích thiếu Transition."));
+            if (alternate && path.size() == 2) {
+                if (choices == 0)
+                    return bad(QStringLiteral("Transition tương thích thiếu Choice."));
+                alternate = false;
+            }
             if(path.size()==2&&path.last()==QLatin1String("timing")){
                 out.timingEnd=xr.characterOffset();
                 if(out.timingEnd<=out.timingStart||out.timingEnd>text.size()||text.at(out.timingEnd-1)!=QLatin1Char('>'))
@@ -252,7 +299,8 @@ AnimScan scanAnimation(const QString& text) {
     return out;
 }
 }
-QList<Shape> slideShapes(const QString& source, int slide1, QString* error) {
+QList<Shape> slideShapes(const QString& source, int slide1, QString* error, bool allowExisting, bool* hasTiming) {
+    if (hasTiming) *hasTiming=false;
     if (error) error->clear();
     QString e;
     const auto order = slideEntries(source, &e);
@@ -262,10 +310,11 @@ QList<Shape> slideShapes(const QString& source, int slide1, QString* error) {
     const QString text = QString::fromUtf8(xml);
     if (text.toUtf8() != xml) { if (error) *error = QStringLiteral("Chỉ hỗ trợ XML UTF-8."); return {}; }
     const auto scan = scanAnimation(text);
-    if (!scan.error.isEmpty() || scan.hasTiming) {
-        if (error) *error = scan.error.isEmpty() ? QStringLiteral("Slide đã có animation/timing; chưa hỗ trợ sửa hoặc ghép hiệu ứng.") : scan.error;
+    if (!scan.error.isEmpty() || (scan.hasTiming && !scan.emptyTiming && !allowExisting)) {
+        if (error) *error = scan.error.isEmpty() ? QStringLiteral("Slide đã có Animation. Mở bảng Animation và chọn Thay danh sách nếu muốn tạo lại.") : scan.error;
         return {};
     }
+    if (hasTiming) *hasTiming=scan.hasTiming&&!scan.emptyTiming;
     if (scan.shapes.isEmpty() && error) *error = QStringLiteral("Không có hộp chữ, hình, ảnh, bảng, biểu đồ hoặc nhóm đối tượng cấp ngoài có thể tạo hiệu ứng.");
     return scan.shapes;
 }
@@ -309,7 +358,13 @@ Result patchAnimationSequenceXml(const QByteArray& xml, const QList<AnimationOpt
     if (text.toUtf8() != xml) return fail(QStringLiteral("Chỉ hỗ trợ XML UTF-8."));
     const auto scan = scanAnimation(text);
     if (!scan.error.isEmpty()) return fail(scan.error);
-    if (scan.hasTiming) return fail(QStringLiteral("Slide đã có timing; không ghi đè."));
+    if (scan.hasTiming){
+        if(!scan.emptyTiming)return fail(QStringLiteral("Slide đã có timing; không ghi đè."));
+        QByteArray bare;
+        const auto cleared=clearAnimationXml(xml,&bare);
+        if(!cleared.ok)return cleared;
+        return patchAnimationSequenceXml(bare,effects,output);
+    }
     QSet<unsigned> valid;
     for(const auto& shape:scan.shapes)valid.insert(shape.id);
     QString sequence,children;
@@ -411,6 +466,145 @@ Result clearAnimationXml(const QByteArray& xml,QByteArray* output){
     const auto after=scanAnimation(text);
     if(!after.error.isEmpty()||after.hasTiming||after.shapes.size()!=before.shapes.size())return fail(QStringLiteral("XML sau xóa timing không qua kiểm tra."));
     *output=text.toUtf8();return {true,{}};
+}
+namespace {
+// Compare the entire timing tree, not just recognized preset IDs. Namespace
+// prefixes and attribute order may differ; unknown elements/attributes must not.
+QStringList timingTokens(const QString& slideXml){
+    QXmlStreamReader r(slideXml);QStringList tokens;
+    int depth=0;bool inside=false;
+    while(!r.atEnd()){
+        r.readNext();
+        if(r.isDTD())return {};
+        if(inside&&(r.isComment()||r.isProcessingInstruction()))return {};
+        if(r.isStartElement()){
+            ++depth;
+            if(depth==2&&r.namespaceUri()==P&&r.name()==QLatin1String("timing"))inside=true;
+            if(!inside)continue;
+            if(r.namespaceUri()!=P)return {};
+            tokens<<QStringLiteral("+")+r.name().toString();
+            QStringList attributes;
+            for(const auto& a:r.attributes()){
+                if(!a.namespaceUri().isEmpty())return {};
+                attributes<<a.name().toString()+QLatin1Char('=')+a.value().toString();
+            }
+            attributes.sort();tokens<<QString::number(attributes.size());tokens.append(attributes);
+        }else if(r.isEndElement()){
+            if(inside)tokens<<QStringLiteral("-")+r.name().toString();
+            if(depth==2)inside=false;
+            --depth;
+        }else if(inside&&r.isCharacters()&&!r.isWhitespace())tokens<<QStringLiteral("#")+r.text().toString();
+    }
+    return r.hasError()?QStringList{}:tokens;
+}
+}
+Result readAnimationSequenceXml(const QByteArray& xml,QList<AnimationOptions>* effects){
+    const auto unsupported=[](){return fail(QStringLiteral("Animation hiện có không thuộc cấu trúc chỉnh sửa đã xác minh. Giữ nguyên hoặc chủ động chọn Thay danh sách."));};
+    if(!effects)return unsupported();
+    const QString text=QString::fromUtf8(xml);
+    if(text.toUtf8()!=xml)return unsupported();
+    const auto scan=scanAnimation(text);
+    if(!scan.error.isEmpty()||!scan.hasTiming)return unsupported();
+    // Parse in the context of the original slide to resolve inherited prefixes.
+    QXmlStreamReader r(text);QStringList path;QList<AnimationOptions> decoded;
+    QList<AnimationTiming> planned;
+    AnimationOptions o;int leaf=0,absoluteStart=-1,groupStart=-1;
+    while(!r.atEnd()){
+        r.readNext();
+        if(r.isStartElement()){
+            const auto n=r.name().toString();path<<n;
+            if(path.size()<2||path.at(1)!=QLatin1String("timing"))continue;
+            if(r.namespaceUri()!=P)return unsupported();
+            const auto attrs=r.attributes();
+            if(path.size()==17&&n==QLatin1String("cTn")&&attrs.hasAttribute(QStringLiteral("presetID"))){
+                if(leaf||decoded.size()>=100||groupStart<0)return unsupported();
+                o=AnimationOptions{};o.durationMs=100;absoluteStart=groupStart;
+                bool ok=false;const int preset=attrs.value(QStringLiteral("presetID")).toInt(&ok);
+                if(!ok)return unsupported();
+                const auto cls=attrs.value(QStringLiteral("presetClass"));
+                if(cls!=QLatin1String("entr")&&cls!=QLatin1String("exit"))return unsupported();
+                o.exit=cls==QLatin1String("exit");
+                const auto trigger=attrs.value(QStringLiteral("nodeType"));
+                if(trigger==QLatin1String("clickEffect"))o.trigger=AnimationTrigger::Click;
+                else if(trigger==QLatin1String("withEffect"))o.trigger=AnimationTrigger::WithPrevious;
+                else if(trigger==QLatin1String("afterEffect"))o.trigger=AnimationTrigger::AfterPrevious;
+                else return unsupported();
+                switch(preset){
+                case 1:break;
+                case 10:o.fade=true;break;
+                case 22:o.filter=AnimationFilter::Wipe;break;
+                case 3:o.filter=AnimationFilter::Blinds;break;
+                case 6:o.filter=AnimationFilter::Circle;break;
+                case 8:o.filter=AnimationFilter::Diamond;break;
+                case 9:o.filter=AnimationFilter::Dissolve;break;
+                case 21:o.filter=AnimationFilter::Wheel;break;
+                case 5:o.filter=AnimationFilter::Checkerboard;break;
+                case 16:o.filter=AnimationFilter::Split;break;
+                case 23:o.filter=AnimationFilter::Zoom;break;
+                case 2:{
+                    const auto subtype=attrs.value(QStringLiteral("presetSubtype"));
+                    if(subtype==QLatin1String("8"))o.filter=AnimationFilter::FlyLeft;
+                    else if(subtype==QLatin1String("2"))o.filter=AnimationFilter::FlyRight;
+                    else if(subtype==QLatin1String("1"))o.filter=AnimationFilter::FlyTop;
+                    else if(subtype==QLatin1String("4"))o.filter=AnimationFilter::FlyBottom;
+                    else return unsupported();
+                    break;
+                }
+                default:return unsupported();
+                }
+                leaf=path.size();
+            }else if(!leaf&&path.size()==16&&n==QLatin1String("cond")&&path.at(14)==QLatin1String("stCondLst")){
+                bool ok=false;groupStart=attrs.value(QStringLiteral("delay")).toInt(&ok);
+                if(!ok||groupStart<0)return unsupported();
+            }else if(leaf&&n==QLatin1String("spTgt")){
+                bool ok=false;const unsigned id=attrs.value(QStringLiteral("spid")).toUInt(&ok);
+                if(!ok||!id||(o.shapeId&&o.shapeId!=id))return unsupported();
+                o.shapeId=id;
+            }else if(leaf&&n==QLatin1String("cTn")&&path.size()>=3&&
+                (path.at(path.size()-3)==QLatin1String("anim")||path.at(path.size()-3)==QLatin1String("animEffect"))){
+                bool ok=false;const int duration=attrs.value(QStringLiteral("dur")).toInt(&ok);
+                if(!ok||duration<100||duration>10000)return unsupported();
+                o.durationMs=duration;
+            }
+        }else if(r.isEndElement()){
+            if(leaf&&path.size()==leaf){
+                int baseline=0;
+                if(o.trigger!=AnimationTrigger::Click){
+                    if(planned.isEmpty())return unsupported();
+                    baseline=o.trigger==AnimationTrigger::WithPrevious?planned.last().startMs:planned.last().endMs;
+                }
+                o.delayMs=absoluteStart-baseline;decoded.append(o);
+                if(!planAnimation(decoded,&planned).ok)return unsupported();
+                leaf=0;groupStart=-1;
+            }
+            if(!path.isEmpty())path.removeLast();
+        }
+    }
+    if(r.hasError()||decoded.isEmpty()||leaf)return unsupported();
+    QByteArray bare,generated;
+    if(!clearAnimationXml(xml,&bare).ok||!patchAnimationSequenceXml(bare,decoded,&generated).ok)return unsupported();
+    const QString regenerated=QString::fromUtf8(generated);const auto gs=scanAnimation(regenerated);
+    if(!gs.error.isEmpty()||!gs.hasTiming)return unsupported();
+    const auto originalTokens=timingTokens(text);
+    if(originalTokens.isEmpty()||originalTokens!=timingTokens(regenerated))return unsupported();
+    *effects=decoded;return {true,{}};
+}
+Result readAnimationSequence(const QString& source,int slide1,QList<AnimationOptions>* effects){
+    QString error;const auto order=slideEntries(source,&error);
+    if(slide1<1||slide1>order.size())return fail(error.isEmpty()?QStringLiteral("Slide không tồn tại."):error);
+    ft::ZipReader z;QByteArray xml;
+    if(!z.open(source,&error)||!read(z,order.at(slide1-1),&xml,&error))return fail(error);
+    return readAnimationSequenceXml(xml,effects);
+}
+Result replaceAnimationSequenceXml(const QByteArray& xml,const QList<AnimationOptions>& effects,QByteArray* output){
+    if(!output)return fail(QStringLiteral("Thiếu bộ đệm đầu ra."));
+    QByteArray cleared, candidate;
+    const auto removed=clearAnimationXml(xml,&cleared);
+    if(!removed.ok)return removed;
+    const auto added=patchAnimationSequenceXml(cleared,effects,&candidate);
+    if(!added.ok)return added;
+    *output=candidate;
+    return {true,{}};
 }
 Result patchAnimationXml(const QByteArray& xml, const AnimationOptions& o, QByteArray* output) {
     return patchAnimationSequenceXml(xml, {o}, output);
@@ -743,6 +937,9 @@ Result createClearAnimationCopy(const QString& source,const QString& destination
 }
 Result createAnimationCopy(const QString& source, const QString& destination, int slide1, const AnimationOptions& options,const QByteArray& expectedSource) {
     return createAnimationSequenceCopy(source, destination, slide1, {options},expectedSource);
+}
+Result createReplaceAnimationSequenceCopy(const QString& source,const QString& destination,int slide1,const QList<AnimationOptions>& effects,const QByteArray& expectedSource){
+    return createPatchedCopy(source,destination,slide1,[&](const QByteArray& xml,QByteArray* out){return replaceAnimationSequenceXml(xml,effects,out);},expectedSource);
 }
 Result createAnimationSequenceCopy(const QString& source, const QString& destination, int slide1, const QList<AnimationOptions>& effects,const QByteArray& expectedSource) {
     return createPatchedCopy(source, destination, slide1, [&](const QByteArray& xml, QByteArray* out) { return patchAnimationSequenceXml(xml, effects, out); },expectedSource);

@@ -8,7 +8,7 @@
 #include <QtGlobal>
 #include <cmath>
 namespace pptpane {
-struct Effect {QString preset,category,trigger,target;int targetNumber=0;int durationMs=-1;};
+struct Effect {QString preset,category,trigger,target;int targetNumber=0;int durationMs=-1;int clickGroup=0,startMs=-1,endMs=-1;};
 inline int secondsMs(const QString& value){
     if(!value.endsWith(QLatin1Char('s')))return -1;
     bool ok=false;const double seconds=value.chopped(1).toDouble(&ok);
@@ -25,8 +25,29 @@ inline Inspection inspect(const QJsonObject& slide){
     const auto root=slide.value("animations").toObject().value("root").toObject();
     int visited=0;
     QHash<QString,int> targets;
-    auto visit=[&](auto&& self,const QJsonObject& node,int depth)->void{
+    // Only interpret offsets from a verified native MainSequence / OnNext
+    // parallel group. Unknown trigger trees stay visible without invented bars.
+    int nextClick=0;
+    auto visit=[&](auto&& self,const QJsonObject& node,int depth,int click,int start)->void{
         if(depth>64||++visited>4096||result.effects.size()>=200){result.truncated=true;return;}
+        if(node.value("nodeType").toString()=="MainSequence"&&node.value("nodeName").toString()=="Seq"){
+            const auto children=node.value("children").toArray();
+            bool known=!children.isEmpty();
+            for(const auto& child:children)if(child.toObject().value("begin").toString()!="OnNext"||child.toObject().value("nodeName").toString()!="Par")known=false;
+            for(const auto& child:children){
+                if(visited>=4096||result.effects.size()>=200){result.truncated=true;break;}
+                self(self,child.toObject(),depth+1,known?++nextClick:0,known?0:-1);
+            }
+            return;
+        }
+        if(click>0&&start>=0){
+            const auto begin=node.value("begin").toString();
+            if(begin!="OnNext"){
+                const int offset=secondsMs(begin);
+                if(offset<0||start>600000-offset||node.value("nodeName").toString()!="Par")start=-1;
+                else start+=offset;
+            }
+        }
         const auto preset=node.value("presetId").toString();
         if(!preset.isEmpty()){
             Effect e{preset,node.value("presetClass").toString(),node.value("nodeType").toString(),node.value("title").toString()};
@@ -57,15 +78,30 @@ inline Inspection inspect(const QJsonObject& slide){
                 if(!targets.contains(id))targets.insert(id,targets.size()+1);
                 e.targetNumber=targets.value(id);
             }
+            e.clickGroup=click;
+            // A simple preset with explicitly timed direct target behaviors
+            // can be positioned precisely. Nested/indefinite behaviors cannot.
+            if(click>0&&start>=0&&!multipleTargets&&!id.isEmpty()){
+                bool exact=true;int span=0;int leaves=0;
+                for(const auto& child:node.value("children").toArray()){
+                    const auto leaf=child.toObject();
+                    const int begin=secondsMs(leaf.value("begin").toString());
+                    const int dur=secondsMs(leaf.value("dur").toString());
+                    if(!leaf.value("children").toArray().isEmpty()||leaf.value("targetElement").toString()!=id||
+                       begin<0||dur<0||begin>600000-dur){exact=false;break;}
+                    ++leaves;span=qMax(span,begin+dur);
+                }
+                if(exact&&leaves>0&&start<=600000-span){e.startMs=start;e.endMs=start+span;}
+            }
             result.effects.append(e);
             return; // do not count behaviors inside one effect as additional effects
         }
         for(const auto& child:node.value("children").toArray()){
             if(visited>=4096||result.effects.size()>=200){result.truncated=true;break;}
-            self(self,child.toObject(),depth+1);
+            self(self,child.toObject(),depth+1,click,start);
         }
     };
-    if(!root.isEmpty())visit(visit,root,0);
+    if(!root.isEmpty())visit(visit,root,0,0,-1);
     return result;
 }
 }

@@ -70,7 +70,7 @@ inline Result selectPresetShapes(const QList<Shape>& all,const QList<unsigned>& 
         return {false,QStringLiteral("Không xác minh được danh sách đối tượng.")};
     *output=selected;return {true,{}};
 }
-QList<Shape> slideShapes(const QString& source, int slide1, QString* error);
+QList<Shape> slideShapes(const QString& source, int slide1, QString* error, bool allowExisting=false, bool* hasTiming=nullptr);
 // Remove only a verified direct slide timing element, never transition or shape content.
 Result clearAnimationXml(const QByteArray& xml,QByteArray* output);
 Result createClearAnimationCopy(const QString& source,const QString& destination,int slide1, const QByteArray& expectedSource = {});
@@ -80,6 +80,12 @@ Result patchAnimationXml(const QByteArray& xml, const AnimationOptions& options,
 Result createAnimationCopy(const QString& source, const QString& destination, int slide1, const AnimationOptions& options, const QByteArray& expectedSource = {});
 Result patchAnimationSequenceXml(const QByteArray& xml, const QList<AnimationOptions>& effects, QByteArray* output);
 Result createAnimationSequenceCopy(const QString& source, const QString& destination, int slide1, const QList<AnimationOptions>& effects, const QByteArray& expectedSource = {});
+// Decode only sequences that can be reproduced exactly by our timing writer.
+Result readAnimationSequenceXml(const QByteArray& xml,QList<AnimationOptions>* effects);
+Result readAnimationSequence(const QString& source,int slide1,QList<AnimationOptions>* effects);
+// Explicit replacement: remove old timing only in a temporary working copy, then validate the new sequence.
+Result replaceAnimationSequenceXml(const QByteArray& xml,const QList<AnimationOptions>& effects,QByteArray* output);
+Result createReplaceAnimationSequenceCopy(const QString& source,const QString& destination,int slide1,const QList<AnimationOptions>& effects,const QByteArray& expectedSource = {});
 // Generate editable shapes only in a verified blank slide of a saved copy.
 Result patchDiagramXml(const QByteArray& xml,qint64 width,qint64 height,const pptdiagram::Options& options,QByteArray* output);
 Result createDiagramCopy(const QString& source,const QString& destination,int slide1,const pptdiagram::Options& options,const QByteArray& expectedSource={});

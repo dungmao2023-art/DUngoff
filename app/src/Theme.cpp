@@ -56,7 +56,10 @@ QPushButton#NavItem:hover { background: #EEF4FF; }
 QPushButton#NavItem:checked { background: #E8F0FF; border-left: 3px solid #2864BA; color: #17294D; font-weight: 700; }
 QFrame#PrivacyCard { background: #F0F6FF; border: 1px solid #DCE5F2; border-radius: 12px; }
 QFrame#PrivacyCard QLabel { color: #4A5A7C; font-size: 11px; }
-QWidget#Sidebar[compact="true"] QPushButton#NavItem { padding: 6px 6px; }
+QWidget#Sidebar[compact="true"] QPushButton#NavItem { padding: 3px 3px; min-height: 30px; text-align: center; }
+QPushButton#SidebarPin { background:#E8F0FF; color:#2864BA; border:1px solid #DCE5F2; border-radius:6px; padding:2px; }
+QPushButton#SidebarPin:checked { background:#DCE9FF; border-color:#2864BA; }
+QPushButton#SidebarPin:hover { background:#DCE9FF; }
 
 /* ===== Thanh trên ===== */
 QWidget#TopBar { background: white; }

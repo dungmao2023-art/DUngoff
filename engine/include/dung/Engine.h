@@ -149,6 +149,7 @@ public:
     // --- Nhập liệu (toạ độ chuột theo twip) ---
     void postKey(int type, int charCode, int keyCode);
     void postMouse(int type, int twipX, int twipY, int count, int buttons, int modifier);
+    void setGraphicSelection(int type,int twipX,int twipY);
     // Chữ đang soạn của bộ gõ (IME) qua LOK_EXT_TEXTINPUT: type = 0 (đặt chữ đang soạn), 1 (POS), 2 (END, chốt).
     void postExtTextInput(int type, const std::string& utf8Text);
     // Ngôn ngữ giao diện của view hiện tại (vd. "vi").

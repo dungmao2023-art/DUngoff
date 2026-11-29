@@ -68,6 +68,7 @@
 #include <QClipboard>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QTextEdit>
 #include "pdf/PdfToolsDialog.h"
 #include "tableutil/TableToolsDialog.h"
 #include <QTabWidget>
@@ -154,7 +155,19 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     auto* h = new QHBoxLayout(central);
     h->setContentsMargins(0, 0, 0, 0);
     h->setSpacing(0);
-    h->addWidget(buildSidebar());
+    // Reserve only the icon rail in the layout. The expanded sidebar is a
+    // sibling overlay, so hover does not resize the tiled document viewport.
+    m_sidebarSlot=new QWidget(central);
+    m_sidebarSlot->setFixedWidth(72);
+    h->addWidget(m_sidebarSlot);
+    auto* sidebar=buildSidebar();sidebar->setParent(central);
+    central->installEventFilter(this);sidebar->installEventFilter(this);
+    m_sidebarHide=new QTimer(this);m_sidebarHide->setSingleShot(true);m_sidebarHide->setInterval(280);
+    connect(m_sidebarHide,&QTimer::timeout,this,[this]{
+        if(m_sidebarPinned||m_sideBar->underMouse())return;
+        if(QApplication::activePopupWidget()||QApplication::activeModalWidget()||QApplication::mouseButtons()!=Qt::NoButton){m_sidebarHide->start();return;}
+        applyCompact(true);
+    });
 
     auto* right = new QWidget(central);
     auto* rv = new QVBoxLayout(right);
@@ -244,6 +257,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     m_stack->addWidget(m_side);
 
     setCentralWidget(central);
+    applyCompact(true);
+    m_top->setCompact(width()<840);
+    sidebar->show(); // QWidget::setParent may hide the reparented overlay.
+    positionSidebar();
 
     // ---- Thanh trạng thái ----
     m_status = new QLabel(this);
@@ -266,10 +283,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     statusBar()->addPermanentWidget(m_saveLabel);
     statusBar()->addPermanentWidget(m_roLabel);
     auto zoomButton=[this](const QString& id,const QString& label,int delta){
-        auto* b=new QToolButton(this);b->setFixedSize(26,25);b->setIcon(dung::ui::icon(dung::ui::iconNameForCommand(id),theme::kBlueDark));
+        auto* b=new QToolButton(this);b->setObjectName(QStringLiteral("StatusZoomButton"));b->setFixedSize(26,25);b->setIcon(dung::ui::icon(dung::ui::iconNameForCommand(id),theme::kBlueDark));
         b->setIconSize(QSize(17,17));b->setToolTip(label);b->setAccessibleName(label);b->setFocusPolicy(Qt::NoFocus);
         b->setStyleSheet(QStringLiteral("QToolButton{background:#E8F0FF;border:1px solid #CBD8EC;border-radius:5px;} QToolButton:hover{background:#CEDFFF;}"));
-        connect(b,&QToolButton::clicked,this,[this,delta]{if(current())m_zoom->setValue(qBound(25,m_zoom->value()+delta,400));});
+        connect(b,&QToolButton::clicked,this,[this,delta]{if(m_stack->currentWidget()==m_docArea&&current())m_zoom->setValue(qBound(25,m_zoom->value()+delta,400));});
         return b;
     };
     statusBar()->addPermanentWidget(zoomButton(QStringLiteral("zoomOut"),tr("Thu nhỏ tài liệu"),-10));
@@ -302,15 +319,40 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         }
     });
     connect(m_ribbon, &Ribbon::appAction, this, &MainWindow::onAppAction);
+    connect(m_ribbon,&Ribbon::animationTabSelected,this,[this]{
+        if(auto* t=current();t&&t->kind()==dung::DocKind::Presentation)t->showAnimationPane(true);
+    });
 
     // ---- Phím tắt ứng dụng ----
     auto addShortcut = [this](const QKeySequence& ks, const QString& id) {
         auto* a = new QAction(this);
         a->setShortcut(ks);
         a->setShortcutContext(Qt::WindowShortcut);
-        connect(a, &QAction::triggered, this, [this, id] { onAppAction(id); });
+        connect(a, &QAction::triggered, this, [this, id] {
+            // A window shortcut must not edit the document behind an active
+            // search box, formula field, comment or other text input.
+            if(id==QLatin1String("copy")||id==QLatin1String("cut")||id==QLatin1String("paste")){
+                auto edit=[&](auto* field){
+                    if(!field)return false;
+                    if(id==QLatin1String("copy"))field->copy();
+                    else if(!field->isReadOnly()){
+                        if(id==QLatin1String("cut"))field->cut();else field->paste();
+                    }
+                    return true;
+                };
+                auto* focus=QApplication::focusWidget();
+                if(edit(qobject_cast<QLineEdit*>(focus))||edit(qobject_cast<QPlainTextEdit*>(focus))||edit(qobject_cast<QTextEdit*>(focus)))return;
+            }
+            onAppAction(id);
+        });
         addAction(a);
     };
+    auto* navPinAction=new QAction(this);
+    navPinAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+M")));
+    navPinAction->setShortcutContext(Qt::WindowShortcut);
+    connect(navPinAction,&QAction::triggered,this,[this]{if(m_sidebarPin)m_sidebarPin->toggle();});
+    addAction(navPinAction);
+    addShortcut(QKeySequence(QStringLiteral("Ctrl+F1")), QStringLiteral("toggleRibbon"));
     addShortcut(QKeySequence(QStringLiteral("Ctrl+K")), QStringLiteral("palette"));
     addShortcut(QKeySequence::Open, QStringLiteral("open"));
     addShortcut(QKeySequence::Save, QStringLiteral("save"));
@@ -397,7 +439,24 @@ QWidget* MainWindow::buildSidebar() {
     hl->addWidget(names, 1);
     m_navFullOnly << names;
     v->addWidget(head);
-    v->addSpacing(8);
+    v->addSpacing(4);
+    m_sidebarPin=new QPushButton(side);
+    m_sidebarPin->setObjectName(QStringLiteral("SidebarPin"));
+    m_sidebarPin->setCheckable(true);m_sidebarPin->setFixedHeight(28);
+    m_sidebarPin->setIcon(shell::icon(shell::symbol(QStringLiteral("docs"),theme::kBlue,QColor("#E8F0FF"),22,devicePixelRatioF())));
+    m_sidebarPin->setIconSize(QSize(20,20));
+    m_sidebarPin->setAccessibleName(tr("Ghim hoặc tự thu gọn menu trái"));
+    m_sidebarPin->setToolTip(tr("Ghim menu trái (Ctrl+Shift+M)"));
+    connect(m_sidebarPin,&QPushButton::toggled,this,[this](bool on){
+        m_sidebarPinned=on;
+        if(m_sidebarHide)m_sidebarHide->stop();
+        m_sidebarSlot->setFixedWidth(on?241:72);
+        applyCompact(!on&&!m_sideBar->underMouse());
+        m_sidebarPin->setToolTip(on?tr("Bỏ ghim menu trái (Ctrl+Shift+M)"):tr("Ghim menu trái (Ctrl+Shift+M)"));
+        m_sidebarPin->setText(m_compact?QString():on?tr("Bỏ ghim menu"):tr("Ghim menu"));
+        positionSidebar();
+    });
+    v->addWidget(m_sidebarPin);v->addSpacing(6);
 
     // ---- Danh sách mục (cuộn được khi cửa sổ thấp) ----
     auto* scroll = new QScrollArea(side);
@@ -430,6 +489,7 @@ QWidget* MainWindow::buildSidebar() {
         b->setCursor(Qt::PointingHandCursor);
         b->setFocusPolicy(Qt::TabFocus);
         b->setProperty("fullText", text);
+        b->setAccessibleName(text);
         b->setToolTip(text);
         if (checkable) group->addButton(b);
         bv->addWidget(b);
@@ -524,18 +584,38 @@ QPushButton#FeedbackNav:focus { border:2px solid #B9D0FF; }
 }
 
 void MainWindow::applyCompact(bool compact) {
-    if (compact == m_compact) return;
+    if(!m_sideBar)return;
+    if (compact == m_compact) {positionSidebar();return;}
     m_compact = compact;
-    m_sideBar->setFixedWidth(compact ? 76 : 241);
+    m_sideBar->setFixedWidth(compact ? 72 : 241);
     m_sideBar->setProperty("compact", compact);
+    if(auto* layout=m_sideBar->layout())layout->setContentsMargins(compact?6:12,compact?10:16,compact?6:12,12);
     for (QWidget* w : m_navFullOnly) w->setVisible(!compact);
     for (QPushButton* b : m_navButtons) {
         b->setText(compact ? QString() : b->property("fullText").toString());
         b->setIconSize(QSize(30, 30));
     }
-    m_top->setCompact(compact);
+    if(m_sidebarPin)m_sidebarPin->setText(compact?QString():m_sidebarPinned?tr("Bỏ ghim menu"):tr("Ghim menu"));
     m_sideBar->style()->unpolish(m_sideBar);
     m_sideBar->style()->polish(m_sideBar);
+    positionSidebar();
+}
+
+void MainWindow::positionSidebar(){
+    if(!m_sideBar||!m_sidebarSlot||!centralWidget())return;
+    m_sideBar->setGeometry(0,0,m_compact?72:241,centralWidget()->height());
+    m_sideBar->raise();
+}
+
+bool MainWindow::eventFilter(QObject* watched,QEvent* event){
+    if(watched==centralWidget()&&event->type()==QEvent::Resize)positionSidebar();
+    if(watched==m_sideBar&&m_sidebarHide&&!m_sidebarPinned){
+        if(event->type()==QEvent::Enter){
+            m_sidebarHide->stop();
+            if(QApplication::mouseButtons()==Qt::NoButton&&!QApplication::activePopupWidget()&&!QApplication::activeModalWidget())applyCompact(false);
+        }else if(event->type()==QEvent::Leave){m_sidebarHide->start();}
+    }
+    return QMainWindow::eventFilter(watched,event);
 }
 
 MainWindow::~MainWindow() {
@@ -619,7 +699,8 @@ void MainWindow::restoreFromFloat(DocKind kind) {
 
 void MainWindow::resizeEvent(QResizeEvent* e) {
     QMainWindow::resizeEvent(e);
-    applyCompact(width() < 840);
+    if(m_top)m_top->setCompact(width()<840);
+    positionSidebar();
 }
 
 void MainWindow::showPalette() {
@@ -1292,6 +1373,7 @@ void MainWindow::refreshStatus() {
     m_roLabel->setVisible(docs && t->readOnly()&&!t->hasNativePdfReader());
     m_zoom->setVisible(docs&&!t->hasNativePdfReader());
     m_zoomLabel->setVisible(docs&&!t->hasNativePdfReader());
+    for(auto* button:findChildren<QToolButton*>(QStringLiteral("StatusZoomButton")))button->setVisible(docs&&!t->hasNativePdfReader());
     QString title = tr("Dũng Office");
     if (docs) title = t->title() + QStringLiteral(" — ") + title;
     if(windowTitle()!=title)setWindowTitle(title);
@@ -1300,7 +1382,8 @@ void MainWindow::refreshStatus() {
 void MainWindow::onAppAction(const QString& id) {
     auto* t = current();
     const bool docVisible = t && m_stack->currentWidget() == m_docArea;
-    if (id == QLatin1String("palette")) showPalette();
+    if (id == QLatin1String("toggleRibbon")) {if(docVisible)m_ribbon->toggleCollapsed();}
+    else if (id == QLatin1String("palette")) showPalette();
     else if (id == QLatin1String("open")) openDialog();
     else if (id == QLatin1String("newWorkbook")) newDoc(DocKind::Spreadsheet);
     else if (id == QLatin1String("pdfEditCopy")) {
@@ -1385,8 +1468,8 @@ void MainWindow::onAppAction(const QString& id) {
     else if (id == QLatin1String("cut")) t->cut();
     else if (id == QLatin1String("paste")) t->paste();
     else if (id == QLatin1String("pasteText")) t->paste(true);
-    else if (id == QLatin1String("zoomIn")) t->setZoom(t->zoom() + 10);
-    else if (id == QLatin1String("zoomOut")) t->setZoom(t->zoom() - 10);
+    else if (id == QLatin1String("zoomIn")) t->stepZoom(1);
+    else if (id == QLatin1String("zoomOut")) t->stepZoom(-1);
     else if (id == QLatin1String("zoom100")) t->setZoom(100);
     else if (dung::word::handleAction(id, t, this)) {}
 }
@@ -1569,6 +1652,20 @@ int MainWindow::captureShots(const QString& dir) {
     for (const QSize& sz : sizes) {
         resize(sz);
         show();
+        // The hover overlay must never change the central workspace geometry.
+        m_sidebarHide->stop();
+        if(m_sidebarPin->isChecked())m_sidebarPin->setChecked(false);
+        applyCompact(true);
+        QApplication::processEvents();
+        const QRect before=m_stack->geometry();
+        applyCompact(false);
+        QApplication::processEvents();
+        if(m_stack->geometry()!=before||m_sidebarSlot->width()!=72||m_sideBar->width()!=241||!m_sideBar->isVisible()){
+            log << "SIDEBAR-OVERLAY geometry or visibility failure " << sz.width() << "x" << sz.height() << "\n";
+            ++problems;
+        }
+        grab().save(dir + QStringLiteral("/ui-sidebar-expanded-%1x%2.png").arg(sz.width()).arg(sz.height()));
+        applyCompact(true);
         for (const Page& pg : pages) {
             pg.show();
             QApplication::processEvents();

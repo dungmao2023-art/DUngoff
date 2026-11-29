@@ -1416,9 +1416,10 @@ QWidget* PdfToolsDialog::buildSearch() {
     searchPanel->hide();
     auto* note=new QLabel(tr("Đọc và kéo chọn chữ trực tiếp trên trang, không cần tìm từ khóa. Tìm kiếm trong lớp chữ (tối đa 200 trang/lượt). PDF chỉ có ảnh cần OCR."),w);
     note->setWordWrap(true);root->addWidget(note);
+    if(m_embedded)note->hide(); // tooltips and status already provide contextual guidance
     auto* actions=new QHBoxLayout;
     auto* browse=new QPushButton(tr("Đọc / sửa trực tiếp"),w);
-    auto* go=new QPushButton(tr("Tìm trong PDF"),w);
+    auto* go=new QPushButton(tr("Tìm trong PDF"),w);go->setObjectName(QStringLiteral("pdfSearchSubmit"));
     auto* findToggle=new QPushButton(tr("Tìm chữ…"),w);findToggle->setObjectName("pdfSearchToggle");findToggle->setCheckable(true);
     auto* showText=new QPushButton(tr("Xem chữ trích xuất"),w);showText->setObjectName("pdfTextToggle");showText->setCheckable(true);
     actions->addWidget(browse);actions->addWidget(findToggle);actions->addWidget(showText);actions->addStretch();
@@ -1473,7 +1474,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     auto* scroll=new PdfPageScroll(w);
     scroll->setWidgetResizable(false);scroll->setAlignment(Qt::AlignCenter);
     scroll->setMinimumSize(240,220);scroll->setWidget(canvas);
-    auto* zoom=new QComboBox(w);zoom->setAccessibleName(tr("Mức thu phóng trang PDF"));
+    auto* zoom=new QComboBox(w);zoom->setObjectName(QStringLiteral("pdfReaderZoom"));zoom->setAccessibleName(tr("Mức thu phóng trang PDF"));
     zoom->addItem(tr("Vừa trang"),0);
     zoom->addItem(tr("Vừa chiều rộng"),-1);
     for(int percent:{100,125,150,200,250,300})zoom->addItem(QString::number(percent)+QStringLiteral("%"),percent);
@@ -1514,12 +1515,21 @@ QWidget* PdfToolsDialog::buildSearch() {
     auto* edit=new QPushButton(tr("Sửa chữ"),w);edit->setToolTip(tr("Thay đối tượng chữ gốc đã chọn"));bottom->addWidget(edit);edit->setEnabled(false);
     auto* annotate=new QPushButton(tr("Thêm ghi chú"),w);annotate->setObjectName("pdfAddNote");annotate->setCheckable(true);annotate->setEnabled(false);bottom->addWidget(annotate);
     auto* addText=new QPushButton(tr("Chèn chữ"),w);addText->setObjectName("pdfInsertText");addText->setCheckable(true);addText->setEnabled(false);bottom->addWidget(addText);
-    auto* imageTools=new QHBoxLayout;root->addLayout(imageTools);
-    imageTools->addWidget(new QLabel(tr("Ảnh:"),w));
+    auto* imageToggle=new QPushButton(tr("Công cụ ảnh…"),w);imageToggle->setObjectName(QStringLiteral("pdfImageToolsToggle"));imageToggle->setCheckable(true);
+    imageToggle->setToolTip(pdfedit::available()?tr("Hiện nhóm chèn, thay, chỉnh và xóa ảnh"):tr("Bản này chưa có backend PDFium chỉnh sửa ảnh; công cụ ảnh không khả dụng."));
+    bottom->addWidget(imageToggle);
+    auto* imagePanel=new QWidget(w);imagePanel->setObjectName(QStringLiteral("pdfImageToolsPanel"));
+    auto* imageTools=new QHBoxLayout(imagePanel);imageTools->setContentsMargins(0,0,0,0);root->addWidget(imagePanel);
+    imagePanel->hide();
+    imageTools->addWidget(new QLabel(tr("Ảnh:"),imagePanel));
     auto* insertImage=new QPushButton(tr("Chèn ảnh"),w);insertImage->setCheckable(true);insertImage->setEnabled(false);imageTools->addWidget(insertImage);
     auto* moveImage=new QPushButton(tr("Chỉnh ảnh"),w);moveImage->setCheckable(true);moveImage->setEnabled(false);imageTools->addWidget(moveImage);
     auto* replaceImage=new QPushButton(tr("Thay ảnh"),w);replaceImage->setCheckable(true);replaceImage->setEnabled(false);imageTools->addWidget(replaceImage);
     auto* deleteImage=new QPushButton(tr("Xóa ảnh"),w);deleteImage->setObjectName("pdfDeleteImage");deleteImage->setCheckable(true);deleteImage->setEnabled(false);imageTools->addWidget(deleteImage);imageTools->addStretch();
+    connect(imageToggle,&QPushButton::toggled,w,[=](bool on){
+        if(!on){insertImage->setChecked(false);moveImage->setChecked(false);replaceImage->setChecked(false);deleteImage->setChecked(false);}
+        imagePanel->setVisible(on);imageToggle->setText(on?tr("Ẩn công cụ ảnh"):tr("Công cụ ảnh…"));
+    });
     auto imageStart=std::make_shared<std::optional<QPointF>>();
     auto imageIdentity=std::make_shared<QByteArray>();
     auto* highlight=new QPushButton(tr("Tô sáng"),w);auto* underline=new QPushButton(tr("Gạch chân"),w);
@@ -2045,7 +2055,10 @@ QWidget* PdfToolsDialog::buildSearch() {
         else {canvas->setPage(std::move(preview));fitPage();
             scroll->verticalScrollBar()->setValue(0);scroll->horizontalScrollBar()->setValue(0);
             annotate->setEnabled(canvas->hasPage()&&!findQpdf().isEmpty());
-            insertImage->setEnabled(canvas->hasPage()&&pdfedit::available()&&!findQpdf().isEmpty());
+            const bool imageReady=canvas->hasPage()&&pdfedit::available()&&!findQpdf().isEmpty();
+            insertImage->setEnabled(imageReady);
+            imageToggle->setToolTip(imageReady?tr("Hiện nhóm chèn, thay, chỉnh và xóa ảnh"):
+                tr("Chỉnh ảnh cần trang PDF đã tải, PDFium Edit và qpdf."));
             moveImage->setEnabled(insertImage->isEnabled());replaceImage->setEnabled(insertImage->isEnabled());deleteImage->setEnabled(insertImage->isEnabled());addText->setEnabled(annotate->isEnabled());}
         text->setPlainText(extracted.normalized(QString::NormalizationForm_C));
         const auto needle=needleForPage.trimmed().normalized(QString::NormalizationForm_C);

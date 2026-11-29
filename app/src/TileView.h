@@ -20,12 +20,15 @@ public:
 
     int zoom() const { return m_zoom; }
     void setZoom(int percent);          // 25..400
+    void fitToViewport();
+    bool graphicSelectionContains(const QPoint& viewPos) const;
+    QRect graphicSelectionViewRect() const { return m_graphicBounds.isEmpty()?QRect():toView(m_graphicBounds); }
     void resetForPartChange();          // gọi sau khi đổi sheet/slide/trang
     void handleEvent(int type, const QString& payload); // gọi trên luồng giao diện
 
     // ---- Dành cho kiểm thử/chẩn đoán ----
     bool hasCaret() const { return m_hasCaret; }
-    bool interactionActive() const { return m_pressButtons!=0 || m_dragPending; }
+    bool interactionActive() const { return m_pressButtons!=0 || m_dragPending || m_graphicDrag!=0; }
     bool renderPending() const { return !m_deferredPaint.isEmpty() || m_tilePaintTimer.isActive(); }
     int peakTilesPerPaint() const { return m_peakTilesPerPaint; }
     int cachedTileCount() const { return int(m_tiles.size()); }
@@ -83,6 +86,16 @@ private:
     void sendMouse(int type, QMouseEvent* e, int count);
     void flushDragMove();
     void clearDragMove();
+    QVector<QPoint> graphicHandles() const;
+    int graphicHandleAt(const QPoint&) const;
+    void drawGraphicSelection(QPainter&);
+    void cancelGraphicDrag();
+    QRect m_graphicBounds,m_graphicDragBounds;
+    QString m_graphicPayload,m_graphicDragPayload;
+    QPoint m_graphicStart,m_graphicEnd,m_graphicNativeStart;
+    int m_graphicDrag=0,m_graphicPart=-1;
+    bool m_graphicResizable=false,m_graphicRotatable=false,m_graphicDragMoved=false;
+    bool m_ignoreGraphicRelease=false,m_ignoreGraphicEscapeRelease=false;
     QTimer m_dragTimer;
     QPoint m_dragTwips;
     int m_dragButtons=0,m_dragModifiers=0;

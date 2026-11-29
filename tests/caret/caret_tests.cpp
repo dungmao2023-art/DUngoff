@@ -96,6 +96,42 @@ void compare(const QImage& on, const QImage& off, QRect r, int& diffInside, int&
         }
 }
 
+void runGraphicGesture(dung::Engine& eng,const QString& path,const QString& outDir){
+    std::string err;
+    auto doc=eng.open(dung::fromUtf8(path.toUtf8().toStdString()),&err);
+    check(bool(doc),"PPT gesture: open isolated shape fixture",QString::fromStdString(err));
+    if(!doc)return;
+    TileView view(doc.get());view.resize(1000,760);QPointer<TileView> pv(&view);
+    doc->setEventSink([pv](const dung::EngineEvent& e){const int type=e.type;const QString payload=QString::fromStdString(e.payload);QMetaObject::invokeMethod(qApp,[pv,type,payload]{if(pv)pv->handleEvent(type,payload);},Qt::QueuedConnection);});
+    view.show();view.activateWindow();view.setFocus();pump(1200);view.fitToViewport();pump(500);
+    // Select the first rectangle at a known interior point in document twips.
+    doc->postMouse(LOK_MOUSEEVENT_MOUSEBUTTONDOWN,2160,2160,1,1,0);
+    doc->postMouse(LOK_MOUSEEVENT_MOUSEBUTTONUP,2160,2160,1,1,0);doc->waitInputIdle();
+    const bool selected=waitFor([&]{const QRect r=view.graphicSelectionViewRect();return !r.isEmpty()&&view.graphicSelectionContains(r.center());},5000);
+    check(selected,"PPT gesture: engine selection mapped to visible graphic bounds");
+    if(selected){
+        const QRect bounds=view.graphicSelectionViewRect();auto* vp=view.viewport();
+        vp->grab().save(outDir+"/ppt-graphic-selected.png");
+        const QPoint handle=bounds.bottomRight();const QPoint finish=handle+QPoint(28,22);
+        auto mouse=[&](QEvent::Type type,QPoint pos){const auto button=type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton;const auto buttons=type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton;QMouseEvent event(type,pos,vp->mapToGlobal(pos),button,buttons,Qt::NoModifier);QApplication::sendEvent(vp,&event);};
+        const auto before=doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION);const auto ups=view.mouseUpDispatches();
+        mouse(QEvent::MouseButtonPress,handle);check(view.interactionActive(),"PPT gesture: handle press recognized");
+        mouse(QEvent::MouseMove,finish);QKeyEvent esc(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(&view,&esc);
+        QKeyEvent escUp(QEvent::KeyRelease,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(&view,&escUp);
+        mouse(QEvent::MouseButtonRelease,finish);pump(200);
+        check(!view.interactionActive()&&view.mouseUpDispatches()==ups&&doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)==before,"PPT gesture: Escape and release leave geometry unchanged with no stray mouse-up");
+        mouse(QEvent::MouseButtonPress,handle);mouse(QEvent::MouseButtonRelease,handle);pump(200);
+        check(doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)==before&&view.mouseUpDispatches()==ups,"PPT gesture: click without movement leaves geometry unchanged");
+        mouse(QEvent::MouseButtonDblClick,handle);mouse(QEvent::MouseButtonRelease,handle);pump(200);
+        check(doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)==before&&view.mouseUpDispatches()==ups,"PPT gesture: double-click on handle does not enter text editing");
+        mouse(QEvent::MouseButtonPress,handle);mouse(QEvent::MouseMove,finish);mouse(QEvent::MouseButtonRelease,finish);doc->waitInputIdle();
+        const bool resized=waitFor([&]{const QRect r=view.graphicSelectionViewRect();return r.width()>bounds.width()+5&&r.height()>bounds.height()+5;},5000);
+        check(resized,"PPT gesture: actual mouse resize changes native selected geometry");
+        if(resized){vp->grab().save(outDir+"/ppt-graphic-resized.png");doc->command(".uno:Undo");doc->waitInputIdle();check(waitFor([&]{return view.graphicSelectionViewRect().size()==bounds.size();},5000),"PPT gesture: Undo restores original geometry");}
+    }
+    doc->setEventSink(nullptr);
+}
+
 void runDoc(dung::Engine& eng, const QString& label, const QString& path, bool wantCell, bool wantCaret, const QString& outDir) {
     std::cout << "---- " << label.toStdString() << " ----" << std::endl;
     std::string err;
@@ -337,12 +373,12 @@ void runDoc(dung::Engine& eng, const QString& label, const QString& path, bool w
 #endif
 
 int main(int argc, char** argv) {
-    QString program, out, docx, xlsx, pptx;
+    QString program, out, docx, xlsx, pptx, graphic;
     for (int i = 1; i < argc; ++i) {
         const QString a = QString::fromLocal8Bit(argv[i]);
         auto next = [&] { return i + 1 < argc ? QString::fromLocal8Bit(argv[++i]) : QString(); };
         if (a == "--program") program = next(); else if (a == "--out") out = next();
-        else if (a == "--docx") docx = next(); else if (a == "--xlsx") xlsx = next(); else if (a == "--pptx") pptx = next();
+        else if (a == "--docx") docx = next(); else if (a == "--xlsx") xlsx = next(); else if (a == "--pptx") pptx = next(); else if(a=="--graphic")graphic=next();
     }
     qputenv("QT_QPA_PLATFORM", qgetenv("QT_QPA_PLATFORM").isEmpty() ? QByteArray("offscreen") : qgetenv("QT_QPA_PLATFORM"));
     QApplication app(argc, argv);
@@ -359,6 +395,7 @@ int main(int argc, char** argv) {
             if (!docx.isEmpty()) runDoc(*eng, "docx", docx, false, true, out);
             if (!xlsx.isEmpty()) runDoc(*eng, "xlsx", xlsx, true, false, out);
             if (!pptx.isEmpty()) runDoc(*eng, "pptx", pptx, false, true, out);
+            if(!graphic.isEmpty())runGraphicGesture(*eng,graphic,out);
             // Generate an independent local PDF fixture to exercise the same viewer.
             const QString pdf=out+"/perf-viewer.pdf";
             {

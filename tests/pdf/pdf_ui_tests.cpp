@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "pdf/PdfToolsDialog.h"
 #include "pdf/PdfOps.h"
+#include "pdf/PdfTextEdit.h"
 #include <QApplication>
 #include <QPdfWriter>
 #include <QPainter>
@@ -11,6 +12,7 @@
 #include <QPlainTextEdit>
 #include <QListWidget>
 #include <QSpinBox>
+#include <QComboBox>
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QFileDialog>
@@ -43,6 +45,12 @@ int main(int argc,char** argv){
         std::cout<<(ok?"PASS ":"FAIL ")<<label<<std::endl;
         if(!ok)++failures;
     };
+    // Never silently downgrade the reader test when the verified SDK is configured.
+#ifdef DUNG_HAVE_PDFIUM_EDIT
+    check(pdfedit::available(),"reader test has real PDFium editing backend");
+#else
+    check(!pdfedit::available(),"optional PDFium backend unavailable as configured");
+#endif
     {
         QWidget host;
         auto* reader=PdfToolsDialog::createEmbeddedReader(&host,source);
@@ -53,6 +61,9 @@ int main(int argc,char** argv){
             auto* page=reader->findChild<QSpinBox*>("pdfPageNumber");
             check(file&&file->text()!=source&&dungpdf::fingerprint(file->text())==hash&&!reader->readerDirty(),"embedded reader starts private edit session");
             if(next&&page){next->click();check(page->value()==2,"embedded reader page navigation");}
+            auto* zoom=reader->findChild<QComboBox*>("pdfReaderZoom");
+            check(zoom!=nullptr,"embedded zoom control present");
+            if(zoom){reader->zoomReader(0);const int base=zoom->currentIndex();reader->zoomReader(1);check(zoom->currentIndex()==base+1,"native zoom in one step");reader->zoomReader(-1);check(zoom->currentIndex()==base,"native zoom out one step");}
             check(reader->confirmReaderClose()&&dungpdf::fingerprint(source)==hash,"embedded reader clean close protects original");
             delete reader;
         }
@@ -80,6 +91,23 @@ int main(int argc,char** argv){
         }
         check(file->text()==source&&page->value()==1&&page->maximum()==2&&next->isEnabled(),"automatically open first page");
         check(search->isHidden()&&extracted->isHidden()&&pageList->isHidden(),"compact reading layout by default");
+        auto* imagePanel=dlg->findChild<QWidget*>("pdfImageToolsPanel");
+        auto* imageToggle=dlg->findChild<QPushButton*>("pdfImageToolsToggle");
+        auto* deleteImage=dlg->findChild<QPushButton*>("pdfDeleteImage");
+        check(imagePanel&&imageToggle&&deleteImage&&imagePanel->isHidden(),"image tools hidden by default");
+        if(imagePanel&&imageToggle&&deleteImage){
+            imageToggle->click();check(!imagePanel->isHidden(),"image tools open on demand");
+            auto* noteControl=dlg->findChild<QPushButton*>("pdfAddNote");
+            check(noteControl!=nullptr,"image test can verify page and qpdf readiness");
+            const bool ready=noteControl&&noteControl->isEnabled()&&pdfedit::available();
+            check(deleteImage->isEnabled()==ready,"image mode reflects loaded page and actual PDFium/qpdf capabilities");
+#ifdef DUNG_HAVE_PDFIUM_EDIT
+            check(ready,"real SDK build must enable image editing on loaded page with qpdf");
+#endif
+            if(ready){deleteImage->click();check(deleteImage->isChecked(),"image placement mode activated");}
+            else {check(!deleteImage->isChecked()&&!imageToggle->toolTip().isEmpty(),"unavailable image mode remains disabled with explanation");}
+            imageToggle->click();check(imagePanel->isHidden()&&!deleteImage->isChecked(),"closing image tools cancels hidden edit mode");
+        }
         pageListToggle->click();
         check(!pageList->isHidden()&&pageList->count()==2,"show page list on demand");
         pageListToggle->click();
@@ -98,8 +126,12 @@ int main(int argc,char** argv){
         check(ocrPage->isVisible()&&page->value()==2,"return from OCR preserves reader page");
         searchToggle->click();query->setText("PAGE");
         check(!search->isHidden()&&page->value()==2&&extracted->toPlainText().contains("PAGE TWO"),"typing search does not clear reading page");
+        auto* submit=dlg->findChild<QPushButton*>("pdfSearchSubmit");int searchCalls=0;
+        check(submit!=nullptr,"search submit control present");
+        if(submit)QObject::connect(submit,&QPushButton::clicked,dlg,[&searchCalls]{++searchCalls;});
         query->setText("NO SUCH TEXT 1937");
         QMetaObject::invokeMethod(query,"returnPressed",Qt::DirectConnection);
+        check(searchCalls==1,"Enter submits exactly once");
         check(page->value()==2&&extracted->toPlainText().contains("PAGE TWO"),"search miss keeps reading page");
         query->setText("PAGE");
         QMetaObject::invokeMethod(query,"returnPressed",Qt::DirectConnection);

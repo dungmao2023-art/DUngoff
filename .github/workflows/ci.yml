@@ -31,8 +31,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Cài phụ thuộc (LibreOffice của Ubuntu, Qt 6, công cụ kiểm thử)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get -o Acquire::Retries=4 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=4 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends \
             libreoffice-calc libreoffice-writer libreoffice-impress libreoffice-draw python3-uno \
             qt6-base-dev qt6-base-private-dev qt6-image-formats-plugins libgl-dev cmake ninja-build python3-openpyxl python3-pip \
             xvfb imagemagick fonts-dejavu fonts-noto-core x11-utils qpdf tesseract-ocr tesseract-ocr-eng tesseract-ocr-vie poppler-utils
@@ -60,6 +60,11 @@ jobs:
         run: |
           set -o pipefail
           ./build/app/dung-ppttransitiontest tests/fixtures/mailmerge/giay-moi.pptx
+      - name: PowerPoint — kiểm sớm Animation trên PPT mới và trình chiếu thật (Linux)
+        run: |
+          set -o pipefail
+          python3 tests/ppt/make_layer_fixture.py smoke-ppt/ppt-layer-input.pptx
+          QT_QPA_PLATFORM=offscreen timeout 120s ./build/app/dung-pptplaybacktest /usr/lib/libreoffice/program smoke-ppt/ppt-playback-input.pptx 2>&1 | tee report/linux-ppt-playback.log
       - name: Kiểm thử an toàn lưu PDF (Python chuẩn, không cần engine)
         run: python3 -m unittest discover -s tools/pdfcore -p test_pdf_save.py -v
       - name: Kiểm thử công cụ PDF (qpdf)
@@ -274,8 +279,9 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p caret-out
+          python3 tests/ppt/make_layer_fixture.py caret-out/ppt-layer-input.pptx
           DUNG_TRACE_CARET="$PWD/caret-out/trace.log" QT_QPA_PLATFORM=offscreen ./build/app/dung-carettest --program /usr/lib/libreoffice/program --out caret-out \
-            --docx fixtures/mau-van-ban.docx --xlsx fixtures/mau-doanh-thu.xlsx --pptx fixtures/mau-trinh-chieu.pptx 2>&1 | tee report/linux-carettest.log
+            --docx fixtures/mau-van-ban.docx --xlsx fixtures/mau-doanh-thu.xlsx --pptx fixtures/mau-trinh-chieu.pptx --graphic caret-out/ppt-layer-input.pptx 2>&1 | tee report/linux-carettest.log
           cp caret-out/trace.log report/linux-carettest-trace.log 2>/dev/null || true
       - name: Kiểm thử cập nhật (SHA-256, phiên bản, URL) và một phiên duy nhất
         run: |
@@ -295,8 +301,6 @@ jobs:
       - name: PowerPoint — lệnh UNO Impress trên engine thật + kiểm tệp PPTX đã lưu
         run: |
           set -o pipefail
-          python3 tests/ppt/make_layer_fixture.py smoke-ppt/ppt-layer-input.pptx
-          QT_QPA_PLATFORM=offscreen timeout 120s ./build/app/dung-pptplaybacktest /usr/lib/libreoffice/program smoke-ppt/ppt-playback-input.pptx 2>&1 | tee report/linux-ppt-playback.log
           ./build/dung-smoketest --program /usr/lib/libreoffice/program --ppt fixtures/mau-trinh-chieu.pptx \
             --out smoke-ppt 2>&1 | tee report/linux-ppt.log
           python3 tests/ppt/verify_pptx.py "$(cat smoke-ppt/saved-path.txt)" 2>&1 | tee report/linux-ppt-verify.log
@@ -914,9 +918,11 @@ jobs:
           $exe = Get-ChildItem build/out -Recurse -Filter dung-carettest.exe | Select-Object -First 1
           if (-not $exe) { Write-Host "::error::Không thấy dung-carettest.exe"; exit 1 }
           New-Item -ItemType Directory -Force caret-out | Out-Null
+          python tests/ppt/make_layer_fixture.py caret-out/ppt-layer-input.pptx
+          if ($LASTEXITCODE) { exit 1 }
           $env:QT_QPA_PLATFORM = "offscreen"
           $env:DUNG_TRACE_CARET = "$PWD/caret-out/trace.log"
-          & $exe.FullName --program "$PWD/build/lo/engine/program" --out "$PWD/caret-out" --docx fixtures/mau-van-ban.docx --xlsx fixtures/mau-doanh-thu.xlsx --pptx fixtures/mau-trinh-chieu.pptx *>&1 | Tee-Object report/windows-carettest.log
+          & $exe.FullName --program "$PWD/build/lo/engine/program" --out "$PWD/caret-out" --docx fixtures/mau-van-ban.docx --xlsx fixtures/mau-doanh-thu.xlsx --pptx fixtures/mau-trinh-chieu.pptx --graphic caret-out/ppt-layer-input.pptx *>&1 | Tee-Object report/windows-carettest.log
           $rc = $LASTEXITCODE
           if (Test-Path caret-out/trace.log) { Copy-Item caret-out/trace.log report/windows-carettest-trace.log }
           if ($rc) { exit 1 }
@@ -1005,6 +1011,12 @@ jobs:
             if ($got -ne $h) { Write-Host "::error::Băm lệch: $n"; exit 1 }
           }
           Write-Host "SHA256SUMS: khớp Get-FileHash"
+      - name: Quét bảo mật bộ cài và toàn bộ thư mục đóng gói (bắt buộc)
+        if: success() && steps.full.outcome == 'success'
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          ./scripts/scan-defender.ps1 -Paths @("$PWD\build\dist\DungOffice", "$PWD\build\dist\dict-vi", "$PWD\installer\Output") -Report "$PWD\report\windows-antivirus.log"
       - name: Kiểm bộ cài đầu-cuối (cài im lặng, registry, lối tắt, chạy app đã cài, gỡ, đường dẫn có dấu)
         if: success() && steps.full.outcome == 'success'
         shell: pwsh

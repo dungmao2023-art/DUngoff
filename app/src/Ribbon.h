@@ -19,6 +19,7 @@ class Ribbon : public QWidget {
 public:
     explicit Ribbon(QWidget* parent = nullptr);
     void setKind(dung::DocKind kind, bool readOnly);
+    void toggleCollapsed();
     void setDocumentFonts(const QStringList& names);
     void setCommandState(const QString& cmd, const QString& value);
     void resetStates(const QHash<QString, QString>& states);
@@ -27,6 +28,7 @@ public:
 signals:
     void unoCommand(const QString& cmd);
     void appAction(const QString& id);
+    void animationTabSelected();
 
 private:
     struct Btn { QString id; QString label; char16_t mdl2; QString fallback; bool checkable; };
@@ -38,6 +40,7 @@ private:
 
     QTabBar* m_tabs;
     QStackedWidget* m_pages;
+    QToolButton* m_collapse=nullptr;
     QHash<QString, QPointer<QToolButton>> m_buttons;
     QPointer<QComboBox> m_fontBox,m_sizeBox;
     QStringList m_documentFonts;
