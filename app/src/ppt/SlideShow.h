@@ -12,6 +12,7 @@
 #include "SlideTransitionPlayback.h"
 #include "SimpleEntrance.h"
 #include "MorphRenderer.h"
+#include "PptxAutomaticPlayback.h"
 
 class QScreen;
 
@@ -39,6 +40,11 @@ private:
     bool hasPendingEffects() const;
     int advanceDelay() const;
     bool prepareEntrance();
+    bool preparePptxEntrance();
+    void paintPptxEntrance(QPainter& painter,const QRectF& slide,int elapsedMs);
+    slideshow::MorphScene m_pptxEntranceScene;
+    QHash<unsigned,slideshow::PptxEntrance> m_pptxEntrancePlans;
+    QVector<QVector<slideshow::PptxEntrance>> m_nativeEntrances;
     void resetEntrance();
     void stopTransition();
     void startTransition(const QImage& previous,int previousPart);
