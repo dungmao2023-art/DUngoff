@@ -737,6 +737,67 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         else emit tab->applyPresentationRequested(dest,part,0);
         return true;
     }
+    if(id==QLatin1String("ppt.nativeTextStyle")){
+        if(!d||tab->readOnly()||tab->pptNotesMode()||tab->pptMasterMode())return true;
+        if(tab->hasPendingNativeTextDrafts()||tab->hasPendingNativeTimingDrafts()){
+            QMessageBox::information(tab,QObject::tr("Định dạng chữ"),QObject::tr("Áp dụng hoặc bỏ bản nháp trước."));return true;
+        }
+        d->waitInputIdle();
+        if(!d->canSaveImportedPptx()){
+            QMessageBox::information(tab,QObject::tr("Định dạng chữ"),QObject::tr("Cần PPTX còn nguyên cấu trúc gốc."));return true;
+        }
+        const auto source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
+        const auto fingerprint=ppttransition::sourceFingerprint(source);
+        const int part=d->currentPart();
+        QString error;ft::ZipReader zip;QByteArray xml;
+        QList<ppttransition::NativeTextRun> runs;QList<ppttransition::NativeTextStyle> styles;
+        const auto entries=ppttransition::slideEntries(source,&error);
+        if(fingerprint.size()!=32||part<0||part>=entries.size()||!zip.open(source,&error))return true;
+        const auto* entry=zip.find(entries[part]);
+        if(!entry||!zip.read(*entry,&xml,&error,32LL*1024*1024)||
+           !ppttransition::nativeTextRuns(xml,&runs).ok||!ppttransition::nativeTextStyles(xml,&styles).ok||
+           runs.isEmpty()||runs.size()!=styles.size()){
+            QMessageBox::information(tab,QObject::tr("Định dạng chữ"),QObject::tr("Không đọc được đoạn chữ trên slide."));return true;
+        }
+        QDialog dialog(tab);dialog.setWindowTitle(QObject::tr("Định dạng chữ giữ Morph · Slide %1").arg(part+1));
+        auto* root=new QVBoxLayout(&dialog);
+        auto* note=new QLabel(QObject::tr("Đổi cỡ chữ, đậm và nghiêng của một đoạn chữ; các thuộc tính khác giữ nguyên. Chỉ hỗ trợ đoạn có định dạng trực tiếp."),&dialog);
+        note->setWordWrap(true);root->addWidget(note);
+        auto* select=new QComboBox(&dialog);
+        for(int i=0;i<runs.size();++i)select->addItem(QStringLiteral("%1 (#%2) · %3").arg(runs[i].shapeName).arg(runs[i].shapeId).arg(runs[i].text.left(55)),i);
+        root->addWidget(select);
+        auto* form=new QFormLayout;
+        auto* size=new QDoubleSpinBox(&dialog);size->setRange(0,4000);size->setDecimals(2);
+        size->setSpecialValueText(QObject::tr("Giữ nguyên"));size->setSuffix(QStringLiteral(" pt"));
+        auto* bold=new QComboBox(&dialog);auto* italic=new QComboBox(&dialog);
+        bold->addItems({QObject::tr("Giữ nguyên"),QObject::tr("Không đậm"),QObject::tr("Đậm")});
+        italic->addItems({QObject::tr("Giữ nguyên"),QObject::tr("Không nghiêng"),QObject::tr("Nghiêng")});
+        form->addRow(QObject::tr("Cỡ chữ mới"),size);form->addRow(QObject::tr("Đậm"),bold);form->addRow(QObject::tr("Nghiêng"),italic);
+        root->addLayout(form);
+        auto* existing=new QLabel(&dialog);existing->setWordWrap(true);root->addWidget(existing);
+        auto refresh=[&]{
+            const auto s=styles.value(select->currentIndex());
+            auto flag=[](int v){return v<0?QObject::tr("kế thừa"):v?QObject::tr("có"):QObject::tr("không");};
+            existing->setText(QObject::tr("Gốc: %1 · đậm: %2 · nghiêng: %3").arg(s.size<0?QObject::tr("cỡ kế thừa"):QString::number(s.size/100.0)+QStringLiteral(" pt")).arg(flag(s.bold),flag(s.italic)));
+            size->setValue(0);bold->setCurrentIndex(0);italic->setCurrentIndex(0);
+        };
+        QObject::connect(select,&QComboBox::currentIndexChanged,&dialog,[&](int){refresh();});refresh();
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);root->addWidget(buttons);
+        QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+        QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        dialog.resize(540,270);
+        if(dialog.exec()!=QDialog::Accepted)return true;
+        const int index=select->currentIndex();
+        ppttransition::NativeTextStyle changes{size->value()>0?qRound(size->value()*100):-1,bold->currentIndex()-1,italic->currentIndex()-1};
+        if(changes.size<0&&changes.bold<0&&changes.italic<0)return true;
+        if(index<0||index>=runs.size()||d->currentPart()!=part||!d->canSaveImportedPptx())return true;
+        QTemporaryDir output;if(!output.isValid())return true;
+        const auto dest=output.filePath(QStringLiteral("native-text-style.pptx"));
+        const auto result=ppttransition::createNativeTextStyleCopy(source,dest,part+1,index,runs[index],changes,fingerprint);
+        if(!result.ok)QMessageBox::warning(tab,QObject::tr("Định dạng chữ"),result.error);
+        else emit tab->applyPresentationRequested(dest,part,0);
+        return true;
+    }
     if(id==QLatin1String("ppt.nativeTextEdit")||id==QLatin1String("ppt.nativeTextBatchEdit")){
         if(!d||tab->readOnly()||tab->pptNotesMode()||tab->pptMasterMode())return true;
         if(tab->hasPendingNativeTextDrafts()||tab->hasPendingNativeTimingDrafts()){
