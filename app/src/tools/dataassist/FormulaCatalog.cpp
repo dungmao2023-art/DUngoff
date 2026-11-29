@@ -85,6 +85,22 @@ const QVector<FuncInfo>& catalog()
     {QStringLiteral(u"MOD"), Category::Math, QStringLiteral(u"Tôi muốn chia lấy số dư"), QStringLiteral(u"Số dư sau phép chia"), {{QStringLiteral(u"Số bị chia"), QStringLiteral(u"A1"), false}, {QStringLiteral(u"Số chia"), QStringLiteral(u"2"), false}}, QStringLiteral(u"=MOD(A1,2)"), {QStringLiteral(u"so du")}, false},
     {QStringLiteral(u"POWER"), Category::Math, QStringLiteral(u"Tôi muốn tính lũy thừa"), QStringLiteral(u"Nâng cơ số lên số mũ"), {{QStringLiteral(u"Cơ số"), QStringLiteral(u"A1"), false}, {QStringLiteral(u"Số mũ"), QStringLiteral(u"2"), false}}, QStringLiteral(u"=POWER(A1,2)"), {QStringLiteral(u"luy thua")}, false},
     {QStringLiteral(u"CONCAT"), Category::Text, QStringLiteral(u"Tôi muốn nối văn bản"), QStringLiteral(u"Nối các chuỗi hoặc vùng ô"), {{QStringLiteral(u"Chuỗi hoặc vùng 1"), QStringLiteral(u"A1"), false}, {QStringLiteral(u"Chuỗi hoặc vùng 2"), QStringLiteral(u"B1"), true}}, QStringLiteral(u"=CONCAT(A1,B1)"), {QStringLiteral(u"noi van ban")}, false},
+    {QStringLiteral(u"SUMSQ"), Category::Math, QStringLiteral(u"Tôi muốn tính tổng bình phương"), QStringLiteral(u"Cộng bình phương các số"), {{QStringLiteral(u"Vùng số"), QStringLiteral(u"A2:A10"), false}}, QStringLiteral(u"=SUMSQ(A2:A10)"), {QStringLiteral(u"tong binh phuong")}, false},
+    {QStringLiteral(u"MEDIAN"), Category::Math, QStringLiteral(u"Tôi muốn tìm trung vị"), QStringLiteral(u"Giá trị ở giữa dãy số"), {{QStringLiteral(u"Vùng số"), QStringLiteral(u"A2:A10"), false}}, QStringLiteral(u"=MEDIAN(A2:A10)"), {QStringLiteral(u"trung vi")}, false},
+    {QStringLiteral(u"LARGE"), Category::Math, QStringLiteral(u"Tôi muốn tìm số lớn thứ k"), QStringLiteral(u"Giá trị lớn thứ k trong vùng"), {{QStringLiteral(u"Vùng số"), QStringLiteral(u"A2:A10"), false}, {QStringLiteral(u"Thứ hạng"), QStringLiteral(u"2"), false}}, QStringLiteral(u"=LARGE(A2:A10,2)"), {QStringLiteral(u"top lon nhat")}, false},
+    {QStringLiteral(u"SMALL"), Category::Math, QStringLiteral(u"Tôi muốn tìm số nhỏ thứ k"), QStringLiteral(u"Giá trị nhỏ thứ k trong vùng"), {{QStringLiteral(u"Vùng số"), QStringLiteral(u"A2:A10"), false}, {QStringLiteral(u"Thứ hạng"), QStringLiteral(u"2"), false}}, QStringLiteral(u"=SMALL(A2:A10,2)"), {QStringLiteral(u"top nho nhat")}, false},
+    {QStringLiteral(u"SUBTOTAL"), Category::Math, QStringLiteral(u"Tôi muốn tổng các dòng hiện sau lọc"), QStringLiteral(u"109: tổng bỏ dòng ẩn và lọc; 101: trung bình"), {{QStringLiteral(u"Mã phép tính"), QStringLiteral(u"109"), false}, {QStringLiteral(u"Vùng số"), QStringLiteral(u"A2:A10"), false}}, QStringLiteral(u"=SUBTOTAL(109,A2:A10)"), {QStringLiteral(u"tong sau loc")}, false},
+    {QStringLiteral(u"IFNA"), Category::Condition, QStringLiteral(u"Tôi muốn thay lỗi không tìm thấy"), QStringLiteral(u"Chỉ xử lý lỗi #N/A, giữ lỗi khác"), {{QStringLiteral(u"Biểu thức"), QStringLiteral(u"A1"), false}, {QStringLiteral(u"Nếu #N/A"), QStringLiteral(u"\"Không tìm thấy\""), false}}, QStringLiteral(u"=IFNA(A1,\"Không tìm thấy\")"), {QStringLiteral(u"khong tim thay")}, false},
+    {QStringLiteral(u"ISNUMBER"), Category::Condition, QStringLiteral(u"Tôi muốn kiểm tra ô có phải số"), QStringLiteral(u"Trả TRUE khi giá trị là số"), {{QStringLiteral(u"Giá trị"), QStringLiteral(u"A1"), false}}, QStringLiteral(u"=ISNUMBER(A1)"), {QStringLiteral(u"kiem tra so")}, false},
+    {QStringLiteral(u"ISBLANK"), Category::Condition, QStringLiteral(u"Tôi muốn kiểm tra ô thực sự trống"), QStringLiteral(u"Ô có công thức trả chuỗi rỗng không được coi là trống"), {{QStringLiteral(u"Ô cần kiểm tra"), QStringLiteral(u"A1"), false}}, QStringLiteral(u"=ISBLANK(A1)"), {QStringLiteral(u"kiem tra o trong")}, false},
+    {QStringLiteral(u"ROW"), Category::Lookup, QStringLiteral(u"Tôi muốn lấy số hàng"), QStringLiteral(u"Số hàng của ô tham chiếu"), {{QStringLiteral(u"Ô"), QStringLiteral(u"A1"), true}}, QStringLiteral(u"=ROW(A1)"), {QStringLiteral(u"so hang")}, false},
+    {QStringLiteral(u"COLUMN"), Category::Lookup, QStringLiteral(u"Tôi muốn lấy số cột"), QStringLiteral(u"Số cột của ô tham chiếu"), {{QStringLiteral(u"Ô"), QStringLiteral(u"B1"), true}}, QStringLiteral(u"=COLUMN(B1)"), {QStringLiteral(u"so cot")}, false},
+    {QStringLiteral(u"FIND"), Category::Text, QStringLiteral(u"Tôi muốn tìm vị trí đoạn chữ phân biệt hoa thường"), QStringLiteral(u"Trả vị trí bắt đầu, lỗi nếu không có"), {{QStringLiteral(u"Chữ cần tìm"), QStringLiteral(u"\"AB\""), false}, {QStringLiteral(u"Chuỗi"), QStringLiteral(u"A1"), false}, {QStringLiteral(u"Vị trí bắt đầu"), QStringLiteral(u"1"), true}}, QStringLiteral(u"=FIND(\"AB\",A1,1)"), {QStringLiteral(u"tim vi tri chu")}, false},
+    {QStringLiteral(u"SEARCH"), Category::Text, QStringLiteral(u"Tôi muốn tìm vị trí đoạn chữ không phân biệt hoa thường"), QStringLiteral(u"Tìm vị trí văn bản"), {{QStringLiteral(u"Chữ cần tìm"), QStringLiteral(u"\"abc\""), false}, {QStringLiteral(u"Chuỗi"), QStringLiteral(u"A1"), false}, {QStringLiteral(u"Vị trí bắt đầu"), QStringLiteral(u"1"), true}}, QStringLiteral(u"=SEARCH(\"abc\",A1,1)"), {QStringLiteral(u"tim chu")}, false},
+    {QStringLiteral(u"EOMONTH"), Category::Date, QStringLiteral(u"Tôi muốn tìm ngày cuối tháng"), QStringLiteral(u"Ngày cuối tháng sau số tháng dịch chuyển"), {{QStringLiteral(u"Ngày gốc"), QStringLiteral(u"A1"), false}, {QStringLiteral(u"Số tháng"), QStringLiteral(u"0"), false}}, QStringLiteral(u"=EOMONTH(A1,0)"), {QStringLiteral(u"cuoi thang")}, false},
+    {QStringLiteral(u"EDATE"), Category::Date, QStringLiteral(u"Tôi muốn cộng hoặc trừ số tháng"), QStringLiteral(u"Ngày sau số tháng dịch chuyển"), {{QStringLiteral(u"Ngày gốc"), QStringLiteral(u"A1"), false}, {QStringLiteral(u"Số tháng"), QStringLiteral(u"3"), false}}, QStringLiteral(u"=EDATE(A1,3)"), {QStringLiteral(u"cong thang")}, false},
+    {QStringLiteral(u"WORKDAY"), Category::Date, QStringLiteral(u"Tôi muốn tính ngày đến hạn theo ngày làm việc"), QStringLiteral(u"Bỏ thứ Bảy, Chủ nhật và ngày nghỉ tùy chọn"), {{QStringLiteral(u"Ngày bắt đầu"), QStringLiteral(u"A1"), false}, {QStringLiteral(u"Số ngày làm việc"), QStringLiteral(u"10"), false}, {QStringLiteral(u"Ngày nghỉ"), QStringLiteral(u"H2:H10"), true}}, QStringLiteral(u"=WORKDAY(A1,10,H2:H10)"), {QStringLiteral(u"ngay den han")}, false},
+    {QStringLiteral(u"FV"), Category::Finance, QStringLiteral(u"Tôi muốn tính giá trị tương lai"), QStringLiteral(u"Giá trị tương lai theo lãi suất cố định từng kỳ"), {{QStringLiteral(u"Lãi suất mỗi kỳ"), QStringLiteral(u"0.01"), false}, {QStringLiteral(u"Số kỳ"), QStringLiteral(u"12"), false}, {QStringLiteral(u"Khoản trả mỗi kỳ"), QStringLiteral(u"-1000000"), false}, {QStringLiteral(u"Giá trị hiện tại"), QStringLiteral(u"0"), true}}, QStringLiteral(u"=FV(0.01,12,-1000000,0)"), {QStringLiteral(u"gia tri tuong lai")}, false},
     };
     return c;
 }
@@ -164,6 +180,8 @@ QVector<ArgInfo> conditionArgs(const FuncInfo& f, int pairs) {
 }
 BuildResult buildFormula(const FuncInfo &f, const QStringList &argValues, QChar sep)
 {
+    if (sep != QLatin1Char(',') && sep != QLatin1Char(';'))
+        return {false, {}, QStringLiteral("Dấu ngăn đối số phải là dấu phẩy hoặc chấm phẩy.")};
     QVector<ArgInfo> args = f.args;
     if (hasConditionPairs(f)) {
         const int prefix = f.name == QLatin1String("COUNTIFS") ? 0 : 1;
@@ -189,8 +207,10 @@ BuildResult buildFormula(const FuncInfo &f, const QStringList &argValues, QChar 
     }
     for (int i = lastFilled + 1; i < args.size(); ++i)
         if (!args[i].optional) { r.error = QStringLiteral("Thiếu đối số \"%1\"").arg(args[i].name); return r; }
-    r.ok = true;
     r.formula = QLatin1Char('=') + f.name + QLatin1Char('(') + used.join(sep) + QLatin1Char(')');
+    const auto syntax = quickSyntaxCheck(r.formula);
+    if (!syntax.ok) { r.error = syntax.message; r.formula.clear(); return r; }
+    r.ok = true;
     return r;
 }
 
@@ -199,17 +219,41 @@ SyntaxCheck quickSyntaxCheck(const QString &formula)
     SyntaxCheck r;
     const QString f = formula.trimmed();
     if (!f.startsWith(QLatin1Char('='))) { r.ok = false; r.message = QStringLiteral("Công thức phải bắt đầu bằng dấu ="); return r; }
-    int depth = 0; bool inStr = false;
+    // Lightweight structural check only: engine parses function names,
+    // operators, references and argument semantics. Preserve quoted sheet
+    // names, escaped quotes and array/structured-reference delimiters.
+    QVector<QChar> stack;
+    QChar quote;
     for (int i = 1; i < f.size(); ++i) {
         const QChar c = f[i];
-        if (c == QLatin1Char('"')) { inStr = !inStr; continue; }
-        if (inStr) continue;
-        if (c == QLatin1Char('(')) ++depth;
-        else if (c == QLatin1Char(')')) { if (--depth < 0) { r.ok = false; r.message = QStringLiteral("Thừa dấu đóng ngoặc ) ở vị trí %1").arg(i + 1); return r; } }
+        if (!quote.isNull()) {
+            if (c == quote) {
+                if (i + 1 < f.size() && f[i+1] == quote) { ++i; continue; }
+                quote = QChar();
+            }
+            continue;
+        }
+        // Excel table column headers can contain literal apostrophes.
+        if (!stack.isEmpty() && stack.last() == QLatin1Char(']')) {
+            if (c == QLatin1Char('\'') && i + 1 < f.size()) { ++i; continue; }
+            if (c == QLatin1Char('[')) stack << QLatin1Char(']');
+            else if (c == QLatin1Char(']')) stack.removeLast();
+            continue;
+        }
+        if (c == QLatin1Char('"') || c == QLatin1Char('\'')) { quote = c; continue; }
+        if (c == QLatin1Char('(')) stack << QLatin1Char(')');
+        else if (c == QLatin1Char('{')) stack << QLatin1Char('}');
+        else if (c == QLatin1Char('[')) stack << QLatin1Char(']');
+        else if (c == QLatin1Char(')') || c == QLatin1Char('}') || c == QLatin1Char(']')) {
+            if (stack.isEmpty() || stack.last() != c) {
+                return {false, QStringLiteral("Dấu đóng %1 không khớp ở vị trí %2.").arg(c).arg(i + 1)};
+            }
+            stack.removeLast();
+        }
     }
-    if (inStr) { r.ok = false; r.message = QStringLiteral("Thiếu dấu nháy đóng \""); return r; }
-    if (depth > 0) { r.ok = false; r.message = QStringLiteral("Thiếu %1 dấu đóng ngoặc )").arg(depth); return r; }
-    if (f.size() == 1) { r.ok = false; r.message = QStringLiteral("Công thức trống"); return r; }
+    if (!quote.isNull()) return {false, QStringLiteral("Thiếu dấu nháy đóng %1.").arg(quote)};
+    if (!stack.isEmpty()) return {false, QStringLiteral("Thiếu dấu đóng %1.").arg(stack.last())};
+    if (f.mid(1).trimmed().isEmpty()) return {false, QStringLiteral("Công thức trống")};
     return r;
 }
 

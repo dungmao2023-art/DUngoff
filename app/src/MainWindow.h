@@ -3,6 +3,7 @@
 #include "dung/FormatPolicy.h"
 
 #include <QMainWindow>
+#include <QHash>
 
 class QStackedWidget;
 class QTabWidget;
@@ -46,7 +47,10 @@ private:
     void openPath(const QString& path);
     void offerRecovery();  // hộp thoại "Khôi phục phiên trước" nếu còn bản mồ côi
     void newDoc(dung::DocKind kind);
-    void addTab(DocumentTab* tab);
+    void addTab(DocumentTab* tab, int position = -1);
+    int insertDocumentTab(DocumentTab* tab,int position);
+    void revertPresentationEffect(DocumentTab* tab);
+    void discardEffectHistory(DocumentTab* tab);
     bool closeTab(int index);
     void showHome();
     void showDocuments();
@@ -74,6 +78,7 @@ private:
     QWidget* m_feedback = nullptr;
     Ribbon* m_ribbon;
     QTabWidget* m_tabs;
+    QHash<DocumentTab*,DocumentTab*> m_effectPrevious; // one hidden previous version per visible deck
     bool m_groupChanging = false;
     QLabel* m_status;
     QLabel* m_roLabel;

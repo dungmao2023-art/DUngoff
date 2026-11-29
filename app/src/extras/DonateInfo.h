@@ -4,7 +4,6 @@
 #include <QPixmap>
 #include <QPainter>
 namespace donate {
-inline QString slogan(){return QStringLiteral("Nếu thu phí ở những nhu cầu cơ bản, chúng ta sẽ mãi kìm nhau ở level 2, level 3.");}
 inline QString account(){return QStringLiteral("19032848779024");}
 // Offline static NAPAS VietQR, Techcombank BIN 970407, no amount.
 // Payload CRC-16/CCITT-FALSE CE1E. Decoded against source payload before committing.

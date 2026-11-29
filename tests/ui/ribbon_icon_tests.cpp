@@ -131,9 +131,12 @@ int main(int argc, char** argv) {
             }
             const QString id=b->property("commandId").toString();
             if(office&&id==QLatin1String("paste")) {
-                largePaste=b->toolButtonStyle()==Qt::ToolButtonTextUnderIcon&&b->width()>=100&&b->height()>=80&&b->menu()&&b->menu()->actions().size()==2;
+                auto* drop=b->findChild<QToolButton*>(QStringLiteral("PasteOptions"));
+                auto* menu=b->findChild<QMenu*>();
+                largePaste=b->toolButtonStyle()==Qt::ToolButtonTextUnderIcon&&b->width()>=80&&b->height()>=80&&!b->menu()&&drop&&drop->width()<=24&&menu&&menu->actions().size()==2;
                 if(largePaste){QString emitted;const auto c=QObject::connect(&r,&Ribbon::appAction,&r,[&](const QString& id){emitted=id;});
-                    b->menu()->actions().last()->trigger();if(emitted!=QLatin1String("pasteText"))++fail;QObject::disconnect(c);}
+                    b->click();if(emitted!=QLatin1String("paste"))++fail;
+                    menu->actions().last()->trigger();if(emitted!=QLatin1String("pasteText"))++fail;QObject::disconnect(c);}
             }
             if(id==QLatin1String(".uno:NumberFormatStandard"))numberDrop=b->menu()&&b->menu()->actions().size()>=4;
             if(id==QLatin1String("word:style1"))styleGallery=b->toolButtonStyle()==Qt::ToolButtonTextOnly&&b->width()>=112&&b->text().contains(QLatin1String("AaBbCc"));

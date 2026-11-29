@@ -50,7 +50,7 @@ public:
     explicit FormulaAssistant(QWidget *p) : QWidget(p)
     {
         auto *lay = new QVBoxLayout(this);
-        auto* intro = new QLabel(QStringLiteral("<b>ƒx · Tôi muốn</b><br>1. Chọn hàm → 2. Điền dữ liệu → 3. Chọn ô kết quả"));
+        auto* intro = new QLabel(QStringLiteral("<b>ƒx · Tôi muốn</b><br>1. Chọn ô/vùng dữ liệu → 2. Chọn hàm → 3. Chọn ô kết quả"));
         intro->setWordWrap(true);
         lay->addWidget(intro);
         auto *top = new QVBoxLayout;
@@ -149,7 +149,7 @@ public:
         connect(cat_, &QComboBox::currentIndexChanged, this, [this] { refill(); });
         connect(list_, &QComboBox::currentIndexChanged, this, [this](int r) { select(r); });
         connect(quickToggle_,&QCheckBox::toggled,this,[this](bool on){
-            cancelPick(); clearForm(); target_->clear();
+            cancelPick(); sourceReference_.clear(); clearForm(); target_->clear();
             quickPanel_->setVisible(on); search_->setEnabled(!on);cat_->setEnabled(!on);list_->setEnabled(!on);
             { QSignalBlocker block(list_); list_->setCurrentIndex(-1); }
             autoPick_->setVisible(on);
@@ -185,6 +185,7 @@ public:
         const bool initial=sheetPart_<0;
         sheetPart_=part; sheetName_=name;
         if(initial)return;
+        sourceReference_.clear();
         cancelPick();
         for(auto* e:edits_) { QSignalBlocker block(e);e->clear(); }
         rebuild();
@@ -194,7 +195,14 @@ public:
     }
     void selectedReference(const QString& reference) {
         if (!isVisible() || (!pendingPick_ && !autoPick_->isChecked())) return;
-        if(!pendingPick_ && (!cur_ || !result_->text().isEmpty())) return;
+        if(!pendingPick_ && !cur_) {
+            if (!quickToggle_->isChecked() && !reference.isEmpty()) {
+                sourceReference_=reference;
+                status_->setText(QStringLiteral("Vùng đã chọn: %1. Chọn hàm để tiếp tục.").arg(reference));
+            }
+            return;
+        }
+        if(!pendingPick_ && !result_->text().isEmpty()) return;
         if (reference.isEmpty()) {
             status_->setText(QStringLiteral("Chưa xác minh được địa chỉ vùng; nhập địa chỉ thủ công nếu vùng nằm ngoài màn hình."));
             return;
@@ -244,7 +252,7 @@ private:
         }
         list_->setPlaceholderText(QStringLiteral("Chọn hàm"));
         list_->setCurrentIndex(-1);
-        status_->setText(shown_.isEmpty()?QStringLiteral("Không tìm thấy hàm phù hợp."):QStringLiteral("Chọn một hàm để bắt đầu."));
+        status_->setText(shown_.isEmpty()?QStringLiteral("Không tìm thấy hàm phù hợp."):sourceReference_.isEmpty()?QStringLiteral("Chọn vùng dữ liệu trên bảng, sau đó chọn hàm."):QStringLiteral("Vùng đã chọn: %1. Chọn hàm để tiếp tục.").arg(sourceReference_));
     }
     void clearForm() {
         cancelPick(); cur_=nullptr; pairs_->hide(); desc_->hide(); autoPick_->hide();
@@ -262,6 +270,11 @@ private:
         desc_->setText(QStringLiteral("<b>%1</b> (%2): %3<br>Ví dụ: <code>%4</code>%5").arg(cur_->name, categoryName(cur_->cat), cur_->description, cur_->example.toHtmlEscaped(),
             cur_->newerEngineOnly ? QStringLiteral("<br><i>Hàm mảng động/mới: engine Windows 26.8.3.1 đã kiểm thử; engine Linux cũ trả #NAME?. Nếu ô báo #NAME? thì engine chưa hỗ trợ — không phải lỗi của bạn.</i>") : QString()));
         populateArgs({});
+        if(!sourceReference_.isEmpty()) {
+            const auto source=sourceReference_;
+            sourceReference_.clear();
+            selectedReference(source);
+        }
     }
     void populateArgs(const QStringList& saved) {
         args_ = hasConditionPairs(*cur_) ? conditionArgs(*cur_, pairs_->value()) : cur_->args;
@@ -306,7 +319,7 @@ private:
     }
     QLineEdit *search_{}, *result_{}, *target_{}, *quickA_{}, *quickB_{}, *pendingPick_{};
     int sheetPart_=-1;
-    QString sheetName_;
+    QString sheetName_,sourceReference_;
     QComboBox *cat_{};
     QSpinBox *pairs_{};
     QCheckBox *autoPick_{};

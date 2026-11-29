@@ -168,6 +168,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
     if (!tab || tab->kind() != dung::DocKind::Presentation) return true;
     dung::Document* d = tab->document();
     std::unique_ptr<QTemporaryDir> snapshot;
+    if(id==QLatin1String("ppt.animationPane")){tab->showAnimationPane(!tab->animationPaneOpen());return true;}
     const bool animationQuick=id.startsWith(QLatin1String("ppt.animation"));
     const bool transitionQuick=id.startsWith(QLatin1String("ppt.transition"));
     if(id==QLatin1String("ppt.masterView")){
@@ -669,7 +670,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         const int last=QInputDialog::getInt(tab,QObject::tr("Xóa hoạt ảnh"),QObject::tr("Đến slide (tối đa 100 slide mỗi lần):"),page,page,qMin(page+99,int(slides.size())),1,&ok);
         if(!ok)return true;
         if(QMessageBox::question(tab,QObject::tr("Xóa toàn bộ hoạt ảnh"),
-            QObject::tr("Slide %1–%2: xóa toàn bộ timing, kể cả hiệu ứng phức tạp và trigger. Slide không có timing được giữ nguyên. Nội dung slide và chuyển cảnh được giữ; áp dụng vào bản làm việc, bản trước vẫn còn. Tiếp tục?").arg(page).arg(last),
+            QObject::tr("Slide %1–%2: xóa toàn bộ timing, kể cả hiệu ứng phức tạp và trigger. Slide không có timing được giữ nguyên. Nội dung slide và chuyển cảnh được giữ; áp dụng vào bản làm việc, có thể quay lại phiên bản trước. Tiếp tục?").arg(page).arg(last),
             QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return true;
         QTemporaryDir output;
         if(!output.isValid()){QMessageBox::warning(tab,QObject::tr("Xóa hoạt ảnh"),QObject::tr("Không tạo được bản làm việc tạm."));return true;}
@@ -875,7 +876,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         auto* up = new QPushButton(QObject::tr("↑ Lên"), &dialog); auto* down = new QPushButton(QObject::tr("↓ Xuống"), &dialog);
         auto* remove = new QPushButton(QObject::tr("Xóa dòng"), &dialog);
         order->addWidget(up); order->addWidget(down); order->addStretch(); order->addWidget(remove); root->addLayout(order);
-        auto* note = new QLabel(QObject::tr("Kéo thả để đổi thứ tự. Dòng đầu phải là khi nhấp chuột. Các dòng sau có thể cùng/sau hiệu ứng trước. Thời gian tính từ lần nhấp của nhóm. Chỉ dùng slide chưa có hoạt ảnh; bản trước được giữ để quay lại. Đây là timeline dự kiến."), &dialog); note->setWordWrap(true); root->addWidget(note);
+        auto* note = new QLabel(QObject::tr("Kéo thả để đổi thứ tự. Dòng đầu phải là khi nhấp chuột. Các dòng sau có thể cùng/sau hiệu ứng trước. Thời gian tính từ lần nhấp của nhóm. Chỉ dùng slide chưa có hoạt ảnh; có thể quay lại phiên bản trước bằng nút Quay lại hiệu ứng. Đây là timeline dự kiến."), &dialog); note->setWordWrap(true); root->addWidget(note);
         auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel); bb->button(QDialogButtonBox::Ok)->setText(QObject::tr("Áp dụng")); root->addWidget(bb);
         QList<ppttransition::AnimationOptions> effects;
         auto read = [&] {
@@ -1107,7 +1108,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         QObject::connect(effect,&QComboBox::currentIndexChanged,&dialog,[&](int){play();});
         QObject::connect(speed,&QComboBox::currentIndexChanged,&dialog,[&](int){play();});
         sample->setPixmap(QPixmap::fromImage(before));
-        auto* note = new QLabel(QObject::tr("Chọn hiệu ứng rồi áp dụng vào bản làm việc. Ctrl+S khi cần lưu; bản trước được giữ để quay lại. Tối đa 100 slide mỗi lần.")); note->setWordWrap(true); root->addWidget(note);
+        auto* note = new QLabel(QObject::tr("Chọn hiệu ứng rồi áp dụng vào bản làm việc. Ctrl+S khi cần lưu; có thể quay lại phiên bản trước bằng nút Quay lại hiệu ứng. Tối đa 100 slide mỗi lần.")); note->setWordWrap(true); root->addWidget(note);
         auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel); root->addWidget(bb);
         QObject::connect(bb, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
         QObject::connect(bb, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);

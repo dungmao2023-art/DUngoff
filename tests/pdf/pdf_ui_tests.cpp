@@ -43,6 +43,20 @@ int main(int argc,char** argv){
         std::cout<<(ok?"PASS ":"FAIL ")<<label<<std::endl;
         if(!ok)++failures;
     };
+    {
+        QWidget host;
+        auto* reader=PdfToolsDialog::createEmbeddedReader(&host,source);
+        check(reader&&reader->parentWidget()==&host&&!reader->isWindow(),"PDF reader embedded in document host");
+        if(reader){
+            auto* file=reader->findChild<QLineEdit*>("pdfReaderSource");
+            auto* next=reader->findChild<QPushButton*>("pdfNextPage");
+            auto* page=reader->findChild<QSpinBox*>("pdfPageNumber");
+            check(file&&file->text()!=source&&dungpdf::fingerprint(file->text())==hash&&!reader->readerDirty(),"embedded reader starts private edit session");
+            if(next&&page){next->click();check(page->value()==2,"embedded reader page navigation");}
+            check(reader->confirmReaderClose()&&dungpdf::fingerprint(source)==hash,"embedded reader clean close protects original");
+            delete reader;
+        }
+    }
     QTimer::singleShot(0,&app,[&]{
         auto* dlg=qobject_cast<PdfToolsDialog*>(QApplication::activeModalWidget());
         if(!dlg){check(false,"reader dialog open");QApplication::exit(1);return;}

@@ -34,8 +34,9 @@ LZMADictionarySize=16384
 SolidCompression=yes
 LZMANumBlockThreads=1
 WizardStyle=modern
+ShowLanguageDialog=no
 LicenseFile=..\LICENSE
-InfoBeforeFile=thong-tin.rtf
+InfoBeforeFile=thong-tin.txt
 AppPublisher=Trần Văn Dũng
 AppPublisherURL=https://github.com/dungmao2023-art/DUngoff
 MinVersion=10.0
@@ -54,12 +55,15 @@ Name: "main"; Description: "Dũng Office"; Types: full compact custom; Flags: fi
 Name: "dict_vi"; Description: "Từ điển chính tả tiếng Việt (GPL v2)"; Types: full custom
 
 [Languages]
-; Vietnamese.isl là bản dịch không chính thức của Inno Setup (CI tải từ jrsoftware/issrc).
-#ifexist "Vietnamese.isl"
+; prepare_vietnamese.py chuẩn hóa bản dịch thành UTF-8 BOM trước khi biên dịch.
 Name: "vi"; MessagesFile: "Vietnamese.isl"
-#else
-Name: "en"; MessagesFile: "compiler:Default.isl"
-#endif
+
+[LangOptions]
+LanguageCodePage=0
+DialogFontName=Segoe UI
+DialogFontSize=9
+WelcomeFontName=Segoe UI
+WelcomeFontSize=14
 
 [Tasks]
 Name: "desktopicon"; Description: "Tạo biểu tượng trên màn hình nền"; GroupDescription: "Tuỳ chọn (đã chọn sẵn):"

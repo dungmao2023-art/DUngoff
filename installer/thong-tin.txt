@@ -1,0 +1,10 @@
+﻿DŨNG OFFICE
+
+Miễn phí và cập nhật trọn đời.
+Tác giả: Trần Văn Dũng.
+
+Word, Excel, PowerPoint và PDF. Làm việc ngoại tuyến, không cần tài khoản, không quảng cáo.
+
+Thành phần mã nguồn mở: LibreOffice/Collabora, Qt, qpdf, PDFium và Tesseract. Thông tin giấy phép và nguồn đầy đủ trong THIRD_PARTY_NOTICES.md đi kèm.
+
+Góp ý: suvietdc@gmail.com

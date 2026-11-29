@@ -114,7 +114,7 @@ QList<Ribbon::Tab> Ribbon::tabsFor(DocKind kind, bool ro) const {
             {tr("Trang đầu"), {file, view}},
             {tr("Công cụ PDF"), {
                 {tr("Chỉnh sửa"), {
-                    {QStringLiteral("pdfEditCopy"), tr("Tạo bản chỉnh sửa"), 0xE8D2, QStringLiteral("T"), false},
+                    {QStringLiteral("pdfEditCopy"), tr("Chỉnh sửa PDF"), 0xE8D2, QStringLiteral("T"), false},
                 }},
                 {tr("Trang"), {
                     {QStringLiteral("pdfPrev"), tr("Trang trước"), 0xE70E, QStringLiteral("▲"), false},
@@ -345,8 +345,10 @@ QList<Ribbon::Tab> Ribbon::tabsFor(DocKind kind, bool ro) const {
                 {QStringLiteral("ppt.animationFly"), tr("Bay vào"), 0xE7B8, QStringLiteral("▷"), false},
                 {QStringLiteral("ppt.animationZoom"), tr("Phóng to"), 0xE7B8, QStringLiteral("▷"), false},
             }}, {tr("Hoạt ảnh nâng cao"), {
-                {QStringLiteral("ppt.animationCopy"), tr("Bảng hoạt ảnh"), 0xE7B8, QStringLiteral("▷"), false},
+                {QStringLiteral("ppt.animationPane"), tr("Bảng hoạt ảnh"), 0xE8FD, QStringLiteral("≡"), false},
+                {QStringLiteral("ppt.animationCopy"), tr("Thêm hoạt ảnh"), 0xE7B8, QStringLiteral("▷"), false},
                 {QStringLiteral("ppt.clearAnimationCopy"), tr("Xóa hoạt ảnh"), 0xE74D, QStringLiteral("×"), false},
+                {QStringLiteral("ppt.revertEffect"), tr("Quay lại hiệu ứng"), 0xE7A7, QStringLiteral("↶"), false},
             }}}},
             {tr("Chuyển cảnh"), {{tr("Hiệu ứng chuyển slide"), {
                 {QStringLiteral("ppt.transitionFade"), tr("Mờ dần"), 0xE7B8, QStringLiteral("▷"), false},
@@ -468,7 +470,7 @@ QWidget* Ribbon::buildPage(const Tab& t) {
         const bool labeled=(presentation && !fontGroup &&
             (!home || g.title==tr("Trang chiếu") || g.title==tr("Sắp xếp slide") || g.title==tr("Bố cục"))) ||
             (office&&!fontGroup&&!styles&&!number&&(!home||clipboard));
-        const int rows=fontGroup?(office?2:1):(clipboard?3:(styles?1:(labeled||g.buttons.size()>3?2:1)));
+        const int rows=fontGroup?((office||presentation)?2:1):(clipboard?3:(styles?1:(labeled||g.buttons.size()>3?2:1)));
         for (const Btn& b : g.buttons) {
             if(fontGroup && b.id==QLatin1String("word:font"))continue;
             if(m_lastKind==int(DocKind::Spreadsheet)&&b.id==QLatin1String("xl:fontName"))continue;
@@ -506,8 +508,18 @@ QWidget* Ribbon::buildPage(const Tab& t) {
                 auto* plain=menu->addAction(tr("Chỉ dán văn bản"));
                 connect(normal,&QAction::triggered,this,[this]{emit appAction(QStringLiteral("paste"));});
                 connect(plain,&QAction::triggered,this,[this]{emit appAction(QStringLiteral("pasteText"));});
-                tb->setMenu(menu);tb->setPopupMode(QToolButton::MenuButtonPopup);
-                tb->ensurePolished();tb->setFixedSize(qMax(100,tb->sizeHint().width()+18),88);
+                // Do not use Qt's native split-menu strip: on Windows it can paint a black full-height bar.
+                tb->setFixedSize(82,88);
+                auto* drop=new QToolButton(tb);
+                drop->setObjectName(QStringLiteral("PasteOptions"));
+                drop->setText(QStringLiteral("▾"));
+                drop->setAccessibleName(tr("Tùy chọn dán"));
+                drop->setToolTip(drop->accessibleName());
+                drop->setFocusPolicy(Qt::NoFocus);
+                drop->setCursor(Qt::PointingHandCursor);
+                drop->setStyleSheet(QStringLiteral("QToolButton#PasteOptions{background:transparent;border:0;color:#52647C;padding:0;} QToolButton#PasteOptions:hover{background:#E8F0FF;border-radius:4px;}"));
+                drop->setGeometry(61,66,20,20);
+                connect(drop,&QToolButton::clicked,this,[drop,menu]{menu->popup(drop->mapToGlobal(QPoint(0,drop->height())));});
             }else if(styles){
                 tb->setText(QStringLiteral("AaBbCc\n")+b.label);
                 QFont f=tb->font();f.setBold(b.id!=QLatin1String("word:style0"));tb->setFont(f);
@@ -541,7 +553,7 @@ QWidget* Ribbon::buildPage(const Tab& t) {
             else if(clipboard)row->addWidget(tb,(buttonIndex-1)%3,1+(buttonIndex-1)/3);
             else if(numberMenu)row->addWidget(tb,0,0,1,5);
             else if(number)row->addWidget(tb,1,buttonIndex-1);
-            else if(office&&fontGroup){const int cols=(g.buttons.size()+1)/2;row->addWidget(tb,buttonIndex/cols,buttonIndex%cols);}
+            else if((office||presentation)&&fontGroup){const int cols=(g.buttons.size()+1)/2;row->addWidget(tb,buttonIndex/cols,buttonIndex%cols);}
             else row->addWidget(tb,buttonIndex%rows,buttonIndex/rows);
             ++buttonIndex;
         }

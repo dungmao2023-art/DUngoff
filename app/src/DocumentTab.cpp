@@ -7,6 +7,7 @@
 #include "SavePathPolicy.h"
 #include "print/PrintDialog.h"
 #include "print/PrintRender.h"
+#include "pdf/PdfToolsDialog.h"
 #include <QPixmap>
 #include <QTemporaryDir>
 #include <QThread>
@@ -22,6 +23,8 @@
 #include <QTabWidget>
 #include "ppt/SlideThumbs.h"
 #include "ppt/PptEffectVerification.h"
+#include "ppt/AnimationPaneModel.h"
+#include "ppt/PptActions.h"
 #include "recovery/RecoveryStore.h"
 
 #include <LibreOfficeKit/LibreOfficeKitEnums.h>
@@ -34,6 +37,8 @@
 #include <QHBoxLayout>
 #include <QGridLayout>
 #include <QToolButton>
+#include <QMenu>
+#include <QAction>
 #include <QPainter>
 #include <QColor>
 #include <QIcon>
@@ -64,8 +69,8 @@
 using dung::DocKind;
 
 namespace {
-// Animate only panel width, never the document or engine state. The handle stays visible.
-// Keep the target state separate from visibility, so rapid clicks can reverse an ongoing animation.
+// Panel target state is independent of visibility. Keep the engine canvas stable
+// and make repeated toggle clicks resolve immediately.
 bool panelExpanded(QWidget* panel) {
     return panel && panel->property("panelExpanded").toBool();
 }
@@ -84,31 +89,18 @@ void slidePanel(QWidget* panel, bool open, int fullWidth, QPushButton* handle,
         handle->setText(clean);
         handle->setToolTip(open ? QObject::tr("Thu gọn bảng %1").arg(clean) : QObject::tr("Mở bảng %1").arg(clean));
     }
-    auto* animation = panel->findChild<QVariantAnimation*>(QStringLiteral("PanelWidthAnimation"), Qt::FindDirectChildrenOnly);
-    if (!animation) {
-        animation = new QVariantAnimation(panel);
-        animation->setObjectName(QStringLiteral("PanelWidthAnimation"));
-        animation->setEasingCurve(QEasingCurve::OutCubic);
-        QObject::connect(animation, &QVariantAnimation::valueChanged, panel, [panel](const QVariant& value) {
-            panel->setFixedWidth(value.toInt());
-        });
-        QObject::connect(animation, &QVariantAnimation::finished, panel, [panel] {
-            if (!panelExpanded(panel)) panel->hide();
-        });
+    Q_UNUSED(left);
+    // Changing width on every animation frame forces the tiled engine canvas
+    // to relayout and repaint repeatedly. One atomic geometry change is cheaper.
+    if (open) {
+        if (!panel->isHidden() && panel->width()==fullWidth) return;
+        panel->setFixedWidth(fullWidth);
+        panel->show();
+    } else {
+        if (panel->isHidden()) return;
+        panel->hide();
+        panel->setFixedWidth(0);
     }
-    animation->stop();
-    const int from = panel->isHidden() ? 0 : panel->width();
-    const int to = open ? fullWidth : 0;
-    panel->setFixedWidth(from);
-    if (open) panel->show();
-    if (from == to) {
-        if (!open) panel->hide();
-        return;
-    }
-    animation->setDuration(qBound(80, 220 * qAbs(to - from) / qMax(1, fullWidth), 220));
-    animation->setStartValue(from);
-    animation->setEndValue(to);
-    animation->start();
 }
 QPushButton* panelHandle(QWidget* rail, bool left, const QString& label, const QString& name) {
     auto* button = new QPushButton(rail);
@@ -389,9 +381,16 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         initCollapsed(templates);
         connect(toggle, &QPushButton::clicked, this, [=] {
             const bool open = !panelExpanded(templates);
-            if (open) reload();
             slidePanel(templates, open, 228, toggle, true, tr("Mẫu"));
+            if (open) QTimer::singleShot(0,templates,[=]{if(panelExpanded(templates))reload();});
         });
+    }
+    if (m_doc->kind()==DocKind::Presentation && !m_doc->readOnly()) {
+        auto* guide=new QLabel(tr("Thêm slide → Chèn nội dung → Hiệu ứng → Trình chiếu"),panelBar);
+        guide->setObjectName(QStringLiteral("PptQuickStartHint"));
+        guide->setStyleSheet(QStringLiteral("color:#80523E;font-size:11px;"));
+        guide->setToolTip(tr("Chọn + Slide bên trái, chọn đối tượng trên slide rồi mở tab Hiệu ứng. Dùng Trình chiếu để xem kết quả."));
+        panelActions->addWidget(guide);
     }
     panelActions->addStretch(1);
     if (ext.isEmpty())panelBar->hide();
@@ -498,11 +497,112 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             m_doc->setPart(row);
             m_view->resetForPartChange();
             refreshPdfComparison();
+            scheduleAnimationPaneRefresh();
             emit statusChanged();
         });
     }
     m_view = new TileView(m_doc.get(), this);
     middle->addWidget(m_view, 1);
+    QWidget* pptRail=nullptr;
+    QVBoxLayout* pptRailActions=nullptr;
+    QPushButton* pptFormatToggle=nullptr;
+    QWidget* pptFormatPanel=nullptr;
+    if(m_doc->kind()==DocKind::Presentation){
+        pptRail=new QWidget(this);
+        pptRail->setObjectName(QStringLiteral("PptRightRail"));
+        pptRail->setFixedWidth(88);
+        pptRail->setAttribute(Qt::WA_StyledBackground,true);
+        pptRail->setStyleSheet(QStringLiteral("QWidget#PptRightRail{background:#F6F1EE;border-left:1px solid #E7DDD8;}"));
+        pptRailActions=new QVBoxLayout(pptRail);
+        pptRailActions->setContentsMargins(4,8,4,8);pptRailActions->setSpacing(5);
+    }
+    auto rightTab=[&](const QString& label,const QString& name,const QString& iconName){
+        auto* button=panelHandle(pptRail,false,label,name);
+        button->setIcon(dung::ui::icon(iconName,QColor("#A94728")));
+        button->setMinimumWidth(0);button->setFixedHeight(50);
+        button->setStyleSheet(QStringLiteral(
+            "QPushButton{background:transparent;color:#80523E;border:1px solid transparent;border-radius:6px;padding:3px;font-size:10px;text-align:center;}"
+            "QPushButton:hover{background:#FCEDE6;border-color:#E7C6B8;}"
+            "QPushButton:checked{background:#C45530;color:white;border-color:#C45530;}"));
+        pptRailActions->addWidget(button);
+        return button;
+    };
+    if(m_doc->kind()==DocKind::Presentation&&!m_doc->readOnly()){
+        pptFormatToggle=rightTab(tr("Định dạng"),QStringLiteral("PptFormatPanelHandle"),QStringLiteral("shape"));
+        pptFormatPanel=new QWidget(this);
+        pptFormatPanel->setObjectName(QStringLiteral("PptFormatPanel"));
+        pptFormatPanel->setFixedWidth(270);
+        pptFormatPanel->setAttribute(Qt::WA_StyledBackground,true);
+        pptFormatPanel->setStyleSheet(QStringLiteral(
+            "QWidget#PptFormatPanel{background:#FBFAF9;border-left:1px solid #E7DDD8;}"
+            "QPushButton{background:white;border:1px solid #E7DDD8;border-radius:6px;padding:7px;text-align:left;}"
+            "QPushButton:hover{background:#FCEDE6;border-color:#C45530;}"));
+        auto* layout=new QVBoxLayout(pptFormatPanel);
+        layout->setContentsMargins(10,10,10,10);layout->setSpacing(7);
+        auto* heading=new QLabel(tr("Định dạng đối tượng"),pptFormatPanel);
+        heading->setStyleSheet(QStringLiteral("font-size:15px;font-weight:700;color:#A94728;"));
+        layout->addWidget(heading);
+        auto* hint=new QLabel(tr("Chọn hình hoặc ảnh trên slide. Giữ Shift để chọn nhiều đối tượng."),pptFormatPanel);
+        hint->setWordWrap(true);layout->addWidget(hint);
+        auto section=[&](const QString& name){
+            auto* label=new QLabel(name,pptFormatPanel);
+            label->setStyleSheet(QStringLiteral("font-weight:600;color:#80523E;padding-top:4px;"));
+            layout->addWidget(label);
+        };
+        auto action=[&](const QString& label,const QString& id,const QString& iconName){
+            auto* button=new QPushButton(label,pptFormatPanel);
+            button->setIcon(dung::ui::icon(iconName,QColor("#A94728")));
+            button->setFocusPolicy(Qt::NoFocus);
+            layout->addWidget(button);
+            connect(button,&QPushButton::clicked,this,[this,id]{
+                if(!m_pptNotes&&!m_pptMaster&&!m_doc->readOnly())handlePptAction(this,id);
+            });
+        };
+        section(tr("Kích thước và vị trí"));
+        action(tr("Đổi kích thước…"),QStringLiteral("ppt.resizeObject"),QStringLiteral("shape"));
+        action(tr("Xoay đối tượng…"),QStringLiteral("ppt.rotateObject"),QStringLiteral("rotate"));
+        action(tr("Căn chỉnh…"),QStringLiteral("ppt.alignObjects"),QStringLiteral("align-left"));
+        section(tr("Sắp xếp và nhóm"));
+        action(tr("Đưa lên trước"),QStringLiteral("ppt.layerUp"),QStringLiteral("move-up"));
+        action(tr("Đưa xuống sau"),QStringLiteral("ppt.layerDown"),QStringLiteral("move-down"));
+        action(tr("Nhóm đối tượng"),QStringLiteral("ppt.group"),QStringLiteral("merge-cells"));
+        action(tr("Bỏ nhóm"),QStringLiteral("ppt.ungroup"),QStringLiteral("table"));
+        layout->addStretch(1);
+        middle->addWidget(pptFormatPanel);pptFormatPanel->hide();
+        connect(pptFormatToggle,&QPushButton::toggled,pptFormatPanel,&QWidget::setVisible);
+    }
+    if(m_doc->kind()==DocKind::Presentation&&!m_doc->readOnly()){
+        m_view->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(m_view,&QWidget::customContextMenuRequested,this,[this](const QPoint& pos){
+            if(m_pptNotes||m_pptMaster||m_doc->readOnly())return;
+            auto* menu=new QMenu(m_view);
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            auto action=[this,menu](const QString& title,const QString& id){
+                auto* item=menu->addAction(title);
+                connect(item,&QAction::triggered,this,[this,id]{
+                    if(m_pptNotes||m_pptMaster||m_doc->readOnly())return;
+                    if(id.startsWith(QLatin1String(".uno:")))runCommand(id);
+                    else handlePptAction(this,id);
+                });
+            };
+            action(tr("Thêm slide"),QStringLiteral(".uno:InsertPage"));
+            action(tr("Nhân bản slide"),QStringLiteral(".uno:DuplicatePage"));
+            menu->addSeparator();
+            action(tr("Căn chỉnh đối tượng đang chọn…"),QStringLiteral("ppt.alignObjects"));
+            action(tr("Đưa đối tượng lên trước"),QStringLiteral("ppt.layerUp"));
+            action(tr("Đưa đối tượng xuống sau"),QStringLiteral("ppt.layerDown"));
+            menu->addSeparator();
+            auto* format=menu->addAction(tr("Mở bảng định dạng"));
+            connect(format,&QAction::triggered,this,[this]{
+                if(auto* button=findChild<QPushButton*>(QStringLiteral("PptFormatPanelHandle")))button->setChecked(true);
+            });
+            auto* animation=menu->addAction(tr("Mở bảng hoạt ảnh"));
+            connect(animation,&QAction::triggered,this,[this]{showAnimationPane(true);});
+            action(tr("Thêm hoạt ảnh…"),QStringLiteral("ppt.animationCopy"));
+            action(tr("Xem trước slide"),QStringLiteral("ppt.preview"));
+            menu->popup(m_view->viewport()->mapToGlobal(pos));
+        });
+    }
     if(m_doc->kind()==DocKind::Presentation&&!m_doc->readOnly()){
         // Persistent, optional design surface; no additional engine or preview render.
         auto* panel=new QScrollArea(this);
@@ -621,18 +721,58 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         }
         layout->addStretch(1);
         panel->setWidget(body);
-        auto* toggle=panelHandle(panelBar,false,tr("Thiết kế"),QStringLiteral("PptDesignPanelHandle"));
+        auto* toggle=rightTab(tr("Thiết kế"),QStringLiteral("PptDesignPanelHandle"),QStringLiteral("template"));
         toggle->setAccessibleName(tr("Mở hoặc ẩn bảng thiết kế nhanh"));
         toggle->setToolTip(toggle->accessibleName());
-        toggle->setStyleSheet(QStringLiteral("QPushButton{background:#FCEDE6;color:#A94728;border:1px solid #E7C6B8;border-radius:7px;font-weight:600;} QPushButton:checked{background:#C45530;color:white;}"));
-        panelActions->addWidget(toggle);
         middle->addWidget(panel);
-        panel->setFixedWidth(252);panel->hide();
+        panel->setFixedWidth(270);panel->hide();
         connect(toggle,&QPushButton::toggled,this,[panel,toggle](bool open){
             panel->setVisible(open);
             toggle->setText(QObject::tr("Thiết kế"));
             toggle->setToolTip(open?QObject::tr("Thu gọn bảng thiết kế"):QObject::tr("Mở bảng thiết kế"));
         });
+    }
+    if(m_doc->kind()==DocKind::Presentation){
+        m_animationPane=new QWidget(this);
+        m_animationPane->setObjectName(QStringLiteral("PptAnimationPane"));
+        m_animationPane->setFixedWidth(270);
+        m_animationPane->setAttribute(Qt::WA_StyledBackground,true);
+        m_animationPane->setStyleSheet(QStringLiteral("QWidget#PptAnimationPane{background:#FBFAF9;border-left:1px solid #E7DDD8;} QListWidget{background:white;border:1px solid #E7DDD8;border-radius:6px;} QListWidget::item{padding:6px;}"));
+        auto* layout=new QVBoxLayout(m_animationPane);layout->setContentsMargins(10,10,10,10);layout->setSpacing(8);
+        auto* heading=new QLabel(tr("Hoạt ảnh"),m_animationPane);
+        heading->setStyleSheet(QStringLiteral("font-size:16px;font-weight:700;color:#A94728;"));
+        layout->addWidget(heading);
+        m_animationSummary=new QLabel(m_animationPane);m_animationSummary->setWordWrap(true);layout->addWidget(m_animationSummary);
+        m_animationList=new QListWidget(m_animationPane);m_animationList->setObjectName(QStringLiteral("PptAnimationInventory"));
+        m_animationList->setWordWrap(true);m_animationList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        layout->addWidget(m_animationList,1);
+        auto* preview=new QPushButton(tr("Xem trước slide"),m_animationPane);
+        connect(preview,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.preview"));});
+        layout->addWidget(preview);
+        if(!m_doc->readOnly()){
+            auto* add=new QPushButton(tr("Thêm hoạt ảnh…"),m_animationPane);
+            connect(add,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationCopy"));});
+            layout->addWidget(add);
+        }
+        auto* note=new QLabel(tr("Chọn Thêm hoạt ảnh để tạo hiệu ứng. Danh sách này chỉ xem; chưa hỗ trợ sửa thứ tự trực tiếp."),m_animationPane);
+        note->setWordWrap(true);layout->addWidget(note);
+        m_animationToggle=rightTab(tr("Hoạt ảnh"),QStringLiteral("PptAnimationPanelHandle"),QStringLiteral("play"));
+        middle->addWidget(m_animationPane);m_animationPane->hide();
+        m_animationRefresh=new QTimer(this);m_animationRefresh->setSingleShot(true);m_animationRefresh->setInterval(250);
+        connect(m_animationRefresh,&QTimer::timeout,this,&DocumentTab::refreshAnimationPane);
+        connect(m_animationToggle,&QPushButton::toggled,this,[this](bool open){
+            m_animationPane->setVisible(open);
+            if(open)scheduleAnimationPaneRefresh();else m_animationRefresh->stop();
+        });
+        // Exactly one visible pane, with the selected tab still clickable to collapse.
+        const QList<QPushButton*> tabs{pptFormatToggle,
+            findChild<QPushButton*>(QStringLiteral("PptDesignPanelHandle")),m_animationToggle};
+        for(auto* tab:tabs)if(tab)connect(tab,&QPushButton::toggled,this,[tabs,tab](bool open){
+            if(open)for(auto* other:tabs)if(other&&other!=tab)other->setChecked(false);
+        });
+        pptRailActions->addStretch(1);
+        middle->addWidget(pptRail);
+        if(!m_doc->readOnly())m_animationToggle->setChecked(true);
     }
     if (m_doc->kind() == DocKind::Spreadsheet && !m_doc->readOnly()) {
         m_excelTools = new QTabWidget(this);
@@ -678,7 +818,13 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
         initCollapsed(m_excelTools);
         connect(toggle, &QPushButton::clicked, this, [this, toggle] {
             slidePanel(m_excelTools, !panelExpanded(m_excelTools), 340, toggle, false, tr("Tôi muốn"));
-            if(panelExpanded(m_excelTools)&&m_rangeRefresh)m_rangeRefresh->start();
+            if(panelExpanded(m_excelTools)){
+                if(m_rangeRefresh)m_rangeRefresh->start();
+                const int part=m_doc->currentPart();
+                const auto sheet=m_doc->partName(part);
+                const unsigned generation=++m_pickGeneration;
+                QTimer::singleShot(40,this,[this,part,sheet,generation]{tryFormulaPick(part,sheet,generation,18);});
+            }else ++m_pickGeneration;
         });
     }
     if (m_doc->kind() == DocKind::Text && !m_doc->readOnly()) {
@@ -833,6 +979,26 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
         });
     }
     v->addLayout(middle, 1);
+    if(m_doc->kind()==DocKind::Drawing&&m_doc->readOnly()&&!m_doc->isNew()){
+        const auto path=fromPath(m_doc->originalPath());
+        if(path.endsWith(QLatin1String(".pdf"),Qt::CaseInsensitive)){
+            m_pdfReader=PdfToolsDialog::createEmbeddedReader(this,path);
+            if(m_pdfReader){
+                // Hide the import-based canvas; native PDF edits and rendering
+                // now share one persistent page workspace in this same tab.
+                for(int i=0;i<v->count();++i)if(auto* w=v->itemAt(i)->widget())w->hide();
+                for(int i=0;i<middle->count();++i)if(auto* w=middle->itemAt(i)->widget())w->hide();
+                v->removeItem(middle);
+                delete middle; // children remain owned by the document tab
+                v->addWidget(m_pdfReader,1);
+                m_pdfReader->setDestinationCheck([this](const QString& p){return checkSaveConflict(p);});
+                connect(m_pdfReader,&PdfToolsDialog::readerChanged,this,[this]{emit titleChanged();emit statusChanged();});
+                connect(m_pdfReader,&PdfToolsDialog::readerSaved,this,[this](const QString& p){
+                    m_savedPath=p;emit savedTo(p);emit titleChanged();emit statusChanged();
+                });
+            }
+        }
+    }
 
     // ---- Thanh sheet (Excel) ----
     if (m_doc->kind() == DocKind::Spreadsheet) {
@@ -869,7 +1035,7 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
             if (self) self->onEngineEvent(type, payload);
         }, Qt::QueuedConnection);
     });
-    QTimer::singleShot(0, m_view, qOverload<>(&QWidget::setFocus));
+    QTimer::singleShot(0,this,[this]{focusEditor();});
 
     // Tự lưu bản phục hồi mỗi ~2 phút, chỉ khi có thay đổi. Không bao giờ ghi vào tệp gốc.
     m_autosave = new QTimer(this);
@@ -882,7 +1048,13 @@ void DocumentTab::showExcelTools(int page) {
     if (!m_excelTools || readOnly()) return;
     m_excelTools->setCurrentIndex(page);
     slidePanel(m_excelTools, true, 340, findChild<QPushButton*>(QStringLiteral("ExcelPanelHandle")), false, tr("Tôi muốn"));
-    if (page == 1 && m_rangeTools) notifyDocumentRangeTools(m_rangeTools);
+    if (page == 1 && m_rangeRefresh) m_rangeRefresh->start();
+    if (page == 0) {
+        const int part=m_doc->currentPart();
+        const auto sheet=m_doc->partName(part);
+        const unsigned generation=++m_pickGeneration;
+        QTimer::singleShot(40,this,[this,part,sheet,generation]{tryFormulaPick(part,sheet,generation,18);});
+    }
 }
 
 DocumentTab::~DocumentTab() {
@@ -979,7 +1151,13 @@ void DocumentTab::dropRecovery() {
     if (m_hasAdopted) { recovery::discardEntry(m_adopted); m_hasAdopted = false; }
 }
 
+void DocumentTab::setEffectHistoryPaused(bool paused) {
+    m_effectHistoryPaused=paused;
+    if(m_autosave){if(paused)m_autosave->stop();else m_autosave->start();}
+}
+
 void DocumentTab::autosaveTick() {
+    if(m_effectHistoryPaused)return;
     auto& rs = recovery::Session::instance();
     if (!rs.active() || !m_doc || m_doc->readOnly() || !m_doc->modified()) {
         m_autosaveDeferrals=0;
@@ -1016,6 +1194,9 @@ void DocumentTab::autosaveTick() {
     }
 }
 
+bool DocumentTab::modifiedForUi() const {return m_pdfReader?m_pdfReader->readerDirty():m_doc->modified();}
+void DocumentTab::focusEditor(){if(m_pdfReader)m_pdfReader->focusReader();else if(m_view)m_view->setFocus();}
+void DocumentTab::findPdfText(){if(m_pdfReader)m_pdfReader->findReader();}
 QString DocumentTab::activeFilePath() const {
     if (!m_savedPath.isEmpty()) return m_savedPath;
     if (m_pptWorkingCopy || m_doc->isNew()) return {};
@@ -1024,12 +1205,13 @@ QString DocumentTab::activeFilePath() const {
 
 QString DocumentTab::title() const {
     QString t = m_savedPath.isEmpty() ? qs(m_doc->displayName()) : QFileInfo(m_savedPath).fileName();
-    if (m_doc->readOnly()) t += tr(" (chỉ đọc)");
-    if (m_doc->modified()) t += QStringLiteral(" •");
+    if (m_doc->readOnly()&&!m_pdfReader) t += tr(" (chỉ đọc)");
+    if (modifiedForUi()) t += QStringLiteral(" •");
     return t;
 }
 
 QString DocumentTab::statusText() const {
+    if(m_pdfReader)return tr("PDF · Chỉnh sửa trên trang · %1").arg(m_pdfReader->readerPath());
     QString s = QString::fromUtf8(dung::kindName(m_doc->kind()));
     // The part widgets are already synchronized with the engine on part events.
     // Status painting must not issue two synchronous engine calls on every cell click.
@@ -1047,6 +1229,7 @@ QString DocumentTab::statusText() const {
 }
 
 void DocumentTab::hideEvent(QHideEvent* event) {
+    if(m_animationRefresh)m_animationRefresh->stop();
     if(m_slideRefresh)m_slideRefresh->stop();
     if(m_rangeRefresh)m_rangeRefresh->stop();
     QWidget::hideEvent(event);
@@ -1054,6 +1237,7 @@ void DocumentTab::hideEvent(QHideEvent* event) {
 
 void DocumentTab::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
+    scheduleAnimationPaneRefresh();
     if(m_rangeRefresh&&m_rangeTools&&m_rangeTools->isVisible())m_rangeRefresh->start();
     if(m_slideRefresh&&!m_pptNotes&&!m_pptMaster&&!m_pendingThumbnails.isEmpty())m_slideRefresh->start(40);
     // Re-evaluate the latest page after the stacked document becomes visible.
@@ -1109,11 +1293,63 @@ void DocumentTab::tryFormulaPick(int part,const std::string& sheet,unsigned gene
     }
     if(!current())return;
     const auto range=m_view->selectedCellRange(true);
-    if(current()&&!range.isEmpty())notifyFormulaSelection(m_formulaAssistant,range);
+    if(!current())return;
+    if(!range.isEmpty())notifyFormulaSelection(m_formulaAssistant,range);
+    else if(retries>0) QTimer::singleShot(40,this,[this,part,sheet,generation,retries]{
+        tryFormulaPick(part,sheet,generation,retries-1);
+    });
 }
 
+bool DocumentTab::animationPaneOpen() const {return m_animationToggle&&m_animationToggle->isChecked();}
+void DocumentTab::showAnimationPane(bool open){
+    if(m_animationToggle)m_animationToggle->setChecked(open);
+    if(open)scheduleAnimationPaneRefresh();
+}
+void DocumentTab::scheduleAnimationPaneRefresh(){
+    if(m_animationRefresh&&animationPaneOpen()&&isVisible())m_animationRefresh->start();
+}
+void DocumentTab::refreshAnimationPane(){
+    if(!m_animationList||!animationPaneOpen()||!isVisible())return;
+    if(m_pptMaster||m_pptNotes){
+        m_animationList->clear();m_animationSummary->setText(tr("Trở về chế độ slide thường để xem hoạt ảnh."));return;
+    }
+    if(m_view->interactionActive()||!m_doc->inputIdleFor(200)){m_animationRefresh->start();return;}
+    const int part=m_doc->currentPart();
+    const auto info=QByteArray::fromStdString(m_doc->presentationInfo());
+    const auto slide=ppteffect::slide(info,part);
+    const auto inventory=pptpane::inspect(slide);
+    m_animationList->clear();
+    if(!inventory.available){m_animationSummary->setText(tr("Engine chưa cung cấp danh sách hoạt ảnh cho slide này."));return;}
+    if(inventory.effects.isEmpty()){
+        m_animationSummary->setText(ppteffect::hasAnimation(info,part)?tr("Slide %1 · Có timing chưa phân loại").arg(part+1):tr("Slide %1 · Chưa có hoạt ảnh").arg(part+1));return;
+    }
+    m_animationSummary->setText(tr("Slide %1 · %2 hiệu ứng%3").arg(part+1).arg(inventory.effects.size()).arg(inventory.truncated?tr(" (giới hạn hiển thị)"):QString()));
+    int index=0;
+    for(const auto& effect:inventory.effects){
+        QString label=effect.preset;
+        if(label=="ooo-entrance-appear")label=tr("Xuất hiện");
+        else if(label=="ooo-entrance-fade-in")label=tr("Mờ dần");
+        else if(label=="ooo-entrance-fly-in")label=tr("Bay vào");
+        else if(label=="ooo-entrance-zoom")label=tr("Phóng to");
+        QString trigger=effect.trigger;
+        if(trigger=="OnClick")trigger=tr("Khi nhấp");
+        else if(trigger=="WithPrevious")trigger=tr("Cùng hiệu ứng trước");
+        else if(trigger=="AfterPrevious")trigger=tr("Sau hiệu ứng trước");
+        QString target=effect.target;
+        if(target.isEmpty()&&effect.targetNumber>0)target=tr("Đối tượng hoạt ảnh %1").arg(effect.targetNumber);
+        QString details=trigger;
+        if(!target.isEmpty())details+=(details.isEmpty()?QString():QStringLiteral(" · "))+target;
+        if(effect.durationMs>=0){
+            const auto duration=effect.durationMs<=1?tr("Tức thời"):tr("%1 giây").arg(effect.durationMs/1000.0,0,'f',2);
+            details+=(details.isEmpty()?QString():QStringLiteral(" · "))+duration;
+        }
+        auto* item=new QListWidgetItem(QStringLiteral("%1. %2\n%3").arg(++index).arg(label,details),m_animationList);
+        item->setToolTip(effect.preset+QStringLiteral(" · ")+effect.category);
+    }
+}
 void DocumentTab::onEngineEvent(int type, const QString& payload) {
     m_view->handleEvent(type, payload);
+    if(type==LOK_CALLBACK_SET_PART||type==LOK_CALLBACK_INVALIDATE_TILES||type==LOK_CALLBACK_DOCUMENT_SIZE_CHANGED)scheduleAnimationPaneRefresh();
     if (m_rangeRefresh && m_rangeTools && m_rangeTools->isVisible() &&
         (type == LOK_CALLBACK_CELL_ADDRESS || type == LOK_CALLBACK_CELL_SELECTION_AREA ||
          type == LOK_CALLBACK_CELL_FORMULA || type == LOK_CALLBACK_SET_PART))
@@ -1198,6 +1434,11 @@ void DocumentTab::onEngineEvent(int type, const QString& payload) {
 }
 
 void DocumentTab::runCommand(const QString& uno) {
+    if(m_pdfReader){
+        if(uno==QLatin1String(".uno:Undo"))m_pdfReader->undoReader(false);
+        else if(uno==QLatin1String(".uno:Redo"))m_pdfReader->undoReader(true);
+        return;
+    }
     if(m_pptMaster && (uno.startsWith(QLatin1String(".uno:InsertPage"))||uno.startsWith(QLatin1String(".uno:DuplicatePage"))||
        uno.startsWith(QLatin1String(".uno:DeletePage"))||uno.startsWith(QLatin1String(".uno:MovePage"))||
        uno.startsWith(QLatin1String(".uno:HideSlide"))||uno.startsWith(QLatin1String(".uno:ShowSlide")))){
@@ -1229,6 +1470,7 @@ static bool publishSelection(dung::Document* doc) {
 }
 
 void DocumentTab::copy() {
+    if(m_pdfReader){m_pdfReader->copyReader();return;}
     if (!m_doc) return;
     m_doc->waitInputIdle();
     if (publishSelection(m_doc.get())) m_doc->command(".uno:Copy");
@@ -1262,7 +1504,10 @@ void DocumentTab::paste(bool plainText) {
     if (m_view) m_view->setFocus();
 }
 
-void DocumentTab::setZoom(int percent) { m_view->setZoom(percent); }
+void DocumentTab::setZoom(int percent) {
+    if(m_pdfReader){m_pdfReader->zoomReader(percent==100?0:percent<100?-1:1);return;}
+    m_view->setZoom(percent);
+}
 
 void DocumentTab::setPptNotesMode(bool notes) {
     if (m_doc->kind() != DocKind::Presentation || m_pptNotes == notes) return;
@@ -1319,6 +1564,7 @@ bool DocumentTab::setPptMasterMode(bool master) {
     return true;
 }
 void DocumentTab::stepPart(int delta) {
+    if(m_pdfReader){m_pdfReader->stepReader(delta);return;}
     if (!m_slides || m_slides->count() == 0) return;
     const int r = qBound(0, m_slides->currentRow() + delta, m_slides->count() - 1);
     m_slides->setCurrentRow(r);
@@ -1443,11 +1689,13 @@ bool DocumentTab::doSave(const QString& path, bool confirmedReplace) {
 }
 
 bool DocumentTab::save() {
+    if(m_pdfReader)return m_pdfReader->saveReader();
     if (m_savedPath.isEmpty()) return saveAs();
     return doSave(m_savedPath, true);
 }
 
 bool DocumentTab::saveAs() {
+    if(m_pdfReader)return m_pdfReader->saveReader(true);
     const auto natives = dung::nativeSaveFormats(m_doc->kind());
     if (natives.empty()) {
         QMessageBox::information(this, tr("Lưu thành"),
@@ -1490,6 +1738,7 @@ bool DocumentTab::saveAs() {
 }
 
 bool DocumentTab::exportPdf() {
+    if(m_pdfReader)return m_pdfReader->saveReader(true);
     QString base = m_savedPath.isEmpty() ? fromPath(m_doc->suggestSaveAsPath("pdf"))
                                          : QFileInfo(m_savedPath).absolutePath() + QLatin1Char('/') +
                                                QFileInfo(m_savedPath).completeBaseName() + QStringLiteral(".pdf");
@@ -1507,6 +1756,11 @@ bool DocumentTab::exportPdf() {
 }
 
 bool DocumentTab::printDocument() {
+    if(m_pdfReader){
+        const auto path=m_pdfReader->readerRevision();
+        if(path.isEmpty()){QMessageBox::warning(this,tr("In PDF"),tr("Không xác minh được bản PDF đang mở."));return false;}
+        PrintDialog::run(this,path,-1,title());return true;
+    }
     // Xem trước và in dùng CÙNG MỘT tệp PDF → không lệch giữa xem trước và bản in.
     QTemporaryDir tmp;
     QString pdfPath;
@@ -1536,6 +1790,7 @@ bool DocumentTab::printDocument() {
 }
 
 bool DocumentTab::maybeClose() {
+    if(m_pdfReader)return m_pdfReader->confirmReaderClose();
     if (!m_doc->modified()) return true;
     QMessageBox box(this);
     box.setIcon(QMessageBox::Question);

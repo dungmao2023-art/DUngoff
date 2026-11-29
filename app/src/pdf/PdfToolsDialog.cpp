@@ -213,10 +213,22 @@ void PdfToolsDialog::run(QWidget* parent, Tab tab, const QString& initialPath) {
     dlg.exec();
 }
 
+PdfToolsDialog* PdfToolsDialog::createEmbeddedReader(QWidget* parent,const QString& path) {
+    if(!printrender::available()||!printrender::pdfInfo(path).ok)return nullptr;
+    auto* reader=new PdfToolsDialog(parent,true);
+    reader->setWindowFlags(Qt::Widget);
+    reader->setObjectName(QStringLiteral("EmbeddedPdfReader"));
+    reader->m_readerPath=path;
+    reader->m_searchFile->setText(path);
+    reader->m_tabs->setCurrentIndex(Search);
+    if(!reader->m_readerReady){delete reader;return nullptr;}
+    return reader;
+}
 void PdfToolsDialog::reject(){
+    if(m_embedded)return; // Escape must never close a document tab.
     if(!m_confirmClose||m_confirmClose())QDialog::reject();
 }
-PdfToolsDialog::PdfToolsDialog(QWidget* parent) : QDialog(parent) {
+PdfToolsDialog::PdfToolsDialog(QWidget* parent,bool embedded) : QDialog(parent),m_embedded(embedded) {
     setWindowTitle(tr("Công cụ PDF"));
     resize(1060, 680);
     auto* lay = new QVBoxLayout(this);
@@ -302,6 +314,10 @@ PdfToolsDialog::PdfToolsDialog(QWidget* parent) : QDialog(parent) {
     auto* bb = new QDialogButtonBox(QDialogButtonBox::Close, this);
     connect(bb, &QDialogButtonBox::rejected, this, &QDialog::reject);
     lay->addWidget(bb);
+    if(m_embedded){
+        activeTitle->hide();toggleTools->hide();tools->hide();note->hide();bb->hide();
+        lay->setContentsMargins(0,0,0,0);
+    }
 }
 
 QString PdfToolsDialog::pickPdf() {
@@ -1427,6 +1443,14 @@ QWidget* PdfToolsDialog::buildSearch() {
         if(on)query->setFocus();
     });
     root->addLayout(actions);root->addLayout(historyBar);
+    if(m_embedded){
+        // The tab owns the source; don't allow silently switching to another file.
+        sourceRow->hide();form->setRowVisible(sourceRow,false);
+        browse->hide();ocrPage->hide();
+        startSession->setText(tr("Bắt đầu chỉnh sửa"));
+        cancelSession->setText(tr("Bỏ thay đổi"));
+        finishSession->setText(tr("Lưu PDF"));
+    }
     browse->setEnabled(printrender::available());go->setEnabled(printrender::available());
     auto* status=new QLabel(w);status->setWordWrap(true);status->setTextFormat(Qt::PlainText);root->addWidget(status);
     auto* list=new QListWidget(w);list->setObjectName("pdfReaderPageList");list->setAccessibleName(tr("Trang PDF hoặc kết quả tìm"));
@@ -1615,9 +1639,16 @@ QWidget* PdfToolsDialog::buildSearch() {
         undoSession->setVisible(active);redoSession->setVisible(active);
         undoSession->setEnabled(active&&session->canUndo());redoSession->setEnabled(active&&session->canRedo());
         m_searchFile->setToolTip(active?tr("Phiên chỉnh sửa tạm của %1").arg(session->original):m_searchFile->text());
+        if(m_embedded){
+            const bool dirty=active&&session->changes>0;
+            if(m_readerDirty!=dirty){m_readerDirty=dirty;emit readerChanged();}
+        }
     };
     auto editDest=[=](const QString& source,const QString& label){
-        if(!session->active())return pickDest(this,source,label);
+        if(!session->active()){
+            const auto dest=pickDest(this,source,label);
+            return !dest.isEmpty()&&m_destinationCheck&&!m_destinationCheck(dest)?QString():dest;
+        }
         if(source!=session->current||dungpdf::fingerprint(source)!=session->identity){
             status->setText(tr("Bản đang sửa đã thay đổi. Không thể ghi thêm."));return QString();
         }
@@ -1640,6 +1671,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     auto exportSession=[=]{
         if(!session->active()||!session->changes)return true;
         const auto dest=pickDest(this,session->original,tr("Đã chỉnh sửa"));if(dest.isEmpty())return false;
+        if(m_destinationCheck&&!m_destinationCheck(dest))return false;
         if(!publishSession(*session,dest)){
             QMessageBox::warning(this,tr("Lưu bản cuối"),tr("Không lưu được bản cuối. Phiên chỉnh sửa vẫn được giữ."));return false;
         }
@@ -1648,6 +1680,7 @@ QWidget* PdfToolsDialog::buildSearch() {
             QMessageBox::warning(this,tr("Lưu bản cuối"),tr("Đã lưu %1; chưa mở lại được. Phiên vẫn được giữ.").arg(dest));
             return false;
         }
+        if(m_embedded){m_readerPath=dest;emit readerSaved(dest);}
         status->setText(tr("Đã lưu bản cuối: %1. Tệp gốc không đổi.").arg(dest));return true;
     };
     connect(startSession,&QPushButton::clicked,w,[=]{
@@ -1697,7 +1730,9 @@ QWidget* PdfToolsDialog::buildSearch() {
     };
     connect(undoSession,&QPushButton::clicked,w,[=]{navigateHistory(-1);});
     connect(redoSession,&QPushButton::clicked,w,[=]{navigateHistory(1);});
-    connect(finishSession,&QPushButton::clicked,w,[=]{exportSession();});
+    connect(finishSession,&QPushButton::clicked,w,[=]{
+        if(exportSession()&&m_embedded&&!session->active())startSession->click();
+    });
     // Only handle document shortcuts when the page canvas has focus; text
     // fields keep their native undo/redo and editing behavior.
     canvas->undoEdit=[=]{if(session->active()&&undoSession->isEnabled())undoSession->click();};
@@ -1707,8 +1742,42 @@ QWidget* PdfToolsDialog::buildSearch() {
     connect(cancelSession,&QPushButton::clicked,w,[=]{
         if(!session->active())return;
         if(session->changes&&QMessageBox::question(this,tr("Hủy phiên PDF"),tr("Bỏ tất cả chỉnh sửa chưa lưu?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
-        endSession(session->original);
+        if(endSession(session->original)&&m_embedded)startSession->click();
     });
+    if(m_embedded){
+        m_saveReader=[=](bool copy){
+            if(!m_readerDirty){
+                if(!copy)return true;
+                if(!snapshot->has_value()||!snapshot->value().unchanged())return false;
+                const auto source=snapshot->value().path;
+                const auto identity=dungpdf::fingerprint(source);
+                const auto dest=pickDest(this,m_readerPath,tr("Bản sao"));
+                if(dest.isEmpty()||(m_destinationCheck&&!m_destinationCheck(dest)))return false;
+                if(!publishVerifiedPdf(source,identity,dest)){
+                    QMessageBox::warning(this,tr("Lưu PDF"),tr("Không tạo được bản sao an toàn."));return false;
+                }
+                // A clean Save As must update the visible source as well.
+                if(!endSession(dest)){
+                    QMessageBox::warning(this,tr("Lưu PDF"),tr("Đã tạo bản sao nhưng chưa mở lại được: %1").arg(dest));return false;
+                }
+                m_readerPath=dest;emit readerSaved(dest);startSession->click();emit readerChanged();
+                return true;
+            }
+            const bool ok=exportSession();
+            if(ok&&!session->active())startSession->click();
+            return ok;
+        };
+        m_readerRevision=[=]{
+            if(!snapshot->has_value()||!snapshot->value().unchanged())return QString();
+            return snapshot->value().path;
+        };
+        m_focusReader=[=]{canvas->setFocus(Qt::OtherFocusReason);};
+        m_findReader=[=]{findToggle->setChecked(true);query->setFocus();query->selectAll();};
+        m_copyReader=copyCurrent;
+        m_stepReader=[=](int delta){canvas->turnPage(delta);};
+        m_zoomReader=[=](int delta){if(delta==0)zoom->setCurrentIndex(2);else stepZoom(delta);};
+        m_undoReader=[=](bool redo){navigateHistory(redo?1:-1);};
+    }
     m_confirmClose=[=]{
         if(!session->active()||!session->changes)return true;
         const auto answer=QMessageBox::warning(this,tr("PDF chưa lưu"),tr("Phiên PDF có chỉnh sửa chưa lưu. Lưu bản cuối trước khi đóng?"),
@@ -1745,7 +1814,10 @@ QWidget* PdfToolsDialog::buildSearch() {
         box.setDefaultButton(resume);box.setEscapeButton(stay);box.exec();
         if(box.clickedButton()!=resume)return;
         switchReader(path,page,info.pages);
-        if(snapshot->has_value())status->setText(tr("Đang chỉnh sửa bản mới · Trang %1/%2. Tệp trước vẫn được giữ.").arg(qBound(1,page,info.pages)).arg(info.pages));
+        if(snapshot->has_value()){
+            if(m_embedded){m_readerPath=path;emit readerSaved(path);startSession->click();}
+            status->setText(tr("Đang chỉnh sửa bản mới · Trang %1/%2. Tệp trước vẫn được giữ.").arg(qBound(1,page,info.pages)).arg(info.pages));
+        }
     };
     auto saveMarkup=[=](dungpdf::MarkupKind kind){
         if(!list->currentItem()||!snapshot->has_value()||!snapshot->value().unchanged()){rejectStale();return;}
@@ -1902,6 +1974,10 @@ QWidget* PdfToolsDialog::buildSearch() {
         jump->setEnabled(info.ok);openPage->setEnabled(info.ok);
         status->setText(info.ok?tr("%1 trang.").arg(info.pages):info.error);
         if(info.ok)openRange(1);
+        if(m_embedded){
+            m_readerReady=info.ok&&canvas->hasPage();
+            if(m_readerReady&&!session->active())startSession->click();
+        }
     };
     connect(m_searchFile,&QLineEdit::textChanged,w,[=]{
         if(m_tabs->currentIndex()==Search)loadReader();

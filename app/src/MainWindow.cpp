@@ -167,12 +167,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     ch->setContentsMargins(0, 0, 0, 0);
     ch->setSpacing(0);
     rv->addWidget(content, 1);
-    auto* motto=new QLabel(donate::slogan(),right);
-    motto->setObjectName(QStringLiteral("OfficeSlogan"));
-    motto->setTextFormat(Qt::PlainText);motto->setWordWrap(true);motto->setAlignment(Qt::AlignCenter);
-    motto->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Minimum);
-    motto->setStyleSheet(QStringLiteral("background:#F4F8FF;color:#243B60;font-weight:700;font-size:12px;padding:6px 10px;border-top:1px solid #DCE5F2;"));
-    rv->addWidget(motto);
     h->addWidget(right, 1);
 
     m_stack = new QStackedWidget(content);
@@ -844,8 +838,6 @@ QWidget* MainWindow::buildDonatePage() {
     v->setContentsMargins(24,20,24,20);v->setSpacing(12);
     auto* heading=new QLabel(tr("Ủng hộ Dũng Office"),body);
     heading->setStyleSheet(QStringLiteral("font-size:26px;font-weight:700;color:#17294D;"));heading->setWordWrap(true);v->addWidget(heading);
-    auto* slogan=new QLabel(donate::slogan(),body);slogan->setWordWrap(true);slogan->setTextFormat(Qt::PlainText);
-    slogan->setStyleSheet(QStringLiteral("font-size:19px;font-weight:700;color:#174581;padding:12px;background:#E8F0FF;border-radius:8px;"));v->addWidget(slogan);
     auto* intro=new QLabel(tr("Dũng Office miễn phí và cập nhật trọn đời. Nếu bạn muốn góp phần duy trì và phát triển phần mềm, bạn có thể ủng hộ tự nguyện. Không ủng hộ vẫn sử dụng đầy đủ các chức năng miễn phí."),body);intro->setWordWrap(true);v->addWidget(intro);
     auto* card=new QFrame(body);card->setStyleSheet(QStringLiteral("QFrame{background:white;border:1px solid #DCE5F2;border-radius:10px;} QLabel{border:0;}"));
     auto* cv=new QVBoxLayout(card);cv->setContentsMargins(18,14,18,18);
@@ -894,7 +886,6 @@ QPushButton#FeedbackSend:disabled { background:#DCE5F2; color:#697994; border-co
     promise->setWordWrap(true);
     promise->setStyleSheet(QStringLiteral("font-size:16px;font-weight:700;color:#2864BA;"));
     hl->addWidget(promise);
-    auto* motto=new QLabel(donate::slogan(),hero);motto->setWordWrap(true);motto->setStyleSheet(QStringLiteral("font-size:15px;font-weight:700;color:#174581;"));hl->addWidget(motto);
     auto* intro = new QLabel(tr("Mỗi góp ý của bạn giúp tôi hiểu những khó khăn khi làm việc và cải tiến phần mềm tốt hơn. Hãy chia sẻ điều bạn muốn thay đổi, tính năng cần thêm hoặc lỗi đang gặp."), hero);
     intro->setWordWrap(true); hl->addWidget(intro);
     root->addWidget(hero);
@@ -980,7 +971,7 @@ void MainWindow::showDocuments() {
     m_stack->setCurrentWidget(m_docArea);
     if (auto* side = qobject_cast<QWidget*>(property("sidebar").value<QObject*>()))
         if (auto* b = qobject_cast<QPushButton*>(side->property("docsBtn").value<QObject*>())) b->setChecked(true);
-    if (auto* t = current()) t->view()->setFocus();
+    if (auto* t = current()) t->focusEditor();
     refreshStatus();
 }
 
@@ -1043,6 +1034,16 @@ int kindRank(dung::DocKind k) {
     default: return 4;
     }
 }
+// All documents remain alive; only the current app's tabs are visible.
+void filterDocumentTabs(QTabWidget* tabs,int index) {
+    if(index<0||index>=tabs->count())return;
+    const QVariant group=tabs->widget(index)->property("documentKind");
+    QSignalBlocker block(tabs);
+    tabs->setTabVisible(index,true);
+    tabs->setCurrentIndex(index);
+    for(int i=0;i<tabs->count();++i)
+        tabs->setTabVisible(i,tabs->widget(i)->property("documentKind")==group);
+}
 QColor kindColor(dung::DocKind k) {
     switch (k) {
     case DocKind::Text: return theme::kWord;
@@ -1054,7 +1055,7 @@ QColor kindColor(dung::DocKind k) {
 }
 }  // namespace
 
-void MainWindow::addTab(DocumentTab* tab) {
+void MainWindow::addTab(DocumentTab* tab,int position) {
     tab->setSaveConflictCheck([this,tab](const QString& path) {
         QStringList others;
         for(int i=0;i<m_tabs->count();++i) {
@@ -1069,10 +1070,7 @@ void MainWindow::addTab(DocumentTab* tab) {
         auto* t = qobject_cast<DocumentTab*>(m_tabs->widget(i));
         if (t && kindRank(t->document()->kind()) <= rank) pos = i + 1;
     }
-    const int idx = m_tabs->insertTab(pos, tab, tab->title());
-    m_tabs->tabBar()->setTabTextColor(idx, kindColor(tab->document()->kind()));
-    m_tabs->setTabToolTip(idx, tab->activeFilePath().isEmpty() ? tab->title()
-                                                        : QDir::toNativeSeparators(tab->activeFilePath()));
+    const int idx=insertDocumentTab(tab,position<0?pos:position);
     connect(tab, &DocumentTab::titleChanged, this, [this, tab] {
         const int i = m_tabs->indexOf(tab);
         if (i >= 0) {
@@ -1086,6 +1084,9 @@ void MainWindow::addTab(DocumentTab* tab) {
         if (tab == current()) m_ribbon->setCommandState(c, v);
     });
     connect(tab, &DocumentTab::savedTo, this, &MainWindow::addRecent);
+    connect(tab,&DocumentTab::savedTo,this,[this,tab](const QString& path){
+        if(path.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive))discardEffectHistory(tab);
+    });
     connect(tab, &DocumentTab::templateCopyRequested, this, &MainWindow::openPath);
     connect(tab, &DocumentTab::openSavedPresentationRequested, this, &MainWindow::openPath, Qt::QueuedConnection);
     connect(tab,&DocumentTab::applyPresentationRequested,this,[this,tab](const QString& path,int part,int expectation){
@@ -1133,8 +1134,21 @@ void MainWindow::addTab(DocumentTab* tab) {
         auto* working=new DocumentTab(std::move(candidate));
         working->setPptWorkingCopy(original);
         working->setZoom(tab->zoom());
-        addTab(working);
-        statusBar()->showMessage(tr("Đã áp dụng vào bản làm việc. Ctrl+S để lưu; tab trước vẫn giữ nguyên."),8000);
+        working->showAnimationPane(tab->animationPaneOpen());
+        const int index=m_tabs->indexOf(tab);
+        if(index<0){delete working;tab->document()->activateView();return;}
+        // The signal is synchronous; keep the old sender alive until the
+        // action has returned. Only one previous working version is retained.
+        discardEffectHistory(tab);
+        working->document()->activateView();
+        tab->setEffectHistoryPaused(true);
+        m_groupChanging=true;
+        m_tabs->removeTab(index);
+        tab->hide();
+        m_groupChanging=false;
+        m_effectPrevious.insert(working,tab);
+        addTab(working,index);
+        statusBar()->showMessage(tr("Đã áp dụng trên tab hiện tại. Quay lại hiệu ứng trước trong ribbon Hoạt ảnh; Ctrl+S để lưu."),8000);
     });
     // Bản sao có lề mới (Word, Windows): mở trong thẻ mới, thẻ cũ giữ nguyên.
     connect(tab, &DocumentTab::openCopyRequested, this, [this](const QString& path, const QString& original, const QString& name) {
@@ -1159,31 +1173,79 @@ void MainWindow::addTab(DocumentTab* tab) {
     onCurrentTabChanged();
 }
 
+int MainWindow::insertDocumentTab(DocumentTab* tab,int position){
+    tab->setProperty("documentKind",int(tab->kind()));
+    const bool changing=m_groupChanging;
+    m_groupChanging=true;
+    const int idx=m_tabs->insertTab(position,tab,tab->title());
+    m_groupChanging=changing;
+    m_tabs->tabBar()->setTabTextColor(idx,kindColor(tab->document()->kind()));
+    m_tabs->setTabToolTip(idx,tab->activeFilePath().isEmpty()?tab->title():QDir::toNativeSeparators(tab->activeFilePath()));
+    return idx;
+}
+
+void MainWindow::discardEffectHistory(DocumentTab* tab){
+    if(auto* previous=m_effectPrevious.take(tab)){
+        delete previous;
+        tab->document()->activateView();
+    }
+}
+
+void MainWindow::revertPresentationEffect(DocumentTab* tab){
+    if(!tab||tab->kind()!=DocKind::Presentation)return;
+    auto* previous=m_effectPrevious.value(tab,nullptr);
+    if(!previous){statusBar()->showMessage(tr("Không có bản hiệu ứng trước để quay lại."),4000);return;}
+    if(QMessageBox::question(this,tr("Quay lại hiệu ứng trước"),
+       tr("Khôi phục phiên bản trước lần áp dụng hiệu ứng gần nhất? Các chỉnh sửa sau lần áp dụng đó sẽ bị bỏ. Tệp đã lưu không thay đổi."),
+       QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+    const int index=m_tabs->indexOf(tab);
+    if(index<0||!previous->document()->activateView())return;
+    m_effectPrevious.remove(tab);
+    m_groupChanging=true;
+    m_tabs->removeTab(index);
+    tab->hide();
+    delete tab;
+    previous->document()->activateView();
+    previous->setEffectHistoryPaused(false);
+    const int restored=insertDocumentTab(previous,index);
+    m_groupChanging=false;
+    selectDocumentTab(restored);
+    showDocuments();
+    statusBar()->showMessage(tr("Đã quay lại phiên bản trước hiệu ứng."),5000);
+}
+
 bool MainWindow::closeTab(int index) {
     auto* t = qobject_cast<DocumentTab*>(m_tabs->widget(index));
     if (!t) return true;
     if (!t->maybeClose()) return false;
+    const auto group=t->kind();
+    discardEffectHistory(t);
+    m_groupChanging=true;
     m_tabs->removeTab(index);
-    delete t; // giải phóng tài liệu trong engine và xoá bản làm việc tạm
-    if (m_tabs->count() == 0) showHome();
-    else if (!current() || !m_tabs->isTabVisible(m_tabs->currentIndex())) selectDocumentTab(0);
-    else onCurrentTabChanged();
+    delete t;
+    m_groupChanging=false;
+    if(m_tabs->count()==0){showHome();return true;}
+    int next=-1;
+    if(auto* active=current();active&&active->kind()==group)next=m_tabs->currentIndex();
+    for(int i=0;next<0&&i<m_tabs->count();++i)
+        if(auto* other=qobject_cast<DocumentTab*>(m_tabs->widget(i));other&&other->kind()==group)next=i;
+    selectDocumentTab(next>=0?next:0);
     return true;
 }
 
 void MainWindow::selectDocumentTab(int index) {
     if (index < 0 || index >= m_tabs->count()) return;
     m_groupChanging = true;
-    m_tabs->setTabVisible(index, true);
-    m_tabs->setCurrentIndex(index);
+    filterDocumentTabs(m_tabs,index);
     m_groupChanging = false;
     onCurrentTabChanged();
 }
 void MainWindow::onCurrentTabChanged() {
     if (m_groupChanging) return;
     auto* t = current();
-    // All open documents stay visible; the application tabs switch to the desired kind.
     if (!t) { refreshStatus(); return; }
+    filterDocumentTabs(m_tabs,m_tabs->currentIndex());
+    t->document()->activateView();
     m_ribbon->setKind(t->kind(), t->readOnly());
     m_ribbon->setDocumentFonts(t->documentFontFamilies());
     m_ribbon->resetStates(t->states());
@@ -1215,21 +1277,21 @@ void MainWindow::refreshStatus() {
     m_saveLabel->setVisible(docs);
     if (docs) {
         m_toolLabel->setText(QString::fromUtf8(dung::kindName(t->document()->kind())));
-        QString saveText=t->readOnly()?tr("Chỉ đọc"):
-            t->document()->modified()?tr("<span style='color:#AF791D'>● Chưa lưu</span>"):
+        QString saveText=t->readOnly()&&!t->hasNativePdfReader()?tr("Chỉ đọc"):
+            t->modifiedForUi()?tr("<span style='color:#AF791D'>● Chưa lưu</span>"):
             tr("<span style='color:#21866E'>✓ Đã lưu</span>");
         const auto& fl=t->document()->featureLoss();
-        if(!fl.empty())saveText+=tr(" · <span style='color:#AF791D'>⚠ Lưu sẽ mất %1 loại thành phần</span>").arg(fl.size());
-        const QString tip=fl.empty()?QString():QString::fromStdString(dung::describeFeatureLoss(fl));
+        if(!t->hasNativePdfReader()&&!fl.empty())saveText+=tr(" · <span style='color:#AF791D'>⚠ Lưu sẽ mất %1 loại thành phần</span>").arg(fl.size());
+        const QString tip=t->hasNativePdfReader()||fl.empty()?QString():QString::fromStdString(dung::describeFeatureLoss(fl));
         if(m_saveLabel->textFormat()!=Qt::RichText)m_saveLabel->setTextFormat(Qt::RichText);
         if(m_saveLabel->text()!=saveText)m_saveLabel->setText(saveText);
         if(m_saveLabel->toolTip()!=tip)m_saveLabel->setToolTip(tip);
     }
-    if (docs) m_top->setSaveText(t->readOnly() ? tr("● Chỉ đọc") : t->document()->modified() ? tr("● Chưa lưu") : tr("● Đã lưu"));
+    if (docs) m_top->setSaveText(t->readOnly()&&!t->hasNativePdfReader() ? tr("● Chỉ đọc") : t->modifiedForUi() ? tr("● Chưa lưu") : tr("● Đã lưu"));
     else m_top->setSaveText(tr("● Lưu trên máy bạn"));
-    m_roLabel->setVisible(docs && t->readOnly());
-    m_zoom->setVisible(docs);
-    m_zoomLabel->setVisible(docs);
+    m_roLabel->setVisible(docs && t->readOnly()&&!t->hasNativePdfReader());
+    m_zoom->setVisible(docs&&!t->hasNativePdfReader());
+    m_zoomLabel->setVisible(docs&&!t->hasNativePdfReader());
     QString title = tr("Dũng Office");
     if (docs) title = t->title() + QStringLiteral(" — ") + title;
     if(windowTitle()!=title)setWindowTitle(title);
@@ -1242,6 +1304,7 @@ void MainWindow::onAppAction(const QString& id) {
     else if (id == QLatin1String("open")) openDialog();
     else if (id == QLatin1String("newWorkbook")) newDoc(DocKind::Spreadsheet);
     else if (id == QLatin1String("pdfEditCopy")) {
+        if(docVisible&&t->hasNativePdfReader()){t->focusEditor();return;}
         if (!docVisible || t->kind() != DocKind::Drawing || !t->readOnly()) return;
         const QString original = fromPath(t->document()->originalPath());
         if (!original.endsWith(QLatin1String(".pdf"), Qt::CaseInsensitive)) return;
@@ -1282,7 +1345,13 @@ void MainWindow::onAppAction(const QString& id) {
             {QStringLiteral("images"), PdfToolsDialog::Images}, {QStringLiteral("blank"), PdfToolsDialog::Blank},
             {QStringLiteral("reorder"), PdfToolsDialog::Reorder}, {QStringLiteral("ocr"), PdfToolsDialog::Ocr}, {QStringLiteral("search"), PdfToolsDialog::Search}};
         QString path;
-        if (docVisible && t->kind() == DocKind::Drawing && !t->document()->isNew()) {
+        if(docVisible&&t->hasNativePdfReader()){
+            if(id==QLatin1String("pdfTools:search")){t->findPdfText();return;}
+            if(t->modifiedForUi()){
+                QMessageBox::information(this,tr("PDF đang chỉnh sửa"),tr("Hãy lưu PDF trong tab trước khi dùng công cụ xử lý cả tệp."));return;
+            }
+            path=t->activeFilePath();
+        }else if (docVisible && t->kind() == DocKind::Drawing && !t->document()->isNew()) {
             const QString p = fromPath(t->document()->originalPath());
             if (p.endsWith(QLatin1String(".pdf"), Qt::CaseInsensitive)) path = p;
         }
@@ -1300,6 +1369,7 @@ void MainWindow::onAppAction(const QString& id) {
         TableToolsDialog::run(this, tab, path);
     }
     else if (!docVisible) return;
+    else if (id == QLatin1String("ppt.revertEffect")) revertPresentationEffect(t);
     else if (handlePptAction(t, id)) {}
     else if (id == QLatin1String("pdfPrev")) t->stepPart(-1);
     else if (id == QLatin1String("pdfNext")) t->stepPart(1);
@@ -1335,7 +1405,6 @@ void MainWindow::showAbout() {
     QMessageBox::about(this, tr("Giới thiệu Dũng Office"),
         tr("<h3>Dũng Office %1</h3>"
            "<p>Bộ ứng dụng văn phòng miễn phí, ngoại tuyến, không cần tài khoản. Cập nhật miễn phí trọn đời.</p>"
-           "<p><b>%4</b></p>"
            "<p><b>Nguyên tắc dữ liệu:</b> tệp gốc không bao giờ bị ghi đè mặc định; mọi thay đổi được lưu "
            "vào tệp mới (Lưu thành). Định dạng chưa bảo toàn được sẽ mở ở chế độ chỉ đọc.</p>"
            "<p>Xử lý tài liệu dựa trên các module của LibreOffice (MPL-2.0) qua LibreOfficeKit.<br>%2<br>"
@@ -1343,7 +1412,7 @@ void MainWindow::showAbout() {
            "<p>Dũng Office không liên kết với The Document Foundation. LibreOffice là nhãn hiệu của "
            "The Document Foundation.</p>")
             .arg(QStringLiteral(DUNG_VERSION), EngineHost::instance().versionText().toHtmlEscaped(),
-                 QDir::toNativeSeparators(EngineHost::instance().runtimeDir()).toHtmlEscaped(),donate::slogan().toHtmlEscaped()));
+                 QDir::toNativeSeparators(EngineHost::instance().runtimeDir()).toHtmlEscaped()));
 }
 
 void MainWindow::closeEvent(QCloseEvent* e) {
@@ -1535,6 +1604,21 @@ int MainWindow::captureShots(const QString& dir) {
                           : k == DocKind::Presentation ? QStringLiteral("ppt") : QStringLiteral("pdf");
         host.grab().save(dir + QStringLiteral("/ui-ribbon-") + nm + QStringLiteral(".png"));
     }
+    // Verify that switching app groups does not close or mix documents.
+    {
+        QTabWidget tabs;
+        for(int group:{0,1,0,2,3}){
+            auto* page=new QWidget;page->setProperty("documentKind",group);tabs.addTab(page,QString::number(group));
+        }
+        filterDocumentTabs(&tabs,0);
+        bool ok=tabs.count()==5&&tabs.currentIndex()==0&&tabs.isTabVisible(0)&&tabs.isTabVisible(2)&&!tabs.isTabVisible(1)&&!tabs.isTabVisible(3)&&!tabs.isTabVisible(4);
+        filterDocumentTabs(&tabs,3);
+        ok=ok&&tabs.currentIndex()==3&&tabs.isTabVisible(3)&&!tabs.isTabVisible(0)&&!tabs.isTabVisible(2);
+        filterDocumentTabs(&tabs,2);
+        ok=ok&&tabs.currentIndex()==2&&tabs.isTabVisible(0)&&tabs.isTabVisible(2)&&!tabs.isTabVisible(3)&&tabs.count()==5;
+        log<<(ok?"BASIC_UI_PASS ":"BASIC_UI_FAIL ")<<"document tabs grouped by active application\n";
+        if(!ok)++problems;
+    }
     // Exercise the progressive formula workflow without touching a real workbook.
     {
         QWidget host;
@@ -1558,10 +1642,10 @@ int MainWindow::captureShots(const QString& dir) {
         };
         auto field=[&](int n){return assistant->findChild<QLineEdit*>(QStringLiteral("FormulaArgument%1").arg(n));};
         verify(selector&&output&&result&&output->isHidden(),"assistant initial output hidden");
+        notifyFormulaSelection(assistant,QStringLiteral("A1:A8"));
         if(choose(QStringLiteral("SUM"))&&field(0)&&result&&output){
-            verify(field(0)->isVisibleTo(assistant)&&!field(1)&&output->isHidden(),"SUM one required field");
-            notifyFormulaSelection(assistant,QStringLiteral("A1:A8"));
-            verify(result->text()==QLatin1String("=SUM(A1:A8)")&&!output->isHidden(),"SUM reference creates formula");
+            verify(field(0)->isVisibleTo(assistant)&&!field(1),"SUM one required field");
+            verify(field(0)->text()==QLatin1String("A1:A8")&&result->text()==QLatin1String("=SUM(A1:A8)")&&!output->isHidden(),"SUM selection before function creates formula");
             host.grab().save(dir+QStringLiteral("/ui-formula-sum.png"));
         }else verify(false,"SUM widgets missing");
         if(choose(QStringLiteral("VLOOKUP"))&&field(0)&&field(1)&&field(2)&&field(3)&&result){

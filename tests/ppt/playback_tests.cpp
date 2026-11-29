@@ -3,6 +3,7 @@
 #include "SlideShow.h"
 #include "PptTransition.h"
 #include "PptEffectVerification.h"
+#include "AnimationPaneModel.h"
 #include <QApplication>
 #include <QCoreApplication>
 #include <QTemporaryDir>
@@ -219,6 +220,26 @@ int main(int argc,char** argv){
     std::cout<<"Native animation metadata: "<<doc->presentationInfo()<<std::endl;
     // The working-copy path must not depend on volatile engine pointer IDs.
     const auto metadata=QByteArray::fromStdString(doc->presentationInfo());
+    if(!metadata.isEmpty()){
+        const auto inventory=pptpane::inspect(ppteffect::slide(metadata,0));
+        if(!inventory.available||inventory.effects.size()!=1||inventory.effects.front().preset!="ooo-entrance-appear"){
+            std::cerr<<"FAIL animation pane native effect inventory"<<std::endl;return 1;
+        }
+        std::cout<<"PASS animation pane native effect inventory"<<std::endl;
+    }
+    {
+        // Based on actual Windows V2 PresentationInfo for Fade and Appear.
+        const auto slide=QJsonDocument::fromJson(R"({"animations":{"root":{"nodeType":"TimingRoot","children":[{"nodeName":"Par","nodeType":"OnClick","presetId":"ooo-entrance-fade-in","children":[{"nodeName":"Set","dur":"0.001s","targetElement":"shape-a"},{"nodeName":"TransitionFilter","dur":"1s","targetElement":"shape-a"}]},{"nodeName":"Par","nodeType":"OnClick","presetId":"ooo-entrance-appear","children":[{"nodeName":"Set","dur":"0.001s","targetElement":"shape-b"}]},{"nodeName":"Par","nodeType":"AfterPrevious","presetId":"ooo-exit-disappear","children":[{"nodeName":"Set","dur":"0.001s","targetElement":"shape-a"}]}]}}})").object();
+        const auto inventory=pptpane::inspect(slide);
+        if(!inventory.available||inventory.effects.size()!=3||
+           inventory.effects[0].durationMs!=1000||inventory.effects[1].durationMs!=1||
+           inventory.effects[0].targetNumber!=1||inventory.effects[1].targetNumber!=2||
+           inventory.effects[2].targetNumber!=1||inventory.effects[2].trigger!="AfterPrevious"||
+           pptpane::secondsMs("indefinite")!=-1||pptpane::secondsMs("1.2s")!=1200){
+            std::cerr<<"FAIL animation pane duration and target inventory"<<std::endl;return 1;
+        }
+        std::cout<<"PASS animation pane duration and target inventory"<<std::endl;
+    }
     {
         const QByteArray a=R"({"slides":[{"index":0,"animations":{"root":{"id":"1","children":[{"targetElement":"a"},{"targetElement":"a"}]}}}]})";
         const QByteArray b=R"({"slides":[{"index":0,"animations":{"root":{"id":"2","children":[{"targetElement":"b"},{"targetElement":"b"}]}}}]})";
