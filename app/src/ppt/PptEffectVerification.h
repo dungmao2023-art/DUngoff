@@ -34,10 +34,11 @@ inline QJsonObject slide(const QByteArray& raw,int part){
     for(const auto& v:slides){const auto s=v.toObject();if(s.value("index").toInt(-1)==part)return s;}
     return {};
 }
-inline bool equivalent(const QByteArray& before,const QByteArray& after,int count){
-    if(count<=0)return false;
+inline bool equivalent(const QByteArray& before,const QByteArray& after,int count,int insertedPart=-1){
+    if(count<=0||insertedPart< -1||insertedPart>count)return false;
+    if(insertedPart>=0&&slide(after,insertedPart).isEmpty())return false;
     for(int part=0;part<count;++part){
-        const auto a=slide(before,part),b=slide(after,part);
+        const auto a=slide(before,part),b=slide(after,part+(insertedPart>=0&&part>=insertedPart?1:0));
         if(a.isEmpty()||b.isEmpty())return false;
         QHash<QString,int> at,bt;
         if(normalized(a.value("animations"),at)!=normalized(b.value("animations"),bt))return false;

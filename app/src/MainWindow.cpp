@@ -1185,14 +1185,16 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
             tab->document()->activateView();
             QMessageBox::warning(this,tr("Chưa áp dụng hiệu ứng"),reason+tr("\nBản đang soạn vẫn giữ nguyên."));
         };
-        if(!candidate||candidate->readOnly()||!candidate->featureLoss().empty()||candidate->partCount()!=tab->document()->partCount()){
+        const bool insertedDesign=expectation==3;
+        const int originalCount=tab->document()->partCount();
+        if(!candidate||candidate->readOnly()||!candidate->featureLoss().empty()||candidate->partCount()!=originalCount+(insertedDesign?1:0)){
             fail(error.isEmpty()?tr("Engine không mở hoặc không bảo toàn được bản làm việc."):error);return;
         }
         candidate->waitInputIdle();
         const auto info=QByteArray::fromStdString(candidate->presentationInfo());
-        const bool design=expectation==2;
+        const bool design=expectation==2||insertedDesign;
         if(ppteffect::slide(info,part).isEmpty()||
-           (design&&!ppteffect::equivalent(QByteArray::fromStdString(tab->document()->presentationInfo()),info,candidate->partCount()))||
+           (design&&!ppteffect::equivalent(QByteArray::fromStdString(tab->document()->presentationInfo()),info,originalCount,insertedDesign?part:-1))||
            (expectation==1&&!ppteffect::hasAnimation(info,part))||
            (expectation<0&&ppteffect::hasAnimation(info,part))){
             fail(tr("Engine không xác nhận được Animation hoặc slide."));return;

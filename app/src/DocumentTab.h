@@ -82,7 +82,7 @@ signals:
     // Open a persisted output as a regular editable document, not a temporary recovery copy.
     void openSavedPresentationRequested(const QString& path);
     // Synchronous: patched temporary package lives until this returns.
-    // Expectation: -1 no animation, 0 transition, 1 animation, 2 editable design.
+    // Expectation: -1 no animation, 0 transition, 1 animation, 2 editable design, 3 inserted design.
     void applyPresentationRequested(const QString& path,int part,int animationExpectation);
     // Yêu cầu MainWindow mở tệp `patchedPath` (bản sao đã vá) trong thẻ mới; tệp tạm được xoá sau khi tín hiệu trả về.
     void openCopyRequested(const QString& patchedPath, const QString& originalPath, const QString& displayName);

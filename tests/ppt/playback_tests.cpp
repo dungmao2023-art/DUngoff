@@ -367,6 +367,10 @@ int main(int argc,char** argv){
         const QByteArray b=R"({"slides":[{"index":0,"animations":{"root":{"id":"2","children":[{"targetElement":"b"},{"targetElement":"b"}]}}}]})";
         const QByteArray bad=R"({"slides":[{"index":0,"animations":{"root":{"id":"3","children":[{"targetElement":"b"},{"targetElement":"c"}]}}}]})";
         const QByteArray empty=R"({"slides":[{"index":0,"animations":{"root":{"nodeType":"TimingRoot","children":[]}}}]})";
+        const QByteArray inserted=R"({"slides":[{"index":0,"animations":{"root":{"nodeType":"TimingRoot","children":[]}}},{"index":1,"animations":{"root":{"id":"2","children":[{"targetElement":"b"},{"targetElement":"b"}]}}}]})";
+        if(!ppteffect::equivalent(a,inserted,1,0)||ppteffect::equivalent(a,inserted,1,1)){
+            std::cerr<<"FAIL inserted slide effect mapping"<<std::endl;return 1;
+        }
         if(!ppteffect::equivalent(a,b,1)||ppteffect::equivalent(a,bad,1)||ppteffect::hasAnimation(empty,0)||!ppteffect::hasAnimation(a,0)){
             std::cerr<<"FAIL effect metadata identity verification"<<std::endl;return 1;
         }
