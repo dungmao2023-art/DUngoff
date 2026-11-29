@@ -4,6 +4,7 @@
 #include <QString>
 #include <QStringList>
 #include <QList>
+#include <cmath>
 #include "QuickDiagram.h"
 namespace ppttransition {
 enum class Effect { None, Fade, PushLeft, WipeLeft, Dissolve, PushRight, PushUp, PushDown, WipeRight, WipeUp, WipeDown, Morph };
@@ -27,27 +28,42 @@ struct NativeTextRun { unsigned shapeId=0; QString shapeName; QString text; };
 struct NativeGeometry { unsigned shapeId=0; QString name; QString kind; qint64 x=0,y=0,w=0,h=0; qint64 rotation=0; }; // rotation in 1/60000 degree
 // A selection rectangle is only a suggestion, not an object identifier.
 // LOK coordinates are twips, 635 EMU per twip. Never guess between overlaps.
-inline int suggestNativeGeometry(const QList<NativeGeometry>& objects,qint64 x,qint64 y,qint64 w,qint64 h){
+inline int suggestNativeGeometry(const QList<NativeGeometry>& objects,qint64 x,qint64 y,qint64 w,qint64 h,bool allowRotated=false){
     if(w<=0||h<=0||w>1000000||h>1000000||x< -1000000||x>1000000||y< -1000000||y>1000000)return -1;
     int found=-1;
     constexpr qint64 tolerance=3*635;
     for(int k=0;k<objects.size();++k){
         const auto& g=objects[k];
-        // Rotated selection bounds are not the unrotated OOXML rectangle.
-        if(g.rotation%21600000!=0)continue;
-        if(qAbs(g.x-x*635)>tolerance||qAbs(g.y-y*635)>tolerance||
-           qAbs(g.w-w*635)>tolerance||qAbs(g.h-h*635)>tolerance)continue;
+        const bool rotated=g.rotation%21600000!=0;
+        const auto matches=[&](double bx,double by,double bw,double bh){
+            return std::abs(bx-x*635)<=tolerance&&std::abs(by-y*635)<=tolerance&&
+                   std::abs(bw-w*635)<=tolerance&&std::abs(bh-h*635)<=tolerance;
+        };
+        // Some engines report the unrotated transform; others report its
+        // rotated axis-aligned rectangle. Count BOTH as candidates even for
+        // resize, so a rotated overlap cannot make another shape look unique.
+        bool match=matches(g.x,g.y,g.w,g.h);
+        if(rotated){
+            const double angle=double(g.rotation)*3.141592653589793/10800000.0;
+            const double cs=std::abs(std::cos(angle)),sn=std::abs(std::sin(angle));
+            const double bw=g.w*cs+g.h*sn,bh=g.w*sn+g.h*cs;
+            match=match||matches(g.x+(g.w-bw)/2,g.y+(g.h-bh)/2,bw,bh);
+        }
+        if(!match)continue;
         if(found>=0)return -1;
         found=k;
     }
+    if(found>=0&&!allowRotated&&objects[found].rotation%21600000!=0)return -1;
     return found;
 }
-// Apply a canvas gesture in LOK twips to verified unrotated geometry.
+// Apply a canvas gesture in LOK twips to verified geometry.
+// Rotated objects may translate or rotate, but cannot resize from an
+// axis-aligned bounding rectangle without a local-coordinate transform.
 // Handles 1..8 resize, 9 rotates, 10 translates. Reject crossing handles
 // instead of silently flipping a shape or changing its identity.
 inline bool nativeCanvasTransform(const NativeGeometry& original,int handle,qint64 dx,qint64 dy,qint64 angle,NativeGeometry* out){
     if(!out||handle<1||handle>10||dx< -1000000||dx>1000000||dy< -1000000||dy>1000000||
-       angle< -10800000||angle>10800000||original.rotation%21600000!=0)return false;
+       angle< -10800000||angle>10800000||(handle<=8&&original.rotation%21600000!=0))return false;
     auto g=original;const qint64 x=dx*635,y=dy*635;
     if(handle==10){g.x+=x;g.y+=y;}
     else if(handle==9){g.rotation=(g.rotation+angle)%21600000;}
