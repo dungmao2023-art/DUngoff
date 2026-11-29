@@ -143,12 +143,24 @@ inline MorphSprite blendMorphTextures(const MorphTexturePair& pair,qreal t){
     if(t>=1)return pair.destination;
     QImage blend(pair.source.image.size(),QImage::Format_ARGB32_Premultiplied);
     if(blend.isNull())return {};
-    blend.fill(Qt::transparent);
-    QPainter p(&blend);
-    p.setCompositionMode(QPainter::CompositionMode_Plus);
-    p.setOpacity(1-t);p.drawImage(0,0,pair.source.image);
-    p.setOpacity(t);p.drawImage(0,0,pair.destination.image);
-    p.end();
+    // QPainter opacity quantization can round both weights down on some
+    // raster backends. Interpolate premultiplied channels with one shared
+    // complementary fixed-point weight; opaque + opaque stays opaque.
+    const QImage source=pair.source.image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    const QImage destination=pair.destination.image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    if(source.isNull()||destination.isNull()||source.size()!=destination.size())return {};
+    const unsigned b=unsigned(qBound(0,qRound(t*256),256)),a=256-b;
+    auto channel=[a,b](unsigned x,unsigned y){return (x*a+y*b+128)>>8;};
+    for(int y=0;y<blend.height();++y){
+        const auto* from=reinterpret_cast<const QRgb*>(source.constScanLine(y));
+        const auto* to=reinterpret_cast<const QRgb*>(destination.constScanLine(y));
+        auto* out=reinterpret_cast<QRgb*>(blend.scanLine(y));
+        for(int x=0;x<blend.width();++x){
+            const QRgb u=from[x],v=to[x];
+            out[x]=u==v?u:qRgba(channel(qRed(u),qRed(v)),channel(qGreen(u),qGreen(v)),
+                                channel(qBlue(u),qBlue(v)),channel(qAlpha(u),qAlpha(v)));
+        }
+    }
     return {blend,pair.source.localRect};
 }
 // Compare large images and sort layer order just once per transition.
