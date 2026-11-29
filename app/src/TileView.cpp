@@ -147,6 +147,7 @@ void TileView::setZoom(int percent) {
     flushDragMove();
     percent = std::clamp(percent, 25, 400);
     if (percent == m_zoom) return;
+    cancelGraphicDrag(); // do not transform using coordinates from two zoom levels
     // Giữ điểm giữa màn hình khi đổi zoom
     const QPoint center = toTwips(viewport()->rect().center());
     m_zoom = percent;
@@ -718,6 +719,7 @@ void TileView::sendMouse(int type, QMouseEvent* e, int count) {
 }
 
 void TileView::mousePressEvent(QMouseEvent* e) {
+    if(e->button()==Qt::LeftButton)m_ignoreGraphicRelease=false;
     flushDragMove();
     if(e->button()==Qt::LeftButton&&!m_doc->readOnly()&&e->modifiers()==Qt::NoModifier){
         const int handle=graphicHandleAt(e->position().toPoint());
@@ -772,6 +774,7 @@ void TileView::mousePressEvent(QMouseEvent* e) {
     sendMouse(LOK_MOUSEEVENT_MOUSEBUTTONDOWN, e, m_clickCount);
 }
 void TileView::mouseReleaseEvent(QMouseEvent* e) {
+    if(m_ignoreGraphicRelease&&e->button()==Qt::LeftButton){m_ignoreGraphicRelease=false;e->accept();return;}
     if(m_graphicDrag&&e->button()==Qt::LeftButton){
         const int handle=m_graphicDrag;m_graphicDrag=0;
         const QPoint end=toTwips(e->position().toPoint());
@@ -785,7 +788,7 @@ void TileView::mouseReleaseEvent(QMouseEvent* e) {
                     m_doc->setGraphicSelection(LOK_SETGRAPHICSELECTION_START,m_graphicNativeStart.x(),m_graphicNativeStart.y());
                     m_doc->setGraphicSelection(LOK_SETGRAPHICSELECTION_END,target.x(),target.y());
                 }
-            }else if(m_graphicDragMoved&&m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)==m_graphicDragPayload.toStdString()){
+            }else if((m_graphicDragMoved||(end-m_graphicStart).manhattanLength()>twipsPerPx()*3)&&m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)==m_graphicDragPayload.toStdString()){
                 const QPoint center=m_graphicDragBounds.center();
                 const QPoint a=m_graphicStart-center,b=end-center;
                 double delta=(std::atan2(double(a.y()),double(a.x()))-std::atan2(double(b.y()),double(b.x())))*18000.0/3.141592653589793;
@@ -1076,6 +1079,8 @@ void TileView::drawGraphicSelection(QPainter& p) {
 void TileView::cancelGraphicDrag() {
     if(!m_graphicDrag)return;
     // Only the preview is active until release; cancellation never edits the document.
+    // Consume the matching release rather than send an unmatched mouse-up to LOK.
+    m_ignoreGraphicRelease=true;
     m_graphicDrag=0;
     viewport()->unsetCursor();viewport()->update();
 }
