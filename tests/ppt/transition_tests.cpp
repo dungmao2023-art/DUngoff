@@ -128,6 +128,16 @@ int main(int argc, char** argv) {
                 edge.from<nodes.size()&&edge.to<nodes.size()&&edge.start!=edge.end,"valid connector endpoints");
             for(const auto& node:nodes)check(QRectF(0,0,1,1).contains(node.rect),"diagram bounds");
         }
+        for(int l=0;l<9;++l){
+            diagram.layout=static_cast<pptdiagram::Layout>(l);
+            QList<pptdiagram::Node> modern,academic,warm;
+            diagram.palette=0;check(pptdiagram::plan(diagram,&modern),"modern palette");
+            diagram.palette=1;check(pptdiagram::plan(diagram,&academic),"academic palette");
+            diagram.palette=2;check(pptdiagram::plan(diagram,&warm),"warm palette");
+            check(!modern.isEmpty()&&!academic.isEmpty()&&!warm.isEmpty()&&
+                  modern.first().fill!=academic.first().fill&&academic.first().fill!=warm.first().fill&&
+                  modern.first().fill!=warm.first().fill,"all palettes change the title theme");
+        }
         for(int l=6;l<9;++l)for(int n=2;n<=6;++n){
             diagram.layout=static_cast<pptdiagram::Layout>(l);diagram.items.clear();
             for(int k=0;k<n;++k)diagram.items<<QStringLiteral("Ý %1").arg(k+1);

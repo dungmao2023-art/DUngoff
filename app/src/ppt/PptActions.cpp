@@ -528,7 +528,9 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         if(tab->pptMasterMode()||tab->pptNotesMode())return true;
         QPointer<DocumentTab> safe(tab);
         const PptEditTarget target(tab);
-        const auto initialHash=d->partHash(d->currentPart());
+        if(target.part<0||target.part>=target.count||!target.verify(false))return true;
+        const auto initialHash=d->partHash(target.part);
+        if(initialHash.empty()){QMessageBox::information(tab,QObject::tr("Thiết kế"),QObject::tr("Chưa xác định được slide đang chọn."));return true;}
         const auto source=choosePptxSource(tab,snapshot);
         if(source.isEmpty()||!safe||safe->document()!=d)return true;
         const auto fingerprint=ppttransition::sourceFingerprint(source);

@@ -1251,7 +1251,7 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         m_groupChanging=false;
         m_effectPrevious.insert(working,tab);
         addTab(working,index);
-        statusBar()->showMessage(design?tr("Đã áp dụng thiết kế. Dùng Quay lại phiên bản trong tab Thiết kế; Ctrl+S để lưu."):tr("Đã áp dụng trên tab hiện tại. Quay lại phiên bản trước trong ribbon Animation; Ctrl+S để lưu."),8000);
+        statusBar()->showMessage(design?tr("Đã áp dụng thiết kế. Dùng Quay lại phiên bản trong tab Thiết kế; Ctrl+S để lưu."):tr("Đã áp dụng trên tab hiện tại. Quay lại hiệu ứng trong tab Animation; Ctrl+S để lưu."),8000);
     });
     // Bản sao có lề mới (Word, Windows): mở trong thẻ mới, thẻ cũ giữ nguyên.
     connect(tab, &DocumentTab::openCopyRequested, this, [this](const QString& path, const QString& original, const QString& name) {

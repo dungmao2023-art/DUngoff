@@ -9,6 +9,7 @@
 #include "print/PrintRender.h"
 #include "pdf/PdfToolsDialog.h"
 #include <QPixmap>
+#include <QImageReader>
 #include <QTemporaryDir>
 #include <QThread>
 #include <memory>
@@ -394,8 +395,12 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                         const QFileInfo thumbnail(fi.dir().filePath(fi.completeBaseName()+QStringLiteral(".png")));
                         if(thumbnail.isFile()&&!thumbnail.isSymLink()&&thumbnail.size()<=256*1024&&
                            thumbnail.canonicalFilePath().startsWith(root+QLatin1Char('/'))){
-                            QPixmap preview(thumbnail.absoluteFilePath());
-                            if(!preview.isNull()&&preview.width()<=640&&preview.height()<=360)item->setIcon(QIcon(preview));
+                            QImageReader reader(thumbnail.absoluteFilePath(),"png");
+                            const auto size=reader.size();
+                            if(size.isValid()&&size.width()<=640&&size.height()<=360){
+                                const auto image=reader.read();
+                                if(!image.isNull())item->setIcon(QIcon(QPixmap::fromImage(image)));
+                            }
                         }
                         item->setSizeHint(QSize(0,64));
                     }
