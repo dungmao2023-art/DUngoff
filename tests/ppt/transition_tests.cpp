@@ -343,6 +343,22 @@ int main(int argc, char** argv) {
         }
     }
     {
+        const QByteArray xml=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="7" name="Text"/></p:nvSpPr><p:txBody><a:p><a:r><a:rPr sz="1200" b="1"><a:latin typeface="Arial"/></a:rPr><a:t>Alpha</a:t></a:r><a:r><a:rPr i="1"/><a:t>Beta</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld><p:timing/></p:sld>)XML";
+        QList<NativeTextRun> runs;QList<NativeTextStyle> styles;QByteArray patched;
+        check(nativeTextRuns(xml,&runs).ok&&nativeTextStyles(xml,&styles).ok&&runs.size()==2&&styles.size()==2,
+              "Read native run typography");
+        if(runs.size()==2&&styles.size()==2){
+            auto expected=xml;expected.replace("sz=\"1200\" b=\"1\"","sz=\"2400\" b=\"0\" i=\"1\"");
+            check(patchNativeTextStyle(xml,0,runs[0],{2400,0,1},&patched).ok&&patched==expected,
+                  "Native typography preserves font family, text and timing bytes");
+            check(patchNativeTextStyle(xml,1,runs[1],{1800,1,-1},&patched).ok&&
+                  patched.contains("<a:rPr i=\"1\" sz=\"1800\" b=\"1\"/>"),"Native typography edits self-closing run properties");
+            const auto previous=patched;
+            check(!patchNativeTextStyle(xml,0,runs[1],{2400,0,1},&patched).ok&&patched==previous,
+                  "Reject stale run without output mutation");
+        }
+    }
+    {
         const QByteArray original=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:pic><p:nvPicPr><p:cNvPr id="9" name="!!Photo"/></p:nvPicPr><p:spPr><a:xfrm rot="60000"><a:off x="-100" y="200"/><a:ext cx="300" cy="400"/></a:xfrm></p:spPr></p:pic><p:sp><p:nvSpPr><p:cNvPr id="10" name="Other"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="500" y="600"/><a:ext cx="700" cy="800"/></a:xfrm></p:spPr></p:sp></p:spTree></p:cSld><p:transition/><p:timing/></p:sld>)XML";
         QList<NativeGeometry> objects;QByteArray patched;
         const QList<NativeGeometry> choices{{1,"A","pic",6350,12700,19050,25400},{2,"B","sp",63500,127000,190500,254000}};
