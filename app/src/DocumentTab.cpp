@@ -2271,7 +2271,7 @@ bool DocumentTab::doSave(const QString& path, bool confirmedReplace) {
         const auto metadata=QByteArray::fromStdString(m_doc->presentationInfo());
         QTemporaryDir check;
         std::string saveError;QString openError;
-        if(!check.isValid()||!m_doc->saveRecoveryCopy(toPath(check.filePath("validate.pptx")),&saveError)){
+        if(!check.isValid()||!m_doc->saveRecoveryCopy(toPath(check.filePath("validate.pptx")),&saveError,true)){
             QMessageBox::warning(this,tr("Chưa lưu được"),tr("Không xác minh được bản PPTX: %1").arg(qs(saveError)));return false;
         }
         auto reopened=EngineHost::instance().open(check.filePath("validate.pptx"),&openError);
