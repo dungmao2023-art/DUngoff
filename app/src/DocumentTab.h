@@ -79,6 +79,8 @@ signals:
     void commandStateChanged(const QString& cmd, const QString& value);
     void savedTo(const QString& path);
     void templateCopyRequested(const QString& path);
+    // Open a disposable PPTX working copy; never make the installed template the save target.
+    void templateDraftRequested(const QString& path,const QString& name);
     // Open a persisted output as a regular editable document, not a temporary recovery copy.
     void openSavedPresentationRequested(const QString& path);
     // Synchronous: patched temporary package lives until this returns.

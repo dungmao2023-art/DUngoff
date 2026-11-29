@@ -1175,6 +1175,30 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         if(path.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive))discardEffectHistory(tab);
     });
     connect(tab, &DocumentTab::templateCopyRequested, this, &MainWindow::openPath);
+    connect(tab,&DocumentTab::templateDraftRequested,this,[this,tab](const QString& source,const QString& title){
+        if(tab!=current()||tab->kind()!=DocKind::Presentation||
+           QFileInfo(source).suffix().compare(QLatin1String("pptx"),Qt::CaseInsensitive)!=0)return;
+        QTemporaryDir tmp;
+        QString error;
+        const auto working=tmp.filePath(QStringLiteral("template.pptx"));
+        if(!tmp.isValid()||!QFile::copy(source,working)){
+            QMessageBox::warning(this,tr("Kho mẫu"),tr("Không tạo được bản nháp từ mẫu. Mẫu gốc giữ nguyên."));return;
+        }
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        auto doc=EngineHost::instance().open(working,&error);
+        QApplication::restoreOverrideCursor();
+        if(!doc||doc->readOnly()||doc->kind()!=DocKind::Presentation||!doc->featureLoss().empty()){
+            doc.reset();tab->document()->activateView();
+            QMessageBox::warning(this,tr("Kho mẫu"),error.isEmpty()?tr("Không xác minh được bản mẫu chỉnh sửa."):error);
+            return;
+        }
+        doc->setRecoveredOrigin(toPath(QString()),ss(title+tr(" - bản nháp")));
+        doc->markModified();
+        auto* draft=new DocumentTab(std::move(doc));
+        draft->setPptWorkingCopy(QString());
+        addTab(draft);
+        statusBar()->showMessage(tr("Đã mở bản nháp từ mẫu. Ctrl+S để lưu tệp của bạn."),5000);
+    });
     connect(tab, &DocumentTab::openSavedPresentationRequested, this, &MainWindow::openPath, Qt::QueuedConnection);
     connect(tab,&DocumentTab::applyPresentationRequested,this,[this,tab](const QString& path,int part,int expectation){
         if(tab!=current()||tab->kind()!=DocKind::Presentation||tab->readOnly())return;
@@ -1679,6 +1703,14 @@ int MainWindow::capturePptWorkspace(const QString& file,const QString& dir) {
     check(designPanel->isVisible()&&!library->isVisible()&&recipes.size()==9&&ids.size()==9&&icons,
           QStringLiteral("nine visible editable design recipes"));
     shot(QStringLiteral("ppt-design-gallery"));
+    const auto originalFingerprint=ppttransition::sourceFingerprint(file);
+    emit tab->templateDraftRequested(file,tr("Mẫu kiểm thử"));
+    pump(200);
+    auto* draft=current();
+    check(draft&&draft!=tab&&draft->kind()==DocKind::Presentation&&draft->activeFilePath().isEmpty()&&
+          draft->document()->modified()&&draft->document()->partCount()==tab->document()->partCount()&&
+          !originalFingerprint.isEmpty()&&ppttransition::sourceFingerprint(file)==originalFingerprint,
+          QStringLiteral("template opens as unsaved editable draft without changing original"));
     return failures?5:0;
 }
 

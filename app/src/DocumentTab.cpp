@@ -360,12 +360,12 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         const bool presentation=ext==QLatin1String("pptx");
         if(presentation)list->setIconSize(QSize(84,48));
         auto* sourceNote=new QLabel(presentation
-            ?tr("Chọn mẫu rồi tạo bản làm việc riêng. Bạn có thể đổi nội dung, màu và hình ảnh trong slide.")
+            ?tr("Chọn mẫu để chỉnh sửa ngay. Ctrl+S khi muốn lưu; mẫu gốc giữ nguyên.")
             :tr("Mẫu có thể thay đổi theo thời gian. <a href='https://csdl.dichvucong.gov.vn/'>Tra cứu mẫu hiện hành</a> tại cơ quan nhà nước."),templates);
         sourceNote->setWordWrap(true);sourceNote->setOpenExternalLinks(!presentation);
         sourceNote->setTextFormat(presentation?Qt::PlainText:Qt::RichText);
         tv->addWidget(hint);tv->addWidget(sourceNote);
-        auto* use = new QPushButton(tr("Tạo từ mẫu"), templates);
+        auto* use = new QPushButton(presentation?tr("Thiết kế ngay"):tr("Tạo từ mẫu"), templates);
         use->setEnabled(false);
         tv->addWidget(use);
         auto reload = [=] {
@@ -427,6 +427,10 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 !fi.isFile() || fi.suffix().compare(ext, Qt::CaseInsensitive) != 0) {
                 QMessageBox::warning(this, tr("Kho mẫu"), tr("Mẫu không còn hợp lệ. Hãy mở lại danh sách."));
                 reload(); return;
+            }
+            if(presentation){
+                emit templateDraftRequested(src,item->text());
+                return;
             }
             QString dst = QFileDialog::getSaveFileName(this, tr("Lưu bản làm việc từ mẫu"),
                 QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(fi.fileName()),
