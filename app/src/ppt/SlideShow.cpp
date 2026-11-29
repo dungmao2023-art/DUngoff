@@ -136,6 +136,21 @@ void SlideShow::restartAdvance() {
     if(delay>0)m_advance.start(delay);
 }
 
+bool SlideShow::previewIncomingTransition(int destination){
+    if(destination<0||destination>=m_count||m_part<0||
+       slideshow::adjacentVisible(m_visible,m_part,1)!=destination||m_img.isNull())return false;
+    m_advance.stop();
+    if(m_entrancePart==m_part&&!m_entranceFrames.isEmpty()){
+        m_entranceStep=int(m_entranceFrames.size())-1;
+        m_img=m_entranceFrames[m_entranceStep];
+    }
+    // Preserve the preceding slide's already isolated sprites.
+    if(m_pptxEntranceScene.valid()){
+        m_morphCache=m_pptxEntranceScene;m_morphCachePart=m_part;
+    }
+    go(+1);
+    return m_part==destination;
+}
 void SlideShow::go(int delta) {
     // A click during a transition finishes it, without skipping content.
     if(m_transitionTimer.isActive()){stopTransition();update();restartAdvance();return;}
@@ -179,6 +194,9 @@ void SlideShow::go(int delta) {
     }
     const QImage previous=m_img;
     const int previousPart=m_part;
+    if(delta>0&&m_pptxEntranceScene.valid()){
+        m_morphCache=m_pptxEntranceScene;m_morphCachePart=previousPart;
+    }
     m_part = p;
     render();
     if(delta>0)startTransition(previous,previousPart);
