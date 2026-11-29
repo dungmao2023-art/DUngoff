@@ -1176,6 +1176,11 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
     connect(tab, &DocumentTab::openSavedPresentationRequested, this, &MainWindow::openPath, Qt::QueuedConnection);
     connect(tab,&DocumentTab::applyPresentationRequested,this,[this,tab](const QString& path,int part,int expectation){
         if(tab!=current()||tab->kind()!=DocKind::Presentation||tab->readOnly())return;
+        if(tab->hasPendingNativeTimingDrafts()&&!tab->property("nativeTimingApplying").toBool()){
+            tab->showAnimationPane(true);
+            QMessageBox::information(this,tr("Animation chưa áp dụng"),tr("Áp dụng hoặc đặt lại bản nháp Animation trước khi thay bản làm việc."));
+            return;
+        }
         QString error;
         auto candidate=EngineHost::instance().open(path,&error);
         auto fail=[&](const QString& reason){
