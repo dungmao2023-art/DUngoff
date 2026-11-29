@@ -6,7 +6,7 @@
 #include <QtGlobal>
 #include <cmath>
 namespace pptdiagram {
-enum class Layout { Process, Timeline, MindMap, Cards, Hierarchy, Cycle };
+enum class Layout { Process, Timeline, MindMap, Cards, Hierarchy, Cycle, LessonAgenda, Comparison, KeyTakeaways };
 struct Options {
     QString title;
     QStringList items;
@@ -16,7 +16,7 @@ struct Options {
 struct Node {QRectF rect;QString text;QString fill;QString ink;bool title=false;};
 inline bool plan(const Options& o,QList<Node>* out){
     if(!out||o.title.trimmed().isEmpty()||o.title.size()>80||o.items.size()<2||o.items.size()>6||
-       int(o.layout)<0||int(o.layout)>5||o.palette<0||o.palette>2)return false;
+       int(o.layout)<0||int(o.layout)>8||o.palette<0||o.palette>2)return false;
     for(const auto& item:o.items)if(item.trimmed().isEmpty()||item.size()>64)return false;
     const QStringList palettes[]{
         {"4338CA","0369A1","0F766E","9D174D","B45309","475569"},
@@ -51,6 +51,28 @@ inline bool plan(const Options& o,QList<Node>* out){
             const qreal x=.5+.34*std::cos(angle),y=.58+.28*std::sin(angle);
             add(x-.11,y-.068,.22,.136,o.items[k].trimmed(),palettes[o.palette][k],"FFFFFF");
         }
+    }else if(o.layout==Layout::LessonAgenda){
+        const int cols=n<=3?1:2,rows=(n+cols-1)/cols;
+        const qreal slotW=.90/cols,slotH=.69/rows;
+        for(int k=0;k<n;++k){
+            const qreal x=.05+(k%cols)*slotW,y=.23+(k/cols)*slotH;
+            add(x+.01,y+.01,.075,slotH-.022,QString::number(k+1),palettes[o.palette][k],"FFFFFF",true);
+            add(x+.095,y+.01,slotW-.105,slotH-.022,o.items[k].trimmed(),"F1F5F9","172554");
+        }
+    }else if(o.layout==Layout::Comparison){
+        const int rows=(n+1)/2;
+        const qreal slotH=.70/rows;
+        for(int k=0;k<n;++k){
+            const qreal x=k%2?.515:.05,y=.23+(k/2)*slotH;
+            add(x,y+.012,.435,slotH-.024,o.items[k].trimmed(),k%2?"E0F2FE":"EEF2FF","172554");
+        }
+    }else if(o.layout==Layout::KeyTakeaways){
+        add(.05,.23,.90,.24,o.items.first().trimmed(),palettes[o.palette][0],"FFFFFF",true);
+        const int remaining=n-1,cols=qMin(3,remaining),rows=(remaining+cols-1)/cols;
+        const qreal slotW=.90/cols,slotH=.40/rows;
+        for(int k=0;k<remaining;++k)
+            add(.05+(k%cols)*slotW+.008,.52+(k/cols)*slotH+.008,slotW-.016,slotH-.016,
+                o.items[k+1].trimmed(),"F1F5F9","172554");
     }else if(o.layout==Layout::Timeline){
         for(int k=0;k<n;++k){
             const qreal slot=.90/n,x=.05+k*slot;

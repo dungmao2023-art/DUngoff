@@ -540,9 +540,12 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         auto* page=new QSpinBox(&dialog);page->setRange(1,int(slides.size()));page->setValue(qBound(1,d->currentPart()+1,int(slides.size())));
         auto* title=new QLineEdit(QObject::tr("Kế hoạch dự án"),&dialog);title->setMaxLength(80);
         auto* items=new QPlainTextEdit(&dialog);items->setPlainText(QObject::tr("Ý tưởng\nChuẩn bị\nThực hiện\nKết quả"));items->setMaximumHeight(140);
-        auto* layout=new QComboBox(&dialog);layout->addItems({QObject::tr("Quy trình"),QObject::tr("Timeline"),QObject::tr("Sơ đồ tư duy"),QObject::tr("Thẻ nội dung"),QObject::tr("Phân cấp"),QObject::tr("Vòng tuần hoàn")});
-        const QStringList diagramIds{"ppt.diagramCopy","ppt.diagramCopy.timeline","ppt.diagramCopy.mindmap","ppt.diagramCopy.cards","ppt.diagramCopy.hierarchy","ppt.diagramCopy.cycle"};
+        auto* layout=new QComboBox(&dialog);layout->addItems({QObject::tr("Quy trình"),QObject::tr("Timeline"),QObject::tr("Sơ đồ tư duy"),QObject::tr("Thẻ nội dung"),QObject::tr("Phân cấp"),QObject::tr("Vòng tuần hoàn"),QObject::tr("Chương trình bài học"),QObject::tr("So sánh hai cột"),QObject::tr("Kết luận & ý chính")});
+        const QStringList diagramIds{"ppt.diagramCopy","ppt.diagramCopy.timeline","ppt.diagramCopy.mindmap","ppt.diagramCopy.cards","ppt.diagramCopy.hierarchy","ppt.diagramCopy.cycle","ppt.diagramCopy.agenda","ppt.diagramCopy.compare","ppt.diagramCopy.takeaways"};
         layout->setCurrentIndex(qMax(0,int(diagramIds.indexOf(id))));
+        if(id==QLatin1String("ppt.diagramCopy.agenda")){title->setText(QObject::tr("Nội dung bài học"));items->setPlainText(QObject::tr("Mục tiêu\nKiến thức trọng tâm\nThực hành\nTổng kết"));}
+        else if(id==QLatin1String("ppt.diagramCopy.compare")){title->setText(QObject::tr("So sánh hai phương án"));items->setPlainText(QObject::tr("Phương án A\nPhương án B\nƯu điểm A\nƯu điểm B"));}
+        else if(id==QLatin1String("ppt.diagramCopy.takeaways")){title->setText(QObject::tr("Kết luận"));items->setPlainText(QObject::tr("Thông điệp chính\nÝ chính 1\nÝ chính 2\nBước tiếp theo"));}
         auto* palette=new QComboBox(&dialog);palette->addItems({QObject::tr("Hiện đại"),QObject::tr("Học thuật"),QObject::tr("Ấm áp")});
         form->addRow(QObject::tr("Slide trống"),page);form->addRow(QObject::tr("Tiêu đề"),title);
         form->addRow(QObject::tr("2–6 ý, mỗi dòng một ý"),items);form->addRow(QObject::tr("Bố cục"),layout);form->addRow(QObject::tr("Màu sắc"),palette);
