@@ -421,7 +421,12 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
             do{--start;}while(start>=0&&QString::fromStdString(d->partInfo(start)).contains(hidden));
             if(start<0)return true;
         }
-        new SlideShow(d,start,safeTab.data(),false);
+        auto* show=new SlideShow(d,start,safeTab.data(),false);
+        if(beforeMorph&&!show->previewIncomingTransition(previewPart)){
+            show->close();
+            QMessageBox::information(safeTab.data(),QObject::tr("Xem Transition"),
+                QObject::tr("Không xác định được slide trước đang hiển thị hoặc slide đích đã ẩn."));
+        }
         return true;
     }
     if(id==QLatin1String("ppt.transitionPane")){tab->showPptIntent(2);return true;}
