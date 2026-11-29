@@ -39,6 +39,8 @@
 #include <QGuiApplication>
 #include <QScreen>
 #include <QGridLayout>
+#include <QScrollArea>
+#include <QSplitter>
 #include <QToolButton>
 #include <QPainter>
 #include <QPainterPath>
@@ -742,7 +744,10 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
             if(!loaded.ok){QMessageBox::information(tab,QObject::tr("Chỉnh Animation"),loaded.error);return true;}
         }
         tab->showAnimationPane(true);
-        QDialog dialog(tab); dialog.setWindowTitle((editing?QObject::tr("Chỉnh Animation · Slide %1"):replacing?QObject::tr("Thay danh sách Animation · Slide %1"):QObject::tr("Bảng Animation · Slide %1")).arg(page)); dialog.resize(660, 530);
+        QDialog dialog(tab); dialog.setWindowTitle((editing?QObject::tr("Chỉnh Animation · Slide %1"):replacing?QObject::tr("Thay danh sách Animation · Slide %1"):QObject::tr("Bảng Animation · Slide %1")).arg(page));
+        const auto* animationScreen=tab->screen();
+        const QSize available=animationScreen?animationScreen->availableGeometry().size():QSize(1024,720);
+        dialog.resize(qMin(1000,qMax(320,available.width()-48)),qMin(650,qMax(240,available.height()-80)));
         dialog.setStyleSheet(QStringLiteral(R"(
 QDialog{background:#F4F8FF;} QListWidget{background:white;border:1px solid #DCE5F2;border-radius:8px;padding:5px;}
 QListWidget::item{padding:10px;border-radius:5px;} QListWidget::item:selected{background:#FDF0EA;color:#C45530;}
@@ -752,12 +757,36 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
 )"));
         auto* root = new QVBoxLayout(&dialog);
         auto* heading = new QLabel(appendMode?QObject::tr("Thêm vào danh sách hiện có · chọn đối tượng và hiệu ứng"):QObject::tr("1. Chọn đối tượng · 2. Chọn hiệu ứng · 3. Sắp thứ tự"), &dialog);
-        heading->setStyleSheet(QStringLiteral("font-weight:700;font-size:15px;color:#17294D;")); root->addWidget(heading);
+        heading->setStyleSheet(QStringLiteral("font-weight:700;font-size:15px;color:#17294D;")); heading->setWordWrap(true);root->addWidget(heading);
         if(replacing){
             auto* replaceHint=new QLabel(QObject::tr("Tạo danh sách mới thay cho toàn bộ Animation cũ của slide này, không phải sửa từng hiệu ứng. Hủy để giữ nguyên. Chưa thay đổi tài liệu cho đến khi Áp dụng và xác nhận."),&dialog);
             replaceHint->setWordWrap(true);replaceHint->setStyleSheet(QStringLiteral("color:#92400E;background:#FFF7ED;padding:8px;border-radius:6px;"));root->addWidget(replaceHint);
         }
+        // Keep settings and playback order side by side. Scroll only the
+        // settings, so the sequence and Apply button stay available on laptops.
+        auto* columns=new QSplitter(Qt::Horizontal,&dialog);
+        columns->setChildrenCollapsible(false);
+        auto* settingsScroll=new QScrollArea(columns);
+        settingsScroll->setWidgetResizable(true);
+        settingsScroll->setFrameShape(QFrame::NoFrame);
+        settingsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        auto* settingsBody=new QWidget;
+        auto* settingsLayout=new QVBoxLayout(settingsBody);
+        settingsLayout->setContentsMargins(4,4,8,4);
+        auto* sequenceBody=new QWidget(columns);
+        auto* sequenceLayout=new QVBoxLayout(sequenceBody);
+        sequenceLayout->setContentsMargins(8,4,4,4);
+        settingsScroll->setWidget(settingsBody);
+        columns->addWidget(settingsScroll);columns->addWidget(sequenceBody);
+        columns->setStretchFactor(0,0);columns->setStretchFactor(1,1);
+        columns->setSizes({380,560});root->addWidget(columns,1);
+        auto* settingsTitle=new QLabel(QObject::tr("Thiết lập hiệu ứng"),settingsBody);
+        settingsTitle->setStyleSheet(QStringLiteral("font-weight:700;"));settingsLayout->addWidget(settingsTitle);
+        auto* sequenceTitle=new QLabel(QObject::tr("Thứ tự phát · Timeline"),sequenceBody);
+        sequenceTitle->setStyleSheet(QStringLiteral("font-weight:700;"));sequenceLayout->addWidget(sequenceTitle);
         auto* form = new QFormLayout;
+        form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
         auto* shape = new QComboBox;
         QHash<QString,int> names;
         for(const auto& item:shapes)++names[item.name];
@@ -766,6 +795,8 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 names.value(item.name)>1?QStringLiteral("%1 (%2)").arg(item.name).arg(item.id):item.name;
             shape->addItem(label,item.id);
         }
+        shape->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        shape->setMinimumContentsLength(12);
         auto* effect = new QComboBox;
         const QStringList effectNames{QObject::tr("Xuất hiện / biến mất"),QObject::tr("Mờ dần"),
             QObject::tr("Quét ngang"),QObject::tr("Rèm sọc"),QObject::tr("Vòng tròn"),
@@ -797,15 +828,15 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         QObject::connect(effect, &QComboBox::currentIndexChanged, duration, [duration](int n) { duration->setEnabled(n>0); });
         form->addRow(QObject::tr("Đối tượng"),shape); form->addRow(QObject::tr("Hiệu ứng"),effect);
         form->addRow(QObject::tr("Kiểu"),direction);
-        form->addRow(QObject::tr("Bắt đầu"),trigger); form->addRow(QObject::tr("Thời lượng"),duration); form->addRow(QObject::tr("Độ trễ"),delay); root->addLayout(form);
+        form->addRow(QObject::tr("Bắt đầu"),trigger); form->addRow(QObject::tr("Thời lượng"),duration); form->addRow(QObject::tr("Độ trễ"),delay); settingsLayout->addLayout(form);
         auto* previewRow=new QHBoxLayout;
         auto* preview=new QLabel(&dialog);preview->setFixedSize(200,92);
         preview->setAccessibleName(QObject::tr("Minh họa Animation đối tượng"));
         previewRow->addWidget(preview);
         auto* previewText=new QLabel(QObject::tr("Xem thử kiểu hiệu ứng, không thay đổi slide.\nMô phỏng trên hình mẫu; hiệu ứng ra được xem ngược."),&dialog);
-        previewText->setWordWrap(true);previewRow->addWidget(previewText,1);
+        previewText->setWordWrap(true);
         auto* replayEffect=new QPushButton(QObject::tr("Xem thử"),&dialog);
-        previewRow->addWidget(replayEffect);root->addLayout(previewRow);
+        previewRow->addWidget(replayEffect);previewRow->addStretch(1);settingsLayout->addLayout(previewRow);settingsLayout->addWidget(previewText);
         QTimer effectTimer;effectTimer.setInterval(20);QElapsedTimer effectClock;
         QImage absent(200,92,QImage::Format_ARGB32_Premultiplied);absent.fill(QColor("#F1F5F9"));
         QImage present=absent.copy();
@@ -857,7 +888,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         auto* buttons = new QHBoxLayout;
         auto* add = new QPushButton(QObject::tr("+ Thêm"), &dialog); add->setObjectName(QStringLiteral("AnimationPrimary"));
         auto* edit = new QPushButton(QObject::tr("Cập nhật dòng"), &dialog);
-        buttons->addWidget(add); buttons->addWidget(edit); buttons->addStretch(); root->addLayout(buttons);
+        buttons->addWidget(add); buttons->addWidget(edit); settingsLayout->addLayout(buttons);
         auto* presetRow=new QHBoxLayout;
         auto* preset=new QComboBox(&dialog);
         preset->addItems({QObject::tr("Xuất hiện · từng lần nhấp"),
@@ -919,16 +950,18 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             updateCount();
             if(picker.exec()==QDialog::Accepted){selectedIds=checked();refreshSubset();}
         });
-        presetRow->addWidget(new QLabel(QObject::tr("Animation nhanh:"),&dialog));
-        presetRow->addWidget(preset,1);presetRow->addWidget(subset);presetRow->addWidget(quick);root->addLayout(presetRow);
-        root->addWidget(presetHint);
+        settingsLayout->addWidget(new QLabel(QObject::tr("Animation nhanh"),&dialog));
+        settingsLayout->addWidget(preset);
+        presetRow->addWidget(subset,1);presetRow->addWidget(quick);settingsLayout->addLayout(presetRow);
+        settingsLayout->addWidget(presetHint);
+        settingsLayout->addStretch(1);
         auto* list = new AnimationOrderList(&dialog); list->setSelectionMode(QAbstractItemView::SingleSelection);
         list->setDragDropMode(QAbstractItemView::InternalMove);
         list->setDefaultDropAction(Qt::MoveAction);
         list->setDragDropOverwriteMode(false);
         list->setDropIndicatorShown(true);
         list->setToolTip(QObject::tr("Kéo thả dòng để đổi thứ tự phát"));
-        root->addWidget(list,1);
+        sequenceLayout->addWidget(list,1);
         // Read-only visual timing for the selected click group. The list stays
         // the source of truth for reordering and editing, even on small screens.
         auto* timelineCaption=new QLabel(&dialog);
@@ -937,13 +970,14 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         timelineGraphic->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
         timelineGraphic->setFixedHeight(104);
         timelineGraphic->setAlignment(Qt::AlignCenter);
+        timelineGraphic->setScaledContents(true);
         timelineGraphic->setAccessibleName(QObject::tr("Biểu đồ thời gian Animation của nhóm nhấp đang chọn"));
-        root->addWidget(timelineCaption);root->addWidget(timelineGraphic);
+        sequenceLayout->addWidget(timelineCaption);sequenceLayout->addWidget(timelineGraphic);
         auto* order = new QHBoxLayout;
         auto* up = new QPushButton(QObject::tr("↑ Lên"), &dialog); auto* down = new QPushButton(QObject::tr("↓ Xuống"), &dialog);
         auto* remove = new QPushButton(QObject::tr("Xóa dòng"), &dialog);
-        order->addWidget(up); order->addWidget(down); order->addStretch(); order->addWidget(remove); root->addLayout(order);
-        auto* note = new QLabel(QObject::tr("Kéo thả để đổi thứ tự. Dòng đầu phải là khi nhấp chuột. Các dòng sau có thể cùng/sau hiệu ứng trước. Thời gian tính từ lần nhấp của nhóm. Đây là timeline dự kiến."), &dialog); note->setWordWrap(true); root->addWidget(note);
+        order->addWidget(up); order->addWidget(down); order->addStretch(); order->addWidget(remove); sequenceLayout->addLayout(order);
+        auto* note = new QLabel(QObject::tr("Kéo thả để đổi thứ tự. Dòng đầu phải là khi nhấp chuột. Các dòng sau có thể cùng/sau hiệu ứng trước. Thời gian tính từ lần nhấp của nhóm. Đây là timeline dự kiến."), &dialog); note->setWordWrap(true); sequenceLayout->addWidget(note);
         auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel); bb->button(QDialogButtonBox::Ok)->setText(QObject::tr("Áp dụng")); root->addWidget(bb);
         QList<ppttransition::AnimationOptions> effects=existing;
         auto read = [&] {
