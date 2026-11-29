@@ -44,6 +44,7 @@
 #include <QToolButton>
 #include <QPainter>
 #include <QPainterPath>
+#include <QMouseEvent>
 #include <QPixmap>
 #include <QIcon>
 #include <functional>
@@ -67,6 +68,29 @@ protected:
     void startDrag(Qt::DropActions actions) override {
         { QSignalBlocker block(this); QListWidget::startDrag(actions); }
         if(orderChanged)orderChanged();
+    }
+};
+
+// The graphic represents only the rows actually drawn in the current click
+// group. Selecting a bar must use those indices, never an inferred shape ID.
+class AnimationTimelineGraphic final : public QLabel {
+public:
+    using QLabel::QLabel;
+    QList<int> visibleRows;
+    std::function<void(int)> rowSelected;
+protected:
+    void mousePressEvent(QMouseEvent* event) override {
+        if(event->button()==Qt::LeftButton&&height()>0){
+            const int y=event->pos().y()*104/height();
+            if(y>=22){
+                const int index=(y-22)/19;
+                if(index>=0&&index<visibleRows.size()&&rowSelected){
+                    rowSelected(visibleRows.at(index));
+                    event->accept();return;
+                }
+            }
+        }
+        QLabel::mousePressEvent(event);
     }
 };
 
@@ -966,12 +990,15 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         // the source of truth for reordering and editing, even on small screens.
         auto* timelineCaption=new QLabel(&dialog);
         timelineCaption->setWordWrap(true);
-        auto* timelineGraphic=new QLabel(&dialog);
+        auto* timelineGraphic=new AnimationTimelineGraphic(&dialog);
         timelineGraphic->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
         timelineGraphic->setFixedHeight(104);
         timelineGraphic->setAlignment(Qt::AlignCenter);
         timelineGraphic->setScaledContents(true);
         timelineGraphic->setAccessibleName(QObject::tr("Biểu đồ thời gian Animation của nhóm nhấp đang chọn"));
+        timelineGraphic->setToolTip(QObject::tr("Nhấp thanh thời gian để chọn hiệu ứng tương ứng trong danh sách"));
+        timelineGraphic->setCursor(Qt::PointingHandCursor);
+        timelineGraphic->rowSelected=[list](int row){if(row>=0&&row<list->count()){list->setCurrentRow(row);list->scrollToItem(list->item(row));}};
         sequenceLayout->addWidget(timelineCaption);sequenceLayout->addWidget(timelineGraphic);
         auto* order = new QHBoxLayout;
         auto* up = new QPushButton(QObject::tr("↑ Lên"), &dialog); auto* down = new QPushButton(QObject::tr("↓ Xuống"), &dialog);
@@ -980,6 +1007,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         auto* note = new QLabel(QObject::tr("Kéo thả để đổi thứ tự. Dòng đầu phải là khi nhấp chuột. Các dòng sau có thể cùng/sau hiệu ứng trước. Thời gian tính từ lần nhấp của nhóm. Đây là timeline dự kiến."), &dialog); note->setWordWrap(true); sequenceLayout->addWidget(note);
         auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel); bb->button(QDialogButtonBox::Ok)->setText(QObject::tr("Áp dụng")); root->addWidget(bb);
         QList<ppttransition::AnimationOptions> effects=existing;
+        bool appendPending=appendMode;
         auto read = [&] {
             ppttransition::AnimationOptions o; o.shapeId=shape->currentData().toUInt(); o.fade=effect->currentIndex()==1; o.exit=direction->currentIndex()==1;
             if(effect->currentIndex()>1)o.filter=static_cast<ppttransition::AnimationFilter>(effect->currentIndex()-1);
@@ -992,6 +1020,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         auto drawTimeline=[&]{
             QList<ppttransition::AnimationTiming> plan;
             const auto valid=ppttransition::planAnimation(effects,&plan);
+            timelineGraphic->visibleRows.clear();
             timelineGraphic->setVisible(valid.ok&&!plan.isEmpty());
             timelineCaption->setVisible(valid.ok&&!plan.isEmpty());
             if(!valid.ok||plan.isEmpty())return;
@@ -1017,6 +1046,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             }
             for(int k=0;k<shown;++k){
                 const int row=group[offset+k];const int y=22+k*19;
+                timelineGraphic->visibleRows.append(row);
                 const auto& p=plan[row];const auto& o=effects[row];
                 painter.setPen(QColor("#334155"));
                 painter.drawText(QRectF(3,y,70,16),Qt::AlignLeft|Qt::AlignVCenter,
@@ -1089,6 +1119,10 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             drawTimeline();
             edit->setEnabled(row>=0); remove->setEnabled(row>=0); up->setEnabled(row>0); down->setEnabled(row>=0 && row+1<effects.size());
             if (row<0 || row>=effects.size()) return;
+            if(appendPending){
+                appendPending=false;
+                bb->button(QDialogButtonBox::Ok)->setText(QObject::tr("Áp dụng %1 hiệu ứng").arg(effects.size()));
+            }
             const auto& o=effects[row];
             // Populate the whole form before starting one coherent sample.
             // Effect/direction signals otherwise start a preview with stale timing.
@@ -1157,7 +1191,13 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 }
             }
             auto candidate=effects;
-            if(candidate.isEmpty())candidate.append(read());
+            if(appendPending){
+                const auto o=read();
+                if(candidate.size()>=100||duplicate(o,-1)){
+                    QMessageBox::information(&dialog,QObject::tr("Animation"),QObject::tr("Đối tượng đã có hiệu ứng cùng loại vào/ra hoặc danh sách đủ 100 dòng."));return;
+                }
+                candidate.append(o);
+            }else if(candidate.isEmpty())candidate.append(read());
             QList<ppttransition::AnimationTiming> plan;
             const auto valid=ppttransition::planAnimation(candidate,&plan);
             if(!valid.ok){refresh(list->currentRow());note->setText(valid.error);return;}
@@ -1168,8 +1208,10 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             dialog.accept();
         }); QObject::connect(bb,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         refresh(editing&&!appendMode?0:-1);
-        if (appendMode)
-            note->setText(QObject::tr("Chọn đối tượng và hiệu ứng, rồi bấm + Thêm để bổ sung vào danh sách hiện có. Chọn một dòng để chỉnh sửa."));
+        if (appendPending){
+            bb->button(QDialogButtonBox::Ok)->setText(QObject::tr("Thêm và áp dụng"));
+            note->setText(QObject::tr("Chọn đối tượng và hiệu ứng, rồi bấm Thêm và áp dụng; hoặc + Thêm để soạn nhiều hiệu ứng. Chọn một dòng để chỉnh sửa."));
+        }
         if (dialog.exec()!=QDialog::Accepted || (effects.isEmpty()&&!editing)) return true;
         // Opening and applying an untouched editor should not replace the document or its undo history.
         if(editing&&effects.size()==existing.size()){
