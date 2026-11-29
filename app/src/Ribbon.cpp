@@ -339,18 +339,18 @@ QList<Ribbon::Tab> Ribbon::tabsFor(DocKind kind, bool ro) const {
                     {QStringLiteral("ppt.showSignature"), tr("Độc quyền"), 0xE768, QStringLiteral("▶"), false},
 
                 }}}},
-            {tr("Hoạt ảnh"), {{tr("Hiệu ứng vào / ra"), {
+            {tr("Animation"), {{tr("Hiệu ứng vào / ra"), {
                 {QStringLiteral("ppt.animationAppear"), tr("Xuất hiện"), 0xE7B8, QStringLiteral("▷"), false},
                 {QStringLiteral("ppt.animationFade"), tr("Mờ dần"), 0xE7B8, QStringLiteral("▷"), false},
                 {QStringLiteral("ppt.animationFly"), tr("Bay vào"), 0xE7B8, QStringLiteral("▷"), false},
                 {QStringLiteral("ppt.animationZoom"), tr("Phóng to"), 0xE7B8, QStringLiteral("▷"), false},
-            }}, {tr("Hoạt ảnh nâng cao"), {
-                {QStringLiteral("ppt.animationPane"), tr("Bảng hoạt ảnh"), 0xE8FD, QStringLiteral("≡"), false},
-                {QStringLiteral("ppt.animationCopy"), tr("Thêm hoạt ảnh"), 0xE7B8, QStringLiteral("▷"), false},
-                {QStringLiteral("ppt.clearAnimationCopy"), tr("Xóa hoạt ảnh"), 0xE74D, QStringLiteral("×"), false},
+            }}, {tr("Animation nâng cao"), {
+                {QStringLiteral("ppt.animationPane"), tr("Bảng Animation"), 0xE8FD, QStringLiteral("≡"), false},
+                {QStringLiteral("ppt.animationCopy"), tr("Thêm Animation"), 0xE7B8, QStringLiteral("▷"), false},
+                {QStringLiteral("ppt.clearAnimationCopy"), tr("Xóa Animation"), 0xE74D, QStringLiteral("×"), false},
                 {QStringLiteral("ppt.revertEffect"), tr("Quay lại hiệu ứng"), 0xE7A7, QStringLiteral("↶"), false},
             }}}},
-            {tr("Chuyển cảnh"), {{tr("Hiệu ứng chuyển slide"), {
+            {tr("Transition"), {{tr("Hiệu ứng chuyển slide"), {
                 {QStringLiteral("ppt.transitionFade"), tr("Mờ dần"), 0xE7B8, QStringLiteral("▷"), false},
                 {QStringLiteral("ppt.transitionPush"), tr("Đẩy"), 0xE7B8, QStringLiteral("▷"), false},
                 {QStringLiteral("ppt.transitionWipe"), tr("Quét"), 0xE7B8, QStringLiteral("▷"), false},

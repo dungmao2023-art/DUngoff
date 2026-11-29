@@ -596,9 +596,9 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             connect(format,&QAction::triggered,this,[this]{
                 if(auto* button=findChild<QPushButton*>(QStringLiteral("PptFormatPanelHandle")))button->setChecked(true);
             });
-            auto* animation=menu->addAction(tr("Mở bảng hoạt ảnh"));
+            auto* animation=menu->addAction(tr("Mở bảng Animation"));
             connect(animation,&QAction::triggered,this,[this]{showAnimationPane(true);});
-            action(tr("Thêm hoạt ảnh…"),QStringLiteral("ppt.animationCopy"));
+            action(tr("Thêm Animation…"),QStringLiteral("ppt.animationCopy"));
             action(tr("Xem trước slide"),QStringLiteral("ppt.preview"));
             menu->popup(m_view->viewport()->mapToGlobal(pos));
         });
@@ -739,7 +739,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         m_animationPane->setAttribute(Qt::WA_StyledBackground,true);
         m_animationPane->setStyleSheet(QStringLiteral("QWidget#PptAnimationPane{background:#FBFAF9;border-left:1px solid #E7DDD8;} QListWidget{background:white;border:1px solid #E7DDD8;border-radius:6px;} QListWidget::item{padding:6px;}"));
         auto* layout=new QVBoxLayout(m_animationPane);layout->setContentsMargins(10,10,10,10);layout->setSpacing(8);
-        auto* heading=new QLabel(tr("Hoạt ảnh"),m_animationPane);
+        auto* heading=new QLabel(tr("Animation"),m_animationPane);
         heading->setStyleSheet(QStringLiteral("font-size:16px;font-weight:700;color:#A94728;"));
         layout->addWidget(heading);
         m_animationSummary=new QLabel(m_animationPane);m_animationSummary->setWordWrap(true);layout->addWidget(m_animationSummary);
@@ -750,13 +750,13 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         connect(preview,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.preview"));});
         layout->addWidget(preview);
         if(!m_doc->readOnly()){
-            auto* add=new QPushButton(tr("Thêm hoạt ảnh…"),m_animationPane);
+            auto* add=new QPushButton(tr("Thêm Animation…"),m_animationPane);
             connect(add,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationCopy"));});
             layout->addWidget(add);
         }
-        auto* note=new QLabel(tr("Chọn Thêm hoạt ảnh để tạo hiệu ứng. Danh sách này chỉ xem; chưa hỗ trợ sửa thứ tự trực tiếp."),m_animationPane);
+        auto* note=new QLabel(tr("Chọn Thêm Animation để tạo hiệu ứng. Danh sách này chỉ xem; chưa hỗ trợ sửa thứ tự trực tiếp."),m_animationPane);
         note->setWordWrap(true);layout->addWidget(note);
-        m_animationToggle=rightTab(tr("Hoạt ảnh"),QStringLiteral("PptAnimationPanelHandle"),QStringLiteral("play"));
+        m_animationToggle=rightTab(tr("Animation"),QStringLiteral("PptAnimationPanelHandle"),QStringLiteral("play"));
         middle->addWidget(m_animationPane);m_animationPane->hide();
         m_animationRefresh=new QTimer(this);m_animationRefresh->setSingleShot(true);m_animationRefresh->setInterval(250);
         connect(m_animationRefresh,&QTimer::timeout,this,&DocumentTab::refreshAnimationPane);
@@ -1311,7 +1311,7 @@ void DocumentTab::scheduleAnimationPaneRefresh(){
 void DocumentTab::refreshAnimationPane(){
     if(!m_animationList||!animationPaneOpen()||!isVisible())return;
     if(m_pptMaster||m_pptNotes){
-        m_animationList->clear();m_animationSummary->setText(tr("Trở về chế độ slide thường để xem hoạt ảnh."));return;
+        m_animationList->clear();m_animationSummary->setText(tr("Trở về chế độ slide thường để xem Animation."));return;
     }
     if(m_view->interactionActive()||!m_doc->inputIdleFor(200)){m_animationRefresh->start();return;}
     const int part=m_doc->currentPart();
@@ -1319,9 +1319,9 @@ void DocumentTab::refreshAnimationPane(){
     const auto slide=ppteffect::slide(info,part);
     const auto inventory=pptpane::inspect(slide);
     m_animationList->clear();
-    if(!inventory.available){m_animationSummary->setText(tr("Engine chưa cung cấp danh sách hoạt ảnh cho slide này."));return;}
+    if(!inventory.available){m_animationSummary->setText(tr("Engine chưa cung cấp danh sách Animation cho slide này."));return;}
     if(inventory.effects.isEmpty()){
-        m_animationSummary->setText(ppteffect::hasAnimation(info,part)?tr("Slide %1 · Có timing chưa phân loại").arg(part+1):tr("Slide %1 · Chưa có hoạt ảnh").arg(part+1));return;
+        m_animationSummary->setText(ppteffect::hasAnimation(info,part)?tr("Slide %1 · Có timing chưa phân loại").arg(part+1):tr("Slide %1 · Chưa có Animation").arg(part+1));return;
     }
     m_animationSummary->setText(tr("Slide %1 · %2 hiệu ứng%3").arg(part+1).arg(inventory.effects.size()).arg(inventory.truncated?tr(" (giới hạn hiển thị)"):QString()));
     int index=0;
@@ -1336,7 +1336,7 @@ void DocumentTab::refreshAnimationPane(){
         else if(trigger=="WithPrevious")trigger=tr("Cùng hiệu ứng trước");
         else if(trigger=="AfterPrevious")trigger=tr("Sau hiệu ứng trước");
         QString target=effect.target;
-        if(target.isEmpty()&&effect.targetNumber>0)target=tr("Đối tượng hoạt ảnh %1").arg(effect.targetNumber);
+        if(target.isEmpty()&&effect.targetNumber>0)target=tr("Đối tượng Animation %1").arg(effect.targetNumber);
         QString details=trigger;
         if(!target.isEmpty())details+=(details.isEmpty()?QString():QStringLiteral(" · "))+target;
         if(effect.durationMs>=0){
@@ -1650,7 +1650,7 @@ bool DocumentTab::doSave(const QString& path, bool confirmedReplace) {
     // subsequent edits, not only when initially opened.
     if(m_pptWorkingCopy&&!isPdf){
         if(!path.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive)){
-            QMessageBox::warning(this,tr("Bảo toàn hiệu ứng"),tr("Hãy lưu bản hoạt ảnh dưới định dạng PPTX."));return false;
+            QMessageBox::warning(this,tr("Bảo toàn hiệu ứng"),tr("Hãy lưu bản Animation dưới định dạng PPTX."));return false;
         }
         m_doc->waitInputIdle();
         const auto metadata=QByteArray::fromStdString(m_doc->presentationInfo());

@@ -96,7 +96,7 @@ QStringList slideEntries(const QString& source, QString* error) {
 }
 Result patchXml(const QByteArray& xml, const Options& o, QByteArray* output) {
     if (!output || o.speed < 0 || o.speed > 2 || o.autoAdvanceMs < 0 || o.autoAdvanceMs > 600000 || (!o.onClick && !o.autoAdvanceMs))
-        return fail(QStringLiteral("Thông số chuyển cảnh không hợp lệ."));
+        return fail(QStringLiteral("Thông số Transition không hợp lệ."));
     // Giữ nguyên chuỗi UTF-8 gốc; không chấp nhận mã hóa khác để tránh thay đổi dữ liệu.
     const QString text = QString::fromUtf8(xml);
     if (text.toUtf8() != xml) return fail(QStringLiteral("Chỉ hỗ trợ XML UTF-8."));
@@ -120,7 +120,7 @@ Result patchXml(const QByteArray& xml, const Options& o, QByteArray* output) {
                 if (!root) return fail(QStringLiteral("Không nhận diện được slide PresentationML."));
             } else if (depth == 2) {
                 const auto ns = xr.namespaceUri().toString(), name = xr.name().toString();
-                if (ns == MC && name == QLatin1String("AlternateContent")) return fail(QStringLiteral("Slide có cấu trúc tương thích mở rộng; chưa hỗ trợ thay chuyển cảnh."));
+                if (ns == MC && name == QLatin1String("AlternateContent")) return fail(QStringLiteral("Slide có cấu trúc tương thích mở rộng; chưa hỗ trợ thay Transition."));
                 if (ns != P) return fail(QStringLiteral("Phần tử slide mở rộng chưa được hỗ trợ."));
                 if (name == QLatin1String("cSld")) common = true;
                 if (name == QLatin1String("transition")) {
@@ -129,7 +129,7 @@ Result patchXml(const QByteArray& xml, const Options& o, QByteArray* output) {
                     inTransition = true;
                     for (const auto& a : xr.attributes())
                         if (!a.namespaceUri().isEmpty() || (a.name() != QLatin1String("spd") && a.name() != QLatin1String("advClick") && a.name() != QLatin1String("advTm")))
-                            return fail(QStringLiteral("Chuyển cảnh mở rộng có thuộc tính chưa hỗ trợ; giữ nguyên."));
+                            return fail(QStringLiteral("Transition mở rộng có thuộc tính chưa hỗ trợ; giữ nguyên."));
                 } else if ((name == QLatin1String("timing") || name == QLatin1String("extLst")) && insertion < 0) {
                     insertion = tokenStart();
                     if (insertion < 0) return fail(QStringLiteral("Không xác minh được vị trí trước timing/extLst."));
@@ -137,7 +137,7 @@ Result patchXml(const QByteArray& xml, const Options& o, QByteArray* output) {
             } else if (inTransition) {
                 const auto n = xr.name().toString();
                 if (depth != 3 || xr.namespaceUri() != P || (n != QLatin1String("fade") && n != QLatin1String("push") && n != QLatin1String("wipe") && n != QLatin1String("dissolve")))
-                    return fail(QStringLiteral("Chuyển cảnh cũ có âm thanh hoặc thành phần chưa hỗ trợ; giữ nguyên."));
+                    return fail(QStringLiteral("Transition cũ có âm thanh hoặc thành phần chưa hỗ trợ; giữ nguyên."));
             }
         } else if (xr.isEndElement()) {
             if (depth == 2 && inTransition) { oldEnd = xr.characterOffset(); inTransition = false; }
@@ -270,14 +270,14 @@ QList<Shape> slideShapes(const QString& source, int slide1, QString* error) {
     return scan.shapes;
 }
 Result planAnimation(const QList<AnimationOptions>& effects,QList<AnimationTiming>* timing) {
-    if(!timing || effects.isEmpty() || effects.size()>100)return fail(QStringLiteral("Chọn từ 1 đến 100 hoạt ảnh."));
+    if(!timing || effects.isEmpty() || effects.size()>100)return fail(QStringLiteral("Chọn từ 1 đến 100 Animation."));
     if(effects.first().trigger!=AnimationTrigger::Click)return fail(QStringLiteral("Dòng đầu phải bắt đầu khi nhấp chuột."));
     QList<AnimationTiming> plan;QHash<unsigned,AnimationTiming> entrances;QSet<unsigned> exits;
     for(const auto& o:effects){
         if(!o.shapeId || o.durationMs<100 || o.durationMs>10000 || o.delayMs<0 || o.delayMs>30000 ||
            int(o.filter)<int(AnimationFilter::None)||int(o.filter)>int(AnimationFilter::Zoom)||
            (o.fade&&o.filter!=AnimationFilter::None))
-            return fail(QStringLiteral("Thông số hoạt ảnh không hợp lệ."));
+            return fail(QStringLiteral("Thông số Animation không hợp lệ."));
         if(exits.contains(o.shapeId) || (!o.exit && entrances.contains(o.shapeId)))
             return fail(QStringLiteral("Mỗi đối tượng tối đa một hiệu ứng vào rồi một hiệu ứng ra; không thêm sau hiệu ứng ra."));
         AnimationTiming t;
@@ -570,7 +570,7 @@ Result patchDiagramXml(const QByteArray& xml,qint64 width,qint64 height,const pp
             const auto n=xr.name().toString(),ns=xr.namespaceUri().toString();
             if(depth==1)validRoot=ns==P&&n=="sld";
             if(depth==2&&ns==P&&n=="cSld")common=true;
-            if(depth==2&&n=="timing")return fail(QStringLiteral("Slide có hoạt ảnh. Hãy chọn slide trống."));
+            if(depth==2&&n=="timing")return fail(QStringLiteral("Slide có Animation. Hãy chọn slide trống."));
             if(common&&depth==3&&ns==P&&n=="spTree")++trees;
             if(common&&trees==1&&depth==4&&(ns!=P||(n!="nvGrpSpPr"&&n!="grpSpPr")))
                 return fail(QStringLiteral("Slide đã có nội dung. Hãy tạo slide trống trước."));

@@ -1106,7 +1106,7 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         if(ppteffect::slide(info,part).isEmpty()||
            (expectation>0&&!ppteffect::hasAnimation(info,part))||
            (expectation<0&&ppteffect::hasAnimation(info,part))){
-            fail(tr("Engine không xác nhận được hoạt ảnh hoặc slide."));return;
+            fail(tr("Engine không xác nhận được Animation hoặc slide."));return;
         }
         // Check a real engine export/reopen, before changing the visible editor.
         QTemporaryDir check;
@@ -1148,7 +1148,7 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         m_groupChanging=false;
         m_effectPrevious.insert(working,tab);
         addTab(working,index);
-        statusBar()->showMessage(tr("Đã áp dụng trên tab hiện tại. Quay lại hiệu ứng trước trong ribbon Hoạt ảnh; Ctrl+S để lưu."),8000);
+        statusBar()->showMessage(tr("Đã áp dụng trên tab hiện tại. Quay lại hiệu ứng trước trong ribbon Animation; Ctrl+S để lưu."),8000);
     });
     // Bản sao có lề mới (Word, Windows): mở trong thẻ mới, thẻ cũ giữ nguyên.
     connect(tab, &DocumentTab::openCopyRequested, this, [this](const QString& path, const QString& original, const QString& name) {
