@@ -414,6 +414,15 @@ int main(int argc, char** argv) {
         check(nativeCanvasTransform(g,9,0,0,2700000,&changed)&&changed.rotation==2700000&&changed.x==g.x,
               "Canvas rotate preserves geometry and uses OOXML angle");
         check(!nativeCanvasTransform(g,1,100,0,0,&changed),"Reject crossing canvas resize handles");
+        auto fractional=g;fractional.w+=300;fractional.h-=300;
+        check(nativeInspectorResize(fractional,150,250,&changed)&&changed.w==95250&&changed.h==158750&&
+              changed.x==fractional.x&&changed.y==fractional.y&&changed.shapeId==fractional.shapeId,
+              "Inspector resize uses exact requested absolute size without accumulating engine rounding");
+        check(!nativeInspectorResize(fractional,0,250,&changed)&&changed.w==95250,
+              "Inspector resize rejects invalid dimensions without altering output");
+        fractional.rotation=60000;
+        check(!nativeInspectorResize(fractional,150,250,&changed)&&changed.w==95250,
+              "Inspector resize rejects rotated bounding boxes");
         g.rotation=5400000; // 90 degrees
         check(nativeCanvasTransform(g,10,1,1,0,&changed)&&changed.rotation==g.rotation&&changed.x==g.x+635,
               "Translate rotated object without altering its original transform size or rotation");
