@@ -66,6 +66,7 @@
 #include <memory>
 #include <filesystem>
 #include <cmath>
+#include <limits>
 
 // QListWidget may implement InternalMove by moving rows or by insert/remove.
 // Synchronize once after the complete drag operation, not from intermediate model signals.
@@ -1744,11 +1745,11 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         form->addRow(QObject::tr("Hiệu ứng"), effect);
         form->addRow(QObject::tr("Tốc độ"), speed); form->addRow(click); form->addRow(QObject::tr("Tự chuyển sau (giây)"), seconds); root->addLayout(form);
         auto* sample=new QLabel(&dialog);sample->setFixedSize(320,180);sample->setAlignment(Qt::AlignCenter);
-        sample->setAccessibleName(QObject::tr("Xem trước Transition trên hai slide minh họa"));
+        sample->setAccessibleName(QObject::tr("Xem trước Transition trên slide thực tế"));
         auto* previewRow=new QHBoxLayout;previewRow->addWidget(sample);
         auto* previewTools=new QVBoxLayout;
         auto* replay=new QPushButton(QObject::tr("Xem lại"),&dialog);previewTools->addWidget(replay);
-        auto* description=new QLabel(QObject::tr("Hai slide minh họa. Chọn hiệu ứng hoặc tốc độ để xem thử."),&dialog);
+        auto* description=new QLabel(QObject::tr("Đang chuẩn bị hình ảnh slide…"),&dialog);
         description->setWordWrap(true);previewTools->addWidget(description);previewTools->addStretch();
         previewRow->addLayout(previewTools,1);root->addLayout(previewRow);
         auto makeFrame=[](bool second){
@@ -1763,8 +1764,49 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             painter.drawText(QRectF(24,110,160,26),Qt::AlignLeft|Qt::AlignVCenter,second?QObject::tr("Slide 2"):QObject::tr("Slide 1"));
             return img;
         };
-        const auto before=makeFrame(false),after=makeFrame(true);
+        QImage before=makeFrame(false),after=makeFrame(true);
+        QHash<int,QImage> previewCache;
+        QPointer<DocumentTab> previewTab(tab);
+        auto renderPart=[&](int part)->QImage{
+            if(!previewTab||previewTab->document()!=d||part<0||part>=d->partCount())return {};
+            if(previewCache.contains(part))return previewCache.value(part);
+            long w=0,h=0;d->documentSize(w,h);
+            if(w<=0||h<=0||w>std::numeric_limits<int>::max()||h>std::numeric_limits<int>::max())return {};
+            const QSize size=QSize(int(w),int(h)).scaled(640,360,Qt::KeepAspectRatio);
+            if(size.isEmpty())return {};
+            QImage native(size,QImage::Format_ARGB32_Premultiplied);
+            if(native.isNull())return {};
+            native.fill(Qt::white);
+            if(!d->paintPartTile(native.bits(),part,size.width(),size.height(),0,0,int(w),int(h)))return {};
+            QImage frame(320,180,QImage::Format_ARGB32_Premultiplied);frame.fill(Qt::black);
+            QPainter painter(&frame);painter.setRenderHint(QPainter::SmoothPixmapTransform);
+            const auto fit=size.scaled(frame.size(),Qt::KeepAspectRatio);
+            painter.drawImage(QRect(QPoint((320-fit.width())/2,(180-fit.height())/2),fit),native);
+            painter.end();
+            if(previewCache.size()>=12)previewCache.clear();
+            previewCache.insert(part,frame);return frame;
+        };
         QTimer timer;timer.setInterval(16);QElapsedTimer clock;slideshow::TransitionPlan plan;
+        QTimer previewDelay;previewDelay.setSingleShot(true);previewDelay.setInterval(120);
+        auto loadFrames=[&]{
+            const int target=page->value()-1;
+            int previous=target-1;
+            static const QRegularExpression hidden(QStringLiteral("\\\"visible\\\"\\s*:\\s*\\\"?0"));
+            while(previous>=0&&QString::fromStdString(d->partInfo(previous)).contains(hidden))--previous;
+            auto next=renderPart(target);
+            QImage old;
+            if(previous>=0)old=renderPart(previous);
+            else{old=QImage(320,180,QImage::Format_ARGB32_Premultiplied);old.fill(Qt::black);}
+            if(!old.isNull()&&!next.isNull()){
+                before=old;after=next;
+                description->setText(previous>=0?
+                    QObject::tr("Slide %1 → %2. Xem trước từ tài liệu đang mở (hình tĩnh).").arg(previous+1).arg(target+1):
+                    QObject::tr("Mở đầu từ màn đen → slide %1. Xem trước hình tĩnh.").arg(target+1));
+            }else{
+                before=makeFrame(false);after=makeFrame(true);
+                description->setText(QObject::tr("Không render được slide thật. Đang dùng hình minh họa."));
+            }
+        };
         auto draw=[&](qreal f){
             QImage frame(320,180,QImage::Format_ARGB32_Premultiplied);frame.fill(Qt::black);
             QPainter painter(&frame);slideshow::paintTransition(painter,QRectF(0,0,320,180),before,after,plan,f);
@@ -1788,7 +1830,11 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         QObject::connect(replay,&QPushButton::clicked,&dialog,play);
         QObject::connect(effect,&QComboBox::currentIndexChanged,&dialog,[&](int){play();});
         QObject::connect(speed,&QComboBox::currentIndexChanged,&dialog,[&](int){play();});
-        sample->setPixmap(QPixmap::fromImage(before));
+        QObject::connect(&previewDelay,&QTimer::timeout,&dialog,[&]{loadFrames();play();});
+        QObject::connect(page,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&](int){
+            timer.stop();description->setText(QObject::tr("Đang tải slide đã chọn…"));previewDelay.start();
+        });
+        loadFrames();play();
         auto* note = new QLabel(QObject::tr("Chọn hiệu ứng rồi áp dụng vào bản làm việc. Ctrl+S khi cần lưu; có thể quay lại phiên bản trước bằng nút Quay lại hiệu ứng. Tối đa 100 slide mỗi lần.")); note->setWordWrap(true); root->addWidget(note);
         auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel); root->addWidget(bb);
         QObject::connect(bb, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
