@@ -1,0 +1,111 @@
+name: PowerPoint playback QA (no installer)
+on:
+  push:
+    branches: [fix/ppt-tran-quoc-tuan-playback-20261130]
+    paths: ['.github/workflows/ppt-playback-qa.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ppt-playback-qa-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  ENGINE_TAG: engine-26.8.3.2-headless
+  ENGINE_SHA256: cb7664001dfb51a31467f2b1849e294e6564d607a91baea5c4efa215010ad492
+  QT_VERSION: '6.8.3'
+jobs:
+  windows-ppt:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install python-pptx
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_msvc2022_64
+          cache: true
+      - uses: actions/cache@v4
+        with:
+          path: build/lo/engine
+          key: engine-${{ env.ENGINE_TAG }}-${{ env.ENGINE_SHA256 }}
+      - name: Fetch pinned Engine V2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force report | Out-Null
+          if (-not (Test-Path build/lo/engine/dung-engine-headless.txt)) {
+            ./scripts/fetch-engine.ps1 -Tag $env:ENGINE_TAG -Sha256 $env:ENGINE_SHA256 -OutDir build/lo
+          }
+          if (-not (Test-Path build/lo/engine/program/mergedlo.dll)) { throw 'Engine missing' }
+      - name: Compile only PowerPoint test executables
+        run: |
+          cmake -S . -B build/out -G Ninja -DCMAKE_BUILD_TYPE=Release *>&1 | Tee-Object report/configure.log
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build/out --parallel 4 --target dung-ppttransitiontest dung-pptplaybacktest *>&1 | Tee-Object report/build.log
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Prepare synthetic fixtures
+        run: |
+          python tests/ppt/make_layer_fixture.py smoke-ppt/ppt-layer-input.pptx
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Geometry, timing, ZIP and Morph pixel regressions
+        run: |
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-ppttransitiontest.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Transition test missing' }
+          & $exe.FullName tests/fixtures/mailmerge/giay-moi.pptx *>&1 | Tee-Object report/transition.log
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Engine V2 slideshow regression
+        run: |
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:DUNG_REQUIRE_NATIVE_ENTRANCE = '1'
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-pptplaybacktest.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Playback test missing' }
+          $proc = Start-Process $exe.FullName -ArgumentList @("$PWD/build/lo/engine/program", "$PWD/smoke-ppt/ppt-playback-input.pptx") -PassThru -NoNewWindow -RedirectStandardOutput report/playback.log -RedirectStandardError report/playback.err.log
+          if (-not $proc.WaitForExit(180000)) { Stop-Process $proc -Force; throw 'Playback timed out' }
+          Get-Content report/playback.log
+          Get-Content report/playback.err.log
+          $proc.Refresh()
+          if ($null -eq $proc.ExitCode -or $proc.ExitCode -ne 0 -or !(Select-String -Path report/playback.log -SimpleMatch 'PASS actual entrance click/back')) { exit 1 }
+      - name: Prepare local original-file acceptance runner (not an installer)
+        if: always()
+        run: |
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-pptplaybacktest.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { Write-Host 'No executable compiled'; exit 0 }
+          New-Item -ItemType Directory -Force ppt-qa | Out-Null
+          Copy-Item $exe.FullName ppt-qa/
+          windeployqt --release --no-translations --dir ppt-qa ppt-qa/dung-pptplaybacktest.exe
+          if ($LASTEXITCODE) { exit 1 }
+          @'
+          param([Parameter(Mandatory=$true)][string]$EngineProgram,[Parameter(Mandatory=$true)][string]$Pptx,[string]$ReportDir = (Join-Path $PSScriptRoot 'local-report'))
+          $ErrorActionPreference = 'Stop'
+          $engine = (Resolve-Path -LiteralPath $EngineProgram).Path
+          $file = (Resolve-Path -LiteralPath $Pptx).Path
+          New-Item -ItemType Directory -Force $ReportDir | Out-Null
+          $out = (Resolve-Path -LiteralPath $ReportDir).Path
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:DUNG_REQUIRE_NATIVE_ENTRANCE = '1'
+          & (Join-Path $PSScriptRoot 'dung-pptplaybacktest.exe') --original $engine $file $out
+          exit $LASTEXITCODE
+          '@ | Set-Content -Encoding UTF8 ppt-qa/check-original.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ppt-playback-qa-logs
+          path: report/
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ppt-local-acceptance-runner
+          path: ppt-qa/
+          if-no-files-found: ignore
+          retention-days: 7
