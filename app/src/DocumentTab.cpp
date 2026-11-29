@@ -354,6 +354,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         search->setPlaceholderText(tr("Tìm mẫu…"));
         tv->addWidget(search);
         auto* list = new QListWidget(templates);
+        list->setObjectName(QStringLiteral("DocumentTemplateList"));
         list->setWordWrap(true);
         list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         tv->addWidget(list, 1);

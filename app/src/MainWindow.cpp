@@ -1717,13 +1717,30 @@ int MainWindow::capturePptWorkspace(const QString& file,const QString& dir) {
     for(auto* categoryButton:categories)if(categoryButton->property("sectionKey").toString()==QLatin1String("recipes"))categoryButton->click();
     pump(80);
     shot(QStringLiteral("ppt-design-gallery"));
-    const auto originalFingerprint=ppttransition::sourceFingerprint(file);
-    emit tab->templateDraftRequested(file,tr("Mẫu kiểm thử"));
+    // Exercise the bundled design library seeded at app startup.
+    auto* templatesHandle=tab->findChild<QPushButton*>(QStringLiteral("TemplatePanelHandle"));
+    auto* templateList=tab->findChild<QListWidget*>(QStringLiteral("DocumentTemplateList"));
+    if(!templatesHandle||!templateList){check(false,QStringLiteral("template library widgets"));return 5;}
+    templatesHandle->click();pump(500);
+    int designCount=0;bool previews=true;
+    QString selectedTemplate;
+    const auto lib=tpl::installed(QStringLiteral("ppt-offline-design"));
+    for(int i=0;i<templateList->count();++i){
+        auto* entry=templateList->item(i);
+        if(entry->data(Qt::UserRole+1).toString()!=QLatin1String("ppt-offline-design"))continue;
+        ++designCount;previews=previews&&!entry->icon().isNull();
+        if(selectedTemplate.isEmpty())selectedTemplate=QDir(lib.root).filePath(entry->data(Qt::UserRole).toString());
+    }
+    check(lib.valid&&designCount==3&&previews&&templateList->isVisible(),QStringLiteral("bundled editable deck library and thumbnails"));
+    shot(QStringLiteral("ppt-template-library"));
+    if(selectedTemplate.isEmpty())return 5;
+    const auto originalFingerprint=ppttransition::sourceFingerprint(selectedTemplate);
+    emit tab->templateDraftRequested(selectedTemplate,tr("Mẫu kiểm thử"));
     pump(200);
     auto* draft=current();
     check(draft&&draft!=tab&&draft->kind()==DocKind::Presentation&&draft->activeFilePath().isEmpty()&&
-          draft->document()->modified()&&draft->document()->partCount()==tab->document()->partCount()&&
-          !originalFingerprint.isEmpty()&&ppttransition::sourceFingerprint(file)==originalFingerprint,
+          draft->document()->modified()&&draft->document()->partCount()==5&&
+          !originalFingerprint.isEmpty()&&ppttransition::sourceFingerprint(selectedTemplate)==originalFingerprint,
           QStringLiteral("template opens as unsaved editable draft without changing original"));
     return failures?5:0;
 }
