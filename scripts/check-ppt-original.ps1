@@ -38,8 +38,15 @@ if (!(Is-Engine $EngineProgram)) {
 }
 if (!(Is-Engine $EngineProgram)) { throw 'Engine V2 not found. Select the headless engine/program folder from Dung Office.' }
 $engine = (Resolve-Path -LiteralPath $EngineProgram).Path
-if (!$ReportDir) { $ReportDir = Join-Path $PSScriptRoot ('local-report-' + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
-New-Item -ItemType Directory -Force $ReportDir | Out-Null
+if (!$ReportDir) { $ReportDir = Join-Path $PSScriptRoot ('local-report-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0,8)) }
+if (Test-Path -LiteralPath $ReportDir) {
+    if (!(Test-Path -LiteralPath $ReportDir -PathType Container)) { throw 'ReportDir must be a directory.' }
+    if (Get-ChildItem -LiteralPath $ReportDir -Force | Select-Object -First 1) {
+        throw 'ReportDir is not empty. Choose a new directory so old frames and font reports cannot pass this run.'
+    }
+} else {
+    New-Item -ItemType Directory -Path $ReportDir | Out-Null
+}
 $out = (Resolve-Path -LiteralPath $ReportDir).Path
 $before = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
 $reference = '508315D8018266F8EC9028D30B4C2A67CE03BC1AD5FF6C13A2BC0AB40EB41B13'
@@ -53,12 +60,13 @@ $proc = Start-Process -FilePath $exe -ArgumentList @('--original', ('"' + $engin
 $timedOut = !$proc.WaitForExit(600000)
 if ($timedOut) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue; $code=124 } else { $proc.Refresh(); $code=$proc.ExitCode }
 $after = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
-$passed = $code -eq 0 -and $before -eq $after -and
+$passed = !$timedOut -and $null -ne $code -and $code -eq 0 -and $before -eq $after -and
     [bool](Select-String -LiteralPath $stdout -SimpleMatch 'PASS both original and saved edited presentations play all Morph and entrances' -Quiet)
 $fontReport = Join-Path $out 'font-preflight.json'
 $fonts = $null
 if (Test-Path -LiteralPath $fontReport) {
-    $fonts = Get-Content -LiteralPath $fontReport -Raw | ConvertFrom-Json
+    try { $fonts = Get-Content -LiteralPath $fontReport -Raw | ConvertFrom-Json -ErrorAction Stop }
+    catch { Write-Warning 'The font report could not be read; font acceptance is incomplete.' }
 }
 $allFontsInstalled = $null -ne $fonts -and $fonts.allExplicitFontsInstalled -eq $true
 if (!$allFontsInstalled) {
@@ -81,4 +89,10 @@ $report | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out 'acceptance.
 Get-Content -LiteralPath $stdout
 $report | Format-List
 Write-Host "Local report: $out"
-if ($passed) { exit 0 } else { exit 1 }
+if (!$passed) { exit 1 }
+if (!$report.exactReferenceAccepted) {
+    Write-Warning 'Playback passed, but exact reference or font acceptance is incomplete. Visual review is still required.'
+    exit 3
+}
+Write-Host 'Automated reference checks passed. Visual review is still required.'
+exit 0
