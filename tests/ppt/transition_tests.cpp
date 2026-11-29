@@ -303,6 +303,23 @@ int main(int argc, char** argv) {
     // Compatibility markup can wrap a transition without containing animation.
     const QByteArray wrapper = "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:p14=\"http://schemas.microsoft.com/office/powerpoint/2010/main\"><mc:Choice Requires=\"p14\"><p:transition p14:dur=\"750\"><p14:flash/></p:transition></mc:Choice><mc:Fallback><p:transition><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>";
     QByteArray compatible=animXml;compatible.replace("<p:transition/>",wrapper);
+    Options newMorph;newMorph.effect=Effect::Morph;newMorph.morphDurationMs=1800;
+    QByteArray authoredMorph,retimedMorph;
+    check(patchXml(animXml,newMorph,&authoredMorph).ok&&slideshow::nativeSlideTiming(authoredMorph).morphMs==1800&&
+          authoredMorph.contains("<p:fade/>")&&authoredMorph.contains("<p:extLst/>"),
+          "Author native Morph byObject with compatible Fade fallback");
+    newMorph.morphDurationMs=2400;
+    check(patchXml(authoredMorph,newMorph,&retimedMorph).ok&&slideshow::nativeSlideTiming(retimedMorph).morphMs==2400&&
+          retimedMorph.count("<mc:AlternateContent")==1,
+          "Edit native Morph duration without adding another transition");
+    QByteArray authoredAnimated;
+    check(patchAnimationXml(authoredMorph,anim,&authoredAnimated).ok&&
+          patchXml(authoredAnimated,newMorph,&retimedMorph).ok&&
+          retimedMorph.mid(retimedMorph.indexOf("<p:timing"))==authoredAnimated.mid(authoredAnimated.indexOf("<p:timing")),
+          "Retiming Morph preserves animation timing bytes");
+    check(!patchXml(compatible,newMorph,&out).ok,"Refuse replacing unrelated extended transition with Morph");
+    newMorph.morphDurationMs=0;
+    check(!patchXml(animXml,newMorph,&out).ok,"Reject invalid Morph duration");
     QByteArray compatibleAnimated, compatibleRestored;
     check(patchAnimationXml(compatible,anim,&compatibleAnimated).ok &&
           compatibleAnimated.contains(wrapper) &&
