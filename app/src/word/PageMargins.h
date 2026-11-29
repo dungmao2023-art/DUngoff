@@ -10,6 +10,7 @@
 //  * Không đoán: gặp ZIP64, không nhận ra không gian tên Word, lề vô lý... thì báo lỗi và không ghi gì.
 #pragma once
 #include <QByteArray>
+#include <QHash>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -68,6 +69,10 @@ PatchResult patchDocxMargins(const QString& src, const QString& dst, const Margi
 // Thay một mục trong gói ZIP, sao chép nguyên byte các mục còn lại. Không hỗ trợ ZIP64/mã hoá.
 bool replaceZipEntry(const QString& src, const QString& dst, const QString& entryName, const QByteArray& newData,
                      QString* error);
+// Replace several existing entries in one streaming copy; unchanged entries
+// retain their original compressed bytes. Destination must not exist.
+bool replaceZipEntries(const QString& src,const QString& dst,const QHash<QString,QByteArray>& changes,
+                       QString* error);
 
 // Create an actual TOC field at the beginning of a DOCX copy; update after opening.
 bool createTocXml(const QByteArray& xml,int levels,QByteArray* output,QString* error);
