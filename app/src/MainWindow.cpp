@@ -1202,7 +1202,7 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         if(!onlyMorphRisk){
         QTemporaryDir check;
         std::string saveError;
-        if(!check.isValid()||!candidate->saveRecoveryCopy(toPath(check.filePath("roundtrip.pptx")),&saveError)){
+        if(!check.isValid()||!candidate->saveRecoveryCopy(toPath(check.filePath("roundtrip.pptx")),&saveError,true)){
             fail(tr("Không xác minh được bản lưu: %1").arg(qs(saveError)));return;
         }
         auto reopened=EngineHost::instance().open(check.filePath("roundtrip.pptx"),&error);
