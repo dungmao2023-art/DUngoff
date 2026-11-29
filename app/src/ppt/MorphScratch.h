@@ -143,6 +143,15 @@ inline bool morphScratchSlide(const QByteArray& xml,const QVector<MorphObject>& 
                 if(++index>=objects.size()||objects[index].kind!=name)return false;
                 object=depth;transforms=0;offsets=0;
             }
+            // A top-level connector's attached shapes are independently
+            // centered in this scratch slide. Keep its stored preset geometry
+            // and offsets but detach external endpoints so Impress does not
+            // reroute it to the new positions of its neighbours.
+            // Nested group connections stay untouched.
+            if(object&&objects[index].kind==QLatin1String("cxnSp")&&depth==object+3&&ns==a&&
+               (name==QLatin1String("stCxn")||name==QLatin1String("endCxn"))){
+                skip=depth;continue;
+            }
             if(object&&depth==object+1&&ns==p&&(name==QLatin1String("spPr")||name==QLatin1String("grpSpPr")))props=depth;
             if(object&&((props&&depth==props+1&&ns==a&&name==QLatin1String("xfrm"))||
                 (depth==object+1&&ns==p&&name==QLatin1String("xfrm")))){
