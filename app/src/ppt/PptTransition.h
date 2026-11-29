@@ -25,6 +25,21 @@ struct NativeTextRun { unsigned shapeId=0; QString shapeName; QString text; };
 // Group children, placeholders without explicit transforms and connectors
 // are not edited by this path.
 struct NativeGeometry { unsigned shapeId=0; QString name; QString kind; qint64 x=0,y=0,w=0,h=0; };
+// A selection rectangle is only a suggestion, not an object identifier.
+// LOK coordinates are twips, 635 EMU per twip. Never guess between overlaps.
+inline int suggestNativeGeometry(const QList<NativeGeometry>& objects,qint64 x,qint64 y,qint64 w,qint64 h){
+    if(w<=0||h<=0||w>1000000||h>1000000||x< -1000000||x>1000000||y< -1000000||y>1000000)return -1;
+    int found=-1;
+    constexpr qint64 tolerance=3*635;
+    for(int k=0;k<objects.size();++k){
+        const auto& g=objects[k];
+        if(qAbs(g.x-x*635)>tolerance||qAbs(g.y-y*635)>tolerance||
+           qAbs(g.w-w*635)>tolerance||qAbs(g.h-h*635)>tolerance)continue;
+        if(found>=0)return -1;
+        found=k;
+    }
+    return found;
+}
 Result nativeGeometry(const QByteArray& xml,QList<NativeGeometry>* objects);
 Result patchNativeGeometry(const QByteArray& xml,const NativeGeometry& expected,const NativeGeometry& replacement,QByteArray* output);
 Result createNativeGeometryCopy(const QString& source,const QString& destination,int slide1,const NativeGeometry& expected,const NativeGeometry& replacement,const QByteArray& expectedSource={});
