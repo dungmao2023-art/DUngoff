@@ -362,14 +362,14 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         QList<ppttransition::NativeGeometry> objects;
         const auto listed=ppttransition::nativeGeometry(xml,&objects);
         if(!listed.ok||objects.isEmpty()){
-            QMessageBox::information(tab,QObject::tr("Vị trí và kích thước giữ Morph"),listed.ok?QObject::tr("Không có ảnh hoặc hình khối độc lập có tọa độ trực tiếp."):listed.error);return true;
+            QMessageBox::information(tab,QObject::tr("Vị trí và kích thước giữ Morph"),listed.ok?QObject::tr("Không có ảnh, hình hoặc nhóm có tọa độ trực tiếp."):listed.error);return true;
         }
         QDialog dialog(tab);dialog.setWindowTitle(QObject::tr("Vị trí và kích thước giữ Morph · Slide %1").arg(part+1));
         auto* root=new QVBoxLayout(&dialog);
-        auto* note=new QLabel(QObject::tr("Sửa tọa độ gốc theo cm, kể cả ngoài slide. Giữ nguyên tên, ID, góc xoay và hiệu ứng. Không áp dụng cho nhóm, đường nối hoặc bảng."),&dialog);
+        auto* note=new QLabel(QObject::tr("Sửa tọa độ gốc theo cm, kể cả ngoài slide. Giữ nguyên tên, ID, góc xoay và hiệu ứng. Nhóm được di chuyển hoặc đổi kích thước nguyên khối; chưa sửa tọa độ riêng từng hình con, đường nối hoặc bảng."),&dialog);
         note->setWordWrap(true);root->addWidget(note);
         auto* select=new QComboBox(&dialog);
-        for(const auto& object:objects)select->addItem(QStringLiteral("%1 (#%2) · %3").arg(object.name).arg(object.shapeId).arg(object.kind==QLatin1String("pic")?QObject::tr("Ảnh"):QObject::tr("Hình")));
+        for(const auto& object:objects)select->addItem(QStringLiteral("%1 (#%2) · %3").arg(object.name).arg(object.shapeId).arg(object.kind==QLatin1String("pic")?QObject::tr("Ảnh"):object.kind==QLatin1String("grpSp")?QObject::tr("Nhóm"):QObject::tr("Hình")));
         select->setPlaceholderText(QObject::tr("Chọn chính xác ảnh hoặc hình cần sửa"));
         const auto selectedBounds=pptintent::graphicBounds(QString::fromStdString(d->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)));
         const int suggested=selectedBounds.isValid()?ppttransition::suggestNativeGeometry(objects,selectedBounds.x(),selectedBounds.y(),selectedBounds.width(),selectedBounds.height()):-1;
@@ -460,7 +460,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         }
         QDialog dialog(tab);dialog.setWindowTitle(QObject::tr("Sửa chữ giữ Morph · Slide %1").arg(part+1));
         auto* root=new QVBoxLayout(&dialog);
-        auto* tip=new QLabel(QObject::tr("Chọn đoạn chữ cần sửa. Giữ nguyên định dạng, ID đối tượng và hiệu ứng. Mỗi lần sửa một đoạn; chưa hỗ trợ chữ trong nhóm, bảng hoặc trường tự động."),&dialog);
+        auto* tip=new QLabel(QObject::tr("Chọn đoạn chữ cần sửa. Giữ nguyên định dạng, ID đối tượng và hiệu ứng. Mỗi lần sửa một đoạn; hỗ trợ cả chữ trong nhóm; chưa hỗ trợ bảng hoặc trường tự động."),&dialog);
         tip->setWordWrap(true);root->addWidget(tip);
         auto* list=new QListWidget(&dialog);
         for(const auto& run:runs){
