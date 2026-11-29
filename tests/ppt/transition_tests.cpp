@@ -110,10 +110,20 @@ int main(int argc, char** argv) {
     sceneA.sprites.append({sprite,QRectF(0,0,1,1)});sceneB.sprites=sceneA.sprites;
     sceneA.visible.append(true);sceneB.visible.append(true);
     const auto movingPairs=slideshow::matchMorphObjects(sceneA.objects,sceneB.objects);
+    const auto prepared=slideshow::prepareMorphPaint(sceneA,sceneB,movingPairs);
+    check(prepared.valid&&prepared.sameBackground&&prepared.sameSpriteDestinations.contains(0),
+          "Morph texture comparison and layer order prepared once");
+    auto invalidPairs=movingPairs;invalidPairs.append(movingPairs.first());
+    check(!slideshow::prepareMorphPaint(sceneA,sceneB,invalidPairs).valid,
+          "Morph paint plan rejects duplicate mapping");
+    const auto exactPage=slideshow::nativePageEmu(QByteArray(R"(<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:sldSz cx="12192000" cy="6858000"/></p:presentation>)"));
+    check(exactPage==QSizeF(12192000,6858000),"PPTX Morph uses exact original EMU dimensions");
+    check(!slideshow::nativePageEmu(QByteArray(R"(<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:sldSz cx="-1" cy="6858000"/></p:presentation>)")).isValid(),
+          "PPTX native geometry rejects invalid size");
     auto morphFrame=[&](qreal progress){
         QImage image(100,60,QImage::Format_ARGB32_Premultiplied);image.fill(Qt::black);
         QPainter painter(&image);
-        const bool ok=slideshow::paintMorph(painter,QRectF(0,0,100,60),sceneA,sceneB,movingPairs,progress);
+        const bool ok=slideshow::paintMorph(painter,QRectF(0,0,100,60),sceneA,sceneB,prepared,progress);
         painter.end();
         return ok?image:QImage();
     };
