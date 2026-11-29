@@ -213,6 +213,14 @@ int main(int argc, char** argv) {
           nativePlans[0].shapeId==22&&nativePlans[0].delayMs==500&&nativePlans[0].plan.durationMs==1000&&
           nativePlans[0].plan.kind==slideshow::TransitionKind::Fade,
           "PPTX automatic entrance resolves explicit main sequence onBegin reference and delay");
+    QByteArray retimed;
+    auto expectedRetimed=nativeAuto;expectedRetimed.replace("delay=\"500\"","delay=\"750\"").replace("dur=\"1000\"","dur=\"1800\"");
+    check(patchNativeAutomaticTiming(nativeAuto,22,500,1000,750,1800,&retimed).ok&&retimed==expectedRetimed,
+          "Native retiming changes only verified numeric timing attributes");
+    check(!patchNativeAutomaticTiming(nativeAuto,22,0,1000,750,1800,&retimed).ok&&retimed==expectedRetimed,
+          "Native retiming rejects stale timing without altering output");
+    check(!patchNativeAutomaticTiming(nativeAuto,22,500,1000,750,99,&retimed).ok&&retimed==expectedRetimed,
+          "Native retiming rejects unsupported duration");
     const auto automaticInventory=pptpane::inspectAutomaticXml(nativeAuto);
     check(automaticInventory.available&&automaticInventory.effects.size()==1&&
           automaticInventory.effects[0].trigger=="SlideStart"&&automaticInventory.effects[0].targetNumber==22&&
