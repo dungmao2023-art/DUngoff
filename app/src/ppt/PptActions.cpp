@@ -438,8 +438,8 @@ void applyNativeCanvasTransform(DocumentTab* tab,int part,const QString& payload
     if(!item||!zip.read(*item,&xml,&error,32LL*1024*1024)||!ppttransition::nativeGeometry(xml,&objects).ok){
         warn(QObject::tr("Không đọc được đối tượng."));return;
     }
-    const int index=ppttransition::suggestNativeGeometry(objects,bounds.x(),bounds.y(),bounds.width(),bounds.height());
-    if(index<0){warn(QObject::tr("Vùng chọn không khớp duy nhất một đối tượng chưa xoay."));return;}
+    const int index=ppttransition::suggestNativeGeometry(objects,bounds.x(),bounds.y(),bounds.width(),bounds.height(),handle>=9);
+    if(index<0){warn(QObject::tr("Vùng chọn không khớp duy nhất một đối tượng, hoặc đang resize hình đã xoay."));return;}
     auto changed=objects[index];
     if(!ppttransition::nativeCanvasTransform(objects[index],handle,dx,dy,angle,&changed)){
         warn(QObject::tr("Thao tác vượt giới hạn hình học hoặc làm lật đối tượng."));return;
