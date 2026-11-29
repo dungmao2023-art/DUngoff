@@ -109,10 +109,15 @@ inline bool loadMorphScene(dung::Document& doc,const QString& source,const QStri
     }
     QTemporaryDir temp;
     QString scratchFile;MorphScratch scratch;
-    if(!createMorphScratchCopy(source,entry,page,objects,temp,&scratchFile,&scratch,error))return false;
+    if(!createMorphScratchCopy(source,entry,part,page,objects,temp,&scratchFile,&scratch,error))return false;
     scene.sprites.resize(objects.size());scene.visible=scratch.initiallyVisible;
     const auto success=doc.withScratchPresentation(dung::fromUtf8(scratchFile.toUtf8().toStdString()),[&](dung::Document& copy){
-        const auto metadata=morphSlideInfo(copy,part);
+        // Only the selected slide is listed in the scratch presentation;
+        // the engine need not import all other slides or their animation trees.
+        // Preserve source slide identity through the original relationships.
+        if(copy.partCount()!=1)return false;
+        constexpr int scratchPart=0;
+        const auto metadata=morphSlideInfo(copy,scratchPart);
         const auto hash=metadata.value("hash").toString();
         QVector<ClickEntrance> targets;
         if(hash.isEmpty()||!findEntrancePlans(metadata.value("animations").toObject().value("root").toObject(),&targets,32)||
@@ -128,7 +133,7 @@ inline bool loadMorphScene(dung::Document& doc,const QString& source,const QStri
         const int sw=qBound(1,qRound(scratch.canvasEmu.width()*scale),1280);
         const int sh=qBound(1,qRound(scratch.canvasEmu.height()*scale),1280);
         dung::Document::SlideLayers layers;
-        if(!copy.renderSlideLayers(part,hash.toStdString(),sw,sh,layers))return false;
+        if(!copy.renderSlideLayers(scratchPart,hash.toStdString(),sw,sh,layers))return false;
         QSet<int> seen;
         qint64 bytes=0;
         for(const auto& layer:layers.layers){
