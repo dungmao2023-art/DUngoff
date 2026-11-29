@@ -273,6 +273,20 @@ int main(int argc, char** argv) {
     check(!patchXml(xml, o, &out).ok, "reject no advance method");
     o.onClick = true;
     check(!patchXml("<not-slide/>", o, &out).ok, "reject bad XML");
+    {
+        const QByteArray original=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="42" name="Title"/></p:nvSpPr><p:txBody><a:p><a:r><a:rPr b="1"/><a:t>A &amp; B</a:t></a:r><a:r><a:t>Other</a:t></a:r><a:fld id="field"><a:t>Field</a:t></a:fld></a:p></p:txBody></p:sp></p:spTree></p:cSld><p:transition><p:fade/></p:transition><p:timing/></p:sld>)XML";
+        QList<NativeTextRun> runs;QByteArray patched;
+        check(nativeTextRuns(original,&runs).ok&&runs.size()==2&&runs[0].shapeId==42&&runs[0].text=="A & B",
+              "List native editable runs without field text");
+        if(runs.size()==2){
+            QByteArray expected=original;expected.replace("A &amp; B","Trần Quốc Tuấn &lt; &amp; &gt;");
+            check(patchNativeTextRun(original,0,runs[0],QString::fromUtf8("Trần Quốc Tuấn < & >"),&patched).ok&&patched==expected,
+                  "Native text edit changes only selected text bytes and preserves format, timing and IDs");
+            check(!patchNativeTextRun(patched,0,runs[0],"stale",&patched).ok&&
+                  !patchNativeTextRun(original,1,runs[1],"new\nline",&patched).ok,
+                  "Reject stale selection and multiline text edit");
+        }
+    }
     const QByteArray animXml = "<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id=\"42\" name=\"Box\"/></p:nvSpPr></p:sp></p:spTree></p:cSld><p:transition/><p:extLst/></p:sld>";
     {
         const QByteArray blank="<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld></p:sld>";
