@@ -640,6 +640,7 @@ void TileView::handleEvent(int type, const QString& payload) {
         break;
     }
     case LOK_CALLBACK_INVALIDATE_VISIBLE_CURSOR: {
+        const bool wasEditing=m_hasCaret&&m_caretVisible;
         updateCaretRegion(); // erase old caret even if the new one is elsewhere
         const caretgeom::Parsed pc = caretgeom::parseCursorPayload(payload);
         m_hasCaret = pc.valid;
@@ -647,13 +648,21 @@ void TileView::handleEvent(int type, const QString& payload) {
         // Engine headless có thể không gửi CURSOR_VISIBLE: khi chưa từng thấy thì coi con trỏ là hiện.
         if (!m_caretVisSeen) m_caretVisible = m_hasCaret;
         restartBlink();   // đang gõ/di chuyển: hiện liên tục rồi nhấp nháy lại
+        // Graphic handles are suppressed during text editing. The caret and
+        // graphic callbacks may arrive in either order; invalidate both regions.
+        if(wasEditing!=(m_hasCaret&&m_caretVisible)&&!m_graphicBounds.isEmpty())
+            viewport()->update(toView(m_graphicBounds).adjusted(-10,-38,10,10));
         break;
     }
-    case LOK_CALLBACK_CURSOR_VISIBLE:
+    case LOK_CALLBACK_CURSOR_VISIBLE: {
+        const bool wasEditing=m_hasCaret&&m_caretVisible;
         m_caretVisSeen = true;
         m_caretVisible = payload.contains(QLatin1String("true"));
         restartBlink();
+        if(wasEditing!=(m_hasCaret&&m_caretVisible)&&!m_graphicBounds.isEmpty())
+            viewport()->update(toView(m_graphicBounds).adjusted(-10,-38,10,10));
         break;
+    }
     case LOK_CALLBACK_CELL_AUTO_FILL_AREA: {
         if(!m_isCalc)break;
         const auto old=selectionPaintRegion();
