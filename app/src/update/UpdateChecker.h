@@ -22,7 +22,7 @@ public:
 signals:
     void checked(const update::Release& r, bool newer, const QString& message);  // message: lý do khi lỗi
     void progress(qint64 done, qint64 total);
-    void verified(const QString& installerPath);          // đã tải và SHA-256 khớp
+    void verified(const QString& installerPath, const QString& expectedSha256);          // đã tải và SHA-256 khớp
     void failed(const QString& message);                  // mọi lỗi, tệp đã tải (nếu có) đã bị xoá
 
 private:

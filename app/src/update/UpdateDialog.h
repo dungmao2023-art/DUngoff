@@ -25,7 +25,7 @@ private:
 
     UpdateChecker* m_checker;
     update::Release m_release;
-    QString m_installer;
+    QString m_installer, m_installerHash;
     QLabel* m_status;
     QTextBrowser* m_notes;
     QProgressBar* m_bar;

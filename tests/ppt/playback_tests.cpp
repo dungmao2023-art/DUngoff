@@ -773,8 +773,11 @@ int main(int argc,char** argv){
         auto original=engine->open(pathOf(source),&err);
         if(!original||original->partCount()!=2){std::cerr<<"FAIL open diagram fixture"<<std::endl;return 1;}
         auto render=[](dung::Document* doc,int part){
+            if(!doc->activateView())return QImage{};
             long w=0,h=0;doc->documentSize(w,h);
             if(w<=0||h<=0)return QImage{};
+            doc->setClientView(640,480,int(w),int(h),0,0,int(w),int(h));
+            doc->waitInputIdle(350,4000);
             QImage frame(640,480,QImage::Format_ARGB32_Premultiplied);frame.fill(Qt::white);
             if(!doc->paintPartTile(frame.bits(),part,640,480,0,0,int(w),int(h)))return QImage{};
             return frame;
@@ -798,7 +801,9 @@ int main(int argc,char** argv){
             const auto changed=render(generated.get(),0),other=render(generated.get(),1);
             if(changed.isNull()||changed==blank||bluePixels(changed)<500||other!=neighbour||
                ppttransition::sourceFingerprint(source)!=fingerprint){
-                std::cerr<<"FAIL diagram rendered pixels or unchanged neighbour"<<std::endl;return 1;
+                std::cerr<<"FAIL diagram rendered pixels or unchanged neighbour: layout="<<int(layout)
+                         <<" null="<<changed.isNull()<<" same="<<(changed==blank)<<" blue="<<bluePixels(changed)
+                         <<" neighbourEqual="<<(other==neighbour)<<" sourceEqual="<<(ppttransition::sourceFingerprint(source)==fingerprint)<<std::endl;return 1;
             }
             std::cout<<"PASS native diagram render and editable shapes "<<int(layout)<<std::endl;
         }

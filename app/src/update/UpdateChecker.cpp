@@ -96,7 +96,7 @@ void UpdateChecker::startDownload(const update::Release& rel, const update::Asse
         const QByteArray chunk = r->readAll();
         *total += chunk.size();
         if (*total > kMaxInstallerBytes) { r->abort(); return; }
-        out->write(chunk);
+        if (out->write(chunk) != chunk.size()) r->abort();
     });
     connect(r, &QNetworkReply::finished, this, [this, r, out, dest, expectedHex, total] {
         r->deleteLater();
@@ -114,6 +114,6 @@ void UpdateChecker::startDownload(const update::Release& rel, const update::Asse
             emit failed(err);
             return;
         }
-        emit verified(dest);
+        emit verified(dest, expectedHex);
     });
 }

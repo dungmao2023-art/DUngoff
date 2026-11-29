@@ -4,6 +4,9 @@
 #include "UpdateChecker.h"
 
 #include <QCheckBox>
+#include <QPointer>
+#include <QTimer>
+#include <QApplication>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDesktopServices>
@@ -76,9 +79,10 @@ UpdateDialog::UpdateDialog(QWidget* parent) : QDialog(parent), m_checker(new Upd
         m_check->setEnabled(true);
         m_status->setText(tr("<span style='color:#B3261E'><b>Không thể cập nhật tự động:</b></span> %1<br>Tệp chưa được dùng. Bạn có thể tải thủ công ở trang phát hành.").arg(m.toHtmlEscaped()));
     });
-    connect(m_checker, &UpdateChecker::verified, this, [this](const QString& path) {
+    connect(m_checker, &UpdateChecker::verified, this, [this](const QString& path, const QString& hash) {
         m_bar->setVisible(false);
         m_installer = path;
+        m_installerHash = hash;
         m_run->setEnabled(true);
         m_check->setEnabled(true);
         m_status->setText(tr("<span style='color:#21866E'><b>Đã tải xong, SHA-256 khớp.</b></span> Đóng tài liệu đang mở rồi bấm \"Chạy bộ cài…\"."));
@@ -93,11 +97,37 @@ UpdateDialog::UpdateDialog(QWidget* parent) : QDialog(parent), m_checker(new Upd
         if (m_installer.isEmpty() || !QFileInfo::exists(m_installer)) return;
         if (QMessageBox::question(this, tr("Chạy bộ cài"),
                 tr("Bộ cài sẽ chạy riêng. Hãy lưu và đóng mọi tài liệu của Dũng Office trước.\nChạy bộ cài bây giờ?")) != QMessageBox::Yes) return;
-        QProcess::startDetached(m_installer, {});
+#ifdef Q_OS_WIN
+        const QString path=m_installer, hash=m_installerHash;
+        QString error;
+        if(!update::verifyFile(path,hash,&error)){
+            m_run->setEnabled(false);QMessageBox::warning(this,tr("Kiểm tra bộ cài"),error);return;
+        }
+        QPointer<QWidget> owner=parentWidget()?parentWidget()->window():nullptr;
+        if(!owner){QMessageBox::warning(this,tr("Cập nhật"),tr("Không tìm được cửa sổ chính."));return;}
+        // Leave the modal dialog first, then invoke MainWindow::closeEvent:
+        // the existing save/discard/cancel prompts and workspace flush remain authoritative.
+        accept();
+        QTimer::singleShot(0,owner.data(),[owner,path,hash]{
+            if(!owner)return;
+            QString error;
+            if(!update::verifyFile(path,hash,&error)){
+                QMessageBox::warning(owner.data(),QObject::tr("Kiểm tra bộ cài"),error);return;
+            }
+            if(!owner->close())return;
+            if(!QProcess::startDetached(path,{})){
+                owner->show();
+                QMessageBox::warning(owner.data(),QObject::tr("Cập nhật"),QObject::tr("Không khởi chạy được bộ cài. Hãy mở lại mục Update."));
+            }
+        });
+#else
+        QMessageBox::information(this,tr("Cập nhật"),tr("Bộ cài này dành cho Windows."));
+#endif
     });
 }
 
 void UpdateDialog::startCheck() {
+    m_installer.clear();m_installerHash.clear();
     m_check->setEnabled(false);
     m_download->setEnabled(false);
     m_run->setEnabled(false);
@@ -118,11 +148,13 @@ void UpdateDialog::onChecked(const update::Release& r, bool newer, const QString
         m_status->setText(message.toHtmlEscaped());
         return;
     }
-    if (!newer) {
-        m_status->setText(tr("Bạn đang dùng bản mới nhất (%1).").arg(r.version.toHtmlEscaped()));
+    const bool same=update::compare(update::parseVersion(QCoreApplication::applicationVersion()),update::parseVersion(r.version))==0;
+    if (!newer && !same) {
+        m_status->setText(tr("Bản đang dùng mới hơn bản phát hành (%1). Không tự hạ phiên bản.").arg(r.version.toHtmlEscaped()));
         return;
     }
-    QString txt = tr("<b>Có bản mới: %1</b>").arg(r.version.toHtmlEscaped());
+    m_download->setText(same?tr("Tải bộ cài sửa chữa"):tr("Tải bản cập nhật"));
+    QString txt = same?tr("<b>Đang dùng bản mới nhất: %1</b><br>Có thể tải lại bộ cài để sửa chữa thành phần lỗi.").arg(r.version.toHtmlEscaped()):tr("<b>Có bản mới: %1</b>").arg(r.version.toHtmlEscaped());
     if (r.prerelease) txt += tr(" <span style='color:#AF791D'>(bản thử nghiệm)</span>");
     const bool hasInst = !update::findInstaller(r).name.isEmpty();
     const bool hasSum = hasInst && !update::findChecksumAsset(r, update::findInstaller(r).name).name.isEmpty();

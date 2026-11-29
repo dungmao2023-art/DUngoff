@@ -241,6 +241,7 @@ private:
     std::atomic<bool> m_modified{false};
     std::atomic<bool> m_importSnapshotStale{false};
     std::atomic<bool> m_importPendingSave{false};
+    bool m_nativePatchedPresentation = false;
     std::atomic<long long> m_lastInputMs{0};   // lần gửi phím/lệnh/chuột gần nhất (steady_clock, ms)
     std::atomic<long long> m_lastEventMs{0};   // sự kiện thật gần nhất từ engine
     fs::path m_original;
