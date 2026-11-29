@@ -1698,8 +1698,28 @@ int MainWindow::capturePptWorkspace(const QString& file,const QString& dir) {
             }
             check(found,QStringLiteral("native timing actually updated slide %1").arg(part+1));
         }
-        check(ppttransition::sourceFingerprint(file)==fingerprint,QStringLiteral("original file unchanged"));
         shot(QStringLiteral("ppt-native-timing-applied"));
+        // Exercise the actual working document's save path. Use a disposable
+        // output, never the user's original or existing report file.
+        QTemporaryDir savedDir;
+        if(!savedDir.isValid()){check(false,QStringLiteral("temporary save directory"));return 5;}
+        const auto saved=savedDir.filePath(QStringLiteral("ui-edited.pptx"));
+        const auto patchedHash=ppttransition::sourceFingerprint(source);
+        dung::SaveOptions options;options.requireVerbatimPptx=true;
+        const auto result=updated->document()->saveAs(toPath(saved),options);
+        const bool savedOk=result.ok&&patchedHash.size()==32&&
+            ppttransition::sourceFingerprint(saved)==patchedHash&&!updated->document()->modified();
+        check(savedOk,QStringLiteral("save actual UI-edited PPTX without export loss"));
+        if(savedOk){
+            QString reopenError;
+            auto reopened=EngineHost::instance().open(saved,&reopenError);
+            const bool reopenOk=reopened&&reopened->partCount()==11&&reopened->canSaveImportedPptx()&&
+                ppttransition::sourceFingerprint(QString::fromStdString(dung::toUtf8(reopened->workingCopy())))==patchedHash;
+            check(reopenOk,QStringLiteral("reopen exact UI-edited PPTX"));
+            reopened.reset();
+            updated->document()->activateView();
+        }
+        check(ppttransition::sourceFingerprint(file)==fingerprint,QStringLiteral("original file unchanged"));
         return failures?5:0;
     }
     check(host->isVisible()&&library->isVisible()&&follow->isChecked(),QStringLiteral("assistant visible by default"));
