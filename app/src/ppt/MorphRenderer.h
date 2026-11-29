@@ -60,26 +60,47 @@ inline QVector<MorphPair> morphPaintOrder(const QVector<MorphPair>& pairs,qreal 
     });
     return result;
 }
-inline bool paintMorph(QPainter& p,const QRectF& viewport,const MorphScene& from,
-                       const MorphScene& to,const QVector<MorphPair>& pairs,qreal progress){
-    if(!from.valid()||!to.valid()||from.pageEmu!=to.pageEmu||viewport.isEmpty())return false;
+// Compare large images and sort layer order just once per transition.
+struct MorphPaintPlan {
+    QVector<MorphPair> sourceOrder,destinationOrder;
+    QSet<int> sameSpriteDestinations;
+    bool sameBackground=false;
+    bool valid=false;
+};
+inline MorphPaintPlan prepareMorphPaint(const MorphScene& from,const MorphScene& to,const QVector<MorphPair>& pairs){
+    MorphPaintPlan plan;
+    if(!from.valid()||!to.valid()||from.pageEmu!=to.pageEmu)return plan;
     QSet<int> usedFrom,usedTo;
     for(const auto& pair:pairs){
         if(pair.from< -1||pair.to< -1||(pair.from<0&&pair.to<0)||
-           pair.from>=from.objects.size()||pair.to>=to.objects.size())return false;
-        if(pair.from>=0){if(usedFrom.contains(pair.from))return false;usedFrom.insert(pair.from);}
-        if(pair.to>=0){if(usedTo.contains(pair.to))return false;usedTo.insert(pair.to);}
+           pair.from>=from.objects.size()||pair.to>=to.objects.size())return {};
+        if(pair.from>=0){if(usedFrom.contains(pair.from))return {};usedFrom.insert(pair.from);}
+        if(pair.to>=0){if(usedTo.contains(pair.to))return {};usedTo.insert(pair.to);}
+        if(pair.from>=0&&pair.to>=0){
+            const auto& a=from.objects[pair.from];const auto& b=to.objects[pair.to];
+            const auto& old=from.sprites[pair.from];const auto& next=to.sprites[pair.to];
+            if(old.localRect==next.localRect&&a.flipH==b.flipH&&a.flipV==b.flipV&&old.image==next.image)
+                plan.sameSpriteDestinations.insert(pair.to);
+        }
     }
-    if(usedFrom.size()!=from.objects.size()||usedTo.size()!=to.objects.size())return false;
+    if(usedFrom.size()!=from.objects.size()||usedTo.size()!=to.objects.size())return {};
+    plan.sourceOrder=morphPaintOrder(pairs,0);
+    plan.destinationOrder=morphPaintOrder(pairs,1);
+    plan.sameBackground=from.background==to.background;
+    plan.valid=true;return plan;
+}
+inline bool paintMorph(QPainter& p,const QRectF& viewport,const MorphScene& from,
+                       const MorphScene& to,const MorphPaintPlan& plan,qreal progress){
+    if(!plan.valid||viewport.isEmpty())return false;
     const qreal raw=qBound(qreal(0),progress,qreal(1));
     const qreal t=raw*raw*(3-2*raw);
     p.save();p.setClipRect(viewport,Qt::IntersectClip);
     p.setRenderHint(QPainter::SmoothPixmapTransform,true);
     p.drawImage(viewport,from.background);
-    if(t>0&&from.background!=to.background){
+    if(t>0&&!plan.sameBackground){
         p.save();p.setOpacity(t);p.drawImage(viewport,to.background);p.restore();
     }
-    for(const auto& pair:morphPaintOrder(pairs,t)){
+    for(const auto& pair:(t<.5?plan.sourceOrder:plan.destinationOrder)){
         const bool a=pair.from>=0&&from.visible[pair.from];
         const bool b=pair.to>=0&&to.visible[pair.to];
         if(!a&&!b)continue;
@@ -89,7 +110,7 @@ inline bool paintMorph(QPainter& p,const QRectF& viewport,const MorphScene& from
         if(a&&b){
             const auto& old=from.sprites[pair.from];const auto& next=to.sprites[pair.to];
             // Identical pixels: one moving texture, no double-opacity artifact.
-            if(old.image==next.image&&old.localRect==next.localRect&&ao->flipH==bo->flipH&&ao->flipV==bo->flipV){
+            if(plan.sameSpriteDestinations.contains(pair.to)){
                 paintMorphSprite(p,viewport,from.pageEmu,old,pose,ao->flipH,ao->flipV,1);
             }else{
                 // Text/style/crop changes are blended at the interpolated pose,
@@ -104,5 +125,9 @@ inline bool paintMorph(QPainter& p,const QRectF& viewport,const MorphScene& from
         }
     }
     p.restore();return true;
+}
+inline bool paintMorph(QPainter& p,const QRectF& viewport,const MorphScene& from,
+                       const MorphScene& to,const QVector<MorphPair>& pairs,qreal progress){
+    return paintMorph(p,viewport,from,to,prepareMorphPaint(from,to,pairs),progress);
 }
 }
