@@ -1295,6 +1295,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             timingTitle->setWordWrap(true);timingLayout->addWidget(timingTitle);
             auto* grid=new QGridLayout;grid->setContentsMargins(0,0,0,0);
             auto* delay=new QDoubleSpinBox(timing);auto* duration=new QDoubleSpinBox(timing);
+            delay->setObjectName(QStringLiteral("PptNativeDelay"));duration->setObjectName(QStringLiteral("PptNativeDuration"));
             for(auto* spin:{delay,duration}){
                 spin->setDecimals(3);spin->setSingleStep(.05);spin->setSuffix(QStringLiteral(" s"));
                 spin->setKeyboardTracking(false);spin->setMinimumWidth(0);
@@ -1308,6 +1309,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             auto* draft=new QLabel(m_animationPane);draft->setWordWrap(true);
             layout->addWidget(draft);
             auto* apply=new QPushButton(tr("Áp dụng thời gian"),m_animationPane);
+            apply->setObjectName(QStringLiteral("PptNativeTimingApply"));
             auto* reset=new QPushButton(tr("Đặt lại tất cả"),m_animationPane);
             apply->setEnabled(false);reset->setEnabled(false);
             auto* actions=new QHBoxLayout;actions->setContentsMargins(0,0,0,0);
