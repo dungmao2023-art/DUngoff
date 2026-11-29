@@ -827,6 +827,17 @@ void Document::setRecoveredOrigin(const fs::path& originalPath, const std::strin
     markModified(); // bản khôi phục luôn coi là chưa lưu
 }
 
+bool Document::canSaveImportedPptx() const {
+    return m_kind==DocKind::Presentation && importSnapshotCurrent() &&
+           !m_readOnly && !m_working.empty() && lowerExt(m_working)=="pptx";
+}
+bool Document::setPatchedPresentationOrigin(const fs::path& originalPath,const std::string& displayName) {
+    if(!canSaveImportedPptx())return false;
+    m_recoveredOrigin=originalPath;
+    m_recoveredName=displayName.empty()?std::string("Bản PowerPoint chỉnh hiệu ứng"):displayName;
+    m_importPendingSave=true;
+    return true;
+}
 std::string Document::recoveryExt() const {
     switch (m_kind) {
     case DocKind::Spreadsheet: return "xlsx";
@@ -845,7 +856,11 @@ bool Document::saveRecoveryCopy(const fs::path& dest, std::string* error) {
     const bool wasModified = m_modified;
     fs::path stage = m_workDir / fs::u8path("~rec-" + randomToken() + "." + ext);
     const std::string url = toFileUrl(stage);
-    const bool ok = onEngine([&] { return m_doc->saveAs(url.c_str(), ext.c_str(), nullptr); });
+    const bool verbatim=ext=="pptx"&&canSaveImportedPptx();
+    const bool ok=verbatim?
+        fs::copy_file(longPath(m_working),longPath(stage),fs::copy_options::none,ec):
+        onEngine([&] { return m_doc->saveAs(url.c_str(), ext.c_str(), nullptr); });
+    if(verbatim&&!canSaveImportedPptx()){fs::remove(stage,ec);return fail("Nội dung đã thay đổi khi sao chép PPTX.");}
     // Một số bản engine báo "đã lưu" sau khi ghi bản sao; đây không phải lần lưu của người dùng nên khôi phục cờ.
     if (wasModified) m_modified = true;
     if (!ok) { fs::remove(stage, ec); return fail("Engine không ghi được bản phục hồi."); }
@@ -1155,10 +1170,11 @@ void Document::onEvent(int type, const char* payload) {
     {
         std::lock_guard<std::mutex> g(m_mutex);
         if (type == LOK_CALLBACK_STATE_CHANGED) {
-            if (ev.payload.rfind(".uno:ModifiedStatus=", 0) == 0)
+            if (ev.payload.rfind(".uno:ModifiedStatus=", 0) == 0) {
                 const bool changed = ev.payload.find("true") != std::string::npos;
                 if (changed) m_importSnapshotStale = true;
                 m_modified = changed;
+            }
         }
         bool found = false;
         const auto key = [&](const std::string& pl) { return pl.substr(0, pl.find('=')); };
@@ -1287,7 +1303,8 @@ SaveResult Document::saveAs(const fs::path& target, const SaveOptions& opts) {
             return r;
         }
     }
-    if (!isPdf && !m_featureLoss.empty() && !opts.allowFeatureLoss) {
+    const bool verbatim=ext=="pptx"&&canSaveImportedPptx();
+    if (!isPdf && !verbatim && !m_featureLoss.empty() && !opts.allowFeatureLoss) {
         r.message = "Bản lưu sẽ KHÔNG giữ các thành phần sau của tệp gốc:\n" + describeFeatureLoss(m_featureLoss) +
                     "Cần xác nhận trước khi lưu. Tệp gốc sẽ không bị thay đổi.";
         return r;
@@ -1357,7 +1374,12 @@ SaveResult Document::saveAs(const fs::path& target, const SaveOptions& opts) {
     fs::path stage = m_workDir / fs::u8path("~luu-" + randomToken() + "." + ext);
     const std::string stageUrl = toFileUrl(stage);
     const bool wasModified = m_modified;
-    bool ok = onEngine([&] { return m_doc->saveAs(stageUrl.c_str(), ext.c_str(), nullptr); });
+    const bool ok=verbatim?
+        fs::copy_file(longPath(m_working),longPath(stage),fs::copy_options::none,ec):
+        onEngine([&] { return m_doc->saveAs(stageUrl.c_str(), ext.c_str(), nullptr); });
+    if(verbatim&&!canSaveImportedPptx()){
+        fs::remove(stage,ec);r.message="Nội dung đã thay đổi khi sao chép PPTX. Chưa lưu.";return r;
+    }
     // Staging is not a successful user save. Some engines clear the modified
     // flag during saveAs even if publication subsequently fails or is PDF-only.
     // Only clear it after successful publication of a native editable document.
@@ -1423,7 +1445,7 @@ SaveResult Document::saveAs(const fs::path& target, const SaveOptions& opts) {
     r.ok = true;
     r.written = target;
     r.message = "Đã lưu: " + toUtf8(target.filename());
-    if (!isPdf) m_modified = false;
+    if (!isPdf) {m_modified = false;m_importPendingSave=false;}
     if (own==m_sessionOutputs.end()) m_sessionOutputs.push_back({target,publishedSize,publishedTime});
     else *own = {target,publishedSize,publishedTime};
     return r;
