@@ -199,9 +199,13 @@ int main(int argc,char** argv){
                 }
                 deadline.restart();
                 while(live&&!live->property("nativeMorphCompleted").toBool()&&deadline.elapsed()<10000)pump(10);
-                if(!live||!live->property("nativeMorphCompleted").toBool()){
-                    std::cerr<<"FAIL Morph timer on slide "<<slide<<std::endl;if(live)delete live.data();return 1;
+                const int rendered=live?live->property("nativeMorphPaintedFrames").toInt():0;
+                if(!live||!live->property("nativeMorphCompleted").toBool()||rendered<5){
+                    std::cerr<<"FAIL Morph intermediate rendering on slide "<<slide<<" frames="<<rendered;
+                    if(live)std::cerr<<" "<<live->property("nativeMorphFailure").toString().toStdString();
+                    std::cerr<<std::endl;if(live)delete live.data();return 1;
                 }
+                std::cout<<"PASS Morph intermediate frames slide "<<slide<<": "<<rendered<<std::endl;
                 ++morphPassed;
             }
             if(expectedEffects[slide-1]){
