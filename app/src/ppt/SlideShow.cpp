@@ -75,6 +75,8 @@ bool SlideShow::hasPendingEffects() const {
 }
 int SlideShow::advanceDelay() const {
     if(m_transitionTimer.isActive()||m_help||m_inkMode)return 0;
+    if(!m_automaticPlans.isEmpty()&&hasPendingEffects()&&m_entranceStep==0&&
+       !m_paused&&!m_blank&&m_digits.isEmpty()&&!m_img.isNull())return 1;
     return slideshow::autoAdvanceDelay(m_visible,m_part,m_intervalMs,m_paused,m_blank!=0,
                                        !m_digits.isEmpty(),!m_img.isNull(),hasPendingEffects());
 }
@@ -94,7 +96,13 @@ void SlideShow::go(int delta) {
         if(next>=0&&next<m_entranceFrames.size()){
             const QImage previous=m_img;
             m_entranceStep=next;m_img=m_entranceFrames[next];
-            if(delta>0&&next-1<m_entrancePlans.size()){
+            if(delta>0&&next==1&&!m_automaticPlans.isEmpty()){
+                int span=1;
+                for(const auto& e:m_automaticPlans)span=qMax(span,e.delayMs+qMax(1,e.plan.durationMs));
+                m_automaticPlayback=true;
+                m_transitionPlan={slideshow::TransitionKind::Fade,span,0,0};
+                m_transitionClock.start();m_transitionTimer.start();
+            }else if(delta>0&&next-1<m_entrancePlans.size()){
                 const auto plan=m_entrancePlans[next-1];
                 if(plan.kind!=slideshow::TransitionKind::Cut){
                     const QRect bounds=slideshow::changedBounds(previous,m_img);
@@ -134,7 +142,7 @@ void SlideShow::go(int delta) {
     restartAdvance();
 }
 void SlideShow::stopTransition(){
-    m_transitionTimer.stop();m_transitionFrom={};m_transitionPlan={};
+    m_transitionTimer.stop();m_transitionFrom={};m_transitionPlan={};m_automaticPlayback=false;
     m_entranceTransitionBounds={};m_entranceTransitionOld={};m_entranceTransitionNew={};
 }
 void SlideShow::startTransition(const QImage& previous){
@@ -186,7 +194,7 @@ void SlideShow::render() {
         m_img=QImage(); // Stop autoplay; paintEvent shows a render-unavailable message.
 }
 void SlideShow::resetEntrance(){
-    m_entranceFrames.clear();m_entrancePlans.clear();m_motionLayers.clear();m_entranceStep=0;m_entrancePart=-1;
+    m_entranceFrames.clear();m_entrancePlans.clear();m_automaticPlans.clear();m_motionLayers.clear();m_entranceStep=0;m_entrancePart=-1;
 }
 bool SlideShow::prepareEntrance(){
     // Avoid native layer API for unsupported animation trees.
@@ -198,12 +206,18 @@ bool SlideShow::prepareEntrance(){
     for(const auto& item:info.value("slides").toArray()){
         const auto candidate=item.toObject();if(candidate.value("index").toInt(-1)==m_part){slide=candidate;break;}
     }
+    const auto root=slide.value("animations").toObject().value("root").toObject();
     QVector<slideshow::ClickEntrance> entrancePlans;
-    if(!slideshow::findEntrancePlans(slide.value("animations").toObject().value("root").toObject(),&entrancePlans)){
+    QVector<slideshow::AutomaticEntrance> autoPlans;
+    const bool automatic=slideshow::findAutomaticEntrances(root,&autoPlans);
+    if(automatic){
+        for(const auto& e:autoPlans)entrancePlans.append(slideshow::ClickEntrance{e.target,e.plan});
+    }else if(!slideshow::findEntrancePlans(root,&entrancePlans)){
         if(trace)std::cerr<<"Entrance metadata not supported"<<std::endl;
         return false;
     }
     QStringList targets;for(const auto& entry:entrancePlans)targets.append(entry.target);
+    const int frameCount=automatic?2:int(targets.size())+1;
     const auto hash=slide.value("hash").toString();
     dung::Document::SlideLayers layers;
     if(!m_doc->renderSlideLayers(m_part,hash.toStdString(),qMin(1280,m_img.width()),qMin(1280,m_img.height()),layers)){
@@ -214,14 +228,14 @@ bool SlideShow::prepareEntrance(){
     // Log all synthetic-fixture metadata before applying conservative policy.
     if(trace)for(const auto& layer:layers.layers)std::cerr<<layer.json<<" bytes="<<layer.pixels.size()<<std::endl;
     if(layers.width<=0||layers.height<=0||layers.width>1280||layers.height>1280||
-       qint64(layers.width)*layers.height*4*(targets.size()+1)>64LL*1024*1024)return false;
+       qint64(layers.width)*layers.height*4*frameCount>64LL*1024*1024)return false;
     QVector<QImage> frames;
-    for(int step=0;step<=targets.size();++step){
+    for(int step=0;step<frameCount;++step){
         QImage frame(layers.width,layers.height,QImage::Format_ARGB32_Premultiplied);
         if(frame.isNull())return false;
         frame.fill(Qt::white);frames.append(std::move(frame));
     }
-    const bool needMotion=std::any_of(entrancePlans.cbegin(),entrancePlans.cend(),[](const auto& e){return slideshow::isObjectMotion(e.plan);});
+    const bool needMotion=automatic||std::any_of(entrancePlans.cbegin(),entrancePlans.cend(),[](const auto& e){return slideshow::isObjectMotion(e.plan);});
     QVector<MotionLayer> retained;
     qint64 retainedBytes=qint64(layers.width)*layers.height*4*frames.size();
     bool motionMemoryOk=true;
@@ -231,7 +245,7 @@ bool SlideShow::prepareEntrance(){
             if(retainedBytes>64LL*1024*1024)motionMemoryOk=false;
             else {
                 QRect bounds;
-                if(first>0&&slideshow::isObjectMotion(entrancePlans[first-1].plan)){
+                if(first>0&&(automatic||slideshow::isObjectMotion(entrancePlans[first-1].plan))){
                     int l=image.width(),r=-1,t=image.height(),b=-1;
                     for(int y=0;y<image.height();++y){
                         const auto* pixels=reinterpret_cast<const QRgb*>(image.constScanLine(y));
@@ -244,7 +258,7 @@ bool SlideShow::prepareEntrance(){
                 if(motionMemoryOk)retained.append(MotionLayer{image.copy(),first,bounds});
             }
         }
-        for(int step=first;step<frames.size();++step){
+        for(int step=automatic&&first>0?1:first;step<frames.size();++step){
             QPainter painter(&frames[step]);painter.drawImage(0,0,image);
         }
     };
@@ -312,12 +326,37 @@ bool SlideShow::prepareEntrance(){
     if(!background||animatedTargets.size()!=targets.size())return false;
     for(int step=1;step<frames.size();++step)if(frames[step]==frames[step-1])return false;
     if(needMotion&&!motionMemoryOk)return false;
-    for(const auto& entry:entrancePlans)m_entrancePlans.append(entry.plan);
+    if(automatic)m_automaticPlans=std::move(autoPlans);
+    else for(const auto& entry:entrancePlans)m_entrancePlans.append(entry.plan);
     m_motionLayers=std::move(retained);
     m_entranceFrames=std::move(frames);m_entranceStep=0;m_entrancePart=m_part;
     return true;
 }
 
+void SlideShow::paintAutomaticEntrance(QPainter& painter,const QRectF& slide,int elapsedMs){
+    painter.save();painter.setClipRect(slide,Qt::IntersectClip);painter.fillRect(slide,Qt::white);
+    for(const auto& layer:m_motionLayers){
+        if(layer.firstStep==0){painter.drawImage(slide,layer.bitmap);continue;}
+        const auto& e=m_automaticPlans.at(layer.firstStep-1);
+        if(elapsedMs<e.delayMs)continue;
+        const qreal progress=qBound(qreal(0),qreal(elapsedMs-e.delayMs)/qMax(1,e.plan.durationMs),qreal(1));
+        if(progress>=1||e.plan.kind==slideshow::TransitionKind::Cut){
+            painter.drawImage(slide,layer.bitmap);continue;
+        }
+        if(slideshow::isObjectMotion(e.plan)){
+            slideshow::paintMotionLayer(painter,slide,layer.bitmap,layer.bounds,e.plan,progress);continue;
+        }
+        const qreal sx=slide.width()/layer.bitmap.width(),sy=slide.height()/layer.bitmap.height();
+        const QRectF region(slide.left()+layer.bounds.x()*sx,slide.top()+layer.bounds.y()*sy,
+                            layer.bounds.width()*sx,layer.bounds.height()*sy);
+        // Isolated bitmap preserves z-order; use the same verified masks as
+        // the manual entrance renderer, with a transparent starting image.
+        const auto source=layer.bitmap.copy(layer.bounds);
+        QImage empty(source.size(),QImage::Format_ARGB32_Premultiplied);empty.fill(Qt::transparent);
+        slideshow::paintTransition(painter,region,empty,source,e.plan,progress);
+    }
+    painter.restore();
+}
 void SlideShow::paintObjectMotion(QPainter& painter,const QRectF& slide,qreal progress){
     painter.save();painter.setClipRect(slide,Qt::IntersectClip);painter.fillRect(slide,Qt::white);
     for(const auto& layer:m_motionLayers){
@@ -452,7 +491,9 @@ void SlideShow::paintEvent(QPaintEvent*) {
     const QRectF slideRect=slideBounds();
     if(m_transitionTimer.isActive()){
         const qreal progress=qreal(m_transitionClock.elapsed())/m_transitionPlan.durationMs;
-        if(slideshow::isObjectMotion(m_transitionPlan)&&!m_motionLayers.isEmpty()){
+        if(m_automaticPlayback&&!m_automaticPlans.isEmpty()){
+            paintAutomaticEntrance(p,slideRect,int(m_transitionClock.elapsed()));
+        }else if(slideshow::isObjectMotion(m_transitionPlan)&&!m_motionLayers.isEmpty()){
             paintObjectMotion(p,slideRect,progress);
         }else if(!m_entranceTransitionBounds.isEmpty()){
             p.drawImage(slideRect,m_transitionFrom);
