@@ -402,6 +402,35 @@ int main(int argc,char** argv){
                 ++slidesPassed;
                 if(slide<11)key(show,Qt::Key_Right);
             }
+            // Revisit slide 10 then play its incoming successor again.
+            // Both have no entrance effects in the reference timing profile.
+            // The immutable scene cache must be used without changing the
+            // source, editor part, or the native Morph endpoint checks.
+            if(live&&slidesPassed==10){
+                const int hitsBefore=live->property("nativeMorphReplayHits").toInt();
+                key(show,Qt::Key_1);key(show,Qt::Key_0);key(show,Qt::Key_Return);
+                if(!live||live->property("presentedSlide").toInt()!=10){
+                    std::cerr<<"FAIL revisit slide 10"<<std::endl;if(live)delete live.data();return 1;
+                }
+                QElapsedTimer replay;replay.start();
+                key(show,Qt::Key_Right);
+                const auto prepareMs=replay.elapsed();
+                if(!live||live->property("presentedSlide").toInt()!=11||
+                   !live->property("nativeMorphActive").toBool()){
+                    std::cerr<<"FAIL replay Morph on slide 11"<<std::endl;if(live)delete live.data();return 1;
+                }
+                const int hits=live->property("nativeMorphReplayHits").toInt()-hitsBefore;
+                QElapsedTimer deadline;deadline.start();
+                while(live&&!live->property("nativeMorphCompleted").toBool()&&deadline.elapsed()<10000)pump(10);
+                if(!live||!live->property("nativeMorphCompleted").toBool()||
+                   live->property("nativeMorphPaintedFrames").toInt()<5||
+                   deck->currentPart()!=editorPart||deck->modified()||
+                   (qEnvironmentVariableIsSet("DUNG_PPT_REQUIRE_REPLAY_CACHE")&&hits<1)){
+                    std::cerr<<"FAIL replay verification, cache hits="<<hits<<std::endl;if(live)delete live.data();return 1;
+                }
+                std::cout<<"PASS Morph revisit 10 -> 11, replay cache hits="<<hits
+                         <<" preparation ms="<<prepareMs<<std::endl;
+            }
             if(live)delete live.data();
             const bool ok=slidesPassed==10&&morphPassed==10&&effectPassed==18&&
                 ppttransition::sourceFingerprint(args[3])==originalFingerprint;
