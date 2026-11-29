@@ -1,5 +1,6 @@
 #define LOK_USE_UNSTABLE_API
 #include "PptActions.h"
+#include "PptIntentContext.h"
 #include "../DocumentTab.h"
 #include "../TileView.h"
 #include "../EngineHost.h"
@@ -64,6 +65,7 @@
 #include <QStandardPaths>
 #include <memory>
 #include <filesystem>
+#include <cmath>
 
 // QListWidget may implement InternalMove by moving rows or by insert/remove.
 // Synchronize once after the complete drag operation, not from intermediate model signals.
@@ -267,6 +269,26 @@ static void reportPptxCopy(DocumentTab* tab,const QString& dest,const QString& s
     box.setDefaultButton(open);box.setEscapeButton(stay);
     box.exec();
     if(safe&&box.clickedButton()==open)emit safe->openSavedPresentationRequested(dest);
+}
+bool resizePptSelection(DocumentTab* tab,int expectedPart,const QString& expectedGraphic,
+                        double widthCm,double heightCm){
+    if(!tab||!tab->document()||tab->kind()!=dung::DocKind::Presentation||
+       tab->readOnly()||tab->pptNotesMode()||tab->pptMasterMode()||
+       tab->property("pptActionBusy").toBool()||expectedGraphic.isEmpty()||
+       !std::isfinite(widthCm)||!std::isfinite(heightCm)||
+       widthCm<.1||widthCm>100||heightCm<.1||heightCm>100)return false;
+    const PptEditTarget target(tab);
+    const auto bounds=pptintent::graphicBounds(QString::fromStdString(target.graphic));
+    if(target.part!=expectedPart||QString::fromStdString(target.graphic)!=expectedGraphic||
+       !bounds.isValid()||!target.selected.empty()||!target.verify(true))return false;
+    const int w=qRound(widthCm*1440.0/2.54),h=qRound(heightCm*1440.0/2.54);
+    if(qAbs(w-bounds.width())<=3&&qAbs(h-bounds.height())<=3)return true;
+    auto* d=tab->document();
+    d->command(".uno:TransformDialog",dung::word::join({
+        dung::word::argLong("TransformWidth",w),dung::word::argLong("TransformHeight",h)}));
+    d->waitInputIdle();
+    if(target.tab&&target.tab->document()==d&&target.tab->view())target.tab->view()->setFocus();
+    return true; // command submitted, actual geometry is refreshed from callback
 }
 bool handlePptAction(DocumentTab* tab, const QString& id) {
     if (!id.startsWith(QLatin1String("ppt."))) return false;
