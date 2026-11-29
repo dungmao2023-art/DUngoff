@@ -67,6 +67,7 @@
 #include <QFile>
 #include <QStandardPaths>
 #include <QInputDialog>
+#include <QDoubleSpinBox>
 #include <QShortcut>
 #include <QKeySequence>
 #include "word/WordCommands.h"
@@ -644,6 +645,42 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         geometryLabel->setStyleSheet(QStringLiteral("color:#334155;background:#F1F5F9;border-radius:6px;padding:6px;font-size:11px;"));
         geometryLabel->setTextFormat(Qt::PlainText);geometryLabel->hide();
         libLayout->addWidget(geometryLabel);
+        auto* resizeBox=new QWidget(body);resizeBox->setObjectName(QStringLiteral("PptIntentResizeBox"));resizeBox->hide();
+        auto* resizeGrid=new QGridLayout(resizeBox);resizeGrid->setContentsMargins(0,0,0,0);resizeGrid->setSpacing(4);
+        auto* resizeWidth=new QDoubleSpinBox(resizeBox);resizeWidth->setObjectName(QStringLiteral("PptIntentWidth"));
+        auto* resizeHeight=new QDoubleSpinBox(resizeBox);resizeHeight->setObjectName(QStringLiteral("PptIntentHeight"));
+        for(auto* spin:{resizeWidth,resizeHeight}){
+            spin->setRange(.1,100);spin->setDecimals(2);spin->setSuffix(QStringLiteral(" cm"));
+            spin->setKeyboardTracking(false);spin->setMinimumWidth(0);
+        }
+        resizeWidth->setAccessibleName(tr("Chiều rộng vùng chọn"));resizeHeight->setAccessibleName(tr("Chiều cao vùng chọn"));
+        resizeGrid->addWidget(new QLabel(tr("Rộng"),resizeBox),0,0);resizeGrid->addWidget(resizeWidth,0,1);
+        resizeGrid->addWidget(new QLabel(tr("Cao"),resizeBox),1,0);resizeGrid->addWidget(resizeHeight,1,1);
+        auto* lockRatio=new QCheckBox(tr("Giữ tỷ lệ"),resizeBox);lockRatio->setChecked(true);
+        resizeGrid->addWidget(lockRatio,2,0,1,2);
+        auto* applySize=new QPushButton(tr("Áp dụng kích thước"),resizeBox);
+        applySize->setFocusPolicy(Qt::NoFocus);resizeGrid->addWidget(applySize,3,0,1,2);
+        auto changePartner=[resizeBox,lockRatio](QDoubleSpinBox* other,double value,bool fromWidth){
+            if(!lockRatio->isChecked())return;
+            const double ratio=resizeBox->property("ratio").toDouble();if(ratio<=0)return;
+            QSignalBlocker block(other);other->setValue(fromWidth?value/ratio:value*ratio);
+        };
+        connect(resizeWidth,qOverload<double>(&QDoubleSpinBox::valueChanged),resizeBox,[changePartner,resizeHeight](double value){changePartner(resizeHeight,value,true);});
+        connect(resizeHeight,qOverload<double>(&QDoubleSpinBox::valueChanged),resizeBox,[changePartner,resizeWidth](double value){changePartner(resizeWidth,value,false);});
+        connect(applySize,&QPushButton::clicked,this,[this,resizeBox,resizeWidth,resizeHeight,lockRatio]{
+            if(!m_doc||!m_view||m_view->interactionActive()||m_pptNotes||m_pptMaster||m_rebuildingParts)return;
+            resizeWidth->interpretText();resizeHeight->interpretText();
+            const double ratio=resizeBox->property("ratio").toDouble();
+            if(lockRatio->isChecked()&&ratio>0&&qAbs(resizeWidth->value()/resizeHeight->value()/ratio-1)>.02){
+                QMessageBox::information(this,tr("Kích thước"),tr("Kích thước vượt giới hạn giữ tỷ lệ."));return;
+            }
+            const bool submitted=resizePptSelection(this,resizeBox->property("part").toInt(),
+                resizeBox->property("graphic").toString(),resizeWidth->value(),resizeHeight->value());
+            if(!submitted)QMessageBox::information(this,tr("Kích thước"),tr("Vùng chọn đã thay đổi. Hãy chọn lại đối tượng."));
+            resizeBox->setProperty("graphic",QString());
+            if(m_pptIntentRefresh)m_pptIntentRefresh->start();
+        });
+        libLayout->addWidget(resizeBox);
         auto* intentHint=new QLabel(body);intentHint->setObjectName(QStringLiteral("PptIntentHint"));
         intentHint->setWordWrap(true);intentHint->setStyleSheet(QStringLiteral("background:#FFF4EA;color:#80523E;border-radius:6px;padding:7px;"));
         libLayout->addWidget(intentHint);
@@ -1239,13 +1276,16 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 auto* search=findChild<QLineEdit*>(QStringLiteral("PptIntentSearch"));
                 auto* status=findChild<QLabel*>(QStringLiteral("PptIntentSelectionStatus"));
                 auto* geometry=findChild<QLabel*>(QStringLiteral("PptIntentGeometry"));
-                if(!host||!handle||!follow||!category||!search||!status||!geometry)return;
+                auto* resizeBox=findChild<QWidget*>(QStringLiteral("PptIntentResizeBox"));
+                auto* rw=findChild<QDoubleSpinBox*>(QStringLiteral("PptIntentWidth"));
+                auto* rh=findChild<QDoubleSpinBox*>(QStringLiteral("PptIntentHeight"));
+                if(!host||!handle||!follow||!category||!search||!status||!geometry||!resizeBox||!rw||!rh)return;
                 // No engine query or focus steal is needed to apply cached context.
                 const int group=m_pptIntentGroup;
                 status->setText(group>=0&&group<category->count()?tr("Đang chọn: %1").arg(category->itemText(group)):
                     tr("Chưa xác định được loại đối tượng · chọn nhóm thủ công"));
-                const auto bounds=(group==4||group==5)?
-                    pptintent::graphicBounds(QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION))):QRect();
+                const auto graphic=QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION));
+                const auto bounds=(group==4||group==5)?pptintent::graphicBounds(graphic):QRect();
                 geometry->setVisible(bounds.isValid()&&!host->isHidden()&&handle->isChecked());
                 if(bounds.isValid()){
                     const double cm=2.54/1440.0;
@@ -1253,6 +1293,18 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                         .arg(bounds.width()*cm,0,'f',2).arg(bounds.height()*cm,0,'f',2)
                         .arg(bounds.x()*cm,0,'f',2).arg(bounds.y()*cm,0,'f',2));
                 }else geometry->clear();
+                const double cm=2.54/1440.0;
+                const bool resizeVisible=bounds.isValid()&&bounds.width()*cm>=.1&&bounds.height()*cm>=.1&&
+                    bounds.width()*cm<=100&&bounds.height()*cm<=100&&!host->isHidden()&&handle->isChecked();
+                resizeBox->setVisible(resizeVisible);
+                if(resizeVisible){
+                    const int part=m_doc->currentPart();
+                    if(resizeBox->property("graphic").toString()!=graphic||resizeBox->property("part").toInt()!=part){
+                        resizeBox->setProperty("part",part);resizeBox->setProperty("graphic",graphic);
+                        resizeBox->setProperty("ratio",double(bounds.width())/bounds.height());
+                        QSignalBlocker wb(rw),hb(rh);rw->setValue(bounds.width()*cm);rh->setValue(bounds.height()*cm);
+                    }
+                }else resizeBox->setProperty("graphic",QString());
                 // Do not reopen a deliberately collapsed pane or interrupt a
                 // manually locked Animation/Transition workflow.
                 if(host->isHidden()||!follow->isChecked()||group<0||group>=category->count())return;
