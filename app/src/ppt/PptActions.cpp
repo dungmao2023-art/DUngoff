@@ -1076,7 +1076,8 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                     .arg(trigger->itemText(int(o.trigger)),time));
             }
             bb->button(QDialogButtonBox::Ok)->setEnabled(result.ok||effects.isEmpty());
-            bb->button(QDialogButtonBox::Ok)->setText(effects.isEmpty()?(editing?QObject::tr("Xóa hết Animation"):QObject::tr("Áp dụng hiệu ứng này")):QObject::tr("Áp dụng %1 hiệu ứng").arg(effects.size()));
+            bb->button(QDialogButtonBox::Ok)->setText(appendPending?QObject::tr("Thêm và áp dụng"):
+                effects.isEmpty()?(editing?QObject::tr("Xóa hết Animation"):QObject::tr("Áp dụng hiệu ứng này")):QObject::tr("Áp dụng %1 hiệu ứng").arg(effects.size()));
             drawTimeline();
             note->setText(effects.isEmpty()?(editing?QObject::tr("Đã bỏ tất cả hiệu ứng khỏi danh sách. Áp dụng để xác nhận xóa trên slide này."):QObject::tr("Bấm Áp dụng để tạo một hiệu ứng hoặc + Thêm để soạn nhiều hiệu ứng.")):
                 result.ok?QObject::tr("Timeline dự kiến theo từng lần nhấp. Mỗi đối tượng có tối đa một hiệu ứng vào rồi một hiệu ứng ra, không chồng thời gian. Chưa phát thử trực tiếp; kiểm tra trong PowerPoint sau khi xuất."):result.error);
