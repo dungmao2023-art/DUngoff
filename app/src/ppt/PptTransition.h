@@ -43,6 +43,10 @@ inline int suggestNativeGeometry(const QList<NativeGeometry>& objects,qint64 x,q
     return found;
 }
 Result nativeGeometry(const QByteArray& xml,QList<NativeGeometry>* objects);
+// Pair two explicitly selected top-level objects by a unique PowerPoint
+// Morph name, preserving shape IDs and existing animation targets.
+Result patchMorphObjectName(const QByteArray& xml,const NativeGeometry& expected,const QString& name,QByteArray* output);
+Result createMorphPairCopy(const QString& source,const QString& destination,int firstSlide1,const NativeGeometry& from,const NativeGeometry& to,const Options& options,const QByteArray& expectedSource={});
 Result patchNativeGeometry(const QByteArray& xml,const NativeGeometry& expected,const NativeGeometry& replacement,QByteArray* output);
 Result createNativeGeometryCopy(const QString& source,const QString& destination,int slide1,const NativeGeometry& expected,const NativeGeometry& replacement,const QByteArray& expectedSource={});
 Result nativeTextRuns(const QByteArray& xml,QList<NativeTextRun>* runs);
