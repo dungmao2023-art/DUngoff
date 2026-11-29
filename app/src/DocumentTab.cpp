@@ -2231,7 +2231,8 @@ bool DocumentTab::doSave(const QString& path, bool confirmedReplace) {
             return false;
         opts.allowLossyExport = true;
     }
-    if (!isPdf && !m_doc->featureLoss().empty()) {
+    const bool verbatim=path.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive)&&m_doc->canSaveImportedPptx();
+    if (!isPdf && !verbatim && !m_doc->featureLoss().empty()) {
         if (!m_featureLossConfirmed) {
             // Nêu CHÍNH XÁC từng thành phần sẽ mất; chưa ghi gì cho tới khi người dùng đồng ý.
             QMessageBox box(QMessageBox::Warning, tr("Bản lưu sẽ mất một số thành phần"),
@@ -2262,7 +2263,7 @@ bool DocumentTab::doSave(const QString& path, bool confirmedReplace) {
     if (!checkSaveConflict(path)) return false;
     // Effect-bearing working copies must pass a fresh roundtrip after any
     // subsequent edits, not only when initially opened.
-    if(m_pptWorkingCopy&&!isPdf){
+    if(m_pptWorkingCopy&&!isPdf&&!verbatim){
         if(!path.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive)){
             QMessageBox::warning(this,tr("Bảo toàn hiệu ứng"),tr("Hãy lưu bản Animation dưới định dạng PPTX."));return false;
         }
