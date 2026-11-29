@@ -121,7 +121,7 @@ inline bool findEntrancePlans(const QJsonObject& root,QVector<ClickEntrance>* ou
 // Automatic initial group: preserve the exact offsets of simultaneous
 // native WithPrevious effects. Refuse multiple groups, manual clicks or
 // unknown trees instead of inventing an automatic trigger.
-struct AutomaticEntrance {QString target;TransitionPlan plan;int delayMs=0;};
+struct AutomaticEntrance {QString target;TransitionPlan plan;int delayMs=0;bool turnAndGrow=false;};
 inline bool findAutomaticEntrances(const QJsonObject& root,QVector<AutomaticEntrance>* output){
     if(!output)return false;
     output->clear();
@@ -157,12 +157,58 @@ inline bool findAutomaticEntrances(const QJsonObject& root,QVector<AutomaticEntr
             auto effect=node;
             effect.insert("nodeType","OnClick");
             effect.insert("begin","0s");
+            // PowerPoint Turn and Grow is exported as size + rotation + fade.
+            // Validate all three keyframe channels rather than dropping them.
+            const bool turnAndGrow=node.value("presetId").toString()=="ooo-entrance-turn-and-grow";
+            QVector<QJsonObject> channels;
+            if(turnAndGrow){
+                QJsonArray leaves;
+                for(const auto& child:effect.value("children").toArray()){
+                    const auto leaf=child.toObject();
+                    if(leaf.value("nodeName").toString()=="Animate")channels.append(leaf);
+                    else leaves.append(child);
+                }
+                effect.insert("children",leaves);
+            }
             QVector<ClickEntrance> decoded;
             if(!findEntrancePlans(effect,&decoded)||decoded.size()!=1||candidate.size()>=16)return false;
             const auto& e=decoded.first();
+            if(turnAndGrow){
+                if(channels.size()!=3||e.plan.kind!=TransitionKind::Fade)return false;
+                QSet<QString> props;
+                for(const auto& channel:channels){
+                    if(channel.value("targetElement").toString()!=e.target)return false;
+                    if(channel.contains("formula")||channel.contains("keySplines")||channel.contains("accumulate")||
+                       channel.contains("accelerate")||channel.contains("decelerate"))return false;
+                    const auto mode=channel.value("calcMode").toString();
+                    if(!mode.isEmpty()&&mode!="Linear")return false;
+                    const auto sub=channel.value("subItem").toString();
+                    if(!sub.isEmpty()&&sub!="AsWhole")return false;
+                    int beginMs=0,durationMs=0;
+                    if(!readDelay(channel.value("begin").toString(),&beginMs)||beginMs!=0||
+                       !readDelay(channel.value("dur").toString(),&durationMs)||durationMs!=e.plan.durationMs)return false;
+                    QString times=channel.value("keyTimes").toString();times.remove(' ');
+                    if(!times.isEmpty()&&times!="0;1")return false;
+                    const auto attr=channel.value("attributeName").toString().toLower();
+                    QString values=channel.value("values").toString().toLower();values.remove(' ');values.remove('#');
+                    const auto parts=values.split(';');
+                    if(parts.size()!=2||props.contains(attr))return false;
+                    bool firstOk=false,lastOk=false;
+                    const double first=parts[0].toDouble(&firstOk),last=parts[1].toDouble(&lastOk);
+                    if(!firstOk)return false;
+                    if(attr=="width"||attr=="height"){
+                        if(first!=0||parts[1]!=attr)return false;
+                    }else if(attr=="rotate"||attr=="rotation"){
+                        if(first!=90||!lastOk||last!=0||props.contains("rotate")||props.contains("rotation"))return false;
+                    }else return false;
+                    props.insert(attr);
+                }
+                if(!props.contains("width")||!props.contains("height")||
+                   (!props.contains("rotate")&&!props.contains("rotation")))return false;
+            }
             if(targets.contains(e.target))return false;
             targets.insert(e.target);
-            candidate.append(AutomaticEntrance{e.target,e.plan,offset});
+            candidate.append(AutomaticEntrance{e.target,e.plan,offset,turnAndGrow});
             return true;
         }
         if(kind!="Par"&&kind!="Seq")return false;
