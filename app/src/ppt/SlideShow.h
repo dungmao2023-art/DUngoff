@@ -23,6 +23,10 @@ class SlideShow : public QWidget {
 public:
     SlideShow(dung::Document* doc, int startPart, QWidget* parent = nullptr, bool fullscreen = true, QScreen* targetScreen = nullptr, int intervalMs = 0, slideshow::SignatureStyle signature = slideshow::SignatureStyle::Native);
 
+    // Inspector preview: show the incoming transition directly from the
+    // completed preceding slide, without making the user step through it.
+    bool previewIncomingTransition(int destination);
+
 protected:
     void paintEvent(QPaintEvent*) override;
     void keyPressEvent(QKeyEvent*) override;
