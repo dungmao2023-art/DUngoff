@@ -431,6 +431,71 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
     dung::Document* d = tab->document();
     std::unique_ptr<QTemporaryDir> snapshot;
     if(id==QLatin1String("ppt.intent")){tab->showPptIntent();return true;}
+    if(id==QLatin1String("ppt.morphPair")){
+        if(!d||tab->readOnly()||tab->pptNotesMode()||tab->pptMasterMode())return true;
+        d->waitInputIdle();
+        if(!d->canSaveImportedPptx()){
+            QMessageBox::information(tab,QObject::tr("Ghép đối tượng Morph"),QObject::tr("Hãy lưu và mở lại PPTX trước khi ghép, để giữ nguyên hiệu ứng gốc."));return true;
+        }
+        const auto source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
+        const auto fingerprint=ppttransition::sourceFingerprint(source);
+        QString error;ft::ZipReader zip;
+        const auto entries=ppttransition::slideEntries(source,&error);
+        if(fingerprint.isEmpty()||entries.size()<2||!zip.open(source,&error)){
+            QMessageBox::information(tab,QObject::tr("Ghép đối tượng Morph"),QObject::tr("Cần PPTX có ít nhất hai slide."));return true;
+        }
+        QDialog dialog(tab);dialog.setWindowTitle(QObject::tr("Ghép đối tượng giữa hai slide"));
+        auto* root=new QVBoxLayout(&dialog);
+        auto* hint=new QLabel(QObject::tr("Chọn hai đối tượng cùng loại. Dũng Office gán tên Morph chuẩn PowerPoint và tạo chuyển cảnh trên slide sau. Không đổi ID hoặc Animation; tên Morph đã được dùng ở các slide khác vẫn có thể ảnh hưởng cách ghép."),&dialog);
+        hint->setWordWrap(true);root->addWidget(hint);
+        auto* form=new QFormLayout;
+        auto* page=new QSpinBox(&dialog);page->setRange(1,int(entries.size())-1);
+        page->setValue(qBound(1,d->currentPart(),int(entries.size())-1));form->addRow(QObject::tr("Slide nguồn"),page);
+        auto* targetPage=new QLabel(&dialog);form->addRow(QObject::tr("Slide đích"),targetPage);
+        auto* from=new QComboBox(&dialog);auto* to=new QComboBox(&dialog);
+        from->setPlaceholderText(QObject::tr("Chọn đối tượng nguồn"));to->setPlaceholderText(QObject::tr("Chọn đối tượng đích"));
+        form->addRow(QObject::tr("Đối tượng nguồn"),from);form->addRow(QObject::tr("Đối tượng đích"),to);
+        auto* duration=new QSpinBox(&dialog);duration->setRange(100,10000);duration->setValue(2000);duration->setSingleStep(100);duration->setSuffix(QStringLiteral(" ms"));
+        form->addRow(QObject::tr("Thời lượng Morph"),duration);root->addLayout(form);
+        auto* status=new QLabel(&dialog);status->setWordWrap(true);root->addWidget(status);
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);root->addWidget(buttons);
+        QList<ppttransition::NativeGeometry> a,b;
+        auto valid=[&]{
+            const int x=from->currentIndex(),y=to->currentIndex();
+            const bool ready=x>=0&&x<a.size()&&y>=0&&y<b.size()&&a[x].kind==b[y].kind;
+            buttons->button(QDialogButtonBox::Ok)->setEnabled(ready);
+            status->setText(ready?QObject::tr("Ghép đúng hai đối tượng đã chọn."):QObject::tr("Chọn hai ảnh, hai hình hoặc hai nhóm cùng loại."));
+        };
+        auto reload=[&]{
+            const QSignalBlocker ba(from),bb(to);
+            from->clear();to->clear();a.clear();b.clear();
+            targetPage->setText(QString::number(page->value()+1));
+            auto load=[&](int index,QList<ppttransition::NativeGeometry>* objects,QComboBox* combo){
+                QByteArray xml;const auto* entry=zip.find(entries[index]);
+                if(!entry||!zip.read(*entry,&xml,&error,32LL*1024*1024)||!ppttransition::nativeGeometry(xml,objects).ok)return;
+                for(const auto& object:*objects)combo->addItem(QStringLiteral("%1 (#%2) · %3").arg(object.name).arg(object.shapeId).arg(object.kind));
+                combo->setCurrentIndex(-1);
+            };
+            load(page->value()-1,&a,from);load(page->value(),&b,to);
+            valid();
+        };
+        QObject::connect(page,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&](int){reload();});
+        QObject::connect(from,&QComboBox::currentIndexChanged,&dialog,[&](int){valid();});
+        QObject::connect(to,&QComboBox::currentIndexChanged,&dialog,[&](int){valid();});
+        QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+        QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        reload();dialog.resize(580,300);
+        if(dialog.exec()!=QDialog::Accepted)return true;
+        const int x=from->currentIndex(),y=to->currentIndex();
+        if(x<0||x>=a.size()||y<0||y>=b.size()||!d->canSaveImportedPptx())return true;
+        QTemporaryDir output;if(!output.isValid())return true;
+        const auto dest=output.filePath(QStringLiteral("morph-pair.pptx"));
+        ppttransition::Options options;options.effect=ppttransition::Effect::Morph;options.morphDurationMs=duration->value();
+        const auto result=ppttransition::createMorphPairCopy(source,dest,page->value(),a[x],b[y],options,fingerprint);
+        if(!result.ok)QMessageBox::warning(tab,QObject::tr("Ghép đối tượng Morph"),result.error);
+        else emit tab->applyPresentationRequested(dest,page->value(),0);
+        return true;
+    }
     if(id==QLatin1String("ppt.nativeGeometryEdit")){
         if(!d||tab->readOnly()||tab->pptNotesMode()||tab->pptMasterMode())return true;
         d->waitInputIdle();
