@@ -980,8 +980,17 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         QObject::connect(effect,&QComboBox::currentIndexChanged,&dialog,[&](int){playSample();});
         QObject::connect(direction,&QComboBox::currentIndexChanged,&dialog,[&](int){playSample();});
         preview->setPixmap(QPixmap::fromImage(present));
+        auto* modeLabel=new QLabel(&dialog);
+        modeLabel->setObjectName(QStringLiteral("PptAnimationEditMode"));
+        modeLabel->setWordWrap(true);
+        modeLabel->setStyleSheet(QStringLiteral("font-weight:600;color:#334155;background:#E8EEF8;padding:6px;border-radius:5px;"));
+        settingsLayout->addWidget(modeLabel);
+        auto* newEffect=new QPushButton(QObject::tr("+ Soạn hiệu ứng mới"),&dialog);
+        newEffect->setObjectName(QStringLiteral("PptAnimationNewEffect"));
+        newEffect->setToolTip(QObject::tr("Thoát chế độ sửa dòng, giữ thông số làm mẫu cho hiệu ứng mới."));
+        settingsLayout->addWidget(newEffect);
         auto* buttons = new QHBoxLayout;
-        auto* add = new QPushButton(QObject::tr("+ Thêm"), &dialog); add->setObjectName(QStringLiteral("AnimationPrimary"));
+        auto* add = new QPushButton(QObject::tr("Thêm vào danh sách"), &dialog); add->setObjectName(QStringLiteral("AnimationPrimary"));
         auto* edit = new QPushButton(QObject::tr("Cập nhật dòng"), &dialog);
         buttons->addWidget(add); buttons->addWidget(edit); settingsLayout->addLayout(buttons);
         auto* presetRow=new QHBoxLayout;
@@ -1089,6 +1098,14 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel); bb->button(QDialogButtonBox::Ok)->setText(QObject::tr("Áp dụng")); root->addWidget(bb);
         QList<ppttransition::AnimationOptions> effects=existing;
         bool appendPending=appendMode;
+        auto updateEditMode=[&](int row){
+            const bool selected=row>=0&&row<effects.size();
+            modeLabel->setText(selected?QObject::tr("Đang chỉnh hiệu ứng số %1").arg(row+1):
+                QObject::tr("Đang soạn hiệu ứng mới"));
+            add->setVisible(!selected);
+            edit->setVisible(selected);
+            newEffect->setVisible(selected||(!appendPending&&editing&&effects.isEmpty()));
+        };
         auto read = [&] {
             ppttransition::AnimationOptions o; o.shapeId=shape->currentData().toUInt(); o.fade=effect->currentIndex()==1; o.exit=direction->currentIndex()==1;
             if(effect->currentIndex()>1)o.filter=static_cast<ppttransition::AnimationFilter>(effect->currentIndex()-1);
@@ -1184,6 +1201,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             drawTimeline();
             edit->setEnabled(row>=0);remove->setEnabled(row>=0);
             up->setEnabled(row>0);down->setEnabled(row>=0&&row+1<effects.size());
+            updateEditMode(row);
         };
         // History is local to this editor; no file writes or document reloads.
         struct DraftState {
@@ -1298,7 +1316,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         QObject::connect(list,&QListWidget::currentRowChanged,&dialog,[&](int row) {
             drawTimeline();
             edit->setEnabled(row>=0); remove->setEnabled(row>=0); up->setEnabled(row>0); down->setEnabled(row>=0 && row+1<effects.size());
-            if (row<0 || row>=effects.size()) return;
+            if (row<0 || row>=effects.size()){updateEditMode(row);return;}
             if(appendPending){
                 appendPending=false;
                 bb->button(QDialogButtonBox::Ok)->setText(QObject::tr("Áp dụng %1 hiệu ứng").arg(effects.size()));
@@ -1316,19 +1334,43 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 trigger->setCurrentIndex(int(o.trigger));
                 duration->setEnabled(effect->currentIndex()>0);
             }
+            updateEditMode(row);
             playSample();
+        });
+        QObject::connect(newEffect,&QPushButton::clicked,&dialog,[&]{
+            const int row=list->currentRow();
+            if(row>=0&&row<effects.size()&&!sameEffect(read(),effects[row])){
+                note->setText(QObject::tr("Bấm Cập nhật dòng trước khi soạn hiệu ứng mới."));
+                return;
+            }
+            appendPending=true;
+            list->setCurrentRow(-1);
+            trigger->setCurrentIndex(0);
+            updateEditMode(-1);
+            bb->button(QDialogButtonBox::Ok)->setText(QObject::tr("Thêm và áp dụng"));
+            note->setText(QObject::tr("Chọn đối tượng, hiệu ứng rồi thêm vào danh sách hoặc áp dụng ngay."));
+            shape->setFocus();
         });
         QObject::connect(add,&QPushButton::clicked,&dialog,[&] {
             const auto o=read();
             if (effects.size()>=100 || duplicate(o,-1)) { QMessageBox::information(&dialog,QObject::tr("Animation"),QObject::tr("Đối tượng đã có hiệu ứng cùng loại vào/ra hoặc danh sách đủ 100 dòng.")); return; }
+            auto proposed=effects;proposed.append(o);
+            QList<ppttransition::AnimationTiming> plan;
+            const auto valid=ppttransition::planAnimation(proposed,&plan);
+            if(!valid.ok){note->setText(valid.error);return;}
             const auto previous=snapshotDraft();
-            effects.append(o);recordDraft(previous);refresh(int(effects.size())-1);
+            appendPending=false;
+            effects=proposed;recordDraft(previous);refresh(int(effects.size())-1);
         });
         QObject::connect(edit,&QPushButton::clicked,&dialog,[&] {
             const int row=list->currentRow(); if(row<0) return; const auto o=read();
             if(duplicate(o,row)) { QMessageBox::information(&dialog,QObject::tr("Animation"),QObject::tr("Đối tượng đã có hiệu ứng cùng loại vào/ra ở dòng khác.")); return; }
+            auto proposed=effects;proposed[row]=o;
+            QList<ppttransition::AnimationTiming> plan;
+            const auto valid=ppttransition::planAnimation(proposed,&plan);
+            if(!valid.ok){note->setText(valid.error);return;}
             const auto previous=snapshotDraft();
-            effects[row]=o;recordDraft(previous);refresh(row);
+            effects=proposed;recordDraft(previous);refresh(row);
         });
         QObject::connect(quick,&QPushButton::clicked,&dialog,[&] {
             QList<ppttransition::Shape> chosen;
@@ -1341,6 +1383,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 QObject::tr("Thay danh sách đang soạn bằng mẫu %1?").arg(preset->currentText()),
                 QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
             const auto previous=snapshotDraft();
+            appendPending=false;
             effects=candidate;recordDraft(previous);
             refresh(0);
         });
@@ -1355,7 +1398,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         });
         QObject::connect(bb,&QDialogButtonBox::accepted,&dialog,[&]{
             if(!syncOrder()){QMessageBox::warning(&dialog,QObject::tr("Animation"),QObject::tr("Thứ tự chưa hợp lệ; chưa xuất."));return;}
-            if(editing&&effects.isEmpty()){
+            if(editing&&effects.isEmpty()&&!appendPending){
                 if(QMessageBox::question(&dialog,QObject::tr("Xóa Animation"),
                     QObject::tr("Xóa tất cả Animation trên slide %1? Các slide khác giữ nguyên.").arg(page),
                     QMessageBox::Yes|QMessageBox::No,QMessageBox::No)==QMessageBox::Yes)dialog.accept();
@@ -1389,7 +1432,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             }else if(candidate.isEmpty())candidate.append(read());
             QList<ppttransition::AnimationTiming> plan;
             const auto valid=ppttransition::planAnimation(candidate,&plan);
-            if(!valid.ok){refresh(list->currentRow());note->setText(valid.error);return;}
+            if(!valid.ok){note->setText(valid.error);return;}
             if(replacing && QMessageBox::question(&dialog,QObject::tr("Thay toàn bộ Animation"),
                 QObject::tr("Thay toàn bộ Animation cũ trên slide %1 bằng %2 hiệu ứng mới? Các slide khác không thay đổi.").arg(page).arg(candidate.size()),
                 QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
