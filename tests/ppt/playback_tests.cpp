@@ -237,6 +237,27 @@ int main(int argc,char** argv){
         const auto moveResult=ppttransition::createNativeGeometryCopy(textCopy,editCopy,editPart+1,geometry.first(),moved,
             ppttransition::sourceFingerprint(textCopy));
         if(!moveResult.ok){std::cerr<<"FAIL native geometry package edit "<<moveResult.error.toStdString()<<std::endl;return 1;}
+        // Validate all slide inventories and reversible layer swaps before
+        // the engine roundtrip. This covers the reference deck's other
+        // object types and ordering, not only the chosen editing slide.
+        int checkedLayerSlides=0,checkedLayerObjects=0;
+        for(int part=0;part<entries.size();++part){
+            QByteArray xml,swapped,restored;
+            const auto* entry=zip.find(entries[part]);
+            QList<ppttransition::NativeLayer> layers;
+            if(!entry||!zip.read(*entry,&xml,&error,32LL*1024*1024)||
+               !ppttransition::nativeLayers(xml,&layers).ok||layers.size()<2){
+                std::cerr<<"FAIL layer inventory slide "<<part+1<<std::endl;return 1;
+            }
+            const auto a=layers[0].shapeId,b=layers[1].shapeId;
+            if(!ppttransition::patchNativeLayerOrder(xml,a,b,1,&swapped).ok||
+               !ppttransition::patchNativeLayerOrder(swapped,a,b,-1,&restored).ok||restored!=xml){
+                std::cerr<<"FAIL reversible layer order slide "<<part+1<<std::endl;return 1;
+            }
+            ++checkedLayerSlides;checkedLayerObjects+=layers.size();
+        }
+        std::cout<<"PASS all native layer inventories: "<<checkedLayerSlides<<" slides, "
+                 <<checkedLayerObjects<<" objects; exact reverse"<<std::endl;
         // Native layer order: move the first object forward, validate
         // the complete reversible package and reopen with Engine V2.
         // This uses the source's real top-level IDs, including groups.
