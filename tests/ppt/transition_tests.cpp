@@ -221,6 +221,21 @@ int main(int argc, char** argv) {
           "Native retiming rejects stale timing without altering output");
     check(!patchNativeAutomaticTiming(nativeAuto,22,500,1000,750,99,&retimed).ok&&retimed==expectedRetimed,
           "Native retiming rejects unsupported duration");
+    auto grow=nativeAuto;grow.replace("presetID=\"10\"","presetID=\"31\"");
+    QByteArray channels;
+    auto channel=[&](int id,const QByteArray& name,const QByteArray& first,const QByteArray& last){
+        channels+="<p:anim calcmode=\"lin\" valueType=\"num\"><p:cBhvr><p:cTn id=\""+QByteArray::number(id)+"\" dur=\"1000\"/><p:tgtEl><p:spTgt spid=\"22\"/></p:tgtEl><p:attrNameLst><p:attrName>"+name+"</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm=\"0\"><p:val>"+first+"</p:val></p:tav><p:tav tm=\"100000\"><p:val>"+last+"</p:val></p:tav></p:tavLst></p:anim>";
+    };
+    channel(8,"ppt_w","<p:fltVal val=\"0\"/>","<p:strVal val=\"#ppt_w\"/>");
+    channel(9,"ppt_h","<p:fltVal val=\"0\"/>","<p:strVal val=\"#ppt_h\"/>");
+    channel(10,"style.rotation","<p:fltVal val=\"90\"/>","<p:fltVal val=\"0\"/>");
+    grow.replace("</p:animEffect>","</p:animEffect>"+channels);
+    auto expectedGrow=grow;expectedGrow.replace("dur=\"1000\"","dur=\"1400\"");
+    check(patchNativeAutomaticTiming(grow,22,500,1000,500,1400,&retimed).ok&&retimed==expectedGrow,
+          "Native retiming preserves all turn-and-grow channels and retimes them together");
+    auto duplicateTiming=grow;duplicateTiming.replace("id=\"8\"","id=\"7\"");
+    check(!patchNativeAutomaticTiming(duplicateTiming,22,500,1000,500,1400,&retimed).ok&&retimed==expectedGrow,
+          "Native retiming rejects duplicate timing node identities");
     const auto automaticInventory=pptpane::inspectAutomaticXml(nativeAuto);
     check(automaticInventory.available&&automaticInventory.effects.size()==1&&
           automaticInventory.effects[0].trigger=="SlideStart"&&automaticInventory.effects[0].targetNumber==22&&
