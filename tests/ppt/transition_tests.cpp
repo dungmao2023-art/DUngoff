@@ -376,6 +376,18 @@ int main(int argc, char** argv) {
               suggestNativeGeometry({g,overlap},-40,70,200,100,false)==-1,
               "Reject ambiguous rotated and unrotated overlapping objects");
     }
+    {
+        const QByteArray xml=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="7" name="Title"/></p:nvSpPr><p:txBody><a:p><a:r><a:rPr b="1"/><a:t>One</a:t></a:r><a:r><a:rPr i="1"/><a:t>Two</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld><p:timing/></p:sld>)XML";
+        QList<NativeTextRun> runs;QByteArray output;
+        check(nativeTextRuns(xml,&runs).ok&&runs.size()==2,"Read multiple formatted text runs");
+        if(runs.size()==2){
+            QList<NativeTextEdit> edits{{0,runs[0],QStringLiteral("A & B")},{1,runs[1],QStringLiteral("C")}};
+            auto expected=xml;expected.replace(">One<",">A &amp; B<");expected.replace(">Two<",">C<");
+            check(patchNativeTextBatch(xml,edits,&output).ok&&output==expected,"Atomic multi-run text edit preserves formatting and timing");
+            edits.append(edits.first());
+            check(!patchNativeTextBatch(xml,edits,&output).ok&&output==expected,"Reject duplicate batch targets without changing output");
+        }
+    }
     const QByteArray animXml = "<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id=\"42\" name=\"Box\"/></p:nvSpPr></p:sp></p:spTree></p:cSld><p:transition/><p:extLst/></p:sld>";
     {
         const QByteArray blank="<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld></p:sld>";
