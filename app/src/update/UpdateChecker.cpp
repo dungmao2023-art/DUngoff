@@ -2,6 +2,7 @@
 #include "UpdateChecker.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -99,16 +100,18 @@ void UpdateChecker::startDownload(const update::Release& rel, const update::Asse
     auto* out = new QSaveFile(dest, r);
     if (!out->open(QIODevice::WriteOnly)) {m_reply=nullptr;r->abort();r->deleteLater();emit failed(tr("Không ghi được tệp tải về."));return;}
     auto total = std::make_shared<qint64>(0);
+    auto digest=std::make_shared<QCryptographicHash>(QCryptographicHash::Sha256);
     const bool isPack=inst.name==QStringLiteral("DungOffice-Templates-ppt-offline-design.zip");
     const qint64 limit=isPack?64LL*1024*1024:kMaxInstallerBytes;
     connect(r, &QNetworkReply::downloadProgress, this, [this](qint64 d, qint64 t) { emit progress(d, t); });
-    connect(r, &QNetworkReply::readyRead, r, [r, out, total, limit, this] {
+    connect(r, &QNetworkReply::readyRead, r, [r, out, total, limit, digest, this] {
         const QByteArray chunk = r->readAll();
         *total += chunk.size();
         if (*total > limit) { r->abort(); return; }
+        digest->addData(chunk);
         if (out->write(chunk) != chunk.size()) r->abort();
     });
-    connect(r, &QNetworkReply::finished, this, [this, r, out, dest, expectedHex, total,limit,isPack] {
+    connect(r, &QNetworkReply::finished, this, [this, r, out, dest, expectedHex, total,limit,isPack,digest] {
         r->deleteLater();
         if (m_reply == r) m_reply = nullptr;
         if (r->error() != QNetworkReply::NoError || *total > limit) {
@@ -117,6 +120,9 @@ void UpdateChecker::startDownload(const update::Release& rel, const update::Asse
             return;
         }
         if (!update::isTrustedUrl(r->url())) { out->cancelWriting(); emit failed(tr("Bộ cài đến từ địa chỉ không tin cậy.")); return; }
+        if(QString::fromLatin1(digest->result().toHex())!=expectedHex.toLower()){
+            out->cancelWriting();emit failed(tr("SHA-256 của gói tải không khớp. Gói cũ không bị thay thế."));return;
+        }
         if (!out->commit()) { emit failed(tr("Không lưu được bộ cài.")); return; }
         QString err;
         if (!update::verifyFile(dest, expectedHex, &err)) {

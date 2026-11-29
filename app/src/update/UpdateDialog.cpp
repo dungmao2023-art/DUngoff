@@ -84,7 +84,7 @@ UpdateDialog::UpdateDialog(QWidget* parent) : QDialog(parent), m_checker(new Upd
     });
     connect(m_check,&QPushButton::clicked,this,[templates,clean,reset]{templates->setEnabled(false);clean->setEnabled(false);reset->setEnabled(false);});
     connect(clean,&QPushButton::clicked,this,[this]{
-        if(QMessageBox::question(this,tr("Dọn gói tải"),tr("Xóa bộ cài và gói mẫu đã tải thuộc các phiên bản khác. Giữ bản đang dùng, không xóa tài liệu hay mẫu đã cài."))!=QMessageBox::Yes)return;
+        if(QMessageBox::question(this,tr("Dọn gói tải"),tr("Xóa bộ cài và gói mẫu tải cũ. Giữ bản đang dùng và một bộ cài cũ gần nhất nếu có. Không xóa tài liệu hay mẫu đã cài."))!=QMessageBox::Yes)return;
         const auto data=QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
         if(data.isEmpty())return;
         QStringList failures;

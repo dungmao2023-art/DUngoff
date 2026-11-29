@@ -222,8 +222,22 @@ int cleanDownloadCache(const QString& cacheRoot,const QString& keepVersion,QStri
        QDir::cleanPath(top.canonicalFilePath()).compare(QDir::cleanPath(top.absoluteFilePath()),Qt::CaseInsensitive)!=0)return 0;
     int removed=0;
     QDir root(top.absoluteFilePath());
-    for(const auto& dir:root.entryInfoList(QDir::Dirs|QDir::NoDotAndDotDot|QDir::NoSymLinks)){
-        if(!safeReleaseSegment(dir.fileName())||dir.fileName()==keepVersion||dir.isJunction()||
+    const auto current=parseVersion(keepVersion);
+    const auto dirs=root.entryInfoList(QDir::Dirs|QDir::NoDotAndDotDot|QDir::NoSymLinks);
+    QString previous;
+    for(const auto& dir:dirs){
+        if(!current.valid||!safeReleaseSegment(dir.fileName())||dir.isJunction()||
+           QDir::cleanPath(dir.canonicalFilePath()).compare(QDir::cleanPath(dir.absoluteFilePath()),Qt::CaseInsensitive)!=0)continue;
+        const auto version=parseVersion(dir.fileName());
+        if(compare(version,current)>=0)continue;
+        // Only a directory containing a plausible full installer is a rollback candidate.
+        const QDir d(dir.absoluteFilePath());
+        const auto installers=d.entryInfoList({QStringLiteral("DungOffice-Setup-*-x64.exe")},QDir::Files|QDir::NoSymLinks);
+        if(installers.isEmpty())continue;
+        if(previous.isEmpty()||compare(version,parseVersion(previous))>0)previous=dir.fileName();
+    }
+    for(const auto& dir:dirs){
+        if(!safeReleaseSegment(dir.fileName())||dir.fileName()==keepVersion||dir.fileName()==previous||dir.isJunction()||
            QDir::cleanPath(dir.canonicalFilePath()).compare(QDir::cleanPath(dir.absoluteFilePath()),Qt::CaseInsensitive)!=0)continue;
         QDir version(dir.absoluteFilePath());
         for(const auto& file:version.entryInfoList(QDir::Files|QDir::NoSymLinks)){
