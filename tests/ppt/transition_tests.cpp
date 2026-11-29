@@ -304,6 +304,16 @@ int main(int argc, char** argv) {
                   "Geometry edit changes only selected numeric attributes; preserves rotation, names and timing");
             check(!patchNativeGeometry(patched,objects[0],changed,&patched).ok,"Reject stale geometry target");
             changed.w=0;check(!patchNativeGeometry(original,objects[0],changed,&patched).ok,"Reject zero geometry");
+            auto rotated=objects[0];rotated.rotation=2700000;
+            auto expectedRot=original;expectedRot.replace("rot=\"60000\"","rot=\"2700000\"");
+            check(objects[0].rotation==60000&&patchNativeGeometry(original,objects[0],rotated,&patched).ok&&patched==expectedRot,
+                  "Native rotate changes only existing rot value");
+            auto rotateNew=objects[1];rotateNew.rotation=-900000;
+            auto expectedNew=original;expectedNew.replace("<a:xfrm><a:off x=\"500\"","<a:xfrm rot=\"-900000\"><a:off x=\"500\"");
+            check(patchNativeGeometry(original,objects[1],rotateNew,&patched).ok&&patched==expectedNew,
+                  "Native rotate inserts missing rot attribute without affecting other object");
+            rotateNew.rotation=21600001;
+            check(!patchNativeGeometry(original,objects[1],rotateNew,&patched).ok,"Reject invalid rotation");
         }
     }
     {
