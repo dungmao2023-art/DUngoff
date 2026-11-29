@@ -54,6 +54,8 @@ jobs:
         run: |
           python3 scripts/build-ppt-animations.py templates
           python3 scripts/build-ppt-animations.py templates --verify
+          python3 scripts/build-ppt-design-pack.py build/design-pack-check
+          python3 scripts/build-ppt-design-pack.py build/design-pack-check --verify
       - name: Kiểm tra Unicode bộ cài tiếng Việt
         run: python3 installer/prepare_vietnamese.py --self-test
       - name: Kiểm thử chuyển cảnh PPTX thật
@@ -974,6 +976,13 @@ jobs:
             Write-Host "Thành phần từ điển (thư mục riêng build/dist/dict-vi) đủ tệp và giấy phép."
           } else { Write-Host "::warning::Không tải được từ điển; bộ cài sẽ không có thành phần này." }
           Get-Content build/dist/dict-vi-removed-from-engine.txt -ErrorAction SilentlyContinue
+      - name: Đóng gói thư viện thiết kế PowerPoint offline
+        if: success() && steps.full.outcome == 'success'
+        run: |
+          python scripts/build-ppt-design-pack.py build/dist/DungOffice/templates
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/build-ppt-design-pack.py build/dist/DungOffice/templates --verify
+          if ($LASTEXITCODE) { exit 1 }
       - name: Ảnh chụp giao diện thật trên Windows
         if: steps.full.outcome == 'success'
         run: |

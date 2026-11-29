@@ -16,6 +16,18 @@ int main(int argc, char** argv) {
     auto check = [&](bool ok, const char* msg) { std::cout << (ok ? "PASS " : "FAIL ") << msg << '\n'; if (!ok) ++errors; };
     check(slideshow::visibleSlideIndices({true,false,true,false,true})==QVector<int>({0,2,4})&&
           slideshow::visibleSlideIndices({false,false}).isEmpty(),"slide chooser excludes hidden slides");
+    const QByteArray begin=R"(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><p:cSld/>)";
+    const QByteArray end="</p:sld>";
+    check(slideAdvanceMs(begin+"<p:transition advTm=\"0\" advClick=\"0\"/>"+end)==0&&
+          slideAdvanceMs(begin+"<p:transition advTm=\"2500\"/>"+end)==2500&&
+          slideAdvanceMs(begin+"<p:transition/>"+end)==-1,"native transition timings including zero");
+    check(slideAdvanceMs(begin+"<mc:AlternateContent><mc:Choice Requires=\"p14\"><p:transition advTm=\"0\"/></mc:Choice><mc:Fallback><p:transition advTm=\"0\"/></mc:Fallback></mc:AlternateContent>"+end)==0,
+          "native timing from equivalent compatibility branches");
+    check(slideshow::nativeAdvanceDelay({true,true},0,0,false,false,false,true,false)==1&&
+          slideshow::nativeAdvanceDelay({true,true},0,0,false,false,false,true,true)==0&&
+          slideshow::nativeAdvanceDelay({true,true},0,-1,false,false,false,true,false)==0&&
+          slideshow::nativeAdvanceDelay({true,true},1,100,false,false,false,true,false)==0,
+          "native advance preserves pending click effects and stops at final slide");
     const QList<Shape> presetShapes{{1,"Title"},{2,"Text"},{3,"Picture"}};
     QList<Shape> selectedPreset;
     check(selectPresetShapes(presetShapes,{3,1},&selectedPreset).ok&&selectedPreset.size()==2&&
@@ -113,7 +125,7 @@ int main(int argc, char** argv) {
     {
         const QByteArray blank="<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld></p:sld>";
         pptdiagram::Options diagram;diagram.title="Ý tưởng & <kết quả>";diagram.items={"Một","Hai","Ba","Bốn"};
-        for(int l=0;l<6;++l)for(int palette=0;palette<3;++palette){
+        for(int l=0;l<9;++l)for(int palette=0;palette<3;++palette){
             diagram.layout=static_cast<pptdiagram::Layout>(l);diagram.palette=palette;
             QList<pptdiagram::Node> nodes;QByteArray output;
             check(pptdiagram::plan(diagram,&nodes)&&patchDiagramXml(blank,12192000,6858000,diagram,&output).ok&&
@@ -121,13 +133,42 @@ int main(int argc, char** argv) {
                   !patchDiagramXml(output,12192000,6858000,diagram,&out).ok,
                   "editable diagram shapes, escaping and refusal to overwrite");
             const auto edges=pptdiagram::edges(diagram,nodes);
-            const int expectedEdges=l==0?3:l==1?7:l==2?4:l==3?0:l==4?3:4;
+            const int expectedEdges=l==0?3:l==1?7:l==2?4:l==4?3:l==5?4:0;
             check(edges.size()==expectedEdges&&output.count("<p:cxnSp ")==expectedEdges&&
                   output.count("<a:stCxn ")==expectedEdges&&output.count("<a:endCxn ")==expectedEdges,"attached diagram connectors");
             for(const auto& edge:edges)check(edge.from!=edge.to&&edge.from>=0&&edge.to>=0&&
                 edge.from<nodes.size()&&edge.to<nodes.size()&&edge.start!=edge.end,"valid connector endpoints");
             for(const auto& node:nodes)check(QRectF(0,0,1,1).contains(node.rect),"diagram bounds");
         }
+        for(int l=0;l<9;++l){
+            diagram.layout=static_cast<pptdiagram::Layout>(l);
+            QList<pptdiagram::Node> modern,academic,warm;
+            diagram.palette=0;check(pptdiagram::plan(diagram,&modern),"modern palette");
+            diagram.palette=1;check(pptdiagram::plan(diagram,&academic),"academic palette");
+            diagram.palette=2;check(pptdiagram::plan(diagram,&warm),"warm palette");
+            check(!modern.isEmpty()&&!academic.isEmpty()&&!warm.isEmpty()&&
+                  modern.first().fill!=academic.first().fill&&academic.first().fill!=warm.first().fill&&
+                  modern.first().fill!=warm.first().fill,"all palettes change the title theme");
+        }
+        for(int l=6;l<9;++l)for(int n=2;n<=6;++n){
+            diagram.layout=static_cast<pptdiagram::Layout>(l);diagram.items.clear();
+            for(int k=0;k<n;++k)diagram.items<<QStringLiteral("Ý %1").arg(k+1);
+            QList<pptdiagram::Node> nodes;
+            check(pptdiagram::plan(diagram,&nodes),"editorial layout supports 2–6 items");
+            for(int i=0;i<nodes.size();++i){
+                check(QRectF(0,0,1,1).contains(nodes[i].rect),"editorial layout bounds");
+                for(int j=i+1;j<nodes.size();++j)check(!nodes[i].rect.intersects(nodes[j].rect),"editorial layout no overlap");
+            }
+        }
+        QByteArray emptyTiming=blank;
+        emptyTiming.replace("</p:sld>","<p:timing><p:tnLst/><p:bldLst/></p:timing></p:sld>");
+        QByteArray preservedTiming;
+        check(patchDiagramXml(emptyTiming,9144000,6858000,diagram,&preservedTiming).ok&&
+              preservedTiming.contains("<p:timing><p:tnLst/><p:bldLst/></p:timing>"),
+              "blank slide with empty timing accepts design without changing timing");
+        QByteArray activeTiming=blank;
+        activeTiming.replace("</p:sld>","<p:timing><p:tnLst><p:par/></p:tnLst></p:timing></p:sld>");
+        check(!patchDiagramXml(activeTiming,12192000,6858000,diagram,&out).ok,"reject slide with nonempty timing");
         check(!patchDiagramXml(animXml,12192000,6858000,diagram,&out).ok,"reject occupied slide");
         diagram.items.clear();check(!patchDiagramXml(blank,12192000,6858000,diagram,&out).ok,"reject empty diagram");
     }

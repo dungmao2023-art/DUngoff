@@ -24,8 +24,8 @@
 #include <limits>
 #include <utility>
 
-SlideShow::SlideShow(dung::Document* doc, int startPart, QWidget* parent, bool fullscreen, QScreen* targetScreen, int intervalMs, slideshow::SignatureStyle signature)
-    : QWidget(parent, Qt::Window), m_signature(signature), m_doc(doc), m_part(startPart), m_count(doc->partCount()), m_intervalMs(intervalMs) {
+SlideShow::SlideShow(dung::Document* doc, int startPart, QWidget* parent, bool fullscreen, QScreen* targetScreen, int intervalMs, slideshow::SignatureStyle signature, const QList<int>& nativeTimings)
+    : QWidget(parent, Qt::Window), m_signature(signature), m_doc(doc), m_part(startPart), m_count(doc->partCount()), m_intervalMs(intervalMs), m_nativeTimings(nativeTimings) {
     m_advance.setSingleShot(true);
     m_advance.setTimerType(Qt::PreciseTimer);
     connect(&m_advance,&QTimer::timeout,this,[this]{
@@ -35,6 +35,14 @@ SlideShow::SlideShow(dung::Document* doc, int startPart, QWidget* parent, bool f
     m_transitionTimer.setInterval(16);
     connect(&m_transitionTimer,&QTimer::timeout,this,[this]{
         if(m_transitionClock.elapsed()>=m_transitionPlan.durationMs){stopTransition();restartAdvance();}
+        update();
+    });
+    m_automaticTimer.setTimerType(Qt::PreciseTimer);
+    m_automaticTimer.setInterval(16);
+    connect(&m_automaticTimer,&QTimer::timeout,this,[this]{
+        if(m_automaticElapsed+m_automaticClock.elapsed()>=m_automaticDuration){
+            finishAutomaticEntrances();restartAdvance();
+        }
         update();
     });
     setAttribute(Qt::WA_DeleteOnClose);
@@ -75,11 +83,23 @@ bool SlideShow::hasPendingEffects() const {
 }
 int SlideShow::advanceDelay() const {
     if(m_transitionTimer.isActive()||m_help||m_inkMode)return 0;
+    if(m_intervalMs==0&&m_part>=0&&m_nativeTimings.size()==m_count)
+        return slideshow::nativeAdvanceDelay(m_visible,m_part,m_nativeTimings.at(m_part),m_paused,m_blank!=0,
+                                            !m_digits.isEmpty(),!m_img.isNull(),hasPendingEffects());
     return slideshow::autoAdvanceDelay(m_visible,m_part,m_intervalMs,m_paused,m_blank!=0,
                                        !m_digits.isEmpty(),!m_img.isNull(),hasPendingEffects());
 }
 void SlideShow::restartAdvance() {
     m_advance.stop();
+    const bool automaticPending=!m_automaticPlans.isEmpty()&&hasPendingEffects();
+    const bool blocked=m_transitionTimer.isActive()||m_help||m_inkMode||m_paused||m_blank!=0||!m_digits.isEmpty();
+    if(m_automaticTimer.isActive()&&(!automaticPending||blocked)){
+        m_automaticElapsed+=int(m_automaticClock.elapsed());m_automaticTimer.stop();
+    }
+    if(automaticPending){
+        if(!blocked&&!m_automaticTimer.isActive()){m_automaticClock.start();m_automaticTimer.start();}
+        return;
+    }
     const int delay=advanceDelay();
     if(delay>0)m_advance.start(delay);
 }
@@ -89,6 +109,10 @@ void SlideShow::go(int delta) {
     if(m_transitionTimer.isActive()){stopTransition();update();restartAdvance();return;}
     if (m_blank != 0) { m_blank = 0; update(); restartAdvance(); return; }
     if (m_part < 0 || m_count <= 0) return;
+    if(!m_automaticPlans.isEmpty()&&hasPendingEffects()&&delta>0){
+        finishAutomaticEntrances();update();restartAdvance();return;
+    }
+    if(!m_automaticPlans.isEmpty()&&delta<0){finishAutomaticEntrances();m_automaticPlans.clear();m_entranceFrames.clear();}
     if(m_entrancePart==m_part&&!m_entranceFrames.isEmpty()){
         const int next=m_entranceStep+delta;
         if(next>=0&&next<m_entranceFrames.size()){
@@ -186,6 +210,7 @@ void SlideShow::render() {
         m_img=QImage(); // Stop autoplay; paintEvent shows a render-unavailable message.
 }
 void SlideShow::resetEntrance(){
+    m_automaticTimer.stop();m_automaticPlans.clear();m_automaticElapsed=0;m_automaticDuration=0;
     m_entranceFrames.clear();m_entrancePlans.clear();m_motionLayers.clear();m_entranceStep=0;m_entrancePart=-1;
 }
 bool SlideShow::prepareEntrance(){
@@ -199,9 +224,14 @@ bool SlideShow::prepareEntrance(){
         const auto candidate=item.toObject();if(candidate.value("index").toInt(-1)==m_part){slide=candidate;break;}
     }
     QVector<slideshow::ClickEntrance> entrancePlans;
-    if(!slideshow::findEntrancePlans(slide.value("animations").toObject().value("root").toObject(),&entrancePlans)){
-        if(trace)std::cerr<<"Entrance metadata not supported"<<std::endl;
-        return false;
+    const auto root=slide.value("animations").toObject().value("root").toObject();
+    QVector<slideshow::TimedEntrance> automatic;
+    if(!slideshow::findEntrancePlans(root,&entrancePlans)){
+        if(!slideshow::findAutomaticEntrances(root,&automatic)){
+            if(trace)std::cerr<<"Entrance metadata not supported"<<std::endl;
+            return false;
+        }
+        for(const auto& e:automatic)entrancePlans.append(e.effect);
     }
     QStringList targets;for(const auto& entry:entrancePlans)targets.append(entry.target);
     const auto hash=slide.value("hash").toString();
@@ -221,7 +251,7 @@ bool SlideShow::prepareEntrance(){
         if(frame.isNull())return false;
         frame.fill(Qt::white);frames.append(std::move(frame));
     }
-    const bool needMotion=std::any_of(entrancePlans.cbegin(),entrancePlans.cend(),[](const auto& e){return slideshow::isObjectMotion(e.plan);});
+    const bool needMotion=!automatic.isEmpty()||std::any_of(entrancePlans.cbegin(),entrancePlans.cend(),[](const auto& e){return slideshow::isObjectMotion(e.plan);});
     QVector<MotionLayer> retained;
     qint64 retainedBytes=qint64(layers.width)*layers.height*4*frames.size();
     bool motionMemoryOk=true;
@@ -314,10 +344,27 @@ bool SlideShow::prepareEntrance(){
     if(needMotion&&!motionMemoryOk)return false;
     for(const auto& entry:entrancePlans)m_entrancePlans.append(entry.plan);
     m_motionLayers=std::move(retained);
+    m_automaticPlans=std::move(automatic);
+    for(const auto& e:m_automaticPlans)m_automaticDuration=qMax(m_automaticDuration,e.startMs+qMax(1,e.effect.plan.durationMs));
     m_entranceFrames=std::move(frames);m_entranceStep=0;m_entrancePart=m_part;
     return true;
 }
 
+void SlideShow::finishAutomaticEntrances(){
+    m_automaticTimer.stop();m_automaticElapsed=m_automaticDuration;
+    if(!m_entranceFrames.isEmpty()){
+        m_entranceStep=int(m_entranceFrames.size())-1;m_img=m_entranceFrames.last();
+    }
+}
+void SlideShow::paintAutomaticEntrances(QPainter& painter,const QRectF& slide){
+    const int elapsed=m_automaticElapsed+(m_automaticTimer.isActive()?int(m_automaticClock.elapsed()):0);
+    painter.save();painter.setClipRect(slide,Qt::IntersectClip);painter.fillRect(slide,Qt::white);
+    for(const auto& layer:m_motionLayers){
+        const qreal opacity=layer.firstStep==0?1:slideshow::entranceOpacity(m_automaticPlans.at(layer.firstStep-1),elapsed);
+        if(opacity>0){painter.setOpacity(opacity);painter.drawImage(slide,layer.bitmap);}
+    }
+    painter.restore();
+}
 void SlideShow::paintObjectMotion(QPainter& painter,const QRectF& slide,qreal progress){
     painter.save();painter.setClipRect(slide,Qt::IntersectClip);painter.fillRect(slide,Qt::white);
     for(const auto& layer:m_motionLayers){
@@ -330,7 +377,7 @@ void SlideShow::paintObjectMotion(QPainter& painter,const QRectF& slide,qreal pr
 }
 void SlideShow::toggleHelp(){
     m_help=!m_help;m_digits.clear();
-    if(m_help){stopTransition();m_advance.stop();m_inking=false;m_laserPoint=QPointF(-1,-1);unsetCursor();}
+    if(m_help){stopTransition();restartAdvance();m_inking=false;m_laserPoint=QPointF(-1,-1);unsetCursor();}
     else {if(m_inkMode)setCursor(Qt::CrossCursor);else if(m_laserMode||isFullScreen())setCursor(Qt::BlankCursor);restartAdvance();}
     update();
 }
@@ -462,7 +509,8 @@ void SlideShow::paintEvent(QPaintEvent*) {
                                 bounds.width()*sx,bounds.height()*sy);
             slideshow::paintTransition(p,region,m_entranceTransitionOld,m_entranceTransitionNew,m_transitionPlan,progress);
         }else slideshow::paintTransition(p,slideRect,m_transitionFrom,m_img,m_transitionPlan,progress);
-    }else p.drawImage(slideRect, m_img);
+    }else if(!m_automaticPlans.isEmpty()&&hasPendingEffects())paintAutomaticEntrances(p,slideRect);
+    else p.drawImage(slideRect, m_img);
     paintInk(p,slideRect);
     // Screen-only pointer: no engine calls, no document edits, no mark on letterbox.
     if(m_laserMode && slideRect.contains(m_laserPoint)){
@@ -515,7 +563,7 @@ void SlideShow::keyPressEvent(QKeyEvent* e) {
     const bool wasEntering=!m_digits.isEmpty();
     m_digits.clear();
     if(wasEntering) restartAdvance();
-    if (m_intervalMs>0 && e->key()==Qt::Key_T &&
+    if ((m_intervalMs>0||!m_nativeTimings.isEmpty()||!m_automaticPlans.isEmpty()) && e->key()==Qt::Key_T &&
         !(e->modifiers() & (Qt::ControlModifier|Qt::AltModifier|Qt::MetaModifier))) {
         if(!e->isAutoRepeat()){
             m_paused=!m_paused;

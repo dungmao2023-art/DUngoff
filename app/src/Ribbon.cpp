@@ -381,7 +381,7 @@ QList<Ribbon::Tab> Ribbon::tabsFor(DocKind kind, bool ro) const {
                 {QStringLiteral("ppt.transitionPane"), tr("Tất cả Transition"), 0xE8A1, QStringLiteral("≡"), false},
                 {QStringLiteral("ppt.transitionNote"), tr("Tốc độ / tự chuyển"), 0xE7B8, QStringLiteral("▷"), false},
             }}}},
-            {tr("Thiết kế"), {{tr("Bố cục"), {
+            {tr("Thiết kế"), {{tr("Phiên bản"), {{QStringLiteral("ppt.revertEffect"), tr("Quay lại phiên bản"), 0xE7A7, QStringLiteral("↶"), false}}}, {tr("Bố cục"), {
                 {QStringLiteral(".uno:AssignLayout#{\"WhatLayout\":{\"type\":\"long\",\"value\":\"0\"}}"), tr("Tiêu đề"), 0xE8A1, QStringLiteral("T"), false},
                 {QStringLiteral(".uno:AssignLayout#{\"WhatLayout\":{\"type\":\"long\",\"value\":\"20\"}}"), tr("Trống"), 0xE7C3, QStringLiteral("□"), false},
             }}, {tr("Slide Master"), {

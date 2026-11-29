@@ -7,6 +7,7 @@
 
 #include "DocumentTab.h"
 #include "ppt/PptEffectVerification.h"
+#include "ppt/PptTransition.h"
 #include "SavePathPolicy.h"
 #include "EngineHost.h"
 #include "recovery/RecoveryDialog.h"
@@ -62,6 +63,7 @@
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QComboBox>
+#include <QSet>
 #include <QListWidget>
 #include <QRegularExpression>
 #include <QUrl>
@@ -1173,9 +1175,36 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         if(path.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive))discardEffectHistory(tab);
     });
     connect(tab, &DocumentTab::templateCopyRequested, this, &MainWindow::openPath);
+    connect(tab,&DocumentTab::templateDraftRequested,this,[this,tab](const QString& source,const QString& title){
+        if(tab!=current()||tab->kind()!=DocKind::Presentation||
+           !QFileInfo(source).isFile()||
+           QFileInfo(source).suffix().compare(QLatin1String("pptx"),Qt::CaseInsensitive)!=0)return;
+        QTemporaryDir tmp;
+        QString error;
+        const auto working=tmp.filePath(QStringLiteral("template.pptx"));
+        if(!tmp.isValid()||!QFile::copy(source,working)){
+            QMessageBox::warning(this,tr("Kho mẫu"),tr("Không tạo được bản nháp từ mẫu. Mẫu gốc giữ nguyên."));return;
+        }
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        auto doc=EngineHost::instance().open(working,&error);
+        QApplication::restoreOverrideCursor();
+        if(!doc||doc->readOnly()||doc->kind()!=DocKind::Presentation||!doc->featureLoss().empty()){
+            doc.reset();tab->document()->activateView();
+            QMessageBox::warning(this,tr("Kho mẫu"),error.isEmpty()?tr("Không xác minh được bản mẫu chỉnh sửa."):error);
+            return;
+        }
+        doc->setRecoveredOrigin(toPath(QString()),ss(title+tr(" - bản nháp")));
+        doc->markModified();
+        auto* draft=new DocumentTab(std::move(doc));
+        draft->setPptWorkingCopy(QString());
+        addTab(draft);
+        statusBar()->showMessage(tr("Đã mở bản nháp từ mẫu. Ctrl+S để lưu tệp của bạn."),5000);
+    });
     connect(tab, &DocumentTab::openSavedPresentationRequested, this, &MainWindow::openPath, Qt::QueuedConnection);
     connect(tab,&DocumentTab::applyPresentationRequested,this,[this,tab](const QString& path,int part,int expectation){
         if(tab!=current()||tab->kind()!=DocKind::Presentation||tab->readOnly())return;
+        const int originalCount=tab->document()->partCount();
+        const auto originalInfo=QByteArray::fromStdString(tab->document()->presentationInfo());
         QString error;
         auto candidate=EngineHost::instance().open(path,&error);
         auto fail=[&](const QString& reason){
@@ -1183,13 +1212,16 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
             tab->document()->activateView();
             QMessageBox::warning(this,tr("Chưa áp dụng hiệu ứng"),reason+tr("\nBản đang soạn vẫn giữ nguyên."));
         };
-        if(!candidate||candidate->readOnly()||!candidate->featureLoss().empty()||candidate->partCount()!=tab->document()->partCount()){
+        const bool insertedDesign=expectation==3;
+        if(!candidate||candidate->readOnly()||!candidate->featureLoss().empty()||candidate->partCount()!=originalCount+(insertedDesign?1:0)){
             fail(error.isEmpty()?tr("Engine không mở hoặc không bảo toàn được bản làm việc."):error);return;
         }
         candidate->waitInputIdle();
         const auto info=QByteArray::fromStdString(candidate->presentationInfo());
+        const bool design=expectation==2||insertedDesign;
         if(ppteffect::slide(info,part).isEmpty()||
-           (expectation>0&&!ppteffect::hasAnimation(info,part))||
+           (design&&!ppteffect::equivalent(originalInfo,info,originalCount,insertedDesign?part:-1))||
+           (expectation==1&&!ppteffect::hasAnimation(info,part))||
            (expectation<0&&ppteffect::hasAnimation(info,part))){
             fail(tr("Engine không xác nhận được Animation hoặc slide."));return;
         }
@@ -1198,6 +1230,17 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         std::string saveError;
         if(!check.isValid()||!candidate->saveRecoveryCopy(toPath(check.filePath("roundtrip.pptx")),&saveError)){
             fail(tr("Không xác minh được bản lưu: %1").arg(qs(saveError)));return;
+        }
+        if(design){
+            auto shapeNames=[](const QString& file,int part){
+                QString error;QStringList names;
+                for(const auto& shape:ppttransition::slideShapes(file,part+1,&error,true))names<<shape.name;
+                names.sort();return names;
+            };
+            const auto names=shapeNames(path,part);
+            if(names.size()<3||names!=shapeNames(check.filePath("roundtrip.pptx"),part)){
+                fail(tr("Không xác minh được các đối tượng thiết kế sau khi lưu PPTX."));return;
+            }
         }
         auto reopened=EngineHost::instance().open(check.filePath("roundtrip.pptx"),&error);
         if(!reopened||reopened->partCount()!=candidate->partCount()||
@@ -1212,7 +1255,7 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         const QString original=tab->pptWorkingOrigin();
         QString name=tab->title();if(name.endsWith(QStringLiteral(" •")))name.chop(2);
         if(name.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive))name.chop(5);
-        if(!name.endsWith(tr(" - hiệu ứng")))name+=tr(" - hiệu ứng");
+        if(!name.endsWith(tr(" - hiệu ứng"))&&!name.endsWith(tr(" - thiết kế")))name+=design?tr(" - thiết kế"):tr(" - hiệu ứng");
         candidate->setRecoveredOrigin(toPath(original),ss(name));
         candidate->markModified();
         candidate->setPart(qBound(0,part,candidate->partCount()-1));
@@ -1220,6 +1263,7 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         working->setPptWorkingCopy(original);
         working->setZoom(tab->zoom());
         working->showAnimationPane(tab->animationPaneOpen());
+        if(design)working->showPptIntent(7);
         const int index=m_tabs->indexOf(tab);
         if(index<0){delete working;tab->document()->activateView();return;}
         // The signal is synchronous; keep the old sender alive until the
@@ -1233,7 +1277,7 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         m_groupChanging=false;
         m_effectPrevious.insert(working,tab);
         addTab(working,index);
-        statusBar()->showMessage(tr("Đã áp dụng trên tab hiện tại. Quay lại hiệu ứng trước trong ribbon Animation; Ctrl+S để lưu."),8000);
+        statusBar()->showMessage(design?tr("Đã áp dụng thiết kế. Dùng Quay lại phiên bản trong tab Thiết kế; Ctrl+S để lưu."):tr("Đã áp dụng trên tab hiện tại. Quay lại hiệu ứng trong tab Animation; Ctrl+S để lưu."),8000);
     });
     // Bản sao có lề mới (Word, Windows): mở trong thẻ mới, thẻ cũ giữ nguyên.
     connect(tab, &DocumentTab::openCopyRequested, this, [this](const QString& path, const QString& original, const QString& name) {
@@ -1279,9 +1323,9 @@ void MainWindow::discardEffectHistory(DocumentTab* tab){
 void MainWindow::revertPresentationEffect(DocumentTab* tab){
     if(!tab||tab->kind()!=DocKind::Presentation)return;
     auto* previous=m_effectPrevious.value(tab,nullptr);
-    if(!previous){statusBar()->showMessage(tr("Không có bản hiệu ứng trước để quay lại."),4000);return;}
-    if(QMessageBox::question(this,tr("Quay lại hiệu ứng trước"),
-       tr("Khôi phục phiên bản trước lần áp dụng hiệu ứng gần nhất? Các chỉnh sửa sau lần áp dụng đó sẽ bị bỏ. Tệp đã lưu không thay đổi."),
+    if(!previous){statusBar()->showMessage(tr("Không có phiên bản trước để quay lại."),4000);return;}
+    if(QMessageBox::question(this,tr("Quay lại phiên bản trước"),
+       tr("Khôi phục phiên bản trước lần áp dụng thiết kế hoặc hiệu ứng gần nhất? Các chỉnh sửa sau lần áp dụng đó sẽ bị bỏ. Tệp đã lưu không thay đổi."),
        QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
     const int index=m_tabs->indexOf(tab);
     if(index<0||!previous->document()->activateView())return;
@@ -1296,7 +1340,7 @@ void MainWindow::revertPresentationEffect(DocumentTab* tab){
     m_groupChanging=false;
     selectDocumentTab(restored);
     showDocuments();
-    statusBar()->showMessage(tr("Đã quay lại phiên bản trước hiệu ứng."),5000);
+    statusBar()->showMessage(tr("Đã quay lại phiên bản trước."),5000);
 }
 
 bool MainWindow::closeTab(int index) {
@@ -1645,10 +1689,59 @@ int MainWindow::capturePptWorkspace(const QString& file,const QString& dir) {
     for(int i=0;i<20&&inventory->count()==0;++i)pump(250);
     check(host->isVisible()&&pane->isVisible()&&!library->isVisible(),QStringLiteral("visible Animation dock"));
     check(inventory->count()>0,QStringLiteral("real animation timeline inventory"));
+    check(inventory->viewport()->height()>=80,QStringLiteral("timeline viewport fits a complete effect row"));
     shot(QStringLiteral("ppt-animation-timeline"));
     check(clickRibbon(tr("Transition")),QStringLiteral("Transition ribbon tab"));pump(150);
     check(library->isVisible()&&!pane->isVisible()&&category->currentIndex()==2,QStringLiteral("Transition assistant visible"));
     shot(QStringLiteral("ppt-transition"));
+    auto* designHandle=tab->findChild<QPushButton*>(QStringLiteral("PptDesignPanelHandle"));
+    auto* designPanel=tab->findChild<QWidget*>(QStringLiteral("PptQuickDesign"));
+    if(!designHandle||!designPanel){check(false,QStringLiteral("design gallery widgets"));return 5;}
+    designHandle->click();pump(150);
+    const auto recipes=designPanel->findChildren<QToolButton*>(QStringLiteral("PptDesignRecipe"));
+    QSet<QString> ids;
+    bool icons=true;
+    for(auto* recipe:recipes){ids.insert(recipe->property("recipeId").toString());icons=icons&&!recipe->icon().isNull();}
+    check(designPanel->isVisible()&&!library->isVisible()&&recipes.size()==9&&ids.size()==9&&icons,
+          QStringLiteral("nine visible editable design recipes"));
+    const auto categories=designPanel->findChildren<QPushButton*>(QStringLiteral("PptDesignCategory"));
+    check(categories.size()==4,QStringLiteral("four design category selectors"));
+    for(auto* categoryButton:categories)if(categoryButton->property("sectionKey").toString()==QLatin1String("elements"))categoryButton->click();
+    pump(80);
+    const auto elements=designPanel->findChildren<QToolButton*>(QStringLiteral("PptDesignElement"));
+    QSet<int> shapeIds;bool shapeIcons=true;
+    for(auto* element:elements){shapeIds.insert(element->property("shapeIndex").toInt());shapeIcons=shapeIcons&&!element->icon().isNull();}
+    check(elements.size()==7&&shapeIds.size()==7&&shapeIcons,QStringLiteral("seven native editable design elements"));
+    check(!recipes.isEmpty()&&!recipes.first()->isVisible()&&!elements.isEmpty()&&elements.first()->isVisible(),QStringLiteral("design category switches without stacked content"));
+    shot(QStringLiteral("ppt-design-elements"));
+    for(auto* categoryButton:categories)if(categoryButton->property("sectionKey").toString()==QLatin1String("recipes"))categoryButton->click();
+    pump(80);
+    shot(QStringLiteral("ppt-design-gallery"));
+    // Exercise the bundled design library seeded at app startup.
+    auto* templatesHandle=tab->findChild<QPushButton*>(QStringLiteral("TemplatePanelHandle"));
+    auto* templateList=tab->findChild<QListWidget*>(QStringLiteral("DocumentTemplateList"));
+    if(!templatesHandle||!templateList){check(false,QStringLiteral("template library widgets"));return 5;}
+    templatesHandle->click();pump(500);
+    int designCount=0;bool previews=true;
+    QString selectedTemplate;
+    const auto lib=tpl::installed(QStringLiteral("ppt-offline-design"));
+    for(int i=0;i<templateList->count();++i){
+        auto* entry=templateList->item(i);
+        if(entry->data(Qt::UserRole+1).toString()!=QLatin1String("ppt-offline-design"))continue;
+        ++designCount;previews=previews&&!entry->icon().isNull();
+        if(selectedTemplate.isEmpty())selectedTemplate=QDir(lib.root).filePath(entry->data(Qt::UserRole).toString());
+    }
+    check(lib.valid&&designCount==3&&previews&&templateList->isVisible(),QStringLiteral("bundled editable deck library and thumbnails"));
+    shot(QStringLiteral("ppt-template-library"));
+    if(selectedTemplate.isEmpty())return 5;
+    const auto originalFingerprint=ppttransition::sourceFingerprint(selectedTemplate);
+    emit tab->templateDraftRequested(selectedTemplate,tr("Mẫu kiểm thử"));
+    pump(200);
+    auto* draft=current();
+    check(draft&&draft!=tab&&draft->kind()==DocKind::Presentation&&draft->activeFilePath().isEmpty()&&
+          draft->document()->modified()&&draft->document()->partCount()==5&&
+          !originalFingerprint.isEmpty()&&ppttransition::sourceFingerprint(selectedTemplate)==originalFingerprint,
+          QStringLiteral("template opens as unsaved editable draft without changing original"));
     return failures?5:0;
 }
 

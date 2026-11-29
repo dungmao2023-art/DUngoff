@@ -78,13 +78,13 @@ def timing(ids):
         '</p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>'
     ).encode("utf-8")
 
-def patch(xml):
+def patch(xml, target_selector=text_targets, transition=False):
     root = ET.fromstring(xml)
     if root.tag != Q("sld"):
         raise ValueError("not a slide")
     if root.find("p:timing", NS) is not None:
         return xml
-    ids = text_targets(root)
+    ids = target_selector(root)
     if not ids:
         return xml
     # Insert by XML byte position, before direct extLst or root end.
@@ -107,7 +107,9 @@ def patch(xml):
     parser.Parse(xml, True)
     if insertion is None or xml[insertion:insertion+1] != b"<":
         raise ValueError("no safe insertion position")
-    output = xml[:insertion] + timing(ids) + xml[insertion:]
+    fade = (f'<p:transition xmlns:p="{P}" spd="med" advClick="1"><p:fade/></p:transition>'.encode()
+            if transition and root.find("p:transition", NS) is None else b"")
+    output = xml[:insertion] + fade + timing(ids) + xml[insertion:]
     newroot = ET.fromstring(output)
     assert ET.tostring(root.find("p:cSld", NS)) == ET.tostring(newroot.find("p:cSld", NS))
     assert animation_count(output) == len(ids)
@@ -126,7 +128,7 @@ def animation_count(xml):
             raise ValueError("animation target is missing")
     return len(effects)
 
-def process(path, verify):
+def process(path, verify, target_selector=text_targets, transition=False):
     with ZipFile(path) as z:
         if z.testzip() is not None:
             raise ValueError(f"corrupt source: {path}")
@@ -137,7 +139,7 @@ def process(path, verify):
         total = 0
         for i in slides:
             original = z.read(i)
-            revised = original if verify else patch(original)
+            revised = original if verify else patch(original, target_selector, transition)
             if revised != original:
                 changes[i.filename] = revised
             total += animation_count(revised)

@@ -79,9 +79,12 @@ signals:
     void commandStateChanged(const QString& cmd, const QString& value);
     void savedTo(const QString& path);
     void templateCopyRequested(const QString& path);
+    // Open a disposable PPTX working copy; never make the installed template the save target.
+    void templateDraftRequested(const QString& path,const QString& name);
     // Open a persisted output as a regular editable document, not a temporary recovery copy.
     void openSavedPresentationRequested(const QString& path);
-    // Synchronous: the patched temporary package lives until this returns.
+    // Synchronous: patched temporary package lives until this returns.
+    // Expectation: -1 no animation, 0 transition, 1 animation, 2 editable design, 3 inserted design.
     void applyPresentationRequested(const QString& path,int part,int animationExpectation);
     // Yêu cầu MainWindow mở tệp `patchedPath` (bản sao đã vá) trong thẻ mới; tệp tạm được xoá sau khi tín hiệu trả về.
     void openCopyRequested(const QString& patchedPath, const QString& originalPath, const QString& displayName);

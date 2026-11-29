@@ -13,7 +13,7 @@ inline QStringList recommendedCommands(int group) {
     case 4: return {"ppt.resizeObject","ppt.alignObjects","category:1","ppt.rotateObject"};
     case 5: return {"ppt.alignObjects","ppt.resizeObject","ppt.group","category:1"};
     case 6: return {"ppt.diagramCopy","ppt.diagramCopy.timeline","ppt.diagramCopy.mindmap","ppt.diagramCopy.cards"};
-    case 7: return {"design","category:2",".uno:InsertPage",".uno:DuplicatePage"};
+    case 7: return {"design","ppt.diagramCopy.agenda","ppt.diagramCopy.compare","category:2"};
     case 8: return {"ppt.preview","ppt.showHere","ppt.showTimed","ppt.notes"};
     default: return {};
     }

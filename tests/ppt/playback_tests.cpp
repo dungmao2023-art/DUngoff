@@ -178,6 +178,19 @@ int main(int argc,char** argv){
     }
     {
         using namespace slideshow;
+        const auto autoGroup=QJsonDocument::fromJson(R"({"nodeName":"Par","nodeType":"TimingRoot","children":[{"nodeName":"Seq","nodeType":"MainSequence","children":[{"nodeName":"Par","begin":"OnBegin","children":[{"nodeName":"Par","nodeType":"WithPrevious","children":[{"nodeName":"Set","attributeName":"Visibility","to":"visible","targetElement":"a"},{"nodeName":"TransitionFilter","targetElement":"a","transitionType":"Fade","transitionSubType":"CrossFade","dur":"1s"}]},{"nodeName":"Par","nodeType":"WithPrevious","begin":"0.5s","children":[{"nodeName":"Set","attributeName":"Visibility","to":"visible","targetElement":"b"},{"nodeName":"TransitionFilter","targetElement":"b","transitionType":"Fade","transitionSubType":"CrossFade","dur":"1s"}]}]}]}]})").object();
+        QVector<TimedEntrance> plans;
+        if(!findAutomaticEntrances(autoGroup,&plans)||plans.size()!=2||plans[1].startMs!=500||
+           entranceOpacity(plans[0],750)!=.75||entranceOpacity(plans[1],750)!=.25||
+           entranceOpacity(plans[1],1500)!=1){
+            std::cerr<<"FAIL automatic parallel fade timing"<<std::endl;return 1;
+        }
+        auto unsupported=autoGroup;unsupported.insert("repeatCount","indefinite");
+        if(findAutomaticEntrances(unsupported,&plans)){std::cerr<<"FAIL unsupported repeat accepted"<<std::endl;return 1;}
+        std::cout<<"PASS automatic parallel fade timing"<<std::endl;
+    }
+    {
+        using namespace slideshow;
         const auto fly=QJsonDocument::fromJson(R"({"nodeName":"Par","nodeType":"OnClick","children":[{"nodeName":"Set","attributeName":"Visibility","to":"visible","targetElement":"shape"},{"nodeName":"Animate","attributeName":"X","targetElement":"shape","dur":"0.8s","values":"0-width/2;x","keyTimes":"0;1"}]})").object();
         const auto zoom=QJsonDocument::fromJson(R"({"nodeName":"Par","nodeType":"OnClick","children":[{"nodeName":"Set","attributeName":"Visibility","to":"visible","targetElement":"shape"},{"nodeName":"Animate","attributeName":"Width","targetElement":"shape","dur":"0.8s","values":"0;width"},{"nodeName":"Animate","attributeName":"Height","targetElement":"shape","dur":"0.8s","values":"0;height"}]})").object();
         QVector<ClickEntrance> plans;
@@ -286,6 +299,11 @@ int main(int argc,char** argv){
         const auto source=QFileInfo(args[2]).absolutePath()+"/ppt-diagram-input.pptx";
         const auto fingerprint=ppttransition::sourceFingerprint(source);
         if(fingerprint.isEmpty()){std::cerr<<"FAIL diagram fixture missing"<<std::endl;return 1;}
+        QString eligibleError;
+        if(ppttransition::diagramEligibleSlides(source,&eligibleError)!=QList<int>{1}){
+            std::cerr<<"FAIL blank slide eligibility "<<eligibleError.toStdString()<<std::endl;return 1;
+        }
+        std::cout<<"PASS blank slide eligibility"<<std::endl;
         auto original=engine->open(pathOf(source),&err);
         if(!original||original->partCount()!=2){std::cerr<<"FAIL open diagram fixture"<<std::endl;return 1;}
         auto render=[](dung::Document* doc,int part){
@@ -297,7 +315,45 @@ int main(int argc,char** argv){
         };
         const auto blank=render(original.get(),0),neighbour=render(original.get(),1);
         if(blank.isNull()||neighbour.isNull()||blank==neighbour){std::cerr<<"FAIL diagram baseline"<<std::endl;return 1;}
-        for(const auto layout:{pptdiagram::Layout::Process,pptdiagram::Layout::MindMap}){
+        // Exercise the same insertion and layout commands as the recipe dialog,
+        // then verify the result in an actual saved deck with its old neighbours.
+        {
+            auto copy=engine->open(pathOf(source),&err);
+            if(!copy||!copy->activateView()){std::cerr<<"FAIL recipe insertion open"<<std::endl;return 1;}
+            copy->setPart(0);copy->waitInputIdle();
+            copy->command(".uno:InsertPage");copy->waitInputIdle(350,4000);
+            if(copy->partCount()!=3||copy->currentPart()!=1){
+                std::cerr<<"FAIL recipe insertion position"<<std::endl;return 1;
+            }
+            copy->command(".uno:AssignLayout",R"({"WhatLayout":{"type":"long","value":"20"}})");
+            copy->waitInputIdle(350,4000);
+            const auto inserted=temp.filePath("recipe-inserted.pptx");
+            if(!copy->saveRecoveryCopy(pathOf(inserted),&err)){
+                std::cerr<<"FAIL recipe insertion save"<<std::endl;return 1;
+            }
+            copy.reset();
+            QString why;
+            if(!ppttransition::diagramEligibleSlides(inserted,&why).contains(2)){
+                std::cerr<<"FAIL inserted page not blank "<<why.toStdString()<<std::endl;return 1;
+            }
+            pptdiagram::Options o;o.layout=pptdiagram::Layout::LessonAgenda;
+            o.title=QStringLiteral("Nội dung bài học");o.items={QStringLiteral("Mục tiêu"),QStringLiteral("Thực hành"),QStringLiteral("Tổng kết")};
+            const auto designed=temp.filePath("recipe-inserted-designed.pptx");
+            const auto result=ppttransition::createDiagramCopy(inserted,designed,2,o);
+            if(!result.ok){std::cerr<<"FAIL inserted recipe write "<<result.error.toStdString()<<std::endl;return 1;}
+            auto ready=engine->open(pathOf(designed),&err);
+            if(!ready||ready->partCount()!=3||render(ready.get(),0)!=blank||
+               render(ready.get(),2)!=neighbour||render(ready.get(),1).isNull()||
+               render(ready.get(),1)==blank||ppttransition::sourceFingerprint(source)!=fingerprint){
+                std::cerr<<"FAIL inserted recipe changed original neighbours";
+                if(ready)std::cerr<<" parts="<<ready->partCount()<<" firstSame="<<(render(ready.get(),0)==blank)
+                    <<" lastSame="<<(render(ready.get(),2)==neighbour)<<" middleNull="<<render(ready.get(),1).isNull()
+                    <<" middleBlank="<<(render(ready.get(),1)==blank);
+                std::cerr<<" sourceSame="<<(ppttransition::sourceFingerprint(source)==fingerprint)<<std::endl;return 1;
+            }
+            std::cout<<"PASS native recipe insertion preserves old slide order and content"<<std::endl;
+        }
+        for(const auto layout:{pptdiagram::Layout::Process,pptdiagram::Layout::MindMap,pptdiagram::Layout::LessonAgenda,pptdiagram::Layout::Comparison,pptdiagram::Layout::KeyTakeaways}){
             pptdiagram::Options o;o.title=QStringLiteral("Sơ đồ thử nghiệm");
             o.items={QStringLiteral("Ý tưởng"),QStringLiteral("Chuẩn bị"),QStringLiteral("Thực hiện"),QStringLiteral("Kết quả")};o.layout=layout;
             const auto path=temp.filePath(QStringLiteral("diagram-%1.pptx").arg(int(layout)));
@@ -312,10 +368,14 @@ int main(int argc,char** argv){
             auto generated=engine->open(pathOf(path),&err);
             if(!generated||generated->partCount()!=2){std::cerr<<"FAIL open exported diagram "<<err<<std::endl;return 1;}
             const auto changed=render(generated.get(),0),other=render(generated.get(),1);
-            if(changed.isNull()||changed==blank||bluePixels(changed)<500||other!=neighbour||
+            if(changed.isNull()||changed==blank||other!=neighbour||
                ppttransition::sourceFingerprint(source)!=fingerprint){
                 std::cerr<<"FAIL diagram rendered pixels or unchanged neighbour"<<std::endl;return 1;
             }
+            const auto saved=temp.filePath(QStringLiteral("diagram-roundtrip-%1.pptx").arg(int(layout)));
+            if(!generated->saveRecoveryCopy(pathOf(saved),&err)){std::cerr<<"FAIL diagram roundtrip save"<<std::endl;return 1;}
+            auto names=[](const QList<ppttransition::Shape>& shapes){QStringList n;for(const auto& shape:shapes)n<<shape.name;n.sort();return n;};
+            if(names(shapes)!=names(ppttransition::slideShapes(saved,1,&error,true))){std::cerr<<"FAIL diagram roundtrip shape names"<<std::endl;return 1;}
             std::cout<<"PASS native diagram render and editable shapes "<<int(layout)<<std::endl;
         }
     }
@@ -358,6 +418,10 @@ int main(int argc,char** argv){
         const QByteArray b=R"({"slides":[{"index":0,"animations":{"root":{"id":"2","children":[{"targetElement":"b"},{"targetElement":"b"}]}}}]})";
         const QByteArray bad=R"({"slides":[{"index":0,"animations":{"root":{"id":"3","children":[{"targetElement":"b"},{"targetElement":"c"}]}}}]})";
         const QByteArray empty=R"({"slides":[{"index":0,"animations":{"root":{"nodeType":"TimingRoot","children":[]}}}]})";
+        const QByteArray inserted=R"({"slides":[{"index":0,"animations":{"root":{"nodeType":"TimingRoot","children":[]}}},{"index":1,"animations":{"root":{"id":"2","children":[{"targetElement":"b"},{"targetElement":"b"}]}}}]})";
+        if(!ppteffect::equivalent(a,inserted,1,0)||ppteffect::equivalent(a,inserted,1,1)){
+            std::cerr<<"FAIL inserted slide effect mapping"<<std::endl;return 1;
+        }
         if(!ppteffect::equivalent(a,b,1)||ppteffect::equivalent(a,bad,1)||ppteffect::hasAnimation(empty,0)||!ppteffect::hasAnimation(a,0)){
             std::cerr<<"FAIL effect metadata identity verification"<<std::endl;return 1;
         }

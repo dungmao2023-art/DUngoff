@@ -9,6 +9,7 @@
 #include <QPolygonF>
 #include <QElapsedTimer>
 #include "SlideTransitionPlayback.h"
+#include "SimpleEntrance.h"
 
 class QScreen;
 
@@ -17,7 +18,7 @@ class QScreen;
 class SlideShow : public QWidget {
     Q_OBJECT
 public:
-    SlideShow(dung::Document* doc, int startPart, QWidget* parent = nullptr, bool fullscreen = true, QScreen* targetScreen = nullptr, int intervalMs = 0, slideshow::SignatureStyle signature = slideshow::SignatureStyle::Native);
+    SlideShow(dung::Document* doc, int startPart, QWidget* parent = nullptr, bool fullscreen = true, QScreen* targetScreen = nullptr, int intervalMs = 0, slideshow::SignatureStyle signature = slideshow::SignatureStyle::Native, const QList<int>& nativeTimings = {});
 
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -56,6 +57,12 @@ private:
     struct MotionLayer {QImage bitmap;int firstStep;QRect bounds;};
     QVector<MotionLayer> m_motionLayers;
     void paintObjectMotion(QPainter& painter,const QRectF& slide,qreal progress);
+    void paintAutomaticEntrances(QPainter& painter,const QRectF& slide);
+    void finishAutomaticEntrances();
+    QVector<slideshow::TimedEntrance> m_automaticPlans;
+    QTimer m_automaticTimer;
+    QElapsedTimer m_automaticClock;
+    int m_automaticElapsed=0,m_automaticDuration=0;
     slideshow::SignatureStyle m_signature=slideshow::SignatureStyle::Native;
 
     dung::Document* m_doc;
@@ -71,6 +78,7 @@ private:
     int m_entrancePart=-1;
     QTimer m_advance;
     int m_intervalMs = 0;
+    QList<int> m_nativeTimings;
     bool m_paused = false;
     bool m_laserMode = false;
     bool m_help = false;

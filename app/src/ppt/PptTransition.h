@@ -13,6 +13,9 @@ struct Result { bool ok = false; QString error; };
 QByteArray sourceFingerprint(const QString& source);
 // Slide order is from presentation.xml and its relationships, NOT slide file names.
 QStringList slideEntries(const QString& source, QString* error);
+// -1 = no automatic advance, 0 = immediately. Read original PPTX metadata without rewriting it.
+int slideAdvanceMs(const QByteArray& xml);
+QList<int> deckAdvanceMs(const QString& source, QString* error);
 Result patchXml(const QByteArray& xml, const Options& options, QByteArray* output);
 Result createCopy(const QString& source, const QString& destination, int slide1, const Options& options, const QByteArray& expectedSource = {});
 // Inclusive 1-based slide range, resolved using presentation relationships.
@@ -87,6 +90,7 @@ Result readAnimationSequence(const QString& source,int slide1,QList<AnimationOpt
 Result replaceAnimationSequenceXml(const QByteArray& xml,const QList<AnimationOptions>& effects,QByteArray* output);
 Result createReplaceAnimationSequenceCopy(const QString& source,const QString& destination,int slide1,const QList<AnimationOptions>& effects,const QByteArray& expectedSource = {});
 // Generate editable shapes only in a verified blank slide of a saved copy.
+QList<int> diagramEligibleSlides(const QString& source, QString* error);
 Result patchDiagramXml(const QByteArray& xml,qint64 width,qint64 height,const pptdiagram::Options& options,QByteArray* output);
 Result createDiagramCopy(const QString& source,const QString& destination,int slide1,const pptdiagram::Options& options,const QByteArray& expectedSource={});
 // Modify the actual referenced master part, not individual slides.

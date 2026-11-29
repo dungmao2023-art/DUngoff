@@ -118,6 +118,54 @@ inline bool findEntrancePlans(const QJsonObject& root,QVector<ClickEntrance>* ou
     }
     *output=candidate;return true;
 }
+// A bounded first automatic group: entire-object entrance fades/appear,
+// with absolute offsets in parallel wrappers. No click triggers or unknown
+// timing semantics are approximated. Preserve native layer order.
+struct TimedEntrance {ClickEntrance effect;int startMs=0;};
+inline bool findAutomaticEntrances(const QJsonObject& root,QVector<TimedEntrance>* out){
+    if(!out)return false;
+    out->clear();QVector<TimedEntrance> result;QSet<QString> targets;int nodes=0;bool valid=true;
+    auto delay=[](const QString& begin,int* ms){
+        *ms=0;if(begin.isEmpty()||begin=="0"||begin=="OnBegin")return true;
+        if(!begin.endsWith('s'))return false;
+        bool ok=false;const double seconds=begin.left(begin.size()-1).toDouble(&ok);
+        if(!ok||!std::isfinite(seconds)||seconds<0||seconds>30)return false;
+        *ms=qRound(seconds*1000);return true;
+    };
+    auto visit=[&](auto&& self,const QJsonObject& node,int depth,int offset)->void{
+        if(!valid||depth>16||++nodes>128){valid=false;return;}
+        const auto type=node.value("nodeType").toString(),kind=node.value("nodeName").toString();
+        if(node.contains("repeatCount")||node.contains("repeatDur")||node.contains("autoreverse")||
+           type=="OnClick"||type=="AfterPrevious"||type=="InteractiveSequence"){valid=false;return;}
+        int extra=0;
+        if(!delay(node.value("begin").toString(),&extra)||offset+extra>30000){valid=false;return;}
+        offset+=extra;
+        if(type=="WithPrevious"){
+            auto normalized=node;normalized.insert("nodeType","OnClick");normalized.insert("begin","0s");
+            QVector<ClickEntrance> effects;
+            if(result.size()>=8||!findEntrancePlans(normalized,&effects)||effects.size()!=1||
+               (effects[0].plan.kind!=TransitionKind::Fade&&effects[0].plan.kind!=TransitionKind::Cut)||
+               targets.contains(effects[0].target)){valid=false;return;}
+            targets.insert(effects[0].target);result.append({effects[0],offset});return;
+        }
+        if((kind!="Par"&&kind!="Seq")||(!type.isEmpty()&&type!="TimingRoot"&&type!="MainSequence")){
+            valid=false;return;
+        }
+        const auto children=node.value("children").toArray();
+        // MainSequence may contain only one automatic group here. Other
+        // sequential containers with multiple children need a general scheduler.
+        if(children.isEmpty()||(kind=="Seq"&&children.size()!=1)){valid=false;return;}
+        for(const auto& child:children)if(child.isObject())self(self,child.toObject(),depth+1,offset);else valid=false;
+    };
+    visit(visit,root,0,0);
+    if(!valid||result.isEmpty())return false;
+    *out=result;return true;
+}
+inline qreal entranceOpacity(const TimedEntrance& e,int elapsedMs){
+    if(elapsedMs<e.startMs)return 0;
+    if(e.effect.plan.kind==TransitionKind::Cut)return 1;
+    return qBound(qreal(0),qreal(elapsedMs-e.startMs)/qMax(1,e.effect.plan.durationMs),qreal(1));
+}
 inline bool findClickEntrances(const QJsonObject& root,QStringList* targets){
     if(!targets)return false;
     targets->clear();QVector<ClickEntrance> plans;

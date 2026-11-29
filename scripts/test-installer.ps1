@@ -192,6 +192,18 @@ try {
     Ok ($buildInfo.checkout_sha -eq $env:GITHUB_SHA -and $buildInfo.run_id -eq $env:GITHUB_RUN_ID) "[full] bản cài đúng commit và lượt CI"
   }
 } catch { Ok $false "[full] không kiểm tra được manifest: $($_.Exception.Message)" }
+# The offline design pack must actually arrive in the installed application.
+$packSource = Join-Path $DistApp "templates\ppt-offline-design"
+$packDest = Join-Path $dir1 "templates\ppt-offline-design"
+$packFiles = @(FileSet $packSource)
+Ok ($packFiles.Count -eq 11) "[full] gói thiết kế có 3 PPTX, 3 ảnh xem trước, 3 asset PNG, manifest và danh mục"
+foreach ($rel in $packFiles) {
+  try {
+    $srcHash = (Get-FileHash -LiteralPath (Join-Path $packSource $rel) -Algorithm SHA256 -ErrorAction Stop).Hash
+    $dstHash = (Get-FileHash -LiteralPath (Join-Path $packDest $rel) -Algorithm SHA256 -ErrorAction Stop).Hash
+    Ok ($srcHash -eq $dstHash) "[full] mẫu offline khớp SHA256: $rel"
+  } catch { Ok $false "[full] thiếu hoặc lỗi tệp mẫu: $rel" }
+}
 $dictInst = @($inst | Where-Object { $_ -like "dictionaries\vi\*" })
 $dictMissing = @($dictFiles | Where-Object { $dictInst -notcontains ("dictionaries\vi\" + $_) })
 if ($dictFiles.Count) {
