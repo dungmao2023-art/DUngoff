@@ -54,6 +54,8 @@ jobs:
         run: |
           python3 scripts/build-ppt-animations.py templates
           python3 scripts/build-ppt-animations.py templates --verify
+      - name: Kiểm tra Unicode bộ cài tiếng Việt
+        run: python3 installer/prepare_vietnamese.py --self-test
       - name: Kiểm thử chuyển cảnh PPTX thật
         run: |
           set -o pipefail
@@ -981,7 +983,9 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
-          try { Invoke-WebRequest https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/Vietnamese.isl -OutFile installer/Vietnamese.isl } catch { Write-Host "Không tải được Vietnamese.isl, dùng tiếng Anh" }
+          Invoke-WebRequest https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/Vietnamese.isl -OutFile installer/Vietnamese.isl -ErrorAction Stop
+          python installer/prepare_vietnamese.py
+          if ($LASTEXITCODE) { exit 1 }
           & $iscc /DSourceDir="$PWD\build\dist\DungOffice" /DDictDir="$PWD\build\dist\dict-vi" /DAppVersion="0.1.0" installer/DungOffice.iss *>&1 | Tee-Object report/windows-installer.log
           if ($LASTEXITCODE) { exit 1 }
           Get-ChildItem installer/Output/*.exe | ForEach-Object { "{0}  {1:N0} MB" -f $_.Name, ($_.Length / 1MB) } | Tee-Object -Append report/windows-installer.log
