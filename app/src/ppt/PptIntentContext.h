@@ -26,7 +26,7 @@ inline QStringList recommendedCommands(int group,bool nativeMorph=false) {
     }
     switch(group) {
     case 1: return {"animation","ppt.animationEffect.1","ppt.animationEffect.10","ppt.animationPresetClick"};
-    case 2: return {"ppt.transitionEffect.11","ppt.transitionEffect.1","ppt.transitionEffect.2","ppt.transitionNote"};
+    case 2: return {"ppt.transitionEffect.11","ppt.morphPair","ppt.transitionEffect.1","ppt.transitionNote"};
     case 3: return {"ppt.fontSize","ppt.textColor","category:1",".uno:DefaultBullet"};
     case 4: return {"ppt.resizeObject","ppt.alignObjects","category:1","ppt.rotateObject"};
     case 5: return {"ppt.alignObjects","ppt.resizeObject","ppt.group","category:1"};
