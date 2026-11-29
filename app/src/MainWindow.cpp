@@ -257,6 +257,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     setCentralWidget(central);
     applyCompact(true);
+    m_top->setCompact(width()<840);
+    sidebar->show(); // QWidget::setParent may hide the reparented overlay.
     positionSidebar();
 
     // ---- Thanh trạng thái ----
@@ -566,6 +568,7 @@ void MainWindow::applyCompact(bool compact) {
     m_compact = compact;
     m_sideBar->setFixedWidth(compact ? 72 : 241);
     m_sideBar->setProperty("compact", compact);
+    if(auto* layout=m_sideBar->layout())layout->setContentsMargins(compact?6:12,compact?10:16,compact?6:12,12);
     for (QWidget* w : m_navFullOnly) w->setVisible(!compact);
     for (QPushButton* b : m_navButtons) {
         b->setText(compact ? QString() : b->property("fullText").toString());
@@ -1626,6 +1629,20 @@ int MainWindow::captureShots(const QString& dir) {
     for (const QSize& sz : sizes) {
         resize(sz);
         show();
+        // The hover overlay must never change the central workspace geometry.
+        m_sidebarHide->stop();
+        if(m_sidebarPin->isChecked())m_sidebarPin->setChecked(false);
+        applyCompact(true);
+        QApplication::processEvents();
+        const QRect before=m_stack->geometry();
+        applyCompact(false);
+        QApplication::processEvents();
+        if(m_stack->geometry()!=before||m_sidebarSlot->width()!=72||m_sideBar->width()!=241||!m_sideBar->isVisible()){
+            log << "SIDEBAR-OVERLAY geometry or visibility failure " << sz.width() << "x" << sz.height() << "\n";
+            ++problems;
+        }
+        grab().save(dir + QStringLiteral("/ui-sidebar-expanded-%1x%2.png").arg(sz.width()).arg(sz.height()));
+        applyCompact(true);
         for (const Page& pg : pages) {
             pg.show();
             QApplication::processEvents();
