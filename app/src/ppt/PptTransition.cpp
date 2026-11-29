@@ -835,13 +835,14 @@ static Result createPatchedCopy(const QString& source, const QString& destinatio
     return createPatchedEntryCopy(source,destination,slides.at(slide1-1),patch,expected);
 }
 namespace {
-struct GeometrySpan { NativeGeometry object; qsizetype start[4]{-1,-1,-1,-1},length[4]{}; };
+struct GeometrySpan { NativeGeometry object; qsizetype start[5]{-1,-1,-1,-1,-1},length[5]{}; bool rotationAttribute=false; };
 bool sameGeometry(const NativeGeometry& a,const NativeGeometry& b){
-    return a.shapeId==b.shapeId&&a.name==b.name&&a.kind==b.kind&&a.x==b.x&&a.y==b.y&&a.w==b.w&&a.h==b.h;
+    return a.shapeId==b.shapeId&&a.name==b.name&&a.kind==b.kind&&a.x==b.x&&a.y==b.y&&a.w==b.w&&a.h==b.h&&a.rotation==b.rotation;
 }
 bool validGeometry(const NativeGeometry& g){
     return g.x>=-1000000000LL&&g.x<=1000000000LL&&g.y>=-1000000000LL&&g.y<=1000000000LL&&
-           g.w>0&&g.w<=1000000000LL&&g.h>0&&g.h<=1000000000LL;
+           g.w>0&&g.w<=1000000000LL&&g.h>0&&g.h<=1000000000LL&&
+           g.rotation>=-21600000LL&&g.rotation<=21600000LL;
 }
 Result scanNativeGeometry(const QString& text,QList<GeometrySpan>* output){
     if(!output||text.size()>32*1024*1024)return fail(QStringLiteral("XML slide quá lớn."));
@@ -883,7 +884,27 @@ Result scanNativeGeometry(const QString& text,QList<GeometrySpan>* output){
                 ids.insert(id);current.object.shapeId=id;current.object.name=r.attributes().value(QLatin1String("name")).toString();
             }
             if(shape&&depth==shape+1&&ns==P&&(n==QLatin1String("spPr")||n==QLatin1String("grpSpPr")))props=depth;
-            if(props&&depth==props+1&&ns==a&&n==QLatin1String("xfrm"))xfrm=depth;
+            if(props&&depth==props+1&&ns==a&&n==QLatin1String("xfrm")){
+                xfrm=depth;
+                const auto end=r.characterOffset();
+                const auto begin=end>0&&end<=text.size()?text.lastIndexOf(QLatin1Char('<'),end-1):-1;
+                if(current.start[4]>=0||begin<0||text.at(end-1)!=QLatin1Char('>')||end-begin<3||text.at(end-2)==QLatin1Char('/')){
+                    unsupported=true;
+                }else if(r.attributes().hasAttribute(QLatin1String("rot"))){
+                    bool ok=false;current.object.rotation=r.attributes().value(QLatin1String("rot")).toLongLong(&ok);
+                    const QRegularExpression re(QStringLiteral("\\srot\\s*=\\s*([\"'])(-?[0-9]+)\\1"));
+                    const auto m=re.match(text.mid(begin,end-begin));
+                    if(!ok||!m.hasMatch()||m.captured(2).toLongLong()!=current.object.rotation)unsupported=true;
+                    else{
+                        current.start[4]=begin+m.capturedStart(2);current.length[4]=m.capturedLength(2);
+                        current.rotationAttribute=true;
+                    }
+                }else{
+                    // Insert a new unqualified DrawingML rot attribute only
+                    // when changing a previously unrotated transform.
+                    current.start[4]=end-1;current.length[4]=0;
+                }
+            }
             if(xfrm&&depth==xfrm+1&&ns==a){
                 if(n==QLatin1String("off")&&!readPair(0,QStringLiteral("x"),QStringLiteral("y"),current.object.x,current.object.y))unsupported=true;
                 if(n==QLatin1String("ext")&&!readPair(2,QStringLiteral("cx"),QStringLiteral("cy"),current.object.w,current.object.h))unsupported=true;
@@ -906,7 +927,7 @@ Result scanNativeGeometry(const QString& text,QList<GeometrySpan>* output){
             if(depth==nv)nv=0;if(depth==props)props=0;if(depth==xfrm)xfrm=0;
             if(depth==shape){
                 if(current.object.kind==QLatin1String("grpSp")&&(!childOffset||!childExtent))unsupported=true;
-                if(!unsupported&&current.object.shapeId&&current.start[0]>=0&&current.start[1]>=0&&current.start[2]>=0&&current.start[3]>=0&&validGeometry(current.object)){
+                if(!unsupported&&current.object.shapeId&&current.start[0]>=0&&current.start[1]>=0&&current.start[2]>=0&&current.start[3]>=0&&current.start[4]>=0&&validGeometry(current.object)){
                     if(result.size()>=10000)return fail(QStringLiteral("Quá nhiều đối tượng."));
                     result.append(current);
                 }
@@ -933,10 +954,16 @@ Result patchNativeGeometry(const QByteArray& xml,const NativeGeometry& expected,
     QList<GeometrySpan> spans;const auto scan=scanNativeGeometry(text,&spans);if(!scan.ok)return scan;
     int index=-1;for(int i=0;i<spans.size();++i)if(spans[i].object.shapeId==expected.shapeId)index=i;
     if(index<0||!sameGeometry(spans[index].object,expected))return fail(QStringLiteral("Đối tượng đã thay đổi; chọn lại."));
-    const auto target=spans[index];const qint64 values[]{replacement.x,replacement.y,replacement.w,replacement.h};
-    // Replace from the end to keep earlier source offsets valid.
-    QList<int> order{0,1,2,3};std::sort(order.begin(),order.end(),[&](int a,int b){return target.start[a]>target.start[b];});
-    for(const int i:order)text.replace(target.start[i],target.length[i],QString::number(values[i]));
+    const auto target=spans[index];const qint64 values[]{replacement.x,replacement.y,replacement.w,replacement.h,replacement.rotation};
+    const qint64 oldValues[]{expected.x,expected.y,expected.w,expected.h,expected.rotation};
+    // Replace only changed attributes, from the end to keep offsets valid.
+    QList<int> order{0,1,2,3,4};std::sort(order.begin(),order.end(),[&](int a,int b){return target.start[a]>target.start[b];});
+    for(const int i:order){
+        if(values[i]==oldValues[i])continue;
+        const QString value=i==4&&!target.rotationAttribute?
+            QStringLiteral(" rot=\"%1\"").arg(values[i]):QString::number(values[i]);
+        text.replace(target.start[i],target.length[i],value);
+    }
     QList<GeometrySpan> verify;const auto checked=scanNativeGeometry(text,&verify);
     if(!checked.ok||verify.size()!=spans.size())return fail(QStringLiteral("Không xác minh được XML sau sửa."));
     for(int i=0;i<verify.size();++i)if(!sameGeometry(verify[i].object,i==index?replacement:spans[i].object))
