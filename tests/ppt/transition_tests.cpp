@@ -151,6 +151,15 @@ int main(int argc, char** argv) {
           compatAnimated.contains(compatTransition)&&compatAnimated.indexOf("<p:timing")>compatAnimated.indexOf("</mc:AlternateContent>")&&
           clearAnimationXml(compatAnimated,&compatCleared).ok&&compatCleared==compatSlide,
           "Animation supports compatible Transition wrapper, preserves exact original bytes");
+    // Reduced from a fresh unsaved Impress 25.2.3.2 presentation export:
+    // root namespace declarations, default transition, and no extLst.
+    const QByteArray freshDefault=R"(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="42" name=""/></p:nvSpPr></p:sp></p:spTree></p:cSld><mc:AlternateContent><mc:Choice Requires="p14"><p:transition spd="slow" p14:dur="2000"></p:transition></mc:Choice><mc:Fallback><p:transition spd="slow"></p:transition></mc:Fallback></mc:AlternateContent></p:sld>)";
+    QByteArray freshAnimated,freshRestored;
+    check(patchAnimationXml(freshDefault,anim,&freshAnimated).ok&&
+          freshAnimated.indexOf("<p:timing")>freshAnimated.indexOf("</mc:AlternateContent>")&&
+          freshAnimated.indexOf("<p:timing")<freshAnimated.indexOf("</p:sld>")&&
+          clearAnimationXml(freshAnimated,&freshRestored).ok&&freshRestored==freshDefault,
+          "regression: newly created Impress slide default transition does not block Animation");
     QByteArray hiddenTiming=compatSlide;
     hiddenTiming.replace("<p:transition><p:fade/></p:transition>","<p:timing/>");
     check(!patchAnimationXml(hiddenTiming,anim,&out).ok,"reject alternate timing rather than overwrite it");
