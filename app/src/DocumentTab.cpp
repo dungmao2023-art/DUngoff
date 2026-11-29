@@ -672,6 +672,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         auto* lockRatio=new QCheckBox(tr("Giữ tỷ lệ"),resizeBox);lockRatio->setChecked(true);
         resizeGrid->addWidget(lockRatio,2,0,1,2);
         auto* applySize=new QPushButton(tr("Áp dụng kích thước"),resizeBox);
+        applySize->setToolTip(tr("Với PPTX có Morph, giữ hiệu ứng gốc nếu vùng chọn khớp duy nhất một hình chưa xoay."));
         applySize->setFocusPolicy(Qt::NoFocus);resizeGrid->addWidget(applySize,3,0,1,2);
         auto changePartner=[resizeBox,lockRatio](QDoubleSpinBox* other,double value,bool fromWidth){
             if(!lockRatio->isChecked())return;
@@ -1537,7 +1538,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 if(hasMorphRisk&&!m_doc->importSnapshotCurrent()){
                     status->setText(tr("Morph: bản chỉnh sửa chưa đồng bộ. Lưu qua engine có thể mất hiệu ứng; bản phục hồi trước vẫn được giữ."));
                 }
-                const bool resizeVisible=!hasMorphRisk&&bounds.isValid()&&bounds.width()*cm>=.1&&bounds.height()*cm>=.1&&
+                const bool resizeVisible=(!hasMorphRisk||m_doc->canSaveImportedPptx())&&bounds.isValid()&&bounds.width()*cm>=.1&&bounds.height()*cm>=.1&&
                     bounds.width()*cm<=100&&bounds.height()*cm<=100&&showGeometry&&!host->isHidden()&&handle->isChecked();
                 resizeBox->setVisible(resizeVisible);
                 if(resizeVisible){
