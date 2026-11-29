@@ -93,6 +93,9 @@ Result createNativeTextCopy(const QString& source,const QString& destination,int
 // Edit only numeric attributes of an independently decoded slide-start effect.
 Result patchNativeAutomaticTiming(const QByteArray& xml,unsigned shapeId,int expectedDelay,int expectedDuration,int delay,int duration,QByteArray* output);
 Result createNativeAutomaticTimingCopy(const QString& source,const QString& destination,int slide1,unsigned shapeId,int expectedDelay,int expectedDuration,int delay,int duration,const QByteArray& expectedSource={});
+struct NativeTimingEdit { unsigned shapeId=0; int expectedDelay=0,expectedDuration=0,delay=0,duration=0; };
+Result patchNativeAutomaticTimingBatch(const QByteArray& xml,const QList<NativeTimingEdit>& edits,QByteArray* output);
+Result createNativeAutomaticTimingBatchCopy(const QString& source,const QString& destination,int slide1,const QList<NativeTimingEdit>& edits,const QByteArray& expectedSource={});
 enum class AnimationTrigger { Click, WithPrevious, AfterPrevious };
 // Extra transition filters use standard PresentationML animEffect values.
 enum class AnimationFilter { None, Wipe, Blinds, Circle, Diamond, Dissolve, Wheel, Checkerboard, Split, FlyLeft, FlyRight, FlyTop, FlyBottom, Zoom };
