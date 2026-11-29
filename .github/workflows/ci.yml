@@ -1011,6 +1011,12 @@ jobs:
             if ($got -ne $h) { Write-Host "::error::Băm lệch: $n"; exit 1 }
           }
           Write-Host "SHA256SUMS: khớp Get-FileHash"
+      - name: Quét bảo mật bộ cài và toàn bộ thư mục đóng gói (bắt buộc)
+        if: success() && steps.full.outcome == 'success'
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          ./scripts/scan-defender.ps1 -Paths @("$PWD\build\dist\DungOffice", "$PWD\build\dist\dict-vi", "$PWD\installer\Output") -Report "$PWD\report\windows-antivirus.log"
       - name: Kiểm bộ cài đầu-cuối (cài im lặng, registry, lối tắt, chạy app đã cài, gỡ, đường dẫn có dấu)
         if: success() && steps.full.outcome == 'success'
         shell: pwsh
