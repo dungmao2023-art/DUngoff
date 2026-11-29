@@ -24,7 +24,7 @@ struct NativeTextRun { unsigned shapeId=0; QString shapeName; QString text; };
 // Direct geometry edits of top-level shapes, pictures and whole groups in EMU.
 // Individual group-child geometry, placeholders without explicit transforms and connectors
 // are not edited by this path.
-struct NativeGeometry { unsigned shapeId=0; QString name; QString kind; qint64 x=0,y=0,w=0,h=0; };
+struct NativeGeometry { unsigned shapeId=0; QString name; QString kind; qint64 x=0,y=0,w=0,h=0; qint64 rotation=0; }; // rotation in 1/60000 degree
 // A selection rectangle is only a suggestion, not an object identifier.
 // LOK coordinates are twips, 635 EMU per twip. Never guess between overlaps.
 inline int suggestNativeGeometry(const QList<NativeGeometry>& objects,qint64 x,qint64 y,qint64 w,qint64 h){
@@ -33,6 +33,8 @@ inline int suggestNativeGeometry(const QList<NativeGeometry>& objects,qint64 x,q
     constexpr qint64 tolerance=3*635;
     for(int k=0;k<objects.size();++k){
         const auto& g=objects[k];
+        // Rotated selection bounds are not the unrotated OOXML rectangle.
+        if(g.rotation%21600000!=0)continue;
         if(qAbs(g.x-x*635)>tolerance||qAbs(g.y-y*635)>tolerance||
            qAbs(g.w-w*635)>tolerance||qAbs(g.h-h*635)>tolerance)continue;
         if(found>=0)return -1;
