@@ -638,6 +638,12 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         contextLabel->setObjectName(QStringLiteral("PptIntentSelectionStatus"));
         contextLabel->setWordWrap(true);contextLabel->setStyleSheet(QStringLiteral("color:#52647C;font-size:11px;"));
         libLayout->addWidget(contextLabel);
+        auto* geometryLabel=new QLabel(body);
+        geometryLabel->setObjectName(QStringLiteral("PptIntentGeometry"));
+        geometryLabel->setWordWrap(true);
+        geometryLabel->setStyleSheet(QStringLiteral("color:#334155;background:#F1F5F9;border-radius:6px;padding:6px;font-size:11px;"));
+        geometryLabel->setTextFormat(Qt::PlainText);geometryLabel->hide();
+        libLayout->addWidget(geometryLabel);
         auto* intentHint=new QLabel(body);intentHint->setObjectName(QStringLiteral("PptIntentHint"));
         intentHint->setWordWrap(true);intentHint->setStyleSheet(QStringLiteral("background:#FFF4EA;color:#80523E;border-radius:6px;padding:7px;"));
         libLayout->addWidget(intentHint);
@@ -1232,11 +1238,21 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 auto* category=findChild<QComboBox*>(QStringLiteral("PptIntentCategory"));
                 auto* search=findChild<QLineEdit*>(QStringLiteral("PptIntentSearch"));
                 auto* status=findChild<QLabel*>(QStringLiteral("PptIntentSelectionStatus"));
-                if(!host||!handle||!follow||!category||!search||!status)return;
+                auto* geometry=findChild<QLabel*>(QStringLiteral("PptIntentGeometry"));
+                if(!host||!handle||!follow||!category||!search||!status||!geometry)return;
                 // No engine query or focus steal is needed to apply cached context.
                 const int group=m_pptIntentGroup;
                 status->setText(group>=0&&group<category->count()?tr("Đang chọn: %1").arg(category->itemText(group)):
                     tr("Chưa xác định được loại đối tượng · chọn nhóm thủ công"));
+                const auto bounds=(group==4||group==5)?
+                    pptintent::graphicBounds(QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION))):QRect();
+                geometry->setVisible(bounds.isValid()&&!host->isHidden()&&handle->isChecked());
+                if(bounds.isValid()){
+                    const double cm=2.54/1440.0;
+                    geometry->setText(tr("Rộng %1 × cao %2 cm\\nX %3 · Y %4 cm (vùng chọn)")
+                        .arg(bounds.width()*cm,0,'f',2).arg(bounds.height()*cm,0,'f',2)
+                        .arg(bounds.x()*cm,0,'f',2).arg(bounds.y()*cm,0,'f',2));
+                }else geometry->clear();
                 // Do not reopen a deliberately collapsed pane or interrupt a
                 // manually locked Animation/Transition workflow.
                 if(host->isHidden()||!follow->isChecked()||group<0||group>=category->count())return;
@@ -1869,6 +1885,8 @@ void DocumentTab::refreshAnimationPane(){
 }
 void DocumentTab::onEngineEvent(int type, const QString& payload) {
     m_view->handleEvent(type, payload);
+    if(type==LOK_CALLBACK_GRAPHIC_SELECTION&&m_pptIntentRefresh&&isVisible())
+        m_pptIntentRefresh->start();
     if(type==LOK_CALLBACK_CONTEXT_CHANGED&&m_pptIntentRefresh){
         m_pptIntentGroup=pptintent::categoryForContext(payload);
         if(isVisible()&&m_view->hasFocus())m_pptIntentRefresh->start();
