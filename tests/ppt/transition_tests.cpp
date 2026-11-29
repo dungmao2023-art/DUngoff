@@ -337,6 +337,19 @@ int main(int argc, char** argv) {
         auto bad=grouped;bad.replace("cx=\"30\" cy=\"40\"/></a:xfrm></p:grpSpPr>","cx=\"0\" cy=\"40\"/></a:xfrm></p:grpSpPr>");
         check(nativeGeometry(bad,&groups).ok&&groups.isEmpty(),"Reject group with invalid child coordinate system");
     }
+    {
+        const QByteArray original=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="1" name="Box" descr="name='not a name'"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="200"/></a:xfrm></p:spPr></p:sp><p:sp><p:nvSpPr><p:cNvPr id="2" name="!!Existing"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="500" y="0"/><a:ext cx="100" cy="200"/></a:xfrm></p:spPr></p:sp></p:spTree></p:cSld><p:timing/></p:sld>)XML";
+        QList<NativeGeometry> pairObjects;QByteArray named;
+        check(nativeGeometry(original,&pairObjects).ok&&pairObjects.size()==2,"Read explicit Morph pair targets");
+        if(pairObjects.size()==2){
+            auto expected=original;expected.replace("name=\"Box\"","name=\"!!Pair &amp; A\"");
+            check(patchMorphObjectName(original,pairObjects[0],"!!Pair & A",&named).ok&&named==expected,
+                  "Explicit Morph pairing only renames selected cNvPr, preserves timing and IDs");
+            check(!patchMorphObjectName(original,pairObjects[0],"!!Existing",&named).ok&&
+                  !patchMorphObjectName(original,pairObjects[1],"!!Other",&named).ok,
+                  "Reject duplicate or conflicting explicit Morph pairing");
+        }
+    }
     const QByteArray animXml = "<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id=\"42\" name=\"Box\"/></p:nvSpPr></p:sp></p:spTree></p:cSld><p:transition/><p:extLst/></p:sld>";
     {
         const QByteArray blank="<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld></p:sld>";
