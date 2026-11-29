@@ -457,12 +457,17 @@ Result clearAnimationXml(const QByteArray& xml,QByteArray* output){
 namespace {
 // Compare the entire timing tree, not just recognized preset IDs. Namespace
 // prefixes and attribute order may differ; unknown elements/attributes must not.
-QStringList timingTokens(const QString& timing){
-    QXmlStreamReader r(timing);QStringList tokens;
+QStringList timingTokens(const QString& slideXml){
+    QXmlStreamReader r(slideXml);QStringList tokens;
+    int depth=0;bool inside=false;
     while(!r.atEnd()){
         r.readNext();
-        if(r.isDTD()||r.isComment()||r.isProcessingInstruction())return {};
+        if(r.isDTD())return {};
+        if(inside&&(r.isComment()||r.isProcessingInstruction()))return {};
         if(r.isStartElement()){
+            ++depth;
+            if(depth==2&&r.namespaceUri()==P&&r.name()==QLatin1String("timing"))inside=true;
+            if(!inside)continue;
             if(r.namespaceUri()!=P)return {};
             tokens<<QStringLiteral("+")+r.name().toString();
             QStringList attributes;
@@ -471,8 +476,11 @@ QStringList timingTokens(const QString& timing){
                 attributes<<a.name().toString()+QLatin1Char('=')+a.value().toString();
             }
             attributes.sort();tokens<<QString::number(attributes.size());tokens.append(attributes);
-        }else if(r.isEndElement())tokens<<QStringLiteral("-")+r.name().toString();
-        else if(r.isCharacters()&&!r.isWhitespace())tokens<<QStringLiteral("#")+r.text().toString();
+        }else if(r.isEndElement()){
+            if(inside)tokens<<QStringLiteral("-")+r.name().toString();
+            if(depth==2)inside=false;
+            --depth;
+        }else if(inside&&r.isCharacters()&&!r.isWhitespace())tokens<<QStringLiteral("#")+r.text().toString();
     }
     return r.hasError()?QStringList{}:tokens;
 }
@@ -484,7 +492,6 @@ Result readAnimationSequenceXml(const QByteArray& xml,QList<AnimationOptions>* e
     if(text.toUtf8()!=xml)return unsupported();
     const auto scan=scanAnimation(text);
     if(!scan.error.isEmpty()||!scan.hasTiming)return unsupported();
-    const QString timing=text.mid(scan.timingStart,scan.timingEnd-scan.timingStart);
     // Parse in the context of the original slide to resolve inherited prefixes.
     QXmlStreamReader r(text);QStringList path;QList<AnimationOptions> decoded;
     QList<AnimationTiming> planned;
@@ -565,11 +572,8 @@ Result readAnimationSequenceXml(const QByteArray& xml,QList<AnimationOptions>* e
     if(!clearAnimationXml(xml,&bare).ok||!patchAnimationSequenceXml(bare,decoded,&generated).ok)return unsupported();
     const QString regenerated=QString::fromUtf8(generated);const auto gs=scanAnimation(regenerated);
     if(!gs.error.isEmpty()||!gs.hasTiming)return unsupported();
-    // Resolve inherited namespaces by reading timing inside its original XML
-    // context: the known writer always uses the p prefix, so require a
-    // standalone namespace declaration here rather than guess external markup.
-    const auto originalTokens=timingTokens(timing);
-    if(originalTokens.isEmpty()||originalTokens!=timingTokens(regenerated.mid(gs.timingStart,gs.timingEnd-gs.timingStart)))return unsupported();
+    const auto originalTokens=timingTokens(text);
+    if(originalTokens.isEmpty()||originalTokens!=timingTokens(regenerated))return unsupported();
     *effects=decoded;return {true,{}};
 }
 Result readAnimationSequence(const QString& source,int slide1,QList<AnimationOptions>* effects){

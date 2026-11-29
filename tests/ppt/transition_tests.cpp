@@ -157,15 +157,18 @@ int main(int argc, char** argv) {
     check(loaded.ok&&decoded.size()==1&&decoded.first().shapeId==42&&decoded.first().fade&&
           decoded.first().durationMs==750&&decoded.first().delayMs==200,
           "decode existing animation for editing");
+    QByteArray inherited=animated;inherited.replace("<p:timing xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\">","<p:timing>");
+    check(readAnimationSequenceXml(inherited,&decoded).ok&&decoded.size()==1,
+          "decode timing with inherited namespace declaration");
     QByteArray unknownTiming=animated;unknownTiming.replace("presetID=\"10\"","presetID=\"99\"");
     check(!readAnimationSequenceXml(unknownTiming,&decoded).ok&&decoded.size()==1,
           "refuse unknown preset without mutating editor state");
     QByteArray changedTiming=animated;changedTiming.replace("restart=\"never\"","restart=\"always\"");
     check(!readAnimationSequenceXml(changedTiming,&decoded).ok,"refuse timing semantics not reproduced by writer");
     AnimationOptions replacement=anim;replacement.durationMs=1200;
-    QByteArray replaced, expectedReplacement;
-    check(replaceAnimationSequenceXml(animated,{replacement},&replaced).ok &&
-          patchAnimationXml(animXml,replacement,&expectedReplacement).ok && replaced==expectedReplacement,
+    QByteArray replacedAnimation, expectedReplacement;
+    check(replaceAnimationSequenceXml(animated,{replacement},&replacedAnimation).ok &&
+          patchAnimationXml(animXml,replacement,&expectedReplacement).ok && replacedAnimation==expectedReplacement,
           "explicit replacement changes only timing and preserves slide bytes");
     QByteArray unchangedOutput="sentinel";
     check(!replaceAnimationSequenceXml(animated,{},&unchangedOutput).ok && unchangedOutput=="sentinel",
