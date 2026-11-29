@@ -1008,6 +1008,13 @@ jobs:
           if (-not $p.WaitForExit(120000)) { Stop-Process $p -Force; throw "PPT workspace test timeout" }
           Get-Content report/ppt-workspace/ppt-workspace-check.log
           if ($p.ExitCode -ne 0) { throw "PPT workspace acceptance failed" }
+      - name: Đóng gói thư viện thiết kế PowerPoint offline
+        if: success() && steps.full.outcome == 'success'
+        run: |
+          python scripts/build-ppt-design-pack.py build/dist/DungOffice/templates
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/build-ppt-design-pack.py build/dist/DungOffice/templates --verify
+          if ($LASTEXITCODE) { exit 1 }
       - name: Bộ cài OneClick (Inno Setup) — chỉ khi mọi kiểm thử đã đạt
         if: success() && steps.full.outcome == 'success'
         run: |
