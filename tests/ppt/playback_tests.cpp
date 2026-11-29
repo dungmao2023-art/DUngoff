@@ -237,6 +237,48 @@ int main(int argc,char** argv){
         const auto moveResult=ppttransition::createNativeGeometryCopy(textCopy,editCopy,editPart+1,geometry.first(),moved,
             ppttransition::sourceFingerprint(textCopy));
         if(!moveResult.ok){std::cerr<<"FAIL native geometry package edit "<<moveResult.error.toStdString()<<std::endl;return 1;}
+        // Exercise native multi-object alignment on a separate copy first.
+        // Use the original object's geometry rather than fabricated bounds.
+        QList<ppttransition::NativeGeometry> alignable;
+        for(const auto& g:geometry)if(g.rotation%21600000==0)alignable.append(g);
+        if(alignable.size()<2){std::cerr<<"FAIL no alignable pair on editable slide"<<std::endl;return 1;}
+        QList<ppttransition::NativeGeometryEdit> alignment;
+        auto mode=ppttransition::NativeAlignment::Left;
+        auto plan=ppttransition::planNativeAlignment(alignable,mode,&alignment);
+        if(plan.ok&&alignment.isEmpty()){
+            mode=ppttransition::NativeAlignment::Top;
+            plan=ppttransition::planNativeAlignment(alignable,mode,&alignment);
+        }
+        if(!plan.ok||alignment.isEmpty()){
+            std::cerr<<"FAIL native alignment plan"<<std::endl;return 1;
+        }
+        const auto alignmentCopy=temp.filePath("native-edit-alignment.pptx");
+        const auto alignmentResult=ppttransition::createNativeGeometryBatchCopy(args[3],alignmentCopy,editPart+1,alignment,originalFingerprint);
+        if(!alignmentResult.ok){std::cerr<<"FAIL native alignment "<<alignmentResult.error.toStdString()<<std::endl;return 1;}
+        {
+            ft::ZipReader alignmentZip;
+            if(!alignmentZip.open(alignmentCopy,&error))return 1;
+            for(int part=0;part<entries.size();++part){
+                QByteArray before,after,expected;
+                const auto* a=zip.find(entries[part]);const auto* b=alignmentZip.find(entries[part]);
+                if(!a||!b||!zip.read(*a,&before,&error,32LL*1024*1024)||!alignmentZip.read(*b,&after,&error,32LL*1024*1024))return 1;
+                if(part==editPart){
+                    if(!ppttransition::patchNativeGeometryBatch(before,alignment,&expected).ok||after!=expected)return 1;
+                }else if(before!=after)return 1;
+            }
+            auto aligned=engine->open(pathOf(alignmentCopy),&err);
+            if(!aligned||aligned->partCount()!=11||!aligned->canSaveImportedPptx()){
+                std::cerr<<"FAIL Engine V2 reopen aligned PPTX"<<std::endl;return 1;
+            }
+            const auto alignedSaved=temp.filePath("aligned-saved.pptx");
+            if(!aligned->saveAs(pathOf(alignedSaved),dung::SaveOptions{}).ok||
+               ppttransition::sourceFingerprint(alignedSaved)!=ppttransition::sourceFingerprint(alignmentCopy)){
+                std::cerr<<"FAIL aligned PPTX save fidelity"<<std::endl;return 1;
+            }
+            aligned.reset();
+            if(!doc->activateView())return 1;
+        }
+        std::cout<<"PASS multi-object alignment, exact save and unrelated slides unchanged"<<std::endl;
         // Prefer a slide with several automatic entrances, especially the
         // multi-channel rotation/grow case. Apply timing changes in one copy
         // and verify actual Engine V2 save/reopen and intermediate frames.
