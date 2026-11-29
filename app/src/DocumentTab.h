@@ -69,6 +69,7 @@ public:
     void setPptWorkingCopy(const QString& originalPath) { m_pptWorkingCopy=true;setCopyOrigin(originalPath); }
     QString pptWorkingOrigin() const { return !m_savedPath.isEmpty()?m_savedPath:(m_pptWorkingCopy?m_recOrigin:activeFilePath()); }
     void setEffectHistoryPaused(bool paused);
+    void showPptIntent(int group=-1);
     void showAnimationPane(bool open=true);
     bool animationPaneOpen() const;
 

@@ -321,7 +321,11 @@ jobs:
           echo "mã thoát chế độ chụp: ${PIPESTATUS[0]} (3 = có cảnh báo chồng/cắt chữ, xem report/ui/ui-check.log)" | tee -a report/linux-ui-shots.log
           ls report/ui | head -50
           test -s report/ui/ui-check.log
-          if grep -q 'BASIC_UI_FAIL' report/ui/ui-check.log; then cat report/ui/ui-check.log; exit 1; fi
+          if grep -Eq 'BASIC_UI_FAIL|SIDEBAR-OVERLAY .*failure' report/ui/ui-check.log; then cat report/ui/ui-check.log; exit 1; fi
+          for size in 1366x768 1920x1080 1100x700 800x600; do
+            grep -Fxq "SIDEBAR-OVERLAY PASS $size" report/ui/ui-check.log || exit 1
+            test -s "report/ui/ui-sidebar-expanded-$size.png" || exit 1
+          done
           grep -q 'BASIC_UI_PASS TODAY no parameters' report/ui/ui-check.log
       - name: FloatMenu — vòng đời thu nhỏ/ẩn/khôi phục (Linux)
         timeout-minutes: 2
@@ -539,18 +543,24 @@ jobs:
           $env:DUNG_REQUIRE_PDF = "1"
           $env:QT_QPA_PLATFORM = "offscreen"
           & $exe.FullName *>&1 | Tee-Object report/windows-printtest.log
-      - name: Chụp giao diện khung mới trên Windows (offscreen, không cần engine)
+      - name: Chụp giao diện khung mới trên Windows (native Qt, không cần engine)
         if: always()
         run: |
           $exe = Get-ChildItem build/out -Recurse -Filter DungOffice.exe | Select-Object -First 1
-          if (-not $exe) { Write-Host "::warning::Không thấy DungOffice.exe"; exit 0 }
+          if (-not $exe) { Write-Host "::error::Không thấy DungOffice.exe"; exit 1 }
           New-Item -ItemType Directory -Force report/ui | Out-Null
           $env:DUNG_UI_SHOT_DIR = (Resolve-Path report/ui).Path
-          $env:QT_QPA_PLATFORM = "offscreen"
+          # Native Windows font database; offscreen captures in #884 rendered missing-glyph boxes.
+          $env:QT_QPA_PLATFORM = "windows"
           $p = Start-Process $exe.FullName -PassThru -Wait
           "mã thoát chế độ chụp: $($p.ExitCode) (3 = có cảnh báo chồng/cắt chữ)" | Tee-Object report/windows-ui-shots.log
           Get-ChildItem report/ui | Select-Object -First 50 | ForEach-Object { $_.Name }
-          if (!(Test-Path report/ui/ui-check.log) -or (Select-String -Path report/ui/ui-check.log -Pattern 'BASIC_UI_FAIL') -or !(Select-String -Path report/ui/ui-check.log -Pattern 'BASIC_UI_PASS TODAY no parameters')) { exit 1 }
+          if (!(Test-Path report/ui/ui-check.log)) { exit 1 }
+          Get-Content report/ui/ui-check.log
+          if ($p.ExitCode -ne 0 -or (Select-String -Path report/ui/ui-check.log -Pattern 'BASIC_UI_FAIL|SIDEBAR-OVERLAY .*failure') -or !(Select-String -Path report/ui/ui-check.log -Pattern 'BASIC_UI_PASS TODAY no parameters')) { exit 1 }
+          foreach ($size in @('1366x768','1920x1080','1100x700','800x600')) {
+            if (!(Select-String -Path report/ui/ui-check.log -SimpleMatch "SIDEBAR-OVERLAY PASS $size") -or !(Test-Path "report/ui/ui-sidebar-expanded-$size.png")) { exit 1 }
+          }
       - name: FloatMenu — vòng đời thu nhỏ/ẩn/khôi phục (Windows)
         timeout-minutes: 2
         run: |
@@ -799,6 +809,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $env:QT_QPA_PLATFORM = "offscreen"
           $env:DUNG_REQUIRE_NATIVE_ENTRANCE = "1"
+          $env:DUNG_PPT_UI_FIXTURE = "$PWD/smoke-ppt/ppt-ui-animated.pptx"
           $pb = Get-ChildItem build/out -Recurse -Filter dung-pptplaybacktest.exe | Select-Object -First 1
           if (-not $pb) { throw "Missing native playback test" }
           $test = Start-Process $pb.FullName -ArgumentList @("$PWD/build/lo/engine/program", "$PWD/smoke-ppt/ppt-playback-input.pptx") -PassThru -NoNewWindow -RedirectStandardOutput report/windows-ppt-playback.log -RedirectStandardError report/windows-ppt-playback.err.log
@@ -985,6 +996,18 @@ jobs:
           Shot "docx" "`"$PWD/fixtures/mau-van-ban.docx`""
           Shot "pptx" "`"$PWD/fixtures/mau-trinh-chieu.pptx`""
           Shot "pdf" "`"$PWD/smoke/Tài liệu thử/ban-in.pdf`""
+      - name: PowerPoint — kiểm UI Tôi muốn, Animation Timeline và Transition trên PPTX thật
+        if: steps.full.outcome == 'success'
+        timeout-minutes: 4
+        run: |
+          New-Item -ItemType Directory -Force report/ppt-workspace | Out-Null
+          $env:DUNG_PPT_UI_ACCEPT_DIR = (Resolve-Path report/ppt-workspace).Path
+          $env:QT_QPA_PLATFORM = "windows"
+          $fixture = (Resolve-Path smoke-ppt/ppt-ui-animated.pptx).Path
+          $p = Start-Process build/dist/DungOffice/DungOffice.exe -ArgumentList ('"' + $fixture + '"') -PassThru
+          if (-not $p.WaitForExit(120000)) { Stop-Process $p -Force; throw "PPT workspace test timeout" }
+          Get-Content report/ppt-workspace/ppt-workspace-check.log
+          if ($p.ExitCode -ne 0) { throw "PPT workspace acceptance failed" }
       - name: Bộ cài OneClick (Inno Setup) — chỉ khi mọi kiểm thử đã đạt
         if: success() && steps.full.outcome == 'success'
         run: |

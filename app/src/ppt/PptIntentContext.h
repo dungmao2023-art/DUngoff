@@ -4,6 +4,20 @@
 #include <QStringList>
 
 namespace pptintent {
+// Order useful tasks ahead of the full catalog, never infer a write target.
+inline QStringList recommendedCommands(int group) {
+    switch(group) {
+    case 1: return {"animation","ppt.animationEffect.1","ppt.animationEffect.10","ppt.animationPresetClick"};
+    case 2: return {"ppt.transitionEffect.1","ppt.transitionEffect.2","ppt.transitionEffect.3","ppt.transitionNote"};
+    case 3: return {"ppt.fontSize","ppt.textColor","category:1",".uno:DefaultBullet"};
+    case 4: return {"ppt.resizeObject","ppt.alignObjects","category:1","ppt.rotateObject"};
+    case 5: return {"ppt.alignObjects","ppt.resizeObject","ppt.group","category:1"};
+    case 6: return {"ppt.diagramCopy","ppt.diagramCopy.timeline","ppt.diagramCopy.mindmap","ppt.diagramCopy.cards"};
+    case 7: return {"design","category:2",".uno:InsertPage",".uno:DuplicatePage"};
+    case 8: return {"ppt.preview","ppt.showHere","ppt.showTimed","ppt.notes"};
+    default: return {};
+    }
+}
 // LibreOfficeKit CONTEXT_CHANGED supplies application ID + context,
 // not a graphic bounding rectangle. Unknown contexts must not be guessed.
 inline int categoryForContext(const QString& payload) {

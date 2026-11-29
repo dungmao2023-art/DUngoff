@@ -29,6 +29,7 @@ signals:
     void unoCommand(const QString& cmd);
     void appAction(const QString& id);
     void animationTabSelected();
+    void transitionTabSelected();
 
 private:
     struct Btn { QString id; QString label; char16_t mdl2; QString fallback; bool checkable; };

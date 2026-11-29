@@ -48,6 +48,14 @@ int main(int argc, char* argv[]) {
         return w.captureShots(QString::fromLocal8Bit(qgetenv("DUNG_UI_SHOT_DIR"))) == 0 ? 0 : 3;
     }
 
+    // Real engine + real document UI regression; never modify the fixture.
+    if(qEnvironmentVariableIsSet("DUNG_PPT_UI_ACCEPT_DIR")) {
+        const auto args=QApplication::arguments();
+        if(args.size()!=2)return 5;
+        MainWindow w;
+        return w.capturePptWorkspace(args.at(1),qEnvironmentVariable("DUNG_PPT_UI_ACCEPT_DIR"));
+    }
+
     // Một phiên duy nhất: nhấp đúp tệp khi app đang chạy -> chuyển tệp sang cửa sổ cũ rồi thoát.
     const QStringList files = QApplication::arguments().mid(1);
     SingleInstance single;

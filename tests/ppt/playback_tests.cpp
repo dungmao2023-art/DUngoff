@@ -211,6 +211,10 @@ int main(int argc,char** argv){
     const auto animated=temp.filePath("animated.pptx");
     const auto made=ppttransition::createAnimationCopy(args[2],animated,1,options);
     if(!made.ok){std::cerr<<"Cannot create animated fixture: "<<made.error.toStdString()<<std::endl;return 1;}
+    const auto uiFixture=qEnvironmentVariable("DUNG_PPT_UI_FIXTURE");
+    if(!uiFixture.isEmpty()&&!QFile::copy(animated,uiFixture)){
+        std::cerr<<"Cannot export animated UI fixture"<<std::endl;return 1;
+    }
     std::string err;
     auto engine=dung::Engine::create(pathOf(args[1]),pathOf(temp.filePath("profile")),pathOf(temp.filePath("work")),&err);
     if(!engine){std::cerr<<err<<std::endl;return 1;}
