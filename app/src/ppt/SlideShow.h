@@ -55,7 +55,8 @@ private:
     QStringList m_morphEntries;
     QVector<QVector<slideshow::MorphObject>> m_morphObjects;
     slideshow::MorphScene m_morphFrom,m_morphTo,m_morphCache;
-    QVector<slideshow::MorphPair> m_morphPairs;
+    slideshow::MorphPaintPlan m_morphPaintPlan;
+    QSizeF m_nativePageEmu;
     int m_morphCachePart=-1;
     bool m_morphPlayback=false;
     void chooseSlide();
