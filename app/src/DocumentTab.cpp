@@ -996,6 +996,10 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             auto* add=new QPushButton(tr("Thêm Animation…"),m_animationPane);
             connect(add,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationCopy"));});
             layout->addWidget(add);
+            auto* replace=new QPushButton(tr("Thay danh sách Animation…"),m_animationPane);
+            replace->setToolTip(tr("Tạo lại toàn bộ hiệu ứng trên slide này với xác nhận; không sửa từng hiệu ứng cũ."));
+            connect(replace,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationReplace"));});
+            layout->addWidget(replace);
         }
         if(!m_doc->readOnly()){
             auto* intents=new QPushButton(tr("Tôi muốn… · Chọn cách tạo Animation"),m_animationPane);
@@ -1005,7 +1009,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             });
             layout->addWidget(intents);
         }
-        auto* note=new QLabel(tr("Danh sách hiện tại chỉ xem. Chọn Tôi muốn để tìm hiệu ứng theo mục đích."),m_animationPane);
+        auto* note=new QLabel(tr("Danh sách hiện tại dùng để xem hiệu ứng. Có thể tạo hoặc thay toàn bộ danh sách; chưa hỗ trợ sửa riêng từng hiệu ứng cũ."),m_animationPane);
         note->setWordWrap(true);layout->addWidget(note);
         m_animationToggle=rightTab(tr("Animation"),QStringLiteral("PptAnimationPanelHandle"),QStringLiteral("play"));
         pptPanes->addWidget(m_animationPane);m_animationPane->hide();
@@ -1052,7 +1056,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                     tr("Chưa xác định được loại đối tượng · chọn nhóm thủ công"));
                 // Do not reopen a deliberately collapsed pane or interrupt a
                 // manually locked Animation/Transition workflow.
-                if(host->isHidden()||!follow->isChecked()||group<0||group>=category->count())return;
+                if(host->isHidden()||!handle->isChecked()||!follow->isChecked()||group<0||group>=category->count())return;
                 if(!search->text().isEmpty())search->clear();
                 category->setCurrentIndex(group);
                 handle->setChecked(true);

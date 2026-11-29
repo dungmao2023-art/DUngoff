@@ -143,7 +143,7 @@ int main(int argc, char** argv) {
     check(patchAnimationXml(compatible,anim,&compatibleAnimated).ok &&
           compatibleAnimated.contains(wrapper) &&
           compatibleAnimated.indexOf("<p:timing") > compatibleAnimated.indexOf("</mc:AlternateContent>") &&
-          compatibleAnimated.indexOf("<p:timing") < compatibleAnimated.indexOf("<p:extLst>") &&
+          compatibleAnimated.indexOf("<p:timing") < compatibleAnimated.indexOf("<p:extLst") &&
           clearAnimationXml(compatibleAnimated,&compatibleRestored).ok && compatibleRestored==compatible,
           "animation preserves transition compatibility wrapper and clear restores exact bytes");
     QByteArray hiddenTiming=compatible;hiddenTiming.replace("<p:transition><p:fade/></p:transition>","<p:timing/>");
@@ -152,6 +152,16 @@ int main(int argc, char** argv) {
     check(!patchAnimationXml(mixedBranch,anim,&out).ok,"reject unexpected timing inside transition");
     QByteArray unknown=animXml;unknown.replace("<p:transition/>","<x:unknown xmlns:x=\"urn:unknown\"/>");
     check(!patchAnimationXml(unknown,anim,&out).ok,"reject unknown slide-level markup");
+    AnimationOptions replacement=anim;replacement.durationMs=1200;
+    QByteArray replaced, expectedReplacement;
+    check(replaceAnimationSequenceXml(animated,{replacement},&replaced).ok &&
+          patchAnimationXml(animXml,replacement,&expectedReplacement).ok && replaced==expectedReplacement,
+          "explicit replacement changes only timing and preserves slide bytes");
+    QByteArray unchangedOutput="sentinel";
+    check(!replaceAnimationSequenceXml(animated,{},&unchangedOutput).ok && unchangedOutput=="sentinel",
+          "invalid replacement leaves output untouched");
+    check(!replaceAnimationSequenceXml(animXml,{replacement},&unchangedOutput).ok && unchangedOutput=="sentinel",
+          "replacement refuses slide without existing timing");
     // All eight added filter families support both entrance and exit.
     const QList<QPair<AnimationFilter,QByteArray>> extraFilters{
         {AnimationFilter::Wipe,"wipe(left)"},{AnimationFilter::Blinds,"blinds(vertical)"},
