@@ -722,7 +722,8 @@ void TileView::mousePressEvent(QMouseEvent* e) {
     if(e->button()==Qt::LeftButton)m_ignoreGraphicRelease=false;
     flushDragMove();
     if(e->button()==Qt::LeftButton&&!m_doc->readOnly()&&e->modifiers()==Qt::NoModifier){
-        const int handle=graphicHandleAt(e->position().toPoint());
+        int handle=graphicHandleAt(e->position().toPoint());
+        if(!handle&&nativeMorphCanvas()&&graphicSelectionContains(e->position().toPoint()))handle=10;
         if(handle&&m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)==m_graphicPayload.toStdString()){
             cancelComposition();setFocus();
             m_graphicDrag=handle;m_graphicStart=toTwips(e->position().toPoint());m_graphicEnd=m_graphicStart;
@@ -778,6 +779,24 @@ void TileView::mouseReleaseEvent(QMouseEvent* e) {
     if(m_graphicDrag&&e->button()==Qt::LeftButton){
         const int handle=m_graphicDrag;m_graphicDrag=0;
         const QPoint end=toTwips(e->position().toPoint());
+        if(nativeMorphCanvas()){
+            const QPoint delta=end-m_graphicStart;
+            const bool valid=m_doc->currentPart()==m_graphicPart&&!m_doc->readOnly()&&
+                m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)==m_graphicDragPayload.toStdString()&&
+                delta.manhattanLength()>twipsPerPx()*3;
+            int angle=0;
+            if(valid&&handle==9){
+                const QPoint center=m_graphicDragBounds.center(),a=m_graphicStart-center,b=end-center;
+                double degrees=(std::atan2(double(b.y()),double(b.x()))-std::atan2(double(a.y()),double(a.x())))*180.0/3.141592653589793;
+                while(degrees>180)degrees-=360;while(degrees< -180)degrees+=360;
+                angle=qRound(degrees*60000.0);
+            }
+            viewport()->unsetCursor();viewport()->update();e->accept();
+            if(valid&&(handle!=9||qAbs(angle)>=3000))
+                emit nativeGraphicTransformRequested(m_graphicPart,m_graphicDragPayload,handle,delta.x(),delta.y(),angle);
+            else emit canvasSelectionFinished();
+            return;
+        }
         if(m_doc->currentPart()==m_graphicPart&&!m_doc->readOnly()){
             if(handle<=8){
                 // Preserve the original handle offset: clicking a handle without
@@ -885,7 +904,7 @@ void TileView::mouseMoveEvent(QMouseEvent* e) {
             else if(h==3||h==6)viewport()->setCursor(Qt::SizeBDiagCursor);
             else if(h==2||h==7)viewport()->setCursor(Qt::SizeVerCursor);
             else if(h==4||h==5)viewport()->setCursor(Qt::SizeHorCursor);
-            else if(h==9)viewport()->setCursor(Qt::OpenHandCursor);
+            else if(h==9||(nativeMorphCanvas()&&graphicSelectionContains(e->position().toPoint())))viewport()->setCursor(Qt::OpenHandCursor);
             else viewport()->unsetCursor();
         }
         return;
@@ -1044,6 +1063,11 @@ bool TileView::graphicSelectionContains(const QPoint& p) const {
         toView(m_graphicBounds).contains(p)&&m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)==m_graphicPayload.toStdString();
 }
 
+bool TileView::nativeMorphCanvas() const {
+    if(m_doc->kind()!=dung::DocKind::Presentation)return false;
+    for(const auto& risk:m_doc->featureLoss())if(risk.id=="pptx-morph")return true;
+    return false;
+}
 int TileView::graphicHandleAt(const QPoint& p) const {
     if(m_doc->readOnly()||m_graphicBounds.isEmpty()||(m_hasCaret&&m_caretVisible))return 0;
     const auto handles=graphicHandles();
@@ -1078,6 +1102,8 @@ void TileView::drawGraphicSelection(QPainter& p) {
             const QPoint a=m_graphicStart-m_graphicDragBounds.center(),b=m_graphicEnd-m_graphicDragBounds.center();
             const double angle=(std::atan2(double(b.y()),double(b.x()))-std::atan2(double(a.y()),double(a.x())))*180.0/3.141592653589793;
             p.translate(preview.center());p.rotate(angle);p.translate(-preview.center());
+        }else if(h==10){
+            preview.translate(d);
         }else{
             if(h==1||h==4||h==6)preview.setLeft(preview.left()+d.x());
             if(h==3||h==5||h==8)preview.setRight(preview.right()+d.x());
