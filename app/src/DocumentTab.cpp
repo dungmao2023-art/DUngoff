@@ -30,6 +30,9 @@
 #include "ppt/SlideThumbs.h"
 #include "ppt/PptEffectVerification.h"
 #include "ppt/AnimationPaneModel.h"
+#include "ppt/PptTransition.h"
+#include "tools/filetools/ZipLite.h"
+#include <QDateTime>
 #include "ppt/PptActions.h"
 #include "recovery/RecoveryStore.h"
 
@@ -1228,7 +1231,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         m_animationSummary=new QLabel(m_animationPane);m_animationSummary->setWordWrap(true);layout->addWidget(m_animationSummary);
         auto* timelineTitle=new QLabel(tr("Thứ tự phát · Timeline"),m_animationPane);
         timelineTitle->setStyleSheet(QStringLiteral("font-weight:600;"));layout->addWidget(timelineTitle);
-        auto* legend=new QLabel(tr("Xanh: vào  ·  Cam: ra\nThời gian tính trong mỗi lần nhấp."),m_animationPane);
+        auto* legend=new QLabel(tr("Xanh: vào  ·  Cam: ra\nThời gian tính từ lúc mở slide hoặc mỗi lần nhấp."),m_animationPane);
         legend->setWordWrap(true);layout->addWidget(legend);
         m_animationList=new QListWidget(m_animationPane);m_animationList->setObjectName(QStringLiteral("PptAnimationInventory"));
         m_animationList->setWordWrap(true);m_animationList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -1249,7 +1252,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             connect(replace,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationReplace"));});
             layout->addWidget(replace);
         }
-        auto* note=new QLabel(tr("Chọn + Vào/+ Ra để thêm; nhấp đúp danh sách để chỉnh hiệu ứng đã xác minh. Timeline hiển thị theo từng lần nhấp."),m_animationPane);
+        auto* note=new QLabel(tr("Chọn + Vào/+ Ra để thêm; nhấp đúp danh sách để chỉnh hiệu ứng đã xác minh. Timeline hiển thị thời gian tự chạy hoặc theo từng lần nhấp."),m_animationPane);
         note->setWordWrap(true);layout->addWidget(note);
         m_animationToggle=rightTab(tr("Animation"),QStringLiteral("PptAnimationPanelHandle"),QStringLiteral("play"));
         pptPanes->addWidget(m_animationPane);m_animationPane->hide();
@@ -1920,12 +1923,39 @@ void DocumentTab::refreshAnimationPane(){
     }
     if(m_view->interactionActive()||!m_doc->inputIdleFor(200)){m_animationRefresh->start();return;}
     const int part=m_doc->currentPart();
-    const auto info=QByteArray::fromStdString(m_doc->presentationInfo());
-    const auto slide=ppteffect::slide(info,part);
-    const auto inventory=pptpane::inspect(slide);
+    pptpane::Inspection inventory;
+    QByteArray info,key;
+    bool automatic=false;
+    // Imported source is authoritative for verified slide-start entrances.
+    // Avoid re-reading the package on every debounced selection callback.
+    if(m_doc->importSnapshotCurrent()){
+        const auto source=QString::fromStdString(dung::toUtf8(m_doc->workingCopy()));
+        const QFileInfo file(source);
+        if(file.isFile()&&source.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive)){
+            const auto nativeKey=QByteArray("native:")+source.toUtf8()+':'+QByteArray::number(file.size())+':'+
+                QByteArray::number(file.lastModified().toMSecsSinceEpoch())+':'+QByteArray::number(part);
+            if(nativeKey==m_animationInventoryKey)return;
+            if(m_animationPane->property("nativeTimingMiss").toByteArray()!=nativeKey){
+                QString error;ft::ZipReader zip;QByteArray xml;
+                const auto entries=ppttransition::slideEntries(source,&error);
+                if(part>=0&&part<entries.size()&&zip.open(source,&error)){
+                    const auto* entry=zip.find(entries[part]);
+                    if(entry&&zip.read(*entry,&xml,&error,32LL*1024*1024))
+                        inventory=pptpane::inspectAutomaticXml(xml);
+                }
+                if(inventory.available){automatic=true;key=nativeKey;}
+                else m_animationPane->setProperty("nativeTimingMiss",nativeKey);
+            }
+        }
+    }else m_animationPane->setProperty("nativeTimingMiss",QByteArray());
+    if(!automatic){
+        info=QByteArray::fromStdString(m_doc->presentationInfo());
+        const auto slide=ppteffect::slide(info,part);
+        inventory=pptpane::inspect(slide);
+        key=QByteArray::number(part)+':'+QJsonDocument(slide.value("animations").toObject()).toJson(QJsonDocument::Compact)+(inventory.available?":available":":unknown");
+    }
     if(m_animationAdd)m_animationAdd->setEnabled(true);
     if(m_animationExit)m_animationExit->setEnabled(true);
-    const auto key=QByteArray::number(part)+':'+QJsonDocument(slide.value("animations").toObject()).toJson(QJsonDocument::Compact)+ (inventory.available?":available":":unknown");
     if(key==m_animationInventoryKey)return;
     m_animationInventoryKey=key;
     m_animationList->clear();
@@ -1935,12 +1965,15 @@ void DocumentTab::refreshAnimationPane(){
     }
     m_animationSummary->setText(tr("Slide %1 · %2 hiệu ứng%3").arg(part+1).arg(inventory.effects.size()).arg(inventory.truncated?tr(" (giới hạn hiển thị)"):QString()));
     QHash<int,int> groupScale;
-    for(const auto& effect:inventory.effects)if(effect.clickGroup>0&&effect.endMs>=0)
+    for(const auto& effect:inventory.effects)if((automatic||effect.clickGroup>0)&&effect.endMs>=0)
         groupScale[effect.clickGroup]=qMax(groupScale.value(effect.clickGroup,1000),effect.endMs);
     int index=0;
     for(const auto& effect:inventory.effects){
         QString label=effect.preset;
-        if(label=="ooo-entrance-appear")label=tr("Xuất hiện");
+        if(label=="native-turn-and-grow")label=tr("Xoay và phóng to");
+        else if(label=="native-fade")label=tr("Mờ dần");
+        else if(label=="native-wipe")label=tr("Quét");
+        else if(label=="ooo-entrance-appear")label=tr("Xuất hiện");
         else if(label=="ooo-entrance-fade-in")label=tr("Mờ dần");
         else if(label=="ooo-entrance-fly-in")label=tr("Bay vào");
         else if(label=="ooo-entrance-zoom")label=tr("Phóng to");
@@ -1951,7 +1984,8 @@ void DocumentTab::refreshAnimationPane(){
         else if(label.contains("wipe"))label=tr("Quét");
         else if(label.contains("circle"))label=tr("Vòng tròn");
         QString trigger=effect.trigger;
-        if(trigger=="OnClick")trigger=tr("Khi nhấp");
+        if(trigger=="SlideStart")trigger=tr("Tự chạy khi mở slide");
+        else if(trigger=="OnClick")trigger=tr("Khi nhấp");
         else if(trigger=="WithPrevious")trigger=tr("Cùng hiệu ứng trước");
         else if(trigger=="AfterPrevious")trigger=tr("Sau hiệu ứng trước");
         QString target=effect.target;
@@ -1964,8 +1998,10 @@ void DocumentTab::refreshAnimationPane(){
         }
         const auto title=QStringLiteral("%1. %2").arg(++index).arg(label);
         const bool known=effect.startMs>=0&&effect.endMs>=effect.startMs;
-        if(known)details=tr("Nhấp %1 · %2–%3 s").arg(effect.clickGroup)
-            .arg(effect.startMs/1000.0,0,'f',2).arg(effect.endMs/1000.0,0,'f',2)+QStringLiteral(" · ")+details;
+        if(known){
+            const auto range=tr("%1–%2 s").arg(effect.startMs/1000.0,0,'f',2).arg(effect.endMs/1000.0,0,'f',2);
+            details=(automatic?tr("Tự chạy · %1").arg(range):tr("Nhấp %1 · %2").arg(effect.clickGroup).arg(range))+QStringLiteral(" · ")+details;
+        }
         else details+=QStringLiteral(" · ")+tr("Chưa rõ vị trí thời gian");
         auto* item=new QListWidgetItem(m_animationList);
         item->setData(Qt::AccessibleTextRole,title+QStringLiteral(" · ")+target+QStringLiteral(" · ")+details);
