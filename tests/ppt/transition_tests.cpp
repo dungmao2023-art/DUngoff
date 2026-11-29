@@ -51,6 +51,13 @@ int main(int argc, char** argv) {
           !makeAnimationPreset({{0,"Invalid"}},AnimationPreset::Together,&presetEffects).ok &&
           presetEffects.size()==3 && presetEffects[2].trigger==AnimationTrigger::WithPrevious,
           "preset rejects invalid lists without altering previous effects");
+    const auto immediate=slideshow::nativeSlideTiming(QByteArray(R"(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:transition advTm="0" advClick="0"/></p:sld>)"));
+    check(immediate.advanceMs==0&&slideshow::nativeAdvanceDelay(immediate.advanceMs,false)==1&&
+          slideshow::nativeAdvanceDelay(immediate.advanceMs,true)==0,"explicit zero PPTX delay advances immediately after effects");
+    const auto manual=slideshow::nativeSlideTiming(QByteArray(R"(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:transition/></p:sld>)"));
+    check(manual.advanceMs==-1&&slideshow::nativeAdvanceDelay(manual.advanceMs,false)==0,"missing PPTX advance time remains manual");
+    const auto morph=slideshow::nativeSlideTiming(QByteArray(R"(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main"><mc:AlternateContent><mc:Choice Requires="p159"><p:transition p14:dur="2000"><p159:morph option="byObject"/></p:transition></mc:Choice><mc:Fallback><p:transition><p:fade/></p:transition></mc:Fallback></mc:AlternateContent></p:sld>)"));
+    check(morph.morphMs==2000&&morph.advanceMs==-1,"original Morph choice is distinguished from fallback Fade");
     QString target;
     const auto entrance=QJsonDocument::fromJson(R"({"nodeName":"Seq","children":[{"nodeName":"Par","nodeType":"OnClick","children":[{"nodeName":"Set","attributeName":"Visibility","to":"visible","targetElement":"shape1"}]}]})").object();
     check(slideshow::findSimpleEntrance(entrance,&target)&&target=="shape1","native single on-click visibility entrance plan");
