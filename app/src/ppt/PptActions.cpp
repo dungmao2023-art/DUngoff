@@ -1762,22 +1762,50 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         auto* effect = new QComboBox;
         effect->addItems({QObject::tr("Không hiệu ứng"), QObject::tr("Mờ dần"), QObject::tr("Đẩy sang trái"), QObject::tr("Quét sang trái"), QObject::tr("Hòa tan"),
             QObject::tr("Đẩy sang phải"),QObject::tr("Đẩy lên trên"),QObject::tr("Đẩy xuống dưới"),
-            QObject::tr("Quét sang phải"),QObject::tr("Quét lên trên"),QObject::tr("Quét xuống dưới")});
+            QObject::tr("Quét sang phải"),QObject::tr("Quét lên trên"),QObject::tr("Quét xuống dưới"),
+            QObject::tr("Morph · chuyển động đối tượng")});
         int initialTransition=id==QLatin1String("ppt.transitionPush")?2:id==QLatin1String("ppt.transitionWipe")?3:id==QLatin1String("ppt.transitionDissolve")?4:1;
         if(id.startsWith(QLatin1String("ppt.transitionEffect."))){
             bool ok=false;const int index=id.section(QLatin1Char('.'),-1).toInt(&ok);
             if(!ok||index<0||index>=effect->count())return true;
             initialTransition=index;
         }
+        auto timingAt=[&](int part){
+            ft::ZipReader zip;QString why;QByteArray xml;
+            if(part>=0&&part<slides.size()&&zip.open(source,&why)){
+                const auto* entry=zip.find(slides[part]);
+                if(entry&&zip.read(*entry,&xml,&why,32LL*1024*1024))return slideshow::nativeSlideTiming(xml);
+            }
+            return slideshow::NativeSlideTiming{};
+        };
+        const auto originalTiming=timingAt(page->value()-1);
+        const int morphIndex=int(ppttransition::Effect::Morph);
+        if(originalTiming.morphMs>0&&id==QLatin1String("ppt.transition"))initialTransition=morphIndex;
         effect->setCurrentIndex(initialTransition);
         auto* speed = new QComboBox; speed->addItems({QObject::tr("Chậm"), QObject::tr("Vừa"), QObject::tr("Nhanh")}); speed->setCurrentIndex(1);
+        auto* morphDuration=new QSpinBox(&dialog);
+        morphDuration->setRange(100,10000);morphDuration->setSingleStep(100);
+        morphDuration->setSuffix(QStringLiteral(" ms"));
+        morphDuration->setValue(originalTiming.morphMs>=100?qMin(10000,originalTiming.morphMs):2000);
         auto* click = new QCheckBox(QObject::tr("Chuyển khi bấm chuột")); click->setChecked(true);
         auto* seconds = new QSpinBox; seconds->setRange(0, 600); seconds->setSpecialValueText(QObject::tr("Tắt tự chuyển"));
         if(id==QLatin1String("ppt.transitionNote"))seconds->setValue(5);
         form->addRow(QObject::tr("Từ slide"),page);form->addRow(QObject::tr("Đến slide"),rangeEnd);form->addRow(all);
         rangeEnd->setMinimum(page->value());
         form->addRow(QObject::tr("Hiệu ứng"), effect);
-        form->addRow(QObject::tr("Tốc độ"), speed); form->addRow(click); form->addRow(QObject::tr("Tự chuyển sau (giây)"), seconds); root->addLayout(form);
+        form->addRow(QObject::tr("Tốc độ"), speed);
+        form->addRow(QObject::tr("Thời lượng Morph"),morphDuration);
+        form->addRow(click); form->addRow(QObject::tr("Tự chuyển sau (giây)"), seconds); root->addLayout(form);
+        auto syncMorphControls=[&]{
+            const bool morph=effect->currentIndex()==morphIndex;
+            speed->setEnabled(!morph);morphDuration->setEnabled(morph);
+            if(auto* label=form->labelForField(morphDuration))label->setVisible(morph);
+            morphDuration->setVisible(morph);
+            if(auto* label=form->labelForField(speed))label->setVisible(!morph);
+            speed->setVisible(!morph);
+        };
+        QObject::connect(effect,&QComboBox::currentIndexChanged,&dialog,[&](int){syncMorphControls();});
+        syncMorphControls();
         auto* sample=new QLabel(&dialog);sample->setFixedSize(320,180);sample->setAlignment(Qt::AlignCenter);
         sample->setAccessibleName(QObject::tr("Xem trước Transition trên slide thực tế"));
         auto* previewRow=new QHBoxLayout;previewRow->addWidget(sample);
@@ -1847,6 +1875,15 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             painter.end();sample->setPixmap(QPixmap::fromImage(frame));
         };
         auto play=[&]{
+            if(effect->currentIndex()==morphIndex){
+                timer.stop();draw(1);
+                // Static endpoint preview only. Never present a Fade as Morph.
+                sample->setPixmap(QPixmap::fromImage(after));
+                description->setText(page->value()<2?
+                    QObject::tr("Morph cần slide trước. Chọn slide 2 trở đi."):
+                    QObject::tr("Slide %1 · Morph %2 ms. Đây là hình đích tĩnh; áp dụng rồi dùng Xem chuyển cảnh để kiểm tra chuyển động thật.").arg(page->value()).arg(morphDuration->value()));
+                return;
+            }
             using K=slideshow::TransitionKind;
             const int ms[]={1100,700,350};
             const int duration=ms[qBound(0,speed->currentIndex(),2)];
@@ -1864,6 +1901,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         QObject::connect(replay,&QPushButton::clicked,&dialog,play);
         QObject::connect(effect,&QComboBox::currentIndexChanged,&dialog,[&](int){play();});
         QObject::connect(speed,&QComboBox::currentIndexChanged,&dialog,[&](int){play();});
+        QObject::connect(morphDuration,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&](int){if(effect->currentIndex()==morphIndex)play();});
         QObject::connect(&previewDelay,&QTimer::timeout,&dialog,[&]{loadFrames();play();});
         QObject::connect(page,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&](int){
             timer.stop();description->setText(QObject::tr("Đang tải slide đã chọn…"));previewDelay.start();
@@ -1878,6 +1916,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         if(!output.isValid()){QMessageBox::warning(tab,QObject::tr("Transition"),QObject::tr("Không tạo được bản làm việc tạm."));return true;}
         const auto dest=output.filePath(QStringLiteral("applied.pptx"));
         ppttransition::Options o; o.effect = ppttransition::Effect(effect->currentIndex()); o.speed = speed->currentIndex(); o.onClick = click->isChecked(); o.autoAdvanceMs = seconds->value()*1000;
+        o.morphDurationMs=morphDuration->value();
         const auto result = ppttransition::createRangeCopy(source,dest,page->value(),rangeEnd->value(),o,expectedSource);
         if (!result.ok) QMessageBox::warning(tab, QObject::tr("Transition"), result.error);
         else emit tab->applyPresentationRequested(dest,page->value()-1,0);
