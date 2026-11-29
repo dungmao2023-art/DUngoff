@@ -83,7 +83,7 @@ inline bool morphOriginalBackground(dung::Document& doc,int part,int width,int h
 inline bool loadMorphScene(dung::Document& doc,const QString& source,const QString& entry,int part,
                            const QSizeF& page,const QVector<MorphObject>& objects,bool initial,
                            int width,int height,MorphScene* result,QString* error){
-    if(!result||doc.modified()||objects.isEmpty()||width<1||height<1)return false;
+    if(!result||!doc.importSnapshotCurrent()||objects.isEmpty()||width<1||height<1)return false;
     MorphScene scene;scene.pageEmu=page;scene.objects=objects;
     if(!morphOriginalBackground(doc,part,width,height,&scene.background)){
         if(error)*error=QStringLiteral("Không lấy được nền slide gốc.");
