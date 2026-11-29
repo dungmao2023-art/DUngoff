@@ -1558,10 +1558,10 @@ int MainWindow::captureShots(const QString& dir) {
         };
         auto field=[&](int n){return assistant->findChild<QLineEdit*>(QStringLiteral("FormulaArgument%1").arg(n));};
         verify(selector&&output&&result&&output->isHidden(),"assistant initial output hidden");
+        notifyFormulaSelection(assistant,QStringLiteral("A1:A8"));
         if(choose(QStringLiteral("SUM"))&&field(0)&&result&&output){
-            verify(field(0)->isVisibleTo(assistant)&&!field(1)&&output->isHidden(),"SUM one required field");
-            notifyFormulaSelection(assistant,QStringLiteral("A1:A8"));
-            verify(result->text()==QLatin1String("=SUM(A1:A8)")&&!output->isHidden(),"SUM reference creates formula");
+            verify(field(0)->isVisibleTo(assistant)&&!field(1),"SUM one required field");
+            verify(field(0)->text()==QLatin1String("A1:A8")&&result->text()==QLatin1String("=SUM(A1:A8)")&&!output->isHidden(),"SUM selection before function creates formula");
             host.grab().save(dir+QStringLiteral("/ui-formula-sum.png"));
         }else verify(false,"SUM widgets missing");
         if(choose(QStringLiteral("VLOOKUP"))&&field(0)&&field(1)&&field(2)&&field(3)&&result){

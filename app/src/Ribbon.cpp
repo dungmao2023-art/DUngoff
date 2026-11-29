@@ -506,8 +506,18 @@ QWidget* Ribbon::buildPage(const Tab& t) {
                 auto* plain=menu->addAction(tr("Chỉ dán văn bản"));
                 connect(normal,&QAction::triggered,this,[this]{emit appAction(QStringLiteral("paste"));});
                 connect(plain,&QAction::triggered,this,[this]{emit appAction(QStringLiteral("pasteText"));});
-                tb->setMenu(menu);tb->setPopupMode(QToolButton::MenuButtonPopup);
-                tb->ensurePolished();tb->setFixedSize(qMax(100,tb->sizeHint().width()+18),88);
+                // Do not use Qt's native split-menu strip: on Windows it can paint a black full-height bar.
+                tb->setFixedSize(82,88);
+                auto* drop=new QToolButton(tb);
+                drop->setObjectName(QStringLiteral("PasteOptions"));
+                drop->setText(QStringLiteral("▾"));
+                drop->setAccessibleName(tr("Tùy chọn dán"));
+                drop->setToolTip(drop->accessibleName());
+                drop->setFocusPolicy(Qt::NoFocus);
+                drop->setCursor(Qt::PointingHandCursor);
+                drop->setStyleSheet(QStringLiteral("QToolButton#PasteOptions{background:transparent;border:0;color:#52647C;padding:0;} QToolButton#PasteOptions:hover{background:#E8F0FF;border-radius:4px;}"));
+                drop->setGeometry(61,66,20,20);
+                connect(drop,&QToolButton::clicked,this,[drop,menu]{menu->popup(drop->mapToGlobal(QPoint(0,drop->height())));});
             }else if(styles){
                 tb->setText(QStringLiteral("AaBbCc\n")+b.label);
                 QFont f=tb->font();f.setBold(b.id!=QLatin1String("word:style0"));tb->setFont(f);

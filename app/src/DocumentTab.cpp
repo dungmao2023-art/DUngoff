@@ -64,8 +64,8 @@
 using dung::DocKind;
 
 namespace {
-// Animate only panel width, never the document or engine state. The handle stays visible.
-// Keep the target state separate from visibility, so rapid clicks can reverse an ongoing animation.
+// Panel target state is independent of visibility. Keep the engine canvas stable
+// and make repeated toggle clicks resolve immediately.
 bool panelExpanded(QWidget* panel) {
     return panel && panel->property("panelExpanded").toBool();
 }
@@ -84,31 +84,18 @@ void slidePanel(QWidget* panel, bool open, int fullWidth, QPushButton* handle,
         handle->setText(clean);
         handle->setToolTip(open ? QObject::tr("Thu gọn bảng %1").arg(clean) : QObject::tr("Mở bảng %1").arg(clean));
     }
-    auto* animation = panel->findChild<QVariantAnimation*>(QStringLiteral("PanelWidthAnimation"), Qt::FindDirectChildrenOnly);
-    if (!animation) {
-        animation = new QVariantAnimation(panel);
-        animation->setObjectName(QStringLiteral("PanelWidthAnimation"));
-        animation->setEasingCurve(QEasingCurve::OutCubic);
-        QObject::connect(animation, &QVariantAnimation::valueChanged, panel, [panel](const QVariant& value) {
-            panel->setFixedWidth(value.toInt());
-        });
-        QObject::connect(animation, &QVariantAnimation::finished, panel, [panel] {
-            if (!panelExpanded(panel)) panel->hide();
-        });
+    Q_UNUSED(left);
+    // Changing width on every animation frame forces the tiled engine canvas
+    // to relayout and repaint repeatedly. One atomic geometry change is cheaper.
+    if (open) {
+        if (!panel->isHidden() && panel->width()==fullWidth) return;
+        panel->setFixedWidth(fullWidth);
+        panel->show();
+    } else {
+        if (panel->isHidden()) return;
+        panel->hide();
+        panel->setFixedWidth(0);
     }
-    animation->stop();
-    const int from = panel->isHidden() ? 0 : panel->width();
-    const int to = open ? fullWidth : 0;
-    panel->setFixedWidth(from);
-    if (open) panel->show();
-    if (from == to) {
-        if (!open) panel->hide();
-        return;
-    }
-    animation->setDuration(qBound(80, 220 * qAbs(to - from) / qMax(1, fullWidth), 220));
-    animation->setStartValue(from);
-    animation->setEndValue(to);
-    animation->start();
 }
 QPushButton* panelHandle(QWidget* rail, bool left, const QString& label, const QString& name) {
     auto* button = new QPushButton(rail);
@@ -389,9 +376,16 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         initCollapsed(templates);
         connect(toggle, &QPushButton::clicked, this, [=] {
             const bool open = !panelExpanded(templates);
-            if (open) reload();
             slidePanel(templates, open, 228, toggle, true, tr("Mẫu"));
+            if (open) QTimer::singleShot(0,templates,[=]{if(panelExpanded(templates))reload();});
         });
+    }
+    if (m_doc->kind()==DocKind::Presentation && !m_doc->readOnly()) {
+        auto* guide=new QLabel(tr("Thêm slide → Chèn nội dung → Hiệu ứng → Trình chiếu"),panelBar);
+        guide->setObjectName(QStringLiteral("PptQuickStartHint"));
+        guide->setStyleSheet(QStringLiteral("color:#80523E;font-size:11px;"));
+        guide->setToolTip(tr("Chọn + Slide bên trái, chọn đối tượng trên slide rồi mở tab Hiệu ứng. Dùng Trình chiếu để xem kết quả."));
+        panelActions->addWidget(guide);
     }
     panelActions->addStretch(1);
     if (ext.isEmpty())panelBar->hide();
@@ -678,7 +672,13 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
         initCollapsed(m_excelTools);
         connect(toggle, &QPushButton::clicked, this, [this, toggle] {
             slidePanel(m_excelTools, !panelExpanded(m_excelTools), 340, toggle, false, tr("Tôi muốn"));
-            if(panelExpanded(m_excelTools)&&m_rangeRefresh)m_rangeRefresh->start();
+            if(panelExpanded(m_excelTools)){
+                if(m_rangeRefresh)m_rangeRefresh->start();
+                const int part=m_doc->currentPart();
+                const auto sheet=m_doc->partName(part);
+                const unsigned generation=++m_pickGeneration;
+                QTimer::singleShot(40,this,[this,part,sheet,generation]{tryFormulaPick(part,sheet,generation,18);});
+            }else ++m_pickGeneration;
         });
     }
     if (m_doc->kind() == DocKind::Text && !m_doc->readOnly()) {
@@ -882,7 +882,13 @@ void DocumentTab::showExcelTools(int page) {
     if (!m_excelTools || readOnly()) return;
     m_excelTools->setCurrentIndex(page);
     slidePanel(m_excelTools, true, 340, findChild<QPushButton*>(QStringLiteral("ExcelPanelHandle")), false, tr("Tôi muốn"));
-    if (page == 1 && m_rangeTools) notifyDocumentRangeTools(m_rangeTools);
+    if (page == 1 && m_rangeRefresh) m_rangeRefresh->start();
+    if (page == 0) {
+        const int part=m_doc->currentPart();
+        const auto sheet=m_doc->partName(part);
+        const unsigned generation=++m_pickGeneration;
+        QTimer::singleShot(40,this,[this,part,sheet,generation]{tryFormulaPick(part,sheet,generation,18);});
+    }
 }
 
 DocumentTab::~DocumentTab() {
@@ -1109,7 +1115,11 @@ void DocumentTab::tryFormulaPick(int part,const std::string& sheet,unsigned gene
     }
     if(!current())return;
     const auto range=m_view->selectedCellRange(true);
-    if(current()&&!range.isEmpty())notifyFormulaSelection(m_formulaAssistant,range);
+    if(!current())return;
+    if(!range.isEmpty())notifyFormulaSelection(m_formulaAssistant,range);
+    else if(retries>0) QTimer::singleShot(40,this,[this,part,sheet,generation,retries]{
+        tryFormulaPick(part,sheet,generation,retries-1);
+    });
 }
 
 void DocumentTab::onEngineEvent(int type, const QString& payload) {
