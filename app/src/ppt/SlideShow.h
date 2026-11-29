@@ -95,6 +95,8 @@ private:
     int m_entranceStep=0;
     int m_entrancePart=-1;
     QTimer m_advance;
+    QTimer m_resizeRender;
+    bool m_readyToRender=false;
     int m_intervalMs = 0;
     bool m_paused = false;
     bool m_laserMode = false;
