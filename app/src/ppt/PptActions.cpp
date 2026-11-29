@@ -424,7 +424,7 @@ bool resizePptSelection(DocumentTab* tab,int expectedPart,const QString& expecte
                 QObject::tr("Áp dụng hoặc đặt lại bản nháp Animation trước khi đổi kích thước."));return true;
         }
         if(!d->canSaveImportedPptx())return false;
-        applyNativeCanvasTransform(tab,expectedPart,expectedGraphic,8,w-bounds.width(),h-bounds.height(),0);
+        applyNativeCanvasTransform(tab,expectedPart,expectedGraphic,8,0,0,0,w,h);
         return true;
     }
     d->command(".uno:TransformDialog",dung::word::join({
@@ -433,7 +433,7 @@ bool resizePptSelection(DocumentTab* tab,int expectedPart,const QString& expecte
     if(target.tab&&target.tab->document()==d&&target.tab->view())target.tab->view()->setFocus();
     return true; // command submitted, actual geometry is refreshed from callback
 }
-void applyNativeCanvasTransform(DocumentTab* tab,int part,const QString& payload,int handle,int dx,int dy,int angle){
+void applyNativeCanvasTransform(DocumentTab* tab,int part,const QString& payload,int handle,int dx,int dy,int angle,int absoluteWidth,int absoluteHeight){
     if(!tab||tab->kind()!=dung::DocKind::Presentation||tab->readOnly()||tab->pptNotesMode()||tab->pptMasterMode()||
        tab->property("pptActionBusy").toBool()||!tab->document())return;
     if(tab->hasPendingNativeTimingDrafts()){
@@ -464,7 +464,10 @@ void applyNativeCanvasTransform(DocumentTab* tab,int part,const QString& payload
     const int index=ppttransition::suggestNativeGeometry(objects,bounds.x(),bounds.y(),bounds.width(),bounds.height(),handle>=9);
     if(index<0){warn(QObject::tr("Vùng chọn không khớp duy nhất một đối tượng, hoặc đang resize hình đã xoay."));return;}
     auto changed=objects[index];
-    if(!ppttransition::nativeCanvasTransform(objects[index],handle,dx,dy,angle,&changed)){
+    const bool exact=absoluteWidth!=0||absoluteHeight!=0;
+    const bool valid=exact?(handle==8&&ppttransition::nativeInspectorResize(objects[index],absoluteWidth,absoluteHeight,&changed)):
+        ppttransition::nativeCanvasTransform(objects[index],handle,dx,dy,angle,&changed);
+    if(!valid){
         warn(QObject::tr("Thao tác vượt giới hạn hình học hoặc làm lật đối tượng."));return;
     }
     QTemporaryDir output;if(!output.isValid()){warn(QObject::tr("Không tạo được thư mục tạm."));return;}
