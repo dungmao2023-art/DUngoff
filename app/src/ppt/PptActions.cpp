@@ -695,32 +695,69 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         QDialog dialog(tab);dialog.setWindowTitle(QObject::tr("Sửa chữ giữ Morph · Slide %1").arg(part+1));
         auto* root=new QVBoxLayout(&dialog);
         auto* tip=new QLabel(QObject::tr("Chọn đoạn chữ cần sửa. Giữ nguyên định dạng, ID đối tượng và hiệu ứng. Mỗi lần sửa một đoạn; hỗ trợ cả chữ trong nhóm; chưa hỗ trợ bảng hoặc trường tự động."),&dialog);
+        tip->setText(QObject::tr("Chọn các đoạn chữ cần sửa. Mỗi đoạn giữ định dạng riêng, ID và hiệu ứng. Các thay đổi được áp dụng cùng lúc; chưa hỗ trợ bảng hoặc trường tự động."));
         tip->setWordWrap(true);root->addWidget(tip);
         auto* list=new QListWidget(&dialog);
-        for(const auto& run:runs){
-            auto* item=new QListWidgetItem(QStringLiteral("%1 (#%2) · %3").arg(run.shapeName).arg(run.shapeId).arg(run.text.left(100)),list);
-            item->setToolTip(run.text);
-        }
-        root->addWidget(list);
-        auto* edit=new QLineEdit(&dialog);edit->setMaxLength(65536);root->addWidget(edit);
+        auto* edit=new QLineEdit(&dialog);edit->setMaxLength(65536);
+        auto* filter=new QCheckBox(QObject::tr("Chỉ hiện chữ của đối tượng đang chọn"),&dialog);
+        QList<ppttransition::NativeGeometry> objects;
+        const auto bounds=pptintent::graphicBounds(QString::fromStdString(d->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)));
+        int match=-1;
+        if(bounds.isValid()&&ppttransition::nativeGeometry(xml,&objects).ok)
+            match=ppttransition::suggestNativeGeometry(objects,bounds.x(),bounds.y(),bounds.width(),bounds.height(),true);
+        const unsigned selected=match>=0?objects[match].shapeId:0;
+        bool hasSelectedText=false;for(const auto& run:runs)if(selected&&run.shapeId==selected)hasSelectedText=true;
+        filter->setEnabled(hasSelectedText);filter->setChecked(hasSelectedText);root->addWidget(filter);
+        root->addWidget(list,1);root->addWidget(edit);
+        auto* count=new QLabel(&dialog);root->addWidget(count);
         auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);root->addWidget(buttons);
+        QHash<int,QString> drafts;
+        auto updateCount=[&]{
+            count->setText(QObject::tr("%1 đoạn đã sửa").arg(drafts.size()));
+            buttons->button(QDialogButtonBox::Ok)->setEnabled(!drafts.isEmpty()&&drafts.size()<=256);
+        };
+        auto rebuild=[&]{
+            const QSignalBlocker b(list);
+            list->clear();
+            for(int i=0;i<runs.size();++i){
+                const auto& run=runs[i];if(filter->isChecked()&&run.shapeId!=selected)continue;
+                const auto value=drafts.value(i,run.text);
+                auto* item=new QListWidgetItem(QStringLiteral("%1 (#%2) · %3%4").arg(run.shapeName).arg(run.shapeId).arg(value.left(100)).arg(drafts.contains(i)?QStringLiteral(" *"):QString()),list);
+                item->setData(Qt::UserRole,i);item->setToolTip(value);
+            }
+            list->setCurrentRow(-1);edit->clear();edit->setEnabled(false);
+            updateCount();
+        };
+        QObject::connect(filter,&QCheckBox::toggled,&dialog,[&](bool){rebuild();});
         QObject::connect(list,&QListWidget::currentRowChanged,&dialog,[&](int row){
-            edit->setText(row>=0&&row<runs.size()?runs[row].text:QString());
+            const auto* item=row>=0?list->item(row):nullptr;
+            const int index=item?item->data(Qt::UserRole).toInt():-1;
+            edit->setEnabled(index>=0&&index<runs.size());
+            edit->setText(index>=0&&index<runs.size()?drafts.value(index,runs[index].text):QString());
         });
-        list->setCurrentRow(0);
+        QObject::connect(edit,&QLineEdit::textEdited,&dialog,[&](const QString& value){
+            auto* item=list->currentItem();if(!item)return;
+            const int index=item->data(Qt::UserRole).toInt();if(index<0||index>=runs.size())return;
+            if(value==runs[index].text)drafts.remove(index);else drafts.insert(index,value);
+            item->setText(QStringLiteral("%1 (#%2) · %3%4").arg(runs[index].shapeName).arg(runs[index].shapeId).arg(value.left(100)).arg(drafts.contains(index)?QStringLiteral(" *"):QString()));
+            item->setToolTip(value);updateCount();
+        });
+        rebuild();
+        if(hasSelectedText&&list->count()==1)list->setCurrentRow(0);
         QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
         QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         dialog.resize(620,420);
         if(dialog.exec()!=QDialog::Accepted)return true;
-        const int row=list->currentRow();
-        if(row<0||row>=runs.size()||edit->text()==runs[row].text)return true;
+        if(drafts.isEmpty()||drafts.size()>256)return true;
+        QList<ppttransition::NativeTextEdit> edits;
+        for(auto it=drafts.cbegin();it!=drafts.cend();++it)edits.append({it.key(),runs[it.key()],it.value()});
         if(!d->canSaveImportedPptx()||d->currentPart()!=part){
             QMessageBox::warning(tab,QObject::tr("Sửa chữ giữ hiệu ứng"),QObject::tr("Slide đã thay đổi. Chưa áp dụng."));return true;
         }
         QTemporaryDir output;
         if(!output.isValid()){QMessageBox::warning(tab,QObject::tr("Sửa chữ giữ hiệu ứng"),QObject::tr("Không tạo được thư mục tạm."));return true;}
         const auto dest=output.filePath(QStringLiteral("native-text.pptx"));
-        const auto result=ppttransition::createNativeTextCopy(source,dest,part+1,row,runs[row],edit->text(),fingerprint);
+        const auto result=ppttransition::createNativeTextBatchCopy(source,dest,part+1,edits,fingerprint);
         if(!result.ok)QMessageBox::warning(tab,QObject::tr("Sửa chữ giữ hiệu ứng"),result.error);
         else emit tab->applyPresentationRequested(dest,part,0);
         return true;
