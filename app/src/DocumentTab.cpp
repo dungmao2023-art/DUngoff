@@ -1311,6 +1311,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             auto* apply=new QPushButton(tr("Áp dụng thời gian"),m_animationPane);
             apply->setObjectName(QStringLiteral("PptNativeTimingApply"));
             auto* reset=new QPushButton(tr("Đặt lại tất cả"),m_animationPane);
+            reset->setObjectName(QStringLiteral("PptNativeTimingReset"));
+            draft->setObjectName(QStringLiteral("PptNativeTimingDraftSummary"));
             apply->setEnabled(false);reset->setEnabled(false);
             auto* actions=new QHBoxLayout;actions->setContentsMargins(0,0,0,0);
             actions->addWidget(reset);actions->addWidget(apply,1);layout->addLayout(actions);
@@ -2215,6 +2217,8 @@ void DocumentTab::refreshAnimationPane(){
     if(!m_animationList||!animationPaneOpen()||!isVisible())return;
     if(m_pptMaster||m_pptNotes){
         m_animationInventoryKey.clear();m_animationList->clear();m_animationSummary->setText(tr("Trở về chế độ slide thường để xem Animation."));
+        if(auto* timing=m_animationPane->findChild<QWidget*>(QStringLiteral("PptInlineNativeTiming")))timing->hide();
+        if(auto* apply=m_animationPane->findChild<QPushButton*>(QStringLiteral("PptNativeTimingApply")))apply->setEnabled(false);
         if(m_animationAdd)m_animationAdd->setEnabled(false);
         if(m_animationExit)m_animationExit->setEnabled(false);
         return;
@@ -2232,7 +2236,14 @@ void DocumentTab::refreshAnimationPane(){
         if(file.isFile()&&source.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive)){
             const auto nativeKey=QByteArray("native:")+source.toUtf8()+':'+QByteArray::number(file.size())+':'+
                 QByteArray::number(file.lastModified().toMSecsSinceEpoch())+':'+QByteArray::number(part);
-            if(nativeKey==m_animationInventoryKey)return;
+            if(nativeKey==m_animationInventoryKey){
+                // SET_PART can arrive again for the same slide after a render.
+                // Restore a valid selection rather than leaving a cached list
+                // with no editable row.
+                if(m_animationList->currentRow()<0&&m_animationList->count()>0)
+                    m_animationList->setCurrentRow(0);
+                return;
+            }
             if(m_animationPane->property("nativeTimingMiss").toByteArray()!=nativeKey){
                 QString error;ft::ZipReader zip;QByteArray xml;
                 const auto entries=ppttransition::slideEntries(source,&error);
@@ -2253,6 +2264,10 @@ void DocumentTab::refreshAnimationPane(){
         key=QByteArray::number(part)+':'+QJsonDocument(slide.value("animations").toObject()).toJson(QJsonDocument::Compact)+(inventory.available?":available":":unknown");
     }
     m_animationPane->setProperty("nativeAutomaticTimeline",automatic);
+    if(auto* apply=m_animationPane->findChild<QPushButton*>(QStringLiteral("PptNativeTimingApply")))
+        apply->setEnabled(hasPendingNativeTimingDrafts()&&m_doc->canSaveImportedPptx());
+    if(auto* reset=m_animationPane->findChild<QPushButton*>(QStringLiteral("PptNativeTimingReset")))
+        reset->setEnabled(hasPendingNativeTimingDrafts());
     const auto unavailable=tr("Chưa hỗ trợ thêm vào cây timing tự chạy gốc. Có thể chỉnh thời lượng và độ trễ.");
     if(m_animationAdd){
         m_animationAdd->setEnabled(!automatic);
@@ -2365,9 +2380,15 @@ void DocumentTab::onEngineEvent(int type, const QString& payload) {
         m_pptIntentGroup=pptintent::categoryForContext(payload);
         if(isVisible()&&m_view->hasFocus())m_pptIntentRefresh->start();
     }
-    if(type==LOK_CALLBACK_SET_PART){
-        if(auto* timing=findChild<QWidget*>(QStringLiteral("PptInlineNativeTiming")))timing->hide();
-        if(m_animationList)m_animationList->setCurrentRow(-1);
+    if(type==LOK_CALLBACK_SET_PART&&m_animationList){
+        const auto* item=m_animationList->currentItem();
+        // Only invalidate a native target when its slide actually changes.
+        // Repeated callbacks for the same part must not clear a draft editor.
+        if(!item||!m_animationPane->property("nativeAutomaticTimeline").toBool()||
+           item->data(Qt::UserRole+1).toInt()!=m_doc->currentPart()){
+            if(auto* timing=findChild<QWidget*>(QStringLiteral("PptInlineNativeTiming")))timing->hide();
+            m_animationList->setCurrentRow(-1);
+        }
     }
     if(type==LOK_CALLBACK_SET_PART||type==LOK_CALLBACK_INVALIDATE_TILES||type==LOK_CALLBACK_DOCUMENT_SIZE_CHANGED)scheduleAnimationPaneRefresh();
     if (m_rangeRefresh && m_rangeTools && m_rangeTools->isVisible() &&
