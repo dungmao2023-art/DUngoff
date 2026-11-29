@@ -793,6 +793,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         auto* trigger=new QComboBox;
         trigger->addItems({QObject::tr("Khi nhấp chuột"),QObject::tr("Cùng hiệu ứng trước"),QObject::tr("Sau hiệu ứng trước")});
         auto* delay = new QDoubleSpinBox; delay->setRange(0,30); delay->setDecimals(3); delay->setSingleStep(0.1); delay->setSuffix(QObject::tr(" giây"));
+        duration->setEnabled(effect->currentIndex()>0);
         QObject::connect(effect, &QComboBox::currentIndexChanged, duration, [duration](int n) { duration->setEnabled(n>0); });
         form->addRow(QObject::tr("Đối tượng"),shape); form->addRow(QObject::tr("Hiệu ứng"),effect);
         form->addRow(QObject::tr("Kiểu"),direction);
@@ -942,7 +943,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         auto* up = new QPushButton(QObject::tr("↑ Lên"), &dialog); auto* down = new QPushButton(QObject::tr("↓ Xuống"), &dialog);
         auto* remove = new QPushButton(QObject::tr("Xóa dòng"), &dialog);
         order->addWidget(up); order->addWidget(down); order->addStretch(); order->addWidget(remove); root->addLayout(order);
-        auto* note = new QLabel(QObject::tr("Kéo thả để đổi thứ tự. Dòng đầu phải là khi nhấp chuột. Các dòng sau có thể cùng/sau hiệu ứng trước. Thời gian tính từ lần nhấp của nhóm. Chỉ dùng slide chưa có Animation; có thể quay lại phiên bản trước bằng nút Quay lại hiệu ứng. Đây là timeline dự kiến."), &dialog); note->setWordWrap(true); root->addWidget(note);
+        auto* note = new QLabel(QObject::tr("Kéo thả để đổi thứ tự. Dòng đầu phải là khi nhấp chuột. Các dòng sau có thể cùng/sau hiệu ứng trước. Thời gian tính từ lần nhấp của nhóm. Đây là timeline dự kiến."), &dialog); note->setWordWrap(true); root->addWidget(note);
         auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel); bb->button(QDialogButtonBox::Ok)->setText(QObject::tr("Áp dụng")); root->addWidget(bb);
         QList<ppttransition::AnimationOptions> effects=existing;
         auto read = [&] {
@@ -1054,8 +1055,20 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             drawTimeline();
             edit->setEnabled(row>=0); remove->setEnabled(row>=0); up->setEnabled(row>0); down->setEnabled(row>=0 && row+1<effects.size());
             if (row<0 || row>=effects.size()) return;
-            const auto& o=effects[row]; shape->setCurrentIndex(shape->findData(o.shapeId)); effect->setCurrentIndex(effectIndex(o)); direction->setCurrentIndex(o.exit?1:0);
-            duration->setValue(o.durationMs/1000.0); delay->setValue(o.delayMs/1000.0); trigger->setCurrentIndex(int(o.trigger));
+            const auto& o=effects[row];
+            // Populate the whole form before starting one coherent sample.
+            // Effect/direction signals otherwise start a preview with stale timing.
+            {
+                QSignalBlocker blockEffect(effect),blockDirection(direction);
+                shape->setCurrentIndex(shape->findData(o.shapeId));
+                effect->setCurrentIndex(effectIndex(o));
+                direction->setCurrentIndex(o.exit?1:0);
+                duration->setValue(o.durationMs/1000.0);
+                delay->setValue(o.delayMs/1000.0);
+                trigger->setCurrentIndex(int(o.trigger));
+                duration->setEnabled(effect->currentIndex()>0);
+            }
+            playSample();
         });
         QObject::connect(add,&QPushButton::clicked,&dialog,[&] {
             const auto o=read();
@@ -1121,6 +1134,8 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             dialog.accept();
         }); QObject::connect(bb,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         refresh(editing&&!appendMode?0:-1);
+        if (appendMode)
+            note->setText(QObject::tr("Chọn đối tượng và hiệu ứng, rồi bấm + Thêm để bổ sung vào danh sách hiện có. Chọn một dòng để chỉnh sửa."));
         if (dialog.exec()!=QDialog::Accepted || (effects.isEmpty()&&!editing)) return true;
         // Opening and applying an untouched editor should not replace the document or its undo history.
         if(editing&&effects.size()==existing.size()){
