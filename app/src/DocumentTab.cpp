@@ -728,7 +728,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         libLayout->addWidget(resizeBox);
         auto* textBox=new QWidget(body);textBox->setObjectName(QStringLiteral("PptInlineNativeText"));textBox->hide();
         auto* textLayout=new QVBoxLayout(textBox);textLayout->setContentsMargins(0,0,0,0);textLayout->setSpacing(4);
-        auto* textTitle=new QLabel(tr("Sửa chữ giữ Morph"),textBox);textTitle->setWordWrap(true);textLayout->addWidget(textTitle);
+        auto* textTitle=new QLabel(tr("Sửa chữ giữ Morph"),textBox);textTitle->setObjectName(QStringLiteral("PptInlineNativeTextTitle"));textTitle->setWordWrap(true);textLayout->addWidget(textTitle);
         auto* textRuns=new QComboBox(textBox);textRuns->setObjectName(QStringLiteral("PptInlineNativeTextRuns"));
         textRuns->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         textRuns->setMinimumContentsLength(10);textLayout->addWidget(textRuns);
@@ -736,40 +736,59 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         textEdit->setMaxLength(65536);textEdit->setAccessibleName(tr("Nội dung đoạn chữ đang chọn"));textLayout->addWidget(textEdit);
         auto* textApply=new QPushButton(tr("Áp dụng chữ"),textBox);textApply->setEnabled(false);textLayout->addWidget(textApply);
         auto* textClose=new QPushButton(tr("Đóng công cụ"),textBox);textLayout->addWidget(textClose);
-        connect(textClose,&QPushButton::clicked,textBox,&QWidget::hide);
-        connect(textRuns,qOverload<int>(&QComboBox::currentIndexChanged),textBox,[=](int row){
-            textEdit->setText(row>=0?textRuns->itemData(row,Qt::UserRole+3).toString():QString());
-            textApply->setEnabled(false);
+        auto countDrafts=[=]{
+            int count=0;
+            for(int i=0;i<textRuns->count();++i)if(textRuns->itemData(i,Qt::UserRole+4).isValid())++count;
+            setProperty("nativeTextPending",count>0);
+            textApply->setEnabled(count>0&&count<=256);
+            textApply->setText(count?tr("Áp dụng chữ (%1)").arg(count):tr("Áp dụng chữ"));
+            return count;
+        };
+        connect(textClose,&QPushButton::clicked,this,[=]{
+            if(hasPendingNativeTextDrafts()&&QMessageBox::question(this,tr("Bản nháp chữ"),
+                tr("Bỏ tất cả đoạn chữ chưa áp dụng?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+            clearAppliedNativeTextDrafts();countDrafts();
         });
-        connect(textEdit,&QLineEdit::textChanged,textBox,[=](const QString& value){
-            textApply->setEnabled(textRuns->currentIndex()>=0&&value!=textRuns->currentData(Qt::UserRole+3).toString());
+        connect(textRuns,qOverload<int>(&QComboBox::currentIndexChanged),textBox,[=](int row){
+            const QSignalBlocker block(textEdit);
+            const auto draft=textRuns->itemData(row,Qt::UserRole+4);
+            textEdit->setText(row>=0?(draft.isValid()?draft:textRuns->itemData(row,Qt::UserRole+3)).toString():QString());
+            countDrafts();
+        });
+        connect(textEdit,&QLineEdit::textEdited,textBox,[=](const QString& value){
+            const int row=textRuns->currentIndex();if(row<0)return;
+            textRuns->setItemData(row,value==textRuns->itemData(row,Qt::UserRole+3).toString()?QVariant():QVariant(value),Qt::UserRole+4);
+            countDrafts();
         });
         connect(textApply,&QPushButton::clicked,this,[=]{
             if(property("pptActionBusy").toBool()||textBox->isHidden()||m_pptMaster||m_pptNotes||!m_doc->canSaveImportedPptx())return;
             if(hasPendingNativeTimingDrafts()){
                 showAnimationPane(true);QMessageBox::information(this,tr("Animation chưa áp dụng"),tr("Áp dụng hoặc đặt lại bản nháp Animation trước khi sửa chữ."));return;
             }
-            const int part=textBox->property("part").toInt(),row=textRuns->currentIndex();
-            if(part!=m_doc->currentPart()||row<0)return;
-            const auto graphic=textBox->property("graphic").toString();
-            if(graphic.isEmpty()||graphic!=QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)))return;
+            const int part=textBox->property("part").toInt(),activePart=m_doc->currentPart();
+            if(part<0||part>=m_doc->partCount())return;
             const auto fingerprint=textBox->property("fingerprint").toByteArray();
-            const ppttransition::NativeTextRun expected{textRuns->itemData(row,Qt::UserRole+1).toUInt(),
-                textRuns->itemData(row,Qt::UserRole+2).toString(),textRuns->itemData(row,Qt::UserRole+3).toString()};
-            const int index=textRuns->itemData(row,Qt::UserRole).toInt();const auto value=textEdit->text();
-            if(value==expected.text)return;
+            QList<ppttransition::NativeTextEdit> edits;
+            for(int row=0;row<textRuns->count();++row){
+                const auto value=textRuns->itemData(row,Qt::UserRole+4);if(!value.isValid())continue;
+                const ppttransition::NativeTextRun expected{textRuns->itemData(row,Qt::UserRole+1).toUInt(),
+                    textRuns->itemData(row,Qt::UserRole+2).toString(),textRuns->itemData(row,Qt::UserRole+3).toString()};
+                if(value.toString()!=expected.text)edits.append({textRuns->itemData(row,Qt::UserRole).toInt(),expected,value.toString()});
+            }
+            if(edits.isEmpty()||edits.size()>256)return;
             QPointer<DocumentTab> safe(this);
             struct Busy {QPointer<DocumentTab> tab;~Busy(){if(tab)tab->setProperty("pptActionBusy",false);}} busy{safe};
             setProperty("pptActionBusy",true);m_doc->waitInputIdle();
-            if(!safe||part!=m_doc->currentPart()||!m_doc->canSaveImportedPptx()||
-               graphic!=QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)))return;
+            if(!safe||activePart!=m_doc->currentPart()||!m_doc->canSaveImportedPptx())return;
             const auto source=QString::fromStdString(dung::toUtf8(m_doc->workingCopy()));
             QTemporaryDir temp;
             if(!temp.isValid()||fingerprint.size()!=32){QMessageBox::warning(this,tr("Sửa chữ"),tr("Không xác minh được PPTX hoặc thư mục tạm."));return;}
             const auto dest=temp.filePath(QStringLiteral("native-inline-text.pptx"));
-            const auto result=ppttransition::createNativeTextCopy(source,dest,part+1,index,expected,value,fingerprint);
+            const auto result=ppttransition::createNativeTextBatchCopy(source,dest,part+1,edits,fingerprint);
             if(!result.ok){QMessageBox::warning(this,tr("Sửa chữ"),result.error);return;}
-            emit applyPresentationRequested(dest,part,0);
+            setProperty("nativeTextApplying",true);
+            emit applyPresentationRequested(dest,activePart,0);
+            if(safe)setProperty("nativeTextApplying",false);
         });
         libLayout->addWidget(textBox);
         auto* intentHint=new QLabel(body);intentHint->setObjectName(QStringLiteral("PptIntentHint"));
@@ -2137,6 +2156,14 @@ void DocumentTab::tryFormulaPick(int part,const std::string& sheet,unsigned gene
     });
 }
 
+void DocumentTab::clearAppliedNativeTextDrafts(){
+    setProperty("nativeTextPending",false);
+    if(auto* box=findChild<QWidget*>(QStringLiteral("PptInlineNativeText"))){
+        box->hide();box->setProperty("graphic",QString());
+        if(auto* combo=box->findChild<QComboBox*>(QStringLiteral("PptInlineNativeTextRuns")))combo->clear();
+    }
+}
+
 bool DocumentTab::showNativeTextSelection(){
     if(m_doc->kind()!=DocKind::Presentation||readOnly()||m_pptMaster||m_pptNotes||
        !m_doc->canSaveImportedPptx()||property("pptActionBusy").toBool())return false;
@@ -2144,6 +2171,9 @@ bool DocumentTab::showNativeTextSelection(){
     auto* combo=findChild<QComboBox*>(QStringLiteral("PptInlineNativeTextRuns"));
     auto* edit=findChild<QLineEdit*>(QStringLiteral("PptInlineNativeTextValue"));
     if(!box||!combo||!edit)return false;
+    if(hasPendingNativeTextDrafts()){
+        showPptIntent(3);box->show();edit->setFocus();return true;
+    }
     const int part=m_doc->currentPart();
     const auto graphic=QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION));
     const auto bounds=pptintent::graphicBounds(graphic);if(!bounds.isValid())return false;
@@ -2164,6 +2194,8 @@ bool DocumentTab::showNativeTextSelection(){
        graphic!=QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)))return false;
     showPptIntent(3);
     box->setProperty("part",part);box->setProperty("graphic",graphic);box->setProperty("fingerprint",fingerprint);
+    if(auto* title=box->findChild<QLabel*>(QStringLiteral("PptInlineNativeTextTitle")))
+        title->setText(tr("Sửa chữ giữ Morph · Slide %1 · %2").arg(part+1).arg(objects[matched].name));
     combo->clear();int number=0;
     for(int i=0;i<runs.size();++i){
         const auto& run=runs[i];if(run.shapeId!=id)continue;
@@ -2399,7 +2431,7 @@ void DocumentTab::onEngineEvent(int type, const QString& payload) {
         // Invalidate the previous edit target immediately, before the
         // debounced refresh. Even equal geometry can be a different object.
         if(auto* editor=findChild<QWidget*>(QStringLiteral("PptInlineNativeText"))){
-            if(type==LOK_CALLBACK_SET_PART||editor->property("graphic").toString()!=payload){
+            if(!hasPendingNativeTextDrafts()&&(type==LOK_CALLBACK_SET_PART||editor->property("graphic").toString()!=payload)){
                 editor->setProperty("graphic",QString());editor->hide();
             }
         }
@@ -2776,6 +2808,7 @@ bool DocumentTab::doSave(const QString& path, bool confirmedReplace) {
 }
 
 bool DocumentTab::save() {
+    if(hasPendingNativeTextDrafts()){showPptIntent(3);QMessageBox::information(this,tr("Chữ chưa áp dụng"),tr("Áp dụng hoặc đóng công cụ để bỏ bản nháp chữ trước khi lưu hoặc đóng tài liệu."));return false;}
     if(hasPendingNativeTimingDrafts()){showAnimationPane(true);QMessageBox::information(this,tr("Animation chưa áp dụng"),tr("Áp dụng hoặc đặt lại bản nháp Animation trước khi lưu."));return false;}
     if(m_pdfReader)return m_pdfReader->saveReader();
     if (m_savedPath.isEmpty()) return saveAs();
@@ -2783,6 +2816,7 @@ bool DocumentTab::save() {
 }
 
 bool DocumentTab::saveAs() {
+    if(hasPendingNativeTextDrafts()){showPptIntent(3);QMessageBox::information(this,tr("Chữ chưa áp dụng"),tr("Áp dụng hoặc đóng công cụ để bỏ bản nháp chữ trước khi lưu hoặc đóng tài liệu."));return false;}
     if(hasPendingNativeTimingDrafts()){showAnimationPane(true);QMessageBox::information(this,tr("Animation chưa áp dụng"),tr("Áp dụng hoặc đặt lại bản nháp Animation trước khi lưu."));return false;}
     if(m_pdfReader)return m_pdfReader->saveReader(true);
     const auto natives = dung::nativeSaveFormats(m_doc->kind());
@@ -2879,6 +2913,7 @@ bool DocumentTab::printDocument() {
 }
 
 bool DocumentTab::maybeClose() {
+    if(hasPendingNativeTextDrafts()){showPptIntent(3);QMessageBox::information(this,tr("Chữ chưa áp dụng"),tr("Áp dụng hoặc đóng công cụ để bỏ bản nháp chữ trước khi lưu hoặc đóng tài liệu."));return false;}
     if(hasPendingNativeTimingDrafts()){showAnimationPane(true);QMessageBox::information(this,tr("Animation chưa áp dụng"),tr("Áp dụng hoặc đặt lại bản nháp Animation trước khi đóng tài liệu."));return false;}
     if(m_pdfReader)return m_pdfReader->confirmReaderClose();
     if (!m_doc->modified()) return true;
