@@ -87,6 +87,7 @@ Result readAnimationSequence(const QString& source,int slide1,QList<AnimationOpt
 Result replaceAnimationSequenceXml(const QByteArray& xml,const QList<AnimationOptions>& effects,QByteArray* output);
 Result createReplaceAnimationSequenceCopy(const QString& source,const QString& destination,int slide1,const QList<AnimationOptions>& effects,const QByteArray& expectedSource = {});
 // Generate editable shapes only in a verified blank slide of a saved copy.
+QList<int> diagramEligibleSlides(const QString& source, QString* error);
 Result patchDiagramXml(const QByteArray& xml,qint64 width,qint64 height,const pptdiagram::Options& options,QByteArray* output);
 Result createDiagramCopy(const QString& source,const QString& destination,int slide1,const pptdiagram::Options& options,const QByteArray& expectedSource={});
 // Modify the actual referenced master part, not individual slides.

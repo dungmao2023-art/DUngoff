@@ -836,6 +836,22 @@ Result patchDiagramXml(const QByteArray& xml,qint64 width,qint64 height,const pp
     if(verify.hasError()||shapes!=nodes.size()||connectors!=links.size())return fail(QStringLiteral("Không xác minh được sơ đồ đầu ra."));
     *output=text.toUtf8();return {true,{}};
 }
+QList<int> diagramEligibleSlides(const QString& source,QString* error){
+    if(error)error->clear();
+    QString why;const auto order=slideEntries(source,&why);
+    ft::ZipReader z;
+    if(order.isEmpty()||!z.open(source,&why)){if(error)*error=why;return {};}
+    pptdiagram::Options sample;sample.title=QStringLiteral("Preview");
+    sample.items={QStringLiteral("A"),QStringLiteral("B")};
+    QList<int> eligible;
+    for(int i=0;i<order.size();++i){
+        QByteArray xml,preview;
+        if(!read(z,order.at(i),&xml,&why)){if(error)*error=why;return {};}
+        // Same fail-closed blank-slide validator used by the real write path.
+        if(patchDiagramXml(xml,12192000,6858000,sample,&preview).ok)eligible<<i+1;
+    }
+    return eligible;
+}
 Result createDiagramCopy(const QString& source,const QString& destination,int slide1,const pptdiagram::Options& options,const QByteArray& expectedSource){
     const auto expected=expectedSource.isEmpty()?sourceFingerprint(source):expectedSource;
     if(!unchanged(source,expected))return staleSource();

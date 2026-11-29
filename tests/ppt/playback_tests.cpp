@@ -286,6 +286,11 @@ int main(int argc,char** argv){
         const auto source=QFileInfo(args[2]).absolutePath()+"/ppt-diagram-input.pptx";
         const auto fingerprint=ppttransition::sourceFingerprint(source);
         if(fingerprint.isEmpty()){std::cerr<<"FAIL diagram fixture missing"<<std::endl;return 1;}
+        QString eligibleError;
+        if(ppttransition::diagramEligibleSlides(source,&eligibleError)!=QList<int>{1}){
+            std::cerr<<"FAIL blank slide eligibility "<<eligibleError.toStdString()<<std::endl;return 1;
+        }
+        std::cout<<"PASS blank slide eligibility"<<std::endl;
         auto original=engine->open(pathOf(source),&err);
         if(!original||original->partCount()!=2){std::cerr<<"FAIL open diagram fixture"<<std::endl;return 1;}
         auto render=[](dung::Document* doc,int part){

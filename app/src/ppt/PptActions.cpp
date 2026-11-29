@@ -534,12 +534,21 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         const auto fingerprint=ppttransition::sourceFingerprint(source);
         QString error;const auto slides=ppttransition::slideEntries(source,&error);
         if(fingerprint.isEmpty()||slides.isEmpty()){QMessageBox::warning(tab,QObject::tr("Sơ đồ"),error);return true;}
+        const auto eligible=ppttransition::diagramEligibleSlides(source,&error);
+        if(eligible.isEmpty()){
+            QMessageBox::information(tab,QObject::tr("Chọn slide trống"),error.isEmpty()?
+                QObject::tr("Chưa có slide trống phù hợp. Thêm slide và chọn bố cục Slide trống trong tab Thiết kế, rồi mở lại mẫu. Nội dung hiện có được giữ nguyên."):error);
+            return true;
+        }
         QDialog dialog(tab);dialog.setWindowTitle(QObject::tr("Tạo sơ đồ nhanh"));dialog.resize(670,470);
         auto* root=new QVBoxLayout(&dialog);
         auto* hint=new QLabel(QObject::tr("Nhập nội dung, chọn bố cục và màu. Áp dụng vào slide trống ngay trong tài liệu; chữ và hình đều chỉnh sửa được."),&dialog);
         hint->setWordWrap(true);root->addWidget(hint);
         auto* row=new QHBoxLayout;auto* form=new QFormLayout;
-        auto* page=new QSpinBox(&dialog);page->setRange(1,int(slides.size()));page->setValue(qBound(1,d->currentPart()+1,int(slides.size())));
+        auto* page=new QComboBox(&dialog);
+        for(int n:eligible)page->addItem(QObject::tr("Slide %1 · trống").arg(n),n);
+        const int current=page->findData(d->currentPart()+1);
+        if(current>=0)page->setCurrentIndex(current);
         auto* title=new QLineEdit(QObject::tr("Kế hoạch dự án"),&dialog);title->setMaxLength(80);
         auto* items=new QPlainTextEdit(&dialog);items->setPlainText(QObject::tr("Ý tưởng\nChuẩn bị\nThực hiện\nKết quả"));items->setMaximumHeight(140);
         auto* layout=new QComboBox(&dialog);layout->addItems({QObject::tr("Quy trình"),QObject::tr("Timeline"),QObject::tr("Sơ đồ tư duy"),QObject::tr("Thẻ nội dung"),QObject::tr("Phân cấp"),QObject::tr("Vòng tuần hoàn"),QObject::tr("Chương trình bài học"),QObject::tr("So sánh hai cột"),QObject::tr("Kết luận & ý chính")});
@@ -595,8 +604,9 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         QTemporaryDir output;
         if(!output.isValid()){QMessageBox::warning(tab,QObject::tr("Thiết kế"),QObject::tr("Không tạo được bản làm việc tạm."));return true;}
         const auto dest=output.filePath(QStringLiteral("designed.pptx"));
-        const auto result=ppttransition::createDiagramCopy(source,dest,page->value(),options(),fingerprint);
-        if(result.ok)emit tab->applyPresentationRequested(dest,page->value()-1,2);
+        const int selectedPage=page->currentData().toInt();
+        const auto result=ppttransition::createDiagramCopy(source,dest,selectedPage,options(),fingerprint);
+        if(result.ok)emit tab->applyPresentationRequested(dest,selectedPage-1,2);
         else QMessageBox::warning(tab,QObject::tr("Thiết kế"),result.error);
     } else if(id.startsWith(QLatin1String("ppt.shape."))){
         const char* shapes[]{".uno:BasicShapes.rectangle",".uno:BasicShapes.round-rectangle",
