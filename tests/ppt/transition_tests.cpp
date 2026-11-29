@@ -350,6 +350,18 @@ int main(int argc, char** argv) {
                   "Reject duplicate or conflicting explicit Morph pairing");
         }
     }
+    {
+        NativeGeometry g{7,"Shape","sp",6350,12700,63500,127000},changed;
+        check(nativeCanvasTransform(g,10,-5,10,0,&changed)&&changed.x==3175&&changed.y==19050&&changed.w==g.w,
+              "Canvas move uses exact twips to EMU, keeps size");
+        check(nativeCanvasTransform(g,1,10,20,0,&changed)&&changed.x==12700&&changed.y==25400&&changed.w==57150&&changed.h==114300,
+              "Canvas upper-left resize retains opposite anchor");
+        check(nativeCanvasTransform(g,9,0,0,2700000,&changed)&&changed.rotation==2700000&&changed.x==g.x,
+              "Canvas rotate preserves geometry and uses OOXML angle");
+        check(!nativeCanvasTransform(g,1,100,0,0,&changed),"Reject crossing canvas resize handles");
+        g.rotation=60000;
+        check(!nativeCanvasTransform(g,10,1,1,0,&changed),"Reject unverifiable rotated selection rectangle");
+    }
     const QByteArray animXml = "<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id=\"42\" name=\"Box\"/></p:nvSpPr></p:sp></p:spTree></p:cSld><p:transition/><p:extLst/></p:sld>";
     {
         const QByteArray blank="<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld></p:sld>";
