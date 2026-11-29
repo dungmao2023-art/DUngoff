@@ -5,6 +5,7 @@
 #include "MorphGeometry.h"
 #include "MorphRenderer.h"
 #include "PptxAutomaticPlayback.h"
+#include "../../app/src/ppt/AnimationPaneModel.h"
 #include "MorphScratch.h"
 #include "../../app/src/word/PageMargins.h"
 #include "../../app/src/tools/filetools/ZipLite.h"
@@ -212,9 +213,15 @@ int main(int argc, char** argv) {
           nativePlans[0].shapeId==22&&nativePlans[0].delayMs==500&&nativePlans[0].plan.durationMs==1000&&
           nativePlans[0].plan.kind==slideshow::TransitionKind::Fade,
           "PPTX automatic entrance resolves explicit main sequence onBegin reference and delay");
+    const auto automaticInventory=pptpane::inspectAutomaticXml(nativeAuto);
+    check(automaticInventory.available&&automaticInventory.effects.size()==1&&
+          automaticInventory.effects[0].trigger=="SlideStart"&&automaticInventory.effects[0].targetNumber==22&&
+          automaticInventory.effects[0].startMs==500&&automaticInventory.effects[0].endMs==1500&&
+          automaticInventory.effects[0].preset=="native-fade","Native timeline shows exact automatic entrance and delay");
     auto wrongReference=nativeAuto;wrongReference.replace("<p:tn val=\"2\"/>","<p:tn val=\"3\"/>");
     check(!slideshow::pptxAutomaticEntrances(wrongReference,&nativePlans)&&nativePlans.isEmpty(),
           "PPTX automatic entrance rejects unrelated timing node reference");
+    check(!pptpane::inspectAutomaticXml(wrongReference).available,"Native timeline rejects unsupported trigger");
     QString target;
     const auto entrance=QJsonDocument::fromJson(R"({"nodeName":"Seq","children":[{"nodeName":"Par","nodeType":"OnClick","children":[{"nodeName":"Set","attributeName":"Visibility","to":"visible","targetElement":"shape1"}]}]})").object();
     check(slideshow::findSimpleEntrance(entrance,&target)&&target=="shape1","native single on-click visibility entrance plan");
