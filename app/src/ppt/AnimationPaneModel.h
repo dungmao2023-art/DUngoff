@@ -7,6 +7,7 @@
 #include <QHash>
 #include <QtGlobal>
 #include <cmath>
+#include "PptxAutomaticPlayback.h"
 namespace pptpane {
 struct Effect {QString preset,category,trigger,target;int targetNumber=0;int durationMs=-1;int clickGroup=0,startMs=-1,endMs=-1;};
 inline int secondsMs(const QString& value){
@@ -16,6 +17,39 @@ inline int secondsMs(const QString& value){
     return qRound(seconds*1000);
 }
 struct Inspection {bool available=false,truncated=false;QVector<Effect> effects;};
+ // Read only the automatic timing trees accepted by the actual native player.
+ // A click-group of zero means slide-start, not click number zero.
+inline Inspection inspectAutomaticXml(const QByteArray& xml){
+    Inspection result;
+    QVector<slideshow::PptxEntrance> plans;
+    if(!slideshow::pptxAutomaticEntrances(xml,&plans))return result;
+    QHash<unsigned,QString> names;
+    QSet<unsigned> duplicate;
+    QXmlStreamReader r(xml);
+    const QString p=QStringLiteral("http://schemas.openxmlformats.org/presentationml/2006/main");
+    while(!r.atEnd()){
+        r.readNext();if(r.isDTD())return {};
+        if(!r.isStartElement()||r.namespaceUri()!=p||r.name()!=QLatin1String("cNvPr"))continue;
+        bool ok=false;const auto id=r.attributes().value(QLatin1String("id")).toUInt(&ok);
+        if(!ok||!id)continue;
+        if(names.contains(id))duplicate.insert(id);
+        names.insert(id,r.attributes().value(QLatin1String("name")).toString());
+    }
+    if(r.hasError())return {};
+    result.available=true;
+    for(const auto& plan:plans){
+        Effect e;
+        e.preset=plan.turnAndGrow?QStringLiteral("native-turn-and-grow"):
+            plan.plan.kind==slideshow::TransitionKind::Wipe?QStringLiteral("native-wipe"):QStringLiteral("native-fade");
+        e.category=QStringLiteral("Entrance");e.trigger=QStringLiteral("SlideStart");
+        if(!duplicate.contains(plan.shapeId))e.target=names.value(plan.shapeId);
+        e.targetNumber=int(plan.shapeId<=2147483647U?plan.shapeId:0U);
+        e.durationMs=plan.plan.durationMs;e.startMs=plan.delayMs;e.endMs=plan.delayMs+plan.plan.durationMs;
+        result.effects.append(e);
+    }
+    return result;
+}
+
 // A read-only inventory of native timing nodes. Do not guess object names,
 // durations, or trigger order when the engine does not report them.
 inline Inspection inspect(const QJsonObject& slide){
