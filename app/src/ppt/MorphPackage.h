@@ -80,10 +80,10 @@ inline QHash<QString,QString> morphMediaKeys(ft::ZipReader& zip,const QString& s
     }
     return r.hasError()?QHash<QString,QString>{}:result;
 }
-inline bool createMorphScratchCopy(const QString& source,const QString& slideEntry,const QSizeF& page,
+inline bool createMorphScratchCopy(const QString& source,const QString& slideEntry,int part,const QSizeF& page,
                                    const QVector<MorphObject>& objects,const QTemporaryDir& temp,
                                    QString* destination,MorphScratch* scratch,QString* error){
-    if(!destination||!scratch||!temp.isValid()||objects.isEmpty())return false;
+    if(!destination||!scratch||!temp.isValid()||objects.isEmpty()||part<0)return false;
     destination->clear();
     ft::ZipReader zip;
     if(!zip.open(source,error))return false;
@@ -94,7 +94,7 @@ inline bool createMorphScratchCopy(const QString& source,const QString& slideEnt
        !zip.read(*p,&presentation,error,4LL*1024*1024))return false;
     MorphScratch plan;
     if(!morphScratchSlide(slide,objects,page,&plan)||
-       !morphScratchPresentation(presentation,plan.canvasEmu,&newPresentation)){
+       !morphScratchPresentation(presentation,plan.canvasEmu,&newPresentation,part)){
         if(error)*error=QStringLiteral("Không thể cô lập đối tượng Morph an toàn.");
         return false;
     }
