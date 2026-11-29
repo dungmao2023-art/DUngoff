@@ -9,6 +9,7 @@
 #include <QPolygonF>
 #include <QElapsedTimer>
 #include "SlideTransitionPlayback.h"
+#include "SimpleEntrance.h"
 
 class QScreen;
 
@@ -56,6 +57,12 @@ private:
     struct MotionLayer {QImage bitmap;int firstStep;QRect bounds;};
     QVector<MotionLayer> m_motionLayers;
     void paintObjectMotion(QPainter& painter,const QRectF& slide,qreal progress);
+    void paintAutomaticEntrances(QPainter& painter,const QRectF& slide);
+    void finishAutomaticEntrances();
+    QVector<slideshow::TimedEntrance> m_automaticPlans;
+    QTimer m_automaticTimer;
+    QElapsedTimer m_automaticClock;
+    int m_automaticElapsed=0,m_automaticDuration=0;
     slideshow::SignatureStyle m_signature=slideshow::SignatureStyle::Native;
 
     dung::Document* m_doc;

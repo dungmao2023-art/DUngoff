@@ -178,6 +178,19 @@ int main(int argc,char** argv){
     }
     {
         using namespace slideshow;
+        const auto autoGroup=QJsonDocument::fromJson(R"({"nodeName":"Par","nodeType":"TimingRoot","children":[{"nodeName":"Seq","nodeType":"MainSequence","children":[{"nodeName":"Par","begin":"OnBegin","children":[{"nodeName":"Par","nodeType":"WithPrevious","children":[{"nodeName":"Set","attributeName":"Visibility","to":"visible","targetElement":"a"},{"nodeName":"TransitionFilter","targetElement":"a","transitionType":"Fade","transitionSubType":"CrossFade","dur":"1s"}]},{"nodeName":"Par","nodeType":"WithPrevious","begin":"0.5s","children":[{"nodeName":"Set","attributeName":"Visibility","to":"visible","targetElement":"b"},{"nodeName":"TransitionFilter","targetElement":"b","transitionType":"Fade","transitionSubType":"CrossFade","dur":"1s"}]}]}]}]})").object();
+        QVector<TimedEntrance> plans;
+        if(!findAutomaticEntrances(autoGroup,&plans)||plans.size()!=2||plans[1].startMs!=500||
+           entranceOpacity(plans[0],750)!=.75||entranceOpacity(plans[1],750)!=.25||
+           entranceOpacity(plans[1],1500)!=1){
+            std::cerr<<"FAIL automatic parallel fade timing"<<std::endl;return 1;
+        }
+        auto unsupported=autoGroup;unsupported.insert("repeatCount","indefinite");
+        if(findAutomaticEntrances(unsupported,&plans)){std::cerr<<"FAIL unsupported repeat accepted"<<std::endl;return 1;}
+        std::cout<<"PASS automatic parallel fade timing"<<std::endl;
+    }
+    {
+        using namespace slideshow;
         const auto fly=QJsonDocument::fromJson(R"({"nodeName":"Par","nodeType":"OnClick","children":[{"nodeName":"Set","attributeName":"Visibility","to":"visible","targetElement":"shape"},{"nodeName":"Animate","attributeName":"X","targetElement":"shape","dur":"0.8s","values":"0-width/2;x","keyTimes":"0;1"}]})").object();
         const auto zoom=QJsonDocument::fromJson(R"({"nodeName":"Par","nodeType":"OnClick","children":[{"nodeName":"Set","attributeName":"Visibility","to":"visible","targetElement":"shape"},{"nodeName":"Animate","attributeName":"Width","targetElement":"shape","dur":"0.8s","values":"0;width"},{"nodeName":"Animate","attributeName":"Height","targetElement":"shape","dur":"0.8s","values":"0;height"}]})").object();
         QVector<ClickEntrance> plans;
