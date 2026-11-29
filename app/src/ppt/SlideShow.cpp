@@ -2,6 +2,7 @@
 #include "SlideNavigation.h"
 #include "SimpleEntrance.h"
 #include "PptTransition.h"
+#include "MorphSceneLoader.h"
 #include "../tools/filetools/ZipLite.h"
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -74,6 +75,7 @@ bool SlideShow::hidden(int part) {
 
 void SlideShow::readNativeTiming(){
     m_nativeAdvanceMs.fill(-1,m_count);
+    m_nativeMorphMs.fill(-1,m_count);
     if(m_doc->modified())return;
     // Working copy is the exact file loaded by the engine. Do not re-export:
     // LibreOffice can discard extended transition metadata during export.
@@ -84,10 +86,12 @@ void SlideShow::readNativeTiming(){
     if(entries.size()!=m_count)return;
     ft::ZipReader zip;
     if(!zip.open(path,&error))return;
+    m_morphSource=path;m_morphEntries=entries;m_morphObjects.resize(m_count);
     for(int i=0;i<entries.size();++i){
         const auto* entry=zip.find(entries[i]);QByteArray xml;
         if(!entry||!zip.read(*entry,&xml,&error,32LL*1024*1024))continue;
-        m_nativeAdvanceMs[i]=slideshow::nativeSlideTiming(xml).advanceMs;
+        const auto timing=slideshow::nativeSlideTiming(xml);
+        m_nativeAdvanceMs[i]=timing.advanceMs;m_nativeMorphMs[i]=timing.morphMs;
     }
 }
 bool SlideShow::hasPendingEffects() const {
@@ -152,9 +156,10 @@ void SlideShow::go(int delta) {
         return;
     }
     const QImage previous=m_img;
+    const int previousPart=m_part;
     m_part = p;
     render();
-    if(delta>0)startTransition(previous);
+    if(delta>0)startTransition(previous,previousPart);
     else if(m_entrancePart==m_part&&!m_entranceFrames.isEmpty()){
         // Returning from the next slide should show all content that has
         // already been presented, not hide it again. Back then steps through
@@ -167,10 +172,76 @@ void SlideShow::go(int delta) {
 }
 void SlideShow::stopTransition(){
     m_transitionTimer.stop();m_transitionFrom={};m_transitionPlan={};m_automaticPlayback=false;
+    m_morphPlayback=false;m_morphFrom={};m_morphTo={};m_morphPairs.clear();
     m_entranceTransitionBounds={};m_entranceTransitionOld={};m_entranceTransitionNew={};
 }
-void SlideShow::startTransition(const QImage& previous){
-    if(previous.isNull()||m_img.isNull()||previous==m_img)return;
+bool SlideShow::morphScene(int part,bool initial,slideshow::MorphScene* scene,QString* error){
+    if(!scene||m_doc->modified()||m_w<=0||m_h<=0||part<0||part>=m_morphEntries.size())return false;
+    // Reuse the previous destination sprites on the next transition. Only
+    // visibility changes after its entrances have played.
+    if(!initial&&part==m_morphCachePart&&m_morphCache.valid()){
+        *scene=m_morphCache;
+        for(int i=0;i<scene->objects.size();++i)scene->visible[i]=!scene->objects[i].hidden;
+        return true;
+    }
+    auto& objects=m_morphObjects[part];
+    if(objects.isEmpty()){
+        ft::ZipReader zip;QByteArray xml;
+        if(!zip.open(m_morphSource,error))return false;
+        const auto* entry=zip.find(m_morphEntries[part]);
+        if(!entry||!zip.read(*entry,&xml,error,32LL*1024*1024))return false;
+        QHash<QString,QString> digest;
+        const auto keys=slideshow::morphMediaKeys(zip,m_morphEntries[part],digest);
+        if(!slideshow::morphObjects(xml,&objects,keys))return false;
+    }
+    const QSizeF page(qreal(m_w)*635.0,qreal(m_h)*635.0);
+    return slideshow::loadMorphScene(*m_doc,m_morphSource,m_morphEntries[part],part,page,objects,initial,
+                                    qMin(1280,m_img.width()),qMin(1280,m_img.height()),scene,error);
+}
+bool SlideShow::prepareMorph(int previousPart,const QImage& previous){
+    if(m_part<0||m_part>=m_nativeMorphMs.size()||m_nativeMorphMs[m_part]<=0||m_doc->modified())return false;
+    QString error;
+    slideshow::MorphScene from,to;
+    if(!morphScene(previousPart,false,&from,&error)||!morphScene(m_part,true,&to,&error)){
+        std::cerr<<"Morph fallback slide "<<m_part+1<<": "<<error.toStdString()<<std::endl;
+        return false;
+    }
+    const auto pairs=slideshow::matchMorphObjects(from.objects,to.objects);
+    // Reject any unreliable layer mapping, missing objects or background.
+    // A native static frame is the independent endpoint reference.
+    auto matchesEndpoint=[&](const QImage& reference,qreal progress){
+        const QSize testSize(192,108);
+        QImage composed(testSize,QImage::Format_ARGB32_Premultiplied);composed.fill(Qt::black);
+        QPainter painter(&composed);
+        const bool ok=slideshow::paintMorph(painter,QRectF(QPointF(0,0),QSizeF(testSize)),from,to,pairs,progress);
+        painter.end();
+        if(!ok||reference.isNull())return false;
+        const auto expected=reference.scaled(testSize,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
+        qint64 total=0;int severe=0;
+        for(int y=0;y<testSize.height();++y)for(int x=0;x<testSize.width();++x){
+            const auto a=composed.pixelColor(x,y),b=expected.pixelColor(x,y);
+            const int d=qMax(qAbs(a.red()-b.red()),qMax(qAbs(a.green()-b.green()),qAbs(a.blue()-b.blue())));
+            total+=d;if(d>64)++severe;
+        }
+        const int count=testSize.width()*testSize.height();
+        return total<=12LL*count&&severe*10<=count;
+    };
+    if(!matchesEndpoint(previous,0)||!matchesEndpoint(m_img,1)){
+        std::cerr<<"Morph fallback slide "<<m_part+1<<": endpoint mismatch"<<std::endl;
+        return false;
+    }
+    m_morphFrom=std::move(from);m_morphTo=std::move(to);m_morphPairs=pairs;
+    m_morphCache=m_morphTo;m_morphCachePart=m_part;
+    m_morphPlayback=true;
+    m_transitionPlan={slideshow::TransitionKind::Fade,m_nativeMorphMs[m_part],0,0};
+    m_transitionClock.start();m_transitionTimer.start();
+    std::cerr<<"Morph ready slide "<<m_part+1<<" pairs="<<pairs.size()<<std::endl;
+    return true;
+}
+void SlideShow::startTransition(const QImage& previous,int previousPart){
+    if(previous.isNull()||m_img.isNull())return;
+    if(m_signature==slideshow::SignatureStyle::Native&&prepareMorph(previousPart,previous))return;
+    if(previous==m_img)return;
     if(m_signature!=slideshow::SignatureStyle::Native)m_transitionPlan=slideshow::signaturePlan(m_signature);
     else{
         const auto info=QJsonDocument::fromJson(QByteArray::fromStdString(m_doc->presentationInfo())).object();
@@ -535,7 +606,9 @@ void SlideShow::paintEvent(QPaintEvent*) {
     const QRectF slideRect=slideBounds();
     if(m_transitionTimer.isActive()){
         const qreal progress=qreal(m_transitionClock.elapsed())/m_transitionPlan.durationMs;
-        if(m_automaticPlayback&&!m_automaticPlans.isEmpty()){
+        if(m_morphPlayback){
+            if(!slideshow::paintMorph(p,slideRect,m_morphFrom,m_morphTo,m_morphPairs,progress))p.drawImage(slideRect,m_img);
+        }else if(m_automaticPlayback&&!m_automaticPlans.isEmpty()){
             paintAutomaticEntrance(p,slideRect,int(m_transitionClock.elapsed()));
         }else if(slideshow::isObjectMotion(m_transitionPlan)&&!m_motionLayers.isEmpty()){
             paintObjectMotion(p,slideRect,progress);
