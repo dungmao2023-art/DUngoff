@@ -734,8 +734,15 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         textRuns->setMinimumContentsLength(10);textLayout->addWidget(textRuns);
         auto* textEdit=new QLineEdit(textBox);textEdit->setObjectName(QStringLiteral("PptInlineNativeTextValue"));
         textEdit->setMaxLength(65536);textEdit->setAccessibleName(tr("Nội dung đoạn chữ đang chọn"));textLayout->addWidget(textEdit);
-        auto* textApply=new QPushButton(tr("Áp dụng chữ"),textBox);textApply->setEnabled(false);textLayout->addWidget(textApply);
+        auto* textApply=new QPushButton(tr("Áp dụng chữ"),textBox);textApply->setObjectName(QStringLiteral("PptInlineNativeTextApply"));textApply->setEnabled(false);textLayout->addWidget(textApply);
         auto* textClose=new QPushButton(tr("Đóng công cụ"),textBox);textLayout->addWidget(textClose);
+        auto* textBrowse=new QPushButton(tr("Tất cả đối tượng chữ"),textBox);textLayout->addWidget(textBrowse);
+        connect(textBrowse,&QPushButton::clicked,this,[this]{
+            if(hasPendingNativeTextDrafts()){
+                QMessageBox::information(this,tr("Bản nháp chữ"),tr("Áp dụng hoặc bỏ bản nháp hiện tại trước khi đổi phạm vi."));return;
+            }
+            showNativeTextSelection(true);
+        });
         auto countDrafts=[=]{
             int count=0;
             for(int i=0;i<textRuns->count();++i)if(textRuns->itemData(i,Qt::UserRole+4).isValid())++count;
@@ -2175,7 +2182,7 @@ void DocumentTab::clearAppliedNativeTextDrafts(){
     }
 }
 
-bool DocumentTab::showNativeTextSelection(){
+bool DocumentTab::showNativeTextSelection(bool browseSlide){
     if(m_doc->kind()!=DocKind::Presentation||readOnly()||m_pptMaster||m_pptNotes||
        property("pptActionBusy").toBool())return false;
     if(hasPendingNativeTimingDrafts()){
@@ -2193,7 +2200,8 @@ bool DocumentTab::showNativeTextSelection(){
     if(!m_doc->canSaveImportedPptx())return false;
     const int part=m_doc->currentPart();
     const auto graphic=QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION));
-    const auto bounds=pptintent::graphicBounds(graphic);if(!bounds.isValid())return false;
+    const auto bounds=pptintent::graphicBounds(graphic);
+    if(!browseSlide&&!bounds.isValid())return false;
     const auto source=QString::fromStdString(dung::toUtf8(m_doc->workingCopy()));
     const auto fingerprint=ppttransition::sourceFingerprint(source);
     QString error;ft::ZipReader zip;QByteArray xml;
@@ -2202,21 +2210,36 @@ bool DocumentTab::showNativeTextSelection(){
     const auto* entry=zip.find(entries[part]);
     if(!entry||!zip.read(*entry,&xml,&error,32LL*1024*1024))return false;
     QList<ppttransition::NativeGeometry> objects;QList<ppttransition::NativeTextRun> runs;
-    if(!ppttransition::nativeGeometry(xml,&objects).ok||!ppttransition::nativeTextRuns(xml,&runs).ok)return false;
-    const int matched=ppttransition::suggestNativeGeometry(objects,bounds.x(),bounds.y(),bounds.width(),bounds.height(),true);
-    if(matched<0)return false;
-    const auto id=objects[matched].shapeId;
-    bool found=false;for(const auto& run:runs)if(run.shapeId==id)found=true;
-    if(!found||part!=m_doc->currentPart()||!m_doc->canSaveImportedPptx()||
-       graphic!=QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)))return false;
+    if(!ppttransition::nativeTextRuns(xml,&runs).ok||runs.isEmpty())return false;
+    unsigned id=0;
+    QString objectName;
+    if(!browseSlide){
+        if(!ppttransition::nativeGeometry(xml,&objects).ok)return false;
+        const int matched=ppttransition::suggestNativeGeometry(objects,bounds.x(),bounds.y(),bounds.width(),bounds.height(),true);
+        if(matched<0)return false;
+        id=objects[matched].shapeId;objectName=objects[matched].name;
+        bool found=false;for(const auto& run:runs)if(run.shapeId==id)found=true;
+        if(!found){
+            if(part!=m_doc->currentPart()||!m_doc->canSaveImportedPptx()||
+               graphic!=QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)))return false;
+            m_pptIntentGroup=objects[matched].kind==QLatin1String("pic")?4:5;
+            showPptIntent(m_pptIntentGroup);
+            if(m_pptIntentRefresh)m_pptIntentRefresh->start();
+            return true;
+        }
+    }
+    if(part!=m_doc->currentPart()||!m_doc->canSaveImportedPptx()||
+       (!browseSlide&&graphic!=QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION))))return false;
     showPptIntent(3);
-    box->setProperty("part",part);box->setProperty("graphic",graphic);box->setProperty("fingerprint",fingerprint);
+    box->setProperty("part",part);box->setProperty("graphic",graphic);box->setProperty("fingerprint",fingerprint);box->setProperty("browseSlide",browseSlide);
     if(auto* title=box->findChild<QLabel*>(QStringLiteral("PptInlineNativeTextTitle")))
-        title->setText(tr("Sửa chữ giữ Morph · Slide %1 · %2").arg(part+1).arg(objects[matched].name));
+        title->setText(tr("Sửa chữ giữ Morph · Slide %1 · %2").arg(part+1).arg(browseSlide?tr("Tất cả đối tượng chữ"):objectName));
     combo->clear();int number=0;
     for(int i=0;i<runs.size();++i){
-        const auto& run=runs[i];if(run.shapeId!=id)continue;
-        combo->addItem(tr("Đoạn %1 · %2").arg(++number).arg(run.text.left(45)),i);
+        const auto& run=runs[i];if(id&&run.shapeId!=id)continue;
+        const auto label=browseSlide?tr("%1 (#%2) · %3").arg(run.shapeName).arg(run.shapeId).arg(run.text.left(45)):
+            tr("Đoạn %1 · %2").arg(++number).arg(run.text.left(45));
+        combo->addItem(label,i);
         const int row=combo->count()-1;
         combo->setItemData(row,run.shapeId,Qt::UserRole+1);
         combo->setItemData(row,run.shapeName,Qt::UserRole+2);
@@ -2448,7 +2471,8 @@ void DocumentTab::onEngineEvent(int type, const QString& payload) {
         // Invalidate the previous edit target immediately, before the
         // debounced refresh. Even equal geometry can be a different object.
         if(auto* editor=findChild<QWidget*>(QStringLiteral("PptInlineNativeText"))){
-            if(!hasPendingNativeTextDrafts()&&(type==LOK_CALLBACK_SET_PART||editor->property("graphic").toString()!=payload)){
+            if(!hasPendingNativeTextDrafts()&&((type==LOK_CALLBACK_SET_PART&&editor->property("part").toInt()!=m_doc->currentPart())||
+                   (type==LOK_CALLBACK_GRAPHIC_SELECTION&&!editor->property("browseSlide").toBool()&&editor->property("graphic").toString()!=payload))){
                 editor->setProperty("graphic",QString());editor->hide();
             }
         }
