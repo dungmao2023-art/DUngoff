@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: MPL-2.0
+#pragma once
+#include <QXmlStreamReader>
+#include <QRectF>
+#include <QHash>
+#include <QSet>
+#include <QVector>
+#include <QString>
+#include <cmath>
+namespace slideshow {
+// Metadata from the original OOXML, not the engine's process-local pointers.
+// Coordinates include objects beyond the slide edge: do not clamp them.
+struct MorphObject {
+    QString kind,creationId,name,text,mediaKey;
+    QRectF bounds;
+    qreal rotation=0;
+    bool flipH=false,flipV=false;
+};
+struct MorphPair {int from=-1,to=-1;};
+inline bool morphObjects(const QByteArray& xml,QVector<MorphObject>* result,
+                         const QHash<QString,QString>& mediaKeys={}){
+    if(!result)return false;
+    result->clear();
+    const QString p=QStringLiteral("http://schemas.openxmlformats.org/presentationml/2006/main");
+    const QString a=QStringLiteral("http://schemas.openxmlformats.org/drawingml/2006/main");
+    const QString a16=QStringLiteral("http://schemas.microsoft.com/office/drawing/2014/main");
+    const QString rel=QStringLiteral("http://schemas.openxmlformats.org/officeDocument/2006/relationships");
+    QXmlStreamReader r(xml);
+    QVector<MorphObject> items;
+    int depth=0,tree=0,object=0,props=0,xfrm=0,nv=0,textDepth=0;
+    bool root=false,offset=false,extent=false;
+    MorphObject current;
+    auto number=[](const QXmlStreamAttributes& attr,const QString& key,qreal* value){
+        bool ok=false;const qreal n=attr.value(key).toDouble(&ok);
+        if(!ok||!std::isfinite(n)||qAbs(n)>1e9)return false;
+        *value=n;return true;
+    };
+    while(!r.atEnd()){
+        r.readNext();
+        if(r.isDTD())return false;
+        if(r.isStartElement()){
+            if(++depth>64)return false;
+            const auto ns=r.namespaceUri(),name=r.name();
+            const auto attr=r.attributes();
+            if(depth==1){root=ns==p&&name==QLatin1String("sld");if(!root)return false;}
+            if(depth==3&&ns==p&&name==QLatin1String("spTree"))tree=depth;
+            if(tree&&depth==tree+1&&ns==p&&
+               (name==QLatin1String("sp")||name==QLatin1String("pic")||name==QLatin1String("grpSp")||
+                name==QLatin1String("cxnSp")||name==QLatin1String("graphicFrame"))){
+                if(items.size()>=256)return false;
+                object=depth;current={};current.kind=name.toString();offset=false;extent=false;
+            }
+            if(!object)continue;
+            if(depth==object+1&&ns==p&&(name==QLatin1String("spPr")||name==QLatin1String("grpSpPr")))props=depth;
+            if(depth==object+2&&ns==p&&name==QLatin1String("cNvPr")){
+                nv=depth;current.name=attr.value(QLatin1String("name")).toString();
+            }
+            if(nv&&ns==a16&&name==QLatin1String("creationId"))
+                current.creationId=attr.value(QLatin1String("id")).toString().toUpper();
+            if((props&&depth==props+1&&ns==a&&name==QLatin1String("xfrm"))||
+               (depth==object+1&&ns==p&&name==QLatin1String("xfrm"))){
+                xfrm=depth;
+                if(attr.hasAttribute(QLatin1String("rot"))){
+                    qreal rot=0;if(!number(attr,QStringLiteral("rot"),&rot))return false;
+                    current.rotation=rot/60000.0;
+                }
+                current.flipH=attr.value(QLatin1String("flipH"))==QLatin1String("1")||
+                              attr.value(QLatin1String("flipH"))==QLatin1String("true");
+                current.flipV=attr.value(QLatin1String("flipV"))==QLatin1String("1")||
+                              attr.value(QLatin1String("flipV"))==QLatin1String("true");
+            }
+            if(xfrm&&depth==xfrm+1&&ns==a){
+                if(name==QLatin1String("off")){
+                    qreal x,y;if(!number(attr,QStringLiteral("x"),&x)||!number(attr,QStringLiteral("y"),&y))return false;
+                    current.bounds.moveTopLeft(QPointF(x,y));offset=true;
+                }else if(name==QLatin1String("ext")){
+                    qreal w,h;if(!number(attr,QStringLiteral("cx"),&w)||!number(attr,QStringLiteral("cy"),&h)||w<0||h<0)return false;
+                    current.bounds.setSize(QSizeF(w,h));extent=true;
+                }
+            }
+            if(ns==a&&name==QLatin1String("t"))textDepth=depth;
+            if(ns==a&&name==QLatin1String("blip")&&current.kind==QLatin1String("pic"))
+                current.mediaKey=mediaKeys.value(attr.value(rel,QStringLiteral("embed")).toString());
+        }else if(r.isCharacters()&&object){
+            if(textDepth){if(current.text.size()+r.text().size()>65536)return false;current.text+=r.text().toString();}
+        }else if(r.isEndElement()){
+            if(depth==textDepth){textDepth=0;current.text+=QLatin1Char(' ');}
+            if(depth==nv)nv=0;
+            if(depth==xfrm)xfrm=0;
+            if(depth==props)props=0;
+            if(depth==object){
+                if(!offset||!extent)return false;
+                current.text=current.text.simplified();
+                items.append(current);object=0;
+            }
+            if(depth==tree)tree=0;
+            --depth;
+        }
+    }
+    if(r.hasError()||!root||items.isEmpty())return false;
+    *result=items;return true;
+}
+// Explicit !! names override automatic matching. Every key must be unique
+// on BOTH slides. Ordinary names and transient shape IDs are never enough.
+inline QVector<MorphPair> matchMorphObjects(const QVector<MorphObject>& from,const QVector<MorphObject>& to){
+    QVector<MorphPair> pairs;
+    QSet<int> usedFrom,usedTo;
+    auto match=[&](auto key){
+        QHash<QString,QVector<int>> a,b;
+        for(int i=0;i<from.size();++i){const auto k=key(from[i]);if(!k.isEmpty())a[k].append(i);}
+        for(int i=0;i<to.size();++i){const auto k=key(to[i]);if(!k.isEmpty())b[k].append(i);}
+        for(int j=0;j<to.size();++j){
+            const auto k=key(to[j]);
+            if(k.isEmpty()||usedTo.contains(j)||a.value(k).size()!=1||b.value(k).size()!=1)continue;
+            const int i=a.value(k).first();
+            if(usedFrom.contains(i)||from[i].kind!=to[j].kind)continue;
+            // Explicitly named Morph objects do not participate in implicit matches.
+            if((from[i].name.startsWith("!!")||to[j].name.startsWith("!!"))&&from[i].name!=to[j].name)continue;
+            pairs.append({i,j});usedFrom.insert(i);usedTo.insert(j);
+        }
+    };
+    match([](const MorphObject& o){return o.name.startsWith("!!")?o.name:QString();});
+    match([](const MorphObject& o){return o.creationId;});
+    match([](const MorphObject& o){return o.mediaKey.isEmpty()?QString():o.kind+":"+o.mediaKey;});
+    match([](const MorphObject& o){return o.text.isEmpty()?QString():o.kind+":"+o.text;});
+    for(int i=0;i<from.size();++i)if(!usedFrom.contains(i))pairs.append({i,-1});
+    for(int j=0;j<to.size();++j)if(!usedTo.contains(j))pairs.append({-1,j});
+    return pairs;
+}
+struct MorphPose {QRectF bounds;qreal rotation=0,opacity=1;};
+inline MorphPose morphPose(const MorphObject* from,const MorphObject* to,qreal progress){
+    const qreal t=qBound(qreal(0),progress,qreal(1));
+    if(!from&&!to)return {{},0,0};
+    if(!from)return {to->bounds,to->rotation,t};
+    if(!to)return {from->bounds,from->rotation,1-t};
+    const auto a=from->bounds,b=to->bounds;
+    qreal delta=std::fmod(to->rotation-from->rotation,360.0);
+    if(delta>180)delta-=360;else if(delta< -180)delta+=360;
+    return {QRectF(a.x()+(b.x()-a.x())*t,a.y()+(b.y()-a.y())*t,
+                  a.width()+(b.width()-a.width())*t,a.height()+(b.height()-a.height())*t),
+            from->rotation+delta*t,1};
+}
+}
