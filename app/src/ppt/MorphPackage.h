@@ -73,14 +73,10 @@ inline bool createMorphScratchCopy(const QString& source,const QString& slideEnt
         if(error)*error=QStringLiteral("Không thể cô lập đối tượng Morph an toàn.");
         return false;
     }
-    const auto intermediate=temp.filePath(QStringLiteral("geometry.pptx"));
     const auto output=temp.filePath(QStringLiteral("sprites.pptx"));
-    if(QFile::exists(intermediate)||QFile::exists(output))return false;
-    if(!dung::word::replaceZipEntry(source,intermediate,slideEntry,plan.slideXml,error)||
-       !dung::word::replaceZipEntry(intermediate,output,QStringLiteral("ppt/presentation.xml"),newPresentation,error)){
-        QFile::remove(intermediate);QFile::remove(output);return false;
-    }
-    QFile::remove(intermediate);
+    if(QFile::exists(output)||slideEntry==QLatin1String("ppt/presentation.xml"))return false;
+    if(!dung::word::replaceZipEntries(source,output,
+        {{slideEntry,plan.slideXml},{QStringLiteral("ppt/presentation.xml"),newPresentation}},error))return false;
     ft::ZipReader verify;
     if(!verify.open(output,error)){QFile::remove(output);return false;}
     const auto* vs=verify.find(slideEntry);
