@@ -1,11 +1,13 @@
 """Synthetic 11-slide playback stress fixture; no user artwork or text."""
 from pathlib import Path
+from io import BytesIO
+from PIL import Image, ImageDraw
 import sys
 import tempfile
 from zipfile import ZipFile
 from lxml import etree as ET
 from pptx import Presentation
-from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.shapes import MSO_SHAPE, MSO_CONNECTOR
 from pptx.dml.color import RGBColor
 from pptx.util import Inches, Pt
 
@@ -78,7 +80,49 @@ def timing(root, specs):
     for tag,event in [("prevCondLst","onPrev"),("nextCondLst","onNext")]:
         sub(sub(sub(sub(seq,tag),"cond",evt=event,delay="0"),"tgtEl"),"sldTgt")
 
-def make(out):
+def rich_assets(slide, i):
+    # Public synthetic artwork, never copied from the private reference.
+    # Mix transparency, changing resolution, crop and partial off-slide bounds.
+    image = Image.new("RGBA", (128, 192), (0,0,0,0))
+    painter = ImageDraw.Draw(image)
+    painter.rounded_rectangle((4,4,123,187), radius=20, fill=(24,94,128,220))
+    painter.ellipse((16,20,111,115), fill=(235,185,80,255))
+    painter.polygon([(12,172),(64,75),(116,172)], fill=(40,156,120,255))
+    if i in (6,7):
+        image = image.resize((129,193), Image.Resampling.LANCZOS)
+    buf = BytesIO()
+    image.save(buf, format="PNG")
+    buf.seek(0)
+    picture = slide.shapes.add_picture(buf, Inches(10.0-i*.25), Inches(-.8+i*.22),
+                                       Inches(2.1+i*.04), Inches(3.0))
+    picture.name = "!!Synthetic illustration"
+    picture.rotation = (i*7)%30
+    picture.crop_top = .03
+    picture.crop_bottom = .04
+    if i in (1,2,6):
+        group = slide.shapes.add_group_shape()
+        group.name = "!!Grouped diagram"
+        box = group.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE,
+            Inches(5.2), Inches(2.0+i*.07), Inches(1.8), Inches(.9))
+        box.name = "Group background"
+        box.fill.solid()
+        box.fill.fore_color.rgb = RGBColor(226,236,246)
+        box.line.fill.background()
+        inner = group.shapes.add_group_shape()
+        inner.name = "Nested label"
+        label = inner.shapes.add_textbox(Inches(5.35), Inches(2.15+i*.07),
+                                          Inches(1.5), Inches(.5))
+        label.name = "Grouped text"
+        p = label.text_frame.paragraphs[0]
+        p.text = "Diagram %02d"%(i+1)
+        p.font.name = "Arial"
+        p.font.size = Pt(15)
+        line = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT,
+            Inches(7.2), Inches(2.45+i*.07), Inches(8.0), Inches(2.45+i*.07))
+        line.name = "!!Diagram line"
+        line.line.color.rgb = RGBColor(24,94,128)
+
+def make(out, rich=False):
     prs = Presentation()
     prs.slide_width, prs.slide_height = Inches(13.333333), Inches(7.5)
     plan = []
@@ -112,6 +156,8 @@ def make(out):
             box.line.fill.background()
             ids.append((box.shape_id,effect))
         plan.append(ids)
+        if rich:
+            rich_assets(slide, i)
     out = Path(out)
     out.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
@@ -146,4 +192,4 @@ def make(out):
     print("Synthetic fixture: 11 slides, 10 Morph, 18 entrances:",out)
 
 if __name__=="__main__":
-    make(sys.argv[1])
+    make(sys.argv[1], rich='--rich' in sys.argv[2:])
