@@ -9,11 +9,15 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QCryptographicHash>
+#include <QBuffer>
+#include <QImageReader>
 namespace slideshow {
 // Relationship IDs are scoped to a slide. Match embedded image content,
 // not rId numbers or user-facing filenames. No external resources are read.
 inline QHash<QString,QString> morphMediaKeys(ft::ZipReader& zip,const QString& slideEntry,
-                                             QHash<QString,QString>& digestCache){
+                                             QHash<QString,QString>& digestCache,
+                                             QHash<QString,MorphMediaPreview>* previews=nullptr,
+                                             QHash<QString,MorphMediaPreview>* previewCache=nullptr){
     const QString relNs=QStringLiteral("http://schemas.openxmlformats.org/package/2006/relationships");
     const QString imageType=QStringLiteral("http://schemas.openxmlformats.org/officeDocument/2006/relationships/image");
     const QFileInfo info(slideEntry);
@@ -42,14 +46,35 @@ inline QHash<QString,QString> morphMediaKeys(ft::ZipReader& zip,const QString& s
             if(raw.contains(QLatin1Char('\\'))||raw.contains(QLatin1Char(':')))continue;
             const auto target=QDir::cleanPath(raw.startsWith('/')?raw.mid(1):info.path()+"/"+raw);
             if(!target.startsWith(QLatin1String("ppt/media/")))continue;
-            if(!digestCache.contains(target)){
+            if(!digestCache.contains(target)||(previews&&(!previewCache||!previewCache->contains(target)))){
                 const auto* media=zip.find(target);
                 if(!media||media->usize>32ULL*1024*1024||uncachedBytes+qint64(media->usize)>128LL*1024*1024)continue;
                 uncachedBytes+=qint64(media->usize);
                 QByteArray bytes;
                 if(!zip.read(*media,&bytes,&error,32LL*1024*1024))continue;
                 digestCache.insert(target,QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex()));
+                if(previews){
+                    MorphMediaPreview preview;
+                    QBuffer buffer(&bytes);buffer.open(QIODevice::ReadOnly);
+                    QImageReader reader(&buffer);
+                    const auto size=reader.size();
+                    // Only bounded raster images; do not load SVG or external content.
+                    const auto format=reader.format().toLower();
+                    if((format=="png"||format=="jpeg"||format=="jpg"||format=="bmp"||format=="webp")&&
+                       size.isValid()&&!size.isEmpty()&&qint64(size.width())*size.height()<=40000000){
+                        reader.setScaledSize(size.scaled(QSize(256,256),Qt::KeepAspectRatio));
+                        const auto image=reader.read();
+                        if(!image.isNull()){
+                            preview.sourceSize=size;
+                            preview.thumbnail=image.scaled(64,64,Qt::IgnoreAspectRatio,Qt::SmoothTransformation)
+                                .convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+                        }
+                    }
+                    if(previewCache)previewCache->insert(target,preview);
+                    previews->insert(id,preview);
+                }
             }
+            if(previews&&previewCache&&previewCache->contains(target))previews->insert(id,previewCache->value(target));
             result.insert(id,digestCache.value(target));
         }else if(r.isEndElement())--depth;
     }
