@@ -562,6 +562,11 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         });
     }
     m_view = new TileView(m_doc.get(), this);
+    connect(m_view,&TileView::nativeGraphicTransformRequested,this,
+        [this](int part,const QString& payload,int handle,int dx,int dy,int angle){
+            if(m_pptNotes||m_pptMaster||m_rebuildingParts||!isVisible())return;
+            applyNativeCanvasTransform(this,part,payload,handle,dx,dy,angle);
+        },Qt::QueuedConnection);
     QSplitter* pptSplit=nullptr;
     QWidget* pptPaneHost=nullptr;
     QVBoxLayout* pptPanes=nullptr;
