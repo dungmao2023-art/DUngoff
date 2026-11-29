@@ -10,6 +10,7 @@
 #include <QPolygonF>
 #include <QElapsedTimer>
 #include <QCache>
+#include <QJsonObject>
 #include "SlideTransitionPlayback.h"
 #include "SimpleEntrance.h"
 #include "MorphRenderer.h"
@@ -61,6 +62,11 @@ private:
     QVector<QVector<slideshow::MorphObject>> m_morphObjects;
     QHash<QString,QString> m_morphMediaDigest;
     QHash<QString,slideshow::MorphMediaPreview> m_morphMediaPreviews;
+    QHash<QString,QString> m_morphSceneFailures;
+    QHash<int,QJsonObject> m_slideMetadata;
+    QSize m_layerSize;
+    bool m_heavyDeck=false;
+    int m_sceneLoads=0,m_sceneFailureHits=0;
     slideshow::MorphScene m_morphFrom,m_morphTo,m_morphCache;
     slideshow::MorphPaintPlan m_morphPaintPlan;
     QSizeF m_nativePageEmu;

@@ -6,6 +6,7 @@
 #include "../tools/filetools/ZipLite.h"
 #include <QJsonDocument>
 #include <QJsonArray>
+#include <QFileInfo>
 #include <QHash>
 #include <QSet>
 #include <iostream>
@@ -95,6 +96,16 @@ bool SlideShow::hidden(int part) {
 void SlideShow::readNativeTiming(){
     m_morphMediaDigest.clear();m_morphMediaPreviews.clear();
     m_morphReplayCache.clear();m_morphReplayHits=0;
+    m_morphSceneFailures.clear();m_slideMetadata.clear();
+    // The show holds an immutable, modal snapshot. Parse engine metadata once,
+    // not repeatedly for each animation, transition and scratch import.
+    if(m_doc->supportsSlideLayers()){
+        const auto info=QJsonDocument::fromJson(QByteArray::fromStdString(m_doc->presentationInfo())).object();
+        for(const auto& item:info.value("slides").toArray()){
+            const auto slide=item.toObject();const int index=slide.value("index").toInt(-1);
+            if(index>=0&&index<m_count)m_slideMetadata.insert(index,slide);
+        }
+    }
     setProperty("nativeMorphReplayHits",0);
     m_nativeAdvanceMs.fill(-1,m_count);
     m_nativeMorphMs.fill(-1,m_count);
@@ -102,6 +113,7 @@ void SlideShow::readNativeTiming(){
     // Working copy is the exact file loaded by the engine. Do not re-export:
     // LibreOffice can discard extended transition metadata during export.
     const auto path=QString::fromStdString(dung::toUtf8(m_doc->workingCopy()));
+    m_heavyDeck=QFileInfo(path).size()>24LL*1024*1024;
     if(!path.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive))return;
     QString error;
     const auto entries=ppttransition::slideEntries(path,&error);
@@ -237,7 +249,7 @@ bool SlideShow::morphScene(int part,bool initial,slideshow::MorphScene* scene,QS
         for(int i=0;i<scene->objects.size();++i)scene->visible[i]=!scene->objects[i].hidden;
         return true;
     }
-    const int width=qMin(1280,m_img.width()),height=qMin(1280,m_img.height());
+    const int width=m_layerSize.width(),height=m_layerSize.height();
     if(width<=0||height<=0)return false;
     const auto replayKey=QStringLiteral("%1:%2:%3").arg(part).arg(width).arg(height);
     if(const auto* cached=m_morphReplayCache.object(replayKey)){
@@ -246,12 +258,20 @@ bool SlideShow::morphScene(int part,bool initial,slideshow::MorphScene* scene,QS
         setProperty("nativeMorphReplayHits",++m_morphReplayHits);
         return true;
     }
+    if(m_morphSceneFailures.contains(replayKey)){
+        if(error)*error=m_morphSceneFailures.value(replayKey);
+        setProperty("nativeMorphFailureCacheHits",++m_sceneFailureHits);return false;
+    }
+    auto failScene=[&](const QString& reason){
+        if(m_morphSceneFailures.size()>=128)m_morphSceneFailures.clear();
+        m_morphSceneFailures.insert(replayKey,reason);if(error)*error=reason;return false;
+    };
     auto& objects=m_morphObjects[part];
     if(objects.isEmpty()){
         ft::ZipReader zip;QByteArray xml;
-        if(!zip.open(m_morphSource,error))return false;
+        if(!zip.open(m_morphSource,error))return failScene(tr("Không mở được gói PPTX để dựng Morph"));
         const auto* entry=zip.find(m_morphEntries[part]);
-        if(!entry||!zip.read(*entry,&xml,error,32LL*1024*1024))return false;
+        if(!entry||!zip.read(*entry,&xml,error,32LL*1024*1024))return failScene(tr("Không đọc được XML của slide"));
         // Keep relationship IDs slide-local, but reuse media by package path
         // for the lifetime of this immutable slideshow snapshot.
         if(m_morphMediaDigest.size()>=512||m_morphMediaPreviews.size()>=512){
@@ -259,15 +279,23 @@ bool SlideShow::morphScene(int part,bool initial,slideshow::MorphScene* scene,QS
         }
         QHash<QString,slideshow::MorphMediaPreview> previews;
         const auto keys=slideshow::morphMediaKeys(zip,m_morphEntries[part],m_morphMediaDigest,&previews,&m_morphMediaPreviews);
-        if(!slideshow::morphObjects(xml,&objects,keys,previews))return false;
+        if(!slideshow::morphObjects(xml,&objects,keys,previews))return failScene(tr("Không đọc đủ hình học đối tượng Morph"));
     }
     const QSizeF page=m_nativePageEmu.isValid()&&!m_nativePageEmu.isEmpty()?
         m_nativePageEmu:QSizeF(qreal(m_w)*635.0,qreal(m_h)*635.0);
     // Store canonical initial visibility only; completing an entrance
     // changes a returned copy, never the cached verified scene.
     slideshow::MorphScene loaded;
+    QElapsedTimer prep;prep.start();setProperty("nativeMorphSceneLoads",++m_sceneLoads);
+    const auto hash=m_slideMetadata.value(part).value("hash").toString();
     if(!slideshow::loadMorphScene(*m_doc,m_morphSource,m_morphEntries[part],part,page,objects,true,
-                                  width,height,&loaded,error))return false;
+                                  width,height,&loaded,error,hash)){
+        const auto reason=error&&!error->isEmpty()?*error:tr("Không dựng được các lớp Morph");
+        std::cerr<<"Morph prepare failed slide "<<part+1<<" ms="<<prep.elapsed()<<" "<<reason.toStdString()<<std::endl;
+        return failScene(reason);
+    }
+    setProperty("nativeMorphLastPreparationMs",prep.elapsed());
+    std::cerr<<"Morph scene slide "<<part+1<<" ms="<<prep.elapsed()<<" "<<width<<"x"<<height<<std::endl;
     qint64 bytes=loaded.background.sizeInBytes()+loaded.nativeInitial.sizeInBytes()+loaded.nativeFinal.sizeInBytes();
     for(const auto& sprite:loaded.sprites)bytes+=sprite.image.sizeInBytes();
     const qint64 cost=qMax<qint64>(1,(bytes+1023)/1024);
@@ -330,13 +358,7 @@ void SlideShow::startTransition(const QImage& previous,int previousPart){
     if(previous==m_img)return;
     if(m_signature!=slideshow::SignatureStyle::Native)m_transitionPlan=slideshow::signaturePlan(m_signature);
     else{
-        const auto info=QJsonDocument::fromJson(QByteArray::fromStdString(m_doc->presentationInfo())).object();
-        for(const auto& item:info.value("slides").toArray()){
-            const auto slide=item.toObject();
-            if(slide.value("index").toInt(-1)!=m_part)continue;
-            m_transitionPlan=slideshow::transitionPlan(slide);
-            break;
-        }
+        m_transitionPlan=slideshow::transitionPlan(m_slideMetadata.value(m_part));
     }
     // Native Morph fallback remains explicitly a Fade, with the source
     // duration. Never count it as a completed Morph.
@@ -355,6 +377,7 @@ void SlideShow::render() {
     resetEntrance();
     m_img = QImage();
     setProperty("nativePptxEntranceCount",0);
+    setProperty("nativePptxEntranceFailure",QString());
     setProperty("nativePptxEntranceCompleted",false);
     setProperty("nativeMorphCompleted",false);
     setProperty("nativeMorphPaintedFrames",0);
@@ -370,10 +393,18 @@ void SlideShow::render() {
         width() <= 0 || height() <= 0) return;
     // Bound the backing bitmap even on high-DPI/large multi-monitor setups.
     const qreal dpr = devicePixelRatioF();
+    // Large image-heavy presentations do not need a 4K CPU tile for each
+    // transition. Keep source assets intact; only cap the transient playback bitmap.
+    const double cap=m_heavyDeck?1280.0:4096.0;
     const double s = std::min({width() * dpr / m_w, height() * dpr / m_h,
-                               4096.0 / m_w, 4096.0 / m_h});
+                               cap / m_w, cap / m_h});
     if (!std::isfinite(s) || s <= 0) return;
     const int pw = std::max(1, int(m_w * s)), ph = std::max(1, int(m_h * s));
+    const auto layerSize=QSize(pw,ph).scaled(QSize(1280,1280),Qt::KeepAspectRatio);
+    // Stable proportional raster size: don't derive the cache key from a
+    // previous native frame, which may have a different returned size.
+    const QSize bounded(qMax(1,qMin(pw,layerSize.width())),qMax(1,qMin(ph,layerSize.height())));
+    if(m_layerSize!=bounded){m_layerSize=bounded;m_morphCache={};m_morphCachePart=-1;}
     m_img = QImage(pw, ph, QImage::Format_ARGB32_Premultiplied);
     if (m_img.isNull()) return;
     m_img.fill(Qt::white);
@@ -396,6 +427,7 @@ bool SlideShow::preparePptxEntrance(){
        !m_doc->supportsSlideLayers()||!m_doc->importSnapshotCurrent())return false;
     slideshow::MorphScene scene;QString error;
     if(!morphScene(m_part,true,&scene,&error)){
+        setProperty("nativePptxEntranceFailure",error);
         std::cerr<<"Native PPTX animation fallback slide "<<m_part+1<<": "<<error.toStdString()<<std::endl;
         return false;
     }
@@ -476,12 +508,8 @@ bool SlideShow::prepareEntrance(){
     // Avoid native layer API for unsupported animation trees.
     if(!m_doc->supportsSlideLayers())return false;
     const bool trace=qEnvironmentVariableIsSet("DUNG_PPT_LAYER_TRACE");
-    const auto info=QJsonDocument::fromJson(QByteArray::fromStdString(m_doc->presentationInfo())).object();
     if(trace)std::cerr<<"Entrance prepare part="<<m_part<<" image="<<m_img.width()<<"x"<<m_img.height()<<std::endl;
-    QJsonObject slide;
-    for(const auto& item:info.value("slides").toArray()){
-        const auto candidate=item.toObject();if(candidate.value("index").toInt(-1)==m_part){slide=candidate;break;}
-    }
+    const auto slide=m_slideMetadata.value(m_part);
     const auto root=slide.value("animations").toObject().value("root").toObject();
     QVector<slideshow::ClickEntrance> entrancePlans;
     QVector<slideshow::AutomaticEntrance> autoPlans;
@@ -496,7 +524,7 @@ bool SlideShow::prepareEntrance(){
     const int frameCount=automatic?2:int(targets.size())+1;
     const auto hash=slide.value("hash").toString();
     dung::Document::SlideLayers layers;
-    if(!m_doc->renderSlideLayers(m_part,hash.toStdString(),qMin(1280,m_img.width()),qMin(1280,m_img.height()),layers)){
+    if(!m_doc->renderSlideLayers(m_part,hash.toStdString(),m_layerSize.width(),m_layerSize.height(),layers)){
         if(trace)std::cerr<<"Native slide renderer failed"<<std::endl;
         return false;
     }

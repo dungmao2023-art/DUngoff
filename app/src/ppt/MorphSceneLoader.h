@@ -33,9 +33,9 @@ inline QRect morphAlphaBounds(const QImage& image){
     }
     return r<l?QRect():QRect(QPoint(l,t),QPoint(r,b));
 }
-inline bool morphOriginalFrames(dung::Document& doc,int part,int width,int height,MorphScene* scene){
+inline bool morphOriginalFrames(dung::Document& doc,int part,int width,int height,MorphScene* scene,const QString& knownHash={}){
     if(!scene)return false;
-    const auto hash=morphSlideInfo(doc,part).value("hash").toString();
+    const auto hash=knownHash.isEmpty()?morphSlideInfo(doc,part).value("hash").toString():knownHash;
     dung::Document::SlideLayers layers;
     if(hash.isEmpty()||!doc.renderSlideLayers(part,hash.toStdString(),width,height,layers))return false;
     QImage background(layers.width,layers.height,QImage::Format_ARGB32_Premultiplied);
@@ -100,10 +100,10 @@ inline bool morphOriginalFrames(dung::Document& doc,int part,int width,int heigh
 }
 inline bool loadMorphScene(dung::Document& doc,const QString& source,const QString& entry,int part,
                            const QSizeF& page,const QVector<MorphObject>& objects,bool initial,
-                           int width,int height,MorphScene* result,QString* error){
+                           int width,int height,MorphScene* result,QString* error,const QString& knownHash={}){
     if(!result||!doc.importSnapshotCurrent()||objects.isEmpty()||width<1||height<1)return false;
     MorphScene scene;scene.pageEmu=page;scene.objects=objects;
-    if(!morphOriginalFrames(doc,part,width,height,&scene)){
+    if(!morphOriginalFrames(doc,part,width,height,&scene,knownHash)){
         if(error)*error=QStringLiteral("Không lấy được nền slide gốc.");
         return false;
     }

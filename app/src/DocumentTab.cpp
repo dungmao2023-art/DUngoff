@@ -63,6 +63,8 @@
 #include <QPushButton>
 #include <QTabBar>
 #include <QTimer>
+#include <QScrollBar>
+#include <limits>
 #include <QVBoxLayout>
 #include <QEasingCurve>
 #include <QVariantAnimation>
@@ -492,16 +494,28 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 if(m_pptNotes||m_pptMaster||m_pendingThumbnails.isEmpty())return;
                 // Defer thumbnail work while typing or dragging; one slide per tick.
                 if(!isVisible()||!m_slides->isVisible())return; // resumed when navigator/tab becomes visible
-                if((m_view&&m_view->interactionActive())||!m_doc->inputIdleFor(200)) {
-                    m_slideRefresh->start(250);
+                if((m_view&&m_view->interactionActive())||!m_doc->inputIdleFor(400)) {
+                    m_slideRefresh->start(400);
                     return;
                 }
                 const int current=m_slides->currentRow();
-                const int part=m_pendingThumbnails.contains(current)?current:*m_pendingThumbnails.cbegin();
+                int part=-1,best=std::numeric_limits<int>::max();
+                // Prefer thumbnails currently in view; never render offscreen
+                // slides in a burst just because a large presentation opened.
+                for(const int candidate:m_pendingThumbnails){
+                    auto* item=m_slides->item(candidate);if(!item)continue;
+                    if(candidate!=current&&!m_slides->viewport()->rect().intersects(m_slides->visualItemRect(item)))continue;
+                    const int distance=qAbs(candidate-current);
+                    if(distance<best){best=distance;part=candidate;}
+                }
+                if(part<0)return;
                 m_pendingThumbnails.remove(part);
                 if(part>=0&&part<m_slides->count()&&part<m_doc->partCount())
                     pptSetThumbnail(m_slides->item(part),m_doc.get(),part);
-                if(!m_pendingThumbnails.isEmpty())m_slideRefresh->start(40);
+                if(!m_pendingThumbnails.isEmpty())m_slideRefresh->start(180);
+            });
+            connect(m_slides->verticalScrollBar(),&QScrollBar::valueChanged,this,[this](int){
+                if(m_slideRefresh&&!m_pendingThumbnails.isEmpty())m_slideRefresh->start(200);
             });
         }
         m_slides->setStyleSheet(QStringLiteral("QListWidget{background:#EEF2F7;border:none;border-right:1px solid #D9E1EC;}"
