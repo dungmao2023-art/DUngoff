@@ -55,6 +55,15 @@ if ($timedOut) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue;
 $after = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
 $passed = $code -eq 0 -and $before -eq $after -and
     [bool](Select-String -LiteralPath $stdout -SimpleMatch 'PASS both original and saved edited presentations play all Morph and entrances' -Quiet)
+$fontReport = Join-Path $out 'font-preflight.json'
+$fonts = $null
+if (Test-Path -LiteralPath $fontReport) {
+    $fonts = Get-Content -LiteralPath $fontReport -Raw | ConvertFrom-Json
+}
+$allFontsInstalled = $null -ne $fonts -and $fonts.allExplicitFontsInstalled -eq $true
+if (!$allFontsInstalled) {
+    Write-Warning 'Explicit font availability is incomplete. Check font-preflight.json and install licensed fonts before visual review.'
+}
 $report = [ordered]@{
     referenceMatch = ($before -eq $reference)
     sourceSha256 = $before
@@ -62,7 +71,11 @@ $report = [ordered]@{
     exitCode = $code
     timeout = $timedOut
     playbackPassed = $passed
-    exactReferenceAccepted = ($passed -and $before -eq $reference)
+    allExplicitFontsInstalled = $allFontsInstalled
+    missingExplicitFonts = if ($null -ne $fonts) { @($fonts.missingExplicitFonts) } else { @() }
+    exactReferencePlaybackPassed = ($passed -and $before -eq $reference)
+    exactReferenceAccepted = ($passed -and $before -eq $reference -and $allFontsInstalled)
+    visualReviewStillRequired = $true
 }
 $report | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out 'acceptance.json') -Encoding UTF8
 Get-Content -LiteralPath $stdout
