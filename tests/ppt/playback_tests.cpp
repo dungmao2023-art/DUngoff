@@ -140,6 +140,33 @@ int main(int argc,char** argv){
         if(w<=0||h<=0)return 1;
         doc->setClientView(512,512,int(w),int(h),0,0,int(w),int(h));
         doc->waitInputIdle(350,4000);
+        // A faithful save must never route an unchanged PPTX through the
+        // importer/exporter. Verify both explicit save and recovery bytes.
+        const auto recovered=temp.filePath("original-recovery.pptx");
+        const auto saved=temp.filePath("original-saved.pptx");
+        if(!doc->canSaveImportedPptx()||
+           !doc->saveRecoveryCopy(pathOf(recovered),&err)||
+           ppttransition::sourceFingerprint(recovered)!=originalFingerprint){
+            std::cerr<<"FAIL original recovery byte fidelity "<<err<<std::endl;return 1;
+        }
+        const auto saveResult=doc->saveAs(pathOf(saved),dung::SaveOptions{});
+        if(!saveResult.ok||ppttransition::sourceFingerprint(saved)!=originalFingerprint||
+           doc->modified()||!doc->canSaveImportedPptx()){
+            std::cerr<<"FAIL original saved byte fidelity "<<saveResult.message<<std::endl;return 1;
+        }
+        // A patched native package may be pending save without an in-memory
+        // edit. That state must not disable native Morph rendering.
+        if(!doc->setPatchedPresentationOrigin(pathOf(args[3]),"Native PPTX test")||
+           !doc->modified()||!doc->importSnapshotCurrent()){
+            std::cerr<<"FAIL patched presentation pending save state"<<std::endl;return 1;
+        }
+        const auto patched=temp.filePath("patched-pending-save.pptx");
+        const auto patchedResult=doc->saveAs(pathOf(patched),dung::SaveOptions{});
+        if(!patchedResult.ok||doc->modified()||!doc->importSnapshotCurrent()||
+           ppttransition::sourceFingerprint(patched)!=originalFingerprint){
+            std::cerr<<"FAIL patched presentation byte fidelity "<<patchedResult.message<<std::endl;return 1;
+        }
+        std::cout<<"PASS unchanged PPTX recovery, save and pending-save byte fidelity"<<std::endl;
         const int editorPart=doc->currentPart();
         auto* show=new SlideShow(doc.get(),0,nullptr,false);
         QPointer<SlideShow> live(show);
