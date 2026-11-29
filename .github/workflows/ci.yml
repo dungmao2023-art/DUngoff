@@ -50,6 +50,10 @@ jobs:
           python3 scripts/fetch-pdfium-sdk.py linux build/pdfium | tee report/linux-pdfium-sdk.log
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_PDFIUM_ROOT="$PWD/build/pdfium" 2>&1 | tee report/linux-configure.log
           cmake --build build 2>&1 | tee report/linux-build.log
+      - name: Tạo và xác minh mẫu PowerPoint có hoạt ảnh
+        run: |
+          python3 scripts/build-ppt-animations.py templates
+          python3 scripts/build-ppt-animations.py templates --verify
       - name: Kiểm thử chuyển cảnh PPTX thật
         run: |
           set -o pipefail
@@ -433,6 +437,12 @@ jobs:
             Select-String -Path report/windows-build.log -Pattern "error" | Select-Object -First 10 | ForEach-Object { Write-Host "::error::$($_.Line)" }
             exit 1
           }
+      - name: Tạo và xác minh mẫu PowerPoint có hoạt ảnh
+        run: |
+          python scripts/build-ppt-animations.py templates
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/build-ppt-animations.py templates --verify
+          if ($LASTEXITCODE) { exit 1 }
       - name: Kiểm thử chuyển cảnh PPTX thật trên Windows
         run: |
           $exe = Get-ChildItem build/out -Recurse -Filter dung-ppttransitiontest.exe | Select-Object -First 1
