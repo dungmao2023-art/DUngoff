@@ -339,6 +339,64 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
     dung::Document* d = tab->document();
     std::unique_ptr<QTemporaryDir> snapshot;
     if(id==QLatin1String("ppt.intent")){tab->showPptIntent();return true;}
+    if(id==QLatin1String("ppt.nativeTextEdit")){
+        if(!d||tab->readOnly()||tab->pptNotesMode()||tab->pptMasterMode())return true;
+        d->waitInputIdle();
+        if(!d->canSaveImportedPptx()){
+            QMessageBox::information(tab,QObject::tr("Sửa chữ giữ hiệu ứng"),QObject::tr("Cần mở PPTX chưa thay đổi qua engine. Không xuất lại bản đã chỉnh vì có thể mất Morph."));
+            return true;
+        }
+        const auto source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
+        const int part=d->currentPart();
+        const auto fingerprint=ppttransition::sourceFingerprint(source);
+        QString error;ft::ZipReader zip;
+        const auto slides=ppttransition::slideEntries(source,&error);
+        QByteArray xml;
+        if(fingerprint.isEmpty()||part<0||part>=slides.size()||!zip.open(source,&error)){
+            QMessageBox::warning(tab,QObject::tr("Sửa chữ giữ hiệu ứng"),QObject::tr("Không đọc được slide gốc."));return true;
+        }
+        const auto* entry=zip.find(slides[part]);
+        if(!entry||!zip.read(*entry,&xml,&error,32LL*1024*1024)){
+            QMessageBox::warning(tab,QObject::tr("Sửa chữ giữ hiệu ứng"),error);return true;
+        }
+        QList<ppttransition::NativeTextRun> runs;
+        const auto listed=ppttransition::nativeTextRuns(xml,&runs);
+        if(!listed.ok||runs.isEmpty()){
+            QMessageBox::information(tab,QObject::tr("Sửa chữ giữ hiệu ứng"),listed.ok?QObject::tr("Không có đoạn chữ độc lập hỗ trợ trên slide này."):listed.error);return true;
+        }
+        QDialog dialog(tab);dialog.setWindowTitle(QObject::tr("Sửa chữ giữ Morph · Slide %1").arg(part+1));
+        auto* root=new QVBoxLayout(&dialog);
+        auto* tip=new QLabel(QObject::tr("Chọn đoạn chữ cần sửa. Giữ nguyên định dạng, ID đối tượng và hiệu ứng. Mỗi lần sửa một đoạn; chưa hỗ trợ chữ trong nhóm, bảng hoặc trường tự động."),&dialog);
+        tip->setWordWrap(true);root->addWidget(tip);
+        auto* list=new QListWidget(&dialog);
+        for(const auto& run:runs){
+            auto* item=new QListWidgetItem(QStringLiteral("%1 (#%2) · %3").arg(run.shapeName).arg(run.shapeId).arg(run.text.left(100)),list);
+            item->setToolTip(run.text);
+        }
+        root->addWidget(list);
+        auto* edit=new QLineEdit(&dialog);edit->setMaxLength(65536);root->addWidget(edit);
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);root->addWidget(buttons);
+        QObject::connect(list,&QListWidget::currentRowChanged,&dialog,[&](int row){
+            edit->setText(row>=0&&row<runs.size()?runs[row].text:QString());
+        });
+        list->setCurrentRow(0);
+        QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+        QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        dialog.resize(620,420);
+        if(dialog.exec()!=QDialog::Accepted)return true;
+        const int row=list->currentRow();
+        if(row<0||row>=runs.size()||edit->text()==runs[row].text)return true;
+        if(!d->canSaveImportedPptx()||d->currentPart()!=part){
+            QMessageBox::warning(tab,QObject::tr("Sửa chữ giữ hiệu ứng"),QObject::tr("Slide đã thay đổi. Chưa áp dụng."));return true;
+        }
+        QTemporaryDir output;
+        if(!output.isValid()){QMessageBox::warning(tab,QObject::tr("Sửa chữ giữ hiệu ứng"),QObject::tr("Không tạo được thư mục tạm."));return true;}
+        const auto dest=output.filePath(QStringLiteral("native-text.pptx"));
+        const auto result=ppttransition::createNativeTextCopy(source,dest,part+1,row,runs[row],edit->text(),fingerprint);
+        if(!result.ok)QMessageBox::warning(tab,QObject::tr("Sửa chữ giữ hiệu ứng"),result.error);
+        else emit tab->applyPresentationRequested(dest,part,0);
+        return true;
+    }
     if(id==QLatin1String("ppt.compatibility")){
         // Inspect the exact imported package. Exporting an edited snapshot
         // through Impress can discard Morph and misreport the original file.
