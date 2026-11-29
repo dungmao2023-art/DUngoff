@@ -15,6 +15,8 @@ struct MorphObject {
     QRectF bounds;
     qreal rotation=0;
     bool flipH=false,flipV=false;
+    unsigned shapeId=0;
+    bool hidden=false;
 };
 struct MorphPair {int from=-1,to=-1;};
 inline bool morphObjects(const QByteArray& xml,QVector<MorphObject>* result,
@@ -54,6 +56,9 @@ inline bool morphObjects(const QByteArray& xml,QVector<MorphObject>* result,
             if(depth==object+1&&ns==p&&(name==QLatin1String("spPr")||name==QLatin1String("grpSpPr")))props=depth;
             if(depth==object+2&&ns==p&&name==QLatin1String("cNvPr")){
                 nv=depth;current.name=attr.value(QLatin1String("name")).toString();
+                bool ok=false;current.shapeId=attr.value(QLatin1String("id")).toUInt(&ok);
+                if(!ok||!current.shapeId)return false;
+                current.hidden=attr.value(QLatin1String("hidden"))==QLatin1String("1")||attr.value(QLatin1String("hidden"))==QLatin1String("true");
             }
             if(nv&&ns==a16&&name==QLatin1String("creationId"))
                 current.creationId=attr.value(QLatin1String("id")).toString().toUpper();
@@ -89,7 +94,11 @@ inline bool morphObjects(const QByteArray& xml,QVector<MorphObject>* result,
             if(depth==xfrm)xfrm=0;
             if(depth==props)props=0;
             if(depth==object){
-                if(!offset||!extent)return false;
+                if(!offset||!extent||!current.shapeId)return false;
+                // Connectors can have zero geometric width/height. Keep a
+                // nonzero local reference without changing their source XML.
+                current.bounds.setWidth(qMax(qreal(1),current.bounds.width()));
+                current.bounds.setHeight(qMax(qreal(1),current.bounds.height()));
                 current.text=current.text.simplified();
                 items.append(current);object=0;
             }
