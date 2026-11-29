@@ -133,6 +133,12 @@ jobs:
           Copy-Item $exe.FullName ppt-qa/
           windeployqt --release --no-translations --dir ppt-qa ppt-qa/dung-pptplaybacktest.exe
           if ($LASTEXITCODE) { exit 1 }
+          $app = Get-ChildItem build/out -Recurse -Filter DungOffice.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($app) {
+            Copy-Item $app.FullName ppt-qa/
+            windeployqt --release --no-translations --dir ppt-qa ppt-qa/DungOffice.exe
+            if ($LASTEXITCODE) { exit 1 }
+          }
           Copy-Item scripts/check-ppt-original.ps1 ppt-qa/check-original.ps1
           @'
           @echo off
@@ -144,7 +150,8 @@ jobs:
           Extract this entire ZIP. Double-click Check-Original.cmd and select the original PPTX.
           Use the headless Engine V2 engine/program folder from Dung Office; the runner checks its marker.
           The source deck remains unchanged. Logs, screenshots and acceptance.json stay in a local report folder.
-          exactReferenceAccepted is true only for the known original file hash with passing playback and edited replay.
+          When DungOffice.exe is included, the runner also tests the actual Animation sidebar using an isolated QA profile.
+          exactReferenceAccepted requires the reference hash, playback, edited replay, fonts and application UI test to pass.
           This is a QA runner, not the application installer.
           '@ | Set-Content -Encoding UTF8 ppt-qa/README.txt
       - uses: actions/upload-artifact@v4
