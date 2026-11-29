@@ -116,10 +116,16 @@ QPoint TileView::origin() const {
 void TileView::fitWidthOnce() {
     if (m_fitted || m_isCalc || m_docW <= 0 || m_docH <= 0 || !isVisible() || viewport()->width() < 400) return;
     m_fitted = true;
+    if(m_doc->kind()==dung::DocKind::Presentation||m_doc->kind()==dung::DocKind::Drawing)fitToViewport();
+}
+
+void TileView::fitToViewport(){
+    if(m_isCalc||m_docW<=0||m_docH<=0||viewport()->width()<80||viewport()->height()<80||interactionActive())return;
     const double fitW = (viewport()->width() - 48) * 15.0 * 100.0 / m_docW;
     const double fitH = (viewport()->height() - 36) * 15.0 * 100.0 / m_docH;
-    if (m_doc->kind() == dung::DocKind::Presentation) setZoom(std::clamp((int)std::min(fitW, fitH), 25, 100)); // cả slide
-    else if (m_doc->kind() == dung::DocKind::Drawing) setZoom(std::clamp((int)fitW, 25, 100));             // PDF: vừa chiều rộng
+    if (m_doc->kind() == dung::DocKind::Presentation) setZoom(std::clamp((int)std::min(fitW, fitH), 25, 400)); // cả slide
+    else if (m_doc->kind() == dung::DocKind::Drawing) setZoom(std::clamp((int)fitW, 25, 400));
+    horizontalScrollBar()->setValue(0);verticalScrollBar()->setValue(0);
 }
 
 QPoint TileView::toTwips(const QPoint& p) const {
@@ -261,6 +267,7 @@ void TileView::trimTileCache(int limit) {
 }
 
 void TileView::hideEvent(QHideEvent* event) {
+    cancelGraphicDrag();
     m_tilePaintTimer.stop();
     m_deferredPaint=QRegion();
     m_headerTimer.stop();
@@ -756,7 +763,11 @@ void TileView::mouseReleaseEvent(QMouseEvent* e) {
         const QPoint end=toTwips(e->position().toPoint());
         if(m_doc->currentPart()==m_graphicPart&&!m_doc->readOnly()){
             if(handle<=8){
-                m_doc->setGraphicSelection(LOK_SETGRAPHICSELECTION_END,end.x(),end.y());
+                // Preserve the original handle offset: clicking a handle without
+                // moving must never resize the object, including at high DPI.
+                const QPoint target=m_graphicNativeStart+(end-m_graphicStart);
+                const QPoint finalPoint=(end-m_graphicStart).manhattanLength()<=twipsPerPx()*3?m_graphicNativeStart:target;
+                m_doc->setGraphicSelection(LOK_SETGRAPHICSELECTION_END,finalPoint.x(),finalPoint.y());
             }else if(m_graphicDragMoved&&m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)==m_graphicDragPayload.toStdString()){
                 const QPoint center=m_graphicDragBounds.center();
                 const QPoint a=m_graphicStart-center,b=end-center;
@@ -995,14 +1006,21 @@ QVector<QPoint> TileView::graphicHandles() const {
         QPoint(r.right(),y),r.bottomLeft(),QPoint(x,r.bottom()),r.bottomRight(),QPoint(x,r.top()-24)};
 }
 
+bool TileView::graphicSelectionContains(const QPoint& p) const {
+    return !m_doc->readOnly()&&!m_graphicBounds.isEmpty()&&!(m_hasCaret&&m_caretVisible)&&
+        toView(m_graphicBounds).contains(p)&&m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)==m_graphicPayload.toStdString();
+}
+
 int TileView::graphicHandleAt(const QPoint& p) const {
     if(m_doc->readOnly()||m_graphicBounds.isEmpty()||(m_hasCaret&&m_caretVisible))return 0;
     const auto handles=graphicHandles();
+    int nearest=0,best=100000;
     for(int i=0;i<handles.size();++i){
         if((i<8&&!m_graphicResizable)||(i==8&&!m_graphicRotatable))continue;
-        if((handles[i]-p).manhattanLength()<=8)return i+1;
+        const int dist=(handles[i]-p).manhattanLength();
+        if(dist<=8&&dist<best){nearest=i+1;best=dist;}
     }
-    return 0;
+    return nearest;
 }
 
 void TileView::drawGraphicSelection(QPainter& p) {

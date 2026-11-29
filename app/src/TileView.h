@@ -20,6 +20,8 @@ public:
 
     int zoom() const { return m_zoom; }
     void setZoom(int percent);          // 25..400
+    void fitToViewport();
+    bool graphicSelectionContains(const QPoint& viewPos) const;
     void resetForPartChange();          // gọi sau khi đổi sheet/slide/trang
     void handleEvent(int type, const QString& payload); // gọi trên luồng giao diện
 

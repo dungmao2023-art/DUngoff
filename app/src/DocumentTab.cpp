@@ -591,7 +591,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             tr("Image · Hình ảnh"),tr("Shape · Hình khối"),tr("Diagram · Sơ đồ"),tr("Slide · Thiết kế"),
             tr("Trình chiếu"),tr("Table · Bảng")});
         libLayout->addWidget(category);
-        auto* follow=new QCheckBox(tr("Tự chọn nhóm theo đối tượng"),body);
+        auto* follow=new QCheckBox(tr("Theo đối tượng đang chọn"),body);
+        follow->setToolTip(tr("Tự hiện nhóm phù hợp khi chọn đối tượng. Chọn nhóm thủ công để tạm tắt."));
         follow->setObjectName(QStringLiteral("PptIntentFollowSelection"));
         follow->setChecked(true);libLayout->addWidget(follow);
         auto* contextLabel=new QLabel(tr("Chọn đối tượng trên slide"),body);
@@ -608,7 +609,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             button->setToolTip(category->itemText(k));button->setAccessibleName(category->itemText(k));
             button->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);button->setMinimumHeight(30);
             categoryGrid->addWidget(button,(k-1)/2,(k-1)%2);
-            connect(button,&QToolButton::clicked,this,[category,k]{category->setCurrentIndex(k);});
+            connect(button,&QToolButton::clicked,this,[category,follow,k]{follow->setChecked(false);category->setCurrentIndex(k);});
         }
         libLayout->addWidget(categories);
         auto* grid=new QGridLayout;grid->setSpacing(4);libLayout->addLayout(grid);
@@ -745,7 +746,10 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 if(id==QLatin1String("design")){
                     if(auto* b=findChild<QPushButton*>(QStringLiteral("PptDesignPanelHandle")))b->setChecked(true);
                 }else if(id==QLatin1String("animation"))showAnimationPane(true);
-                else if(id==QLatin1String("category:1"))category->setCurrentIndex(1);
+                else if(id==QLatin1String("category:1")){
+                    if(auto* follow=findChild<QCheckBox*>(QStringLiteral("PptIntentFollowSelection")))follow->setChecked(false);
+                    category->setCurrentIndex(1);
+                }
                 else if(id==QLatin1String("exportPdf"))exportPdf();
                 else if(id.startsWith(QLatin1String(".uno:"))){
                     if(!m_slides||m_slides->currentRow()!=m_doc->currentPart())return;
@@ -781,6 +785,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         };
         connect(search,&QLineEdit::textChanged,this,[category,refill](const QString&){category->setCurrentIndex(0);refill();});
         connect(category,&QComboBox::currentIndexChanged,this,[refill](int){refill();});
+        connect(category,qOverload<int>(&QComboBox::activated),this,[follow](int){follow->setChecked(false);});
+        connect(follow,&QCheckBox::toggled,this,[this](bool on){if(on&&m_pptIntentRefresh)m_pptIntentRefresh->start();});
         refill();
         libLayout->addStretch(1);library->setWidget(body);pptPanes->addWidget(library);library->hide();
         connect(pptLibraryToggle,&QPushButton::toggled,library,&QWidget::setVisible);
@@ -841,13 +847,20 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                     else handlePptAction(this,id);
                 });
             };
-            action(tr("Chèn ảnh…"),QStringLiteral("ppt.image"));
-            action(tr("Thêm slide"),QStringLiteral(".uno:InsertPage"));
-            action(tr("Nhân bản slide"),QStringLiteral(".uno:DuplicatePage"));
-            menu->addSeparator();
-            action(tr("Căn chỉnh đối tượng đang chọn…"),QStringLiteral("ppt.alignObjects"));
-            action(tr("Đưa đối tượng lên trước"),QStringLiteral("ppt.layerUp"));
-            action(tr("Đưa đối tượng xuống sau"),QStringLiteral("ppt.layerDown"));
+            const bool selected=m_view->graphicSelectionContains(pos);
+            if(selected){
+                action(tr("Đổi kích thước…"),QStringLiteral("ppt.resizeObject"));
+                action(tr("Xoay đối tượng…"),QStringLiteral("ppt.rotateObject"));
+                action(tr("Căn chỉnh…"),QStringLiteral("ppt.alignObjects"));
+                action(tr("Đưa lên trước"),QStringLiteral("ppt.layerUp"));
+                action(tr("Đưa xuống sau"),QStringLiteral("ppt.layerDown"));
+                action(tr("Nhóm đối tượng"),QStringLiteral("ppt.group"));
+                action(tr("Bỏ nhóm"),QStringLiteral("ppt.ungroup"));
+            }else{
+                action(tr("Chèn ảnh…"),QStringLiteral("ppt.image"));
+                action(tr("Thêm slide"),QStringLiteral(".uno:InsertPage"));
+                action(tr("Nhân bản slide"),QStringLiteral(".uno:DuplicatePage"));
+            }
             menu->addSeparator();
             auto* format=menu->addAction(tr("Mở bảng định dạng"));
             connect(format,&QAction::triggered,this,[this]{
@@ -855,7 +868,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             });
             auto* animation=menu->addAction(tr("Mở bảng Animation"));
             connect(animation,&QAction::triggered,this,[this]{showAnimationPane(true);});
-            action(tr("Thêm Animation…"),QStringLiteral("ppt.animationCopy"));
+            if(selected)action(tr("Thêm Animation…"),QStringLiteral("ppt.animationCopy"));
             action(tr("Xem trước slide"),QStringLiteral("ppt.preview"));
             menu->popup(m_view->viewport()->mapToGlobal(pos));
         });
@@ -1014,6 +1027,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             auto* intents=new QPushButton(tr("Tôi muốn… · Chọn cách tạo Animation"),m_animationPane);
             connect(intents,&QPushButton::clicked,this,[this]{
                 if(auto* b=findChild<QPushButton*>(QStringLiteral("PptLibraryPanelHandle")))b->setChecked(true);
+                if(auto* f=findChild<QCheckBox*>(QStringLiteral("PptIntentFollowSelection")))f->setChecked(false);
                 if(auto* c=findChild<QComboBox*>(QStringLiteral("PptIntentCategory")))c->setCurrentIndex(1);
             });
             layout->addWidget(intents);
@@ -1044,6 +1058,13 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             }
         });
         pptRailActions->addStretch(1);
+        auto* fit=new QPushButton(pptRail);
+        fit->setObjectName(QStringLiteral("PptFitSlide"));
+        fit->setText(QStringLiteral("↔"));fit->setFixedSize(32,32);
+        fit->setFocusPolicy(Qt::NoFocus);fit->setAccessibleName(tr("Vừa khít slide"));
+        fit->setToolTip(tr("Vừa khít slide với vùng làm việc"));
+        connect(fit,&QPushButton::clicked,this,[this]{if(m_view&&!m_view->interactionActive())m_view->fitToViewport();});
+        pptRailActions->addWidget(fit);
         middle->addWidget(pptRail);
         if(pptLibraryToggle){
             // Start with an unobstructed slide. The rail remains discoverable.
@@ -1052,7 +1073,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             connect(m_pptIntentRefresh,&QTimer::timeout,this,[this]{
                 if(!isVisible()||m_pptMaster||m_pptNotes||m_rebuildingParts||
                    readOnly()||property("pptActionBusy").toBool()||QApplication::activeModalWidget()||
-                   !m_view||!m_view->hasFocus())return;
+                   !m_view)return;
                 if(m_view->interactionActive()||!m_doc->inputIdleFor(100)){
                     m_pptIntentRefresh->start(100);return;
                 }
@@ -1063,6 +1084,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 auto* search=findChild<QLineEdit*>(QStringLiteral("PptIntentSearch"));
                 auto* status=findChild<QLabel*>(QStringLiteral("PptIntentSelectionStatus"));
                 if(!host||!handle||!follow||!category||!search||!status)return;
+                // No engine query or focus steal is needed to apply cached context.
                 const int group=m_pptIntentGroup;
                 status->setText(group>=0&&group<category->count()?tr("Đang chọn: %1").arg(category->itemText(group)):
                     tr("Chưa xác định được loại đối tượng · chọn nhóm thủ công"));
