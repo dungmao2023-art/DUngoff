@@ -123,6 +123,15 @@ int main(int argc, char** argv) {
           !connectorScratch.slideXml.contains("stCxn")&&!connectorScratch.slideXml.contains("endCxn")&&
           connectorScratch.slideXml.contains("bentConnector3")&&connectorScratch.slideXml.contains("val 45000"),
           "Morph scratch detaches external endpoints but preserves connector routing geometry");
+    // Keep only the requested presentation-order slide in a scratch package.
+    const QByteArray manySlides(R"XML(<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="9" r:id="rId3"/><p:sldId id="12" r:id="rId7"/><p:sldId id="11" r:id="rId2"/></p:sldIdLst><p:sldSz cx="1000" cy="600"/></p:presentation>)XML");
+    QByteArray singleSlide;
+    check(slideshow::morphScratchPresentation(manySlides,QSizeF(1500,800),&singleSlide,1)&&
+          singleSlide.contains("rId7")&&!singleSlide.contains("rId3")&&!singleSlide.contains("rId2")&&
+          singleSlide.contains("cx=\"1500\"")&&singleSlide.contains("cy=\"800\""),
+          "Morph scratch imports only the selected presentation-order slide");
+    check(!slideshow::morphScratchPresentation(manySlides,QSizeF(1500,800),&singleSlide,3),
+          "Morph scratch refuses an invalid slide index");
     // A real pixel test, not merely a check of the geometry data model.
     slideshow::MorphScene sceneA,sceneB;
     sceneA.pageEmu=sceneB.pageEmu=QSizeF(100,60);
