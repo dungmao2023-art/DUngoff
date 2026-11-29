@@ -5,7 +5,66 @@
 #include <algorithm>
 #include <limits>
 #include <QVector>
+#include <QXmlStreamReader>
 namespace slideshow {
+// Explicit PPTX timing differs from the engine's zero/default value:
+// advTm="0" is an immediate advance, a missing advTm is manual.
+struct NativeSlideTiming {int advanceMs=-1;int morphMs=-1;};
+inline NativeSlideTiming nativeSlideTiming(const QByteArray& xml){
+    const QString p=QStringLiteral("http://schemas.openxmlformats.org/presentationml/2006/main");
+    const QString mc=QStringLiteral("http://schemas.openxmlformats.org/markup-compatibility/2006");
+    const QString p14=QStringLiteral("http://schemas.microsoft.com/office/powerpoint/2010/main");
+    const QString p159=QStringLiteral("http://schemas.microsoft.com/office/powerpoint/2015/09/main");
+    QXmlStreamReader r(xml);
+    int depth=0,alternate=0,choice=0,fallback=0,transition=0;
+    NativeSlideTiming direct,preferred,legacy,current;
+    int which=0;bool root=false;
+    while(!r.atEnd()){
+        r.readNext();
+        if(r.isDTD())return {};
+        if(r.isStartElement()){
+            ++depth;const auto ns=r.namespaceUri(),name=r.name();
+            if(depth==1){root=ns==p&&name==QLatin1String("sld");if(!root)return {};}
+            if(depth==2&&ns==mc&&name==QLatin1String("AlternateContent"))alternate=depth;
+            if(alternate&&depth==3&&ns==mc){
+                if(name==QLatin1String("Choice"))choice=depth;
+                if(name==QLatin1String("Fallback"))fallback=depth;
+            }
+            if(ns==p&&name==QLatin1String("transition")&&
+               (depth==2||(depth==4&&(choice||fallback)))){
+                transition=depth;which=depth==2?1:choice?2:3;current={};
+                const auto a=r.attributes();
+                bool ok=false;
+                const auto value=a.value(QLatin1String("advTm"));
+                const int ms=value.toInt(&ok);
+                if(ok&&ms>=0&&ms<=600000)current.advanceMs=ms;
+                const int duration=a.value(p14,QStringLiteral("dur")).toInt(&ok);
+                current.morphMs=ok&&duration>0&&duration<=10000?duration:2000;
+            }else if(transition&&depth==transition+1&&ns==p159&&name==QLatin1String("morph")&&
+                    r.attributes().value(QLatin1String("option"))==QLatin1String("byObject")){
+                // A negative sentinel is replaced only for a real Morph child.
+                current.morphMs=-current.morphMs-2;
+            }
+        }else if(r.isEndElement()){
+            if(depth==transition){
+                current.morphMs=current.morphMs<=-3?-current.morphMs-2:-1;
+                if(which==1)direct=current;else if(which==2)preferred=current;else legacy=current;
+                transition=0;which=0;
+            }
+            if(depth==choice)choice=0;
+            if(depth==fallback)fallback=0;
+            if(depth==alternate)alternate=0;
+            --depth;
+        }
+    }
+    if(r.hasError()||!root)return {};
+    if(preferred.morphMs>=0||preferred.advanceMs>=0)return preferred;
+    if(direct.advanceMs>=0||direct.morphMs>=0)return direct;
+    return legacy;
+}
+inline int nativeAdvanceDelay(int explicitMs,bool pendingEffects){
+    return explicitMs>=0&&!pendingEffects?qMax(1,explicitMs):0;
+}
 inline QSize thumbnailSize(long w,long h) {
     if(w<=0 || h<=0 || w>std::numeric_limits<int>::max() || h>std::numeric_limits<int>::max()) return {};
     const double scale=std::min(128.0/w,96.0/h);
