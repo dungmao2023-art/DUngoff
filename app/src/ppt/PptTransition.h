@@ -4,6 +4,7 @@
 #include <QString>
 #include <QStringList>
 #include <QList>
+#include <QMap>
 #include <cmath>
 #include "QuickDiagram.h"
 namespace ppttransition {
@@ -96,6 +97,8 @@ Result createNativeAutomaticTimingCopy(const QString& source,const QString& dest
 struct NativeTimingEdit { unsigned shapeId=0; int expectedDelay=0,expectedDuration=0,delay=0,duration=0; };
 Result patchNativeAutomaticTimingBatch(const QByteArray& xml,const QList<NativeTimingEdit>& edits,QByteArray* output);
 Result createNativeAutomaticTimingBatchCopy(const QString& source,const QString& destination,int slide1,const QList<NativeTimingEdit>& edits,const QByteArray& expectedSource={});
+// Keys are 1-based slide positions in presentation order, not package names.
+Result createNativeAutomaticTimingDeckCopy(const QString& source,const QString& destination,const QMap<int,QList<NativeTimingEdit>>& edits,const QByteArray& expectedSource={});
 enum class AnimationTrigger { Click, WithPrevious, AfterPrevious };
 // Extra transition filters use standard PresentationML animEffect values.
 enum class AnimationFilter { None, Wipe, Blinds, Circle, Diamond, Dissolve, Wheel, Checkerboard, Split, FlyLeft, FlyRight, FlyTop, FlyBottom, Zoom };
