@@ -413,6 +413,20 @@ bool resizePptSelection(DocumentTab* tab,int expectedPart,const QString& expecte
     const int w=qRound(widthCm*1440.0/2.54),h=qRound(heightCm*1440.0/2.54);
     if(qAbs(w-bounds.width())<=3&&qAbs(h-bounds.height())<=3)return true;
     auto* d=tab->document();
+    bool morph=false;
+    for(const auto& risk:d->featureLoss())if(risk.id=="pptx-morph")morph=true;
+    if(morph){
+        // For imported Morph documents, never resize through the lossy
+        // Impress export path. Use the same verified native patch as canvas.
+        if(tab->hasPendingNativeTimingDrafts()){
+            tab->showAnimationPane(true);
+            QMessageBox::information(tab,QObject::tr("Animation chưa áp dụng"),
+                QObject::tr("Áp dụng hoặc đặt lại bản nháp Animation trước khi đổi kích thước."));return true;
+        }
+        if(!d->canSaveImportedPptx())return false;
+        applyNativeCanvasTransform(tab,expectedPart,expectedGraphic,8,w-bounds.width(),h-bounds.height(),0);
+        return true;
+    }
     d->command(".uno:TransformDialog",dung::word::join({
         dung::word::argLong("TransformWidth",w),dung::word::argLong("TransformHeight",h)}));
     d->waitInputIdle();
@@ -422,8 +436,15 @@ bool resizePptSelection(DocumentTab* tab,int expectedPart,const QString& expecte
 void applyNativeCanvasTransform(DocumentTab* tab,int part,const QString& payload,int handle,int dx,int dy,int angle){
     if(!tab||tab->kind()!=dung::DocKind::Presentation||tab->readOnly()||tab->pptNotesMode()||tab->pptMasterMode()||
        tab->property("pptActionBusy").toBool()||!tab->document())return;
+    if(tab->hasPendingNativeTimingDrafts()){
+        tab->showAnimationPane(true);
+        QMessageBox::information(tab,QObject::tr("Animation chưa áp dụng"),QObject::tr("Áp dụng hoặc đặt lại bản nháp Animation trước khi di chuyển, xoay hoặc đổi kích thước."));return;
+    }
+    QPointer<DocumentTab> safe(tab);
+    struct Busy {QPointer<DocumentTab> tab;~Busy(){if(tab)tab->setProperty("pptActionBusy",false);}} busy{safe};
+    tab->setProperty("pptActionBusy",true);
     auto* d=tab->document();d->waitInputIdle();
-    if(d->currentPart()!=part||QString::fromStdString(d->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION))!=payload)return;
+    if(!safe||d->currentPart()!=part||QString::fromStdString(d->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION))!=payload)return;
     const auto warn=[&](const QString& why){
         QMessageBox::information(tab,QObject::tr("Chỉnh trực tiếp giữ Morph"),why+QObject::tr("\nChưa thay đổi tài liệu. Dùng Vị trí và kích thước giữ Morph để chọn chính xác đối tượng."));
     };
