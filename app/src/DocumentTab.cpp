@@ -1915,6 +1915,40 @@ void DocumentTab::showPptIntent(int group){
     if(group<0&&m_pptIntentRefresh)m_pptIntentRefresh->start();
 }
 
+void DocumentTab::restorePptWorkspaceFrom(const DocumentTab* previous){
+    if(!previous||previous==this||kind()!=DocKind::Presentation||previous->kind()!=DocKind::Presentation)return;
+    // Reopening a validated package replaces the document, not the user's
+    // workspace. Copy UI preferences only; never reuse old object/selection IDs.
+    const QStringList handles{QStringLiteral("PptLibraryPanelHandle"),QStringLiteral("PptFormatPanelHandle"),
+        QStringLiteral("PptDesignPanelHandle"),QStringLiteral("PptAnimationPanelHandle")};
+    QString active;
+    for(const auto& name:handles){
+        const auto* button=previous->findChild<QPushButton*>(name);
+        if(button&&button->isChecked()){active=name;break;}
+    }
+    const auto* oldSearch=previous->findChild<QLineEdit*>(QStringLiteral("PptIntentSearch"));
+    auto* search=findChild<QLineEdit*>(QStringLiteral("PptIntentSearch"));
+    const auto* oldFollow=previous->findChild<QCheckBox*>(QStringLiteral("PptIntentFollowSelection"));
+    auto* follow=findChild<QCheckBox*>(QStringLiteral("PptIntentFollowSelection"));
+    const auto* oldCategory=previous->findChild<QComboBox*>(QStringLiteral("PptIntentCategory"));
+    auto* category=findChild<QComboBox*>(QStringLiteral("PptIntentCategory"));
+    if(oldFollow&&follow)follow->setChecked(oldFollow->isChecked());
+    if(oldCategory&&category&&oldCategory->currentIndex()>=0&&oldCategory->currentIndex()<category->count())
+        category->setCurrentIndex(oldCategory->currentIndex());
+    if(oldSearch&&search)search->setText(oldSearch->text());
+    for(const auto& name:handles){
+        if(auto* button=findChild<QPushButton*>(name))button->setChecked(name==active);
+    }
+    const auto* oldSplit=previous->findChild<QSplitter*>(QStringLiteral("PptInspectorSplitter"));
+    auto* split=findChild<QSplitter*>(QStringLiteral("PptInspectorSplitter"));
+    if(oldSplit&&split&&!active.isEmpty()){
+        const auto sizes=oldSplit->sizes();
+        if(sizes.size()==2&&sizes[1]>0)split->setSizes({qMax(200,split->width()-sizes[1]),qBound(208,sizes[1],360)});
+    }
+    if(m_pptIntentRefresh&&active==QLatin1String("PptLibraryPanelHandle"))m_pptIntentRefresh->start();
+    if(active==QLatin1String("PptAnimationPanelHandle"))scheduleAnimationPaneRefresh();
+}
+
 bool DocumentTab::animationPaneOpen() const {return m_animationToggle&&m_animationToggle->isChecked();}
 void DocumentTab::showAnimationPane(bool open){
     if(m_animationToggle)m_animationToggle->setChecked(open);
