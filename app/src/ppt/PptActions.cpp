@@ -65,8 +65,10 @@ class AnimationOrderList final : public QListWidget {
 public:
     using QListWidget::QListWidget;
     std::function<void()> orderChanged;
+    std::function<bool()> canReorder;
 protected:
     void startDrag(Qt::DropActions actions) override {
+        if(canReorder&&!canReorder())return;
         { QSignalBlocker block(this); QListWidget::startDrag(actions); }
         if(orderChanged)orderChanged();
     }
@@ -992,7 +994,9 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         auto* buttons = new QHBoxLayout;
         auto* add = new QPushButton(QObject::tr("Thêm vào danh sách"), &dialog); add->setObjectName(QStringLiteral("AnimationPrimary"));
         auto* edit = new QPushButton(QObject::tr("Cập nhật dòng"), &dialog);
-        buttons->addWidget(add); buttons->addWidget(edit); settingsLayout->addLayout(buttons);
+        auto* discardEdit=new QPushButton(QObject::tr("Bỏ thay đổi"),&dialog);
+        discardEdit->setToolTip(QObject::tr("Khôi phục thông số dòng đang chọn, không xóa hiệu ứng."));
+        buttons->addWidget(add); buttons->addWidget(edit); buttons->addWidget(discardEdit);settingsLayout->addLayout(buttons);
         auto* presetRow=new QHBoxLayout;
         auto* preset=new QComboBox(&dialog);
         preset->addItems({QObject::tr("Xuất hiện · từng lần nhấp"),
@@ -1104,6 +1108,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 QObject::tr("Đang soạn hiệu ứng mới"));
             add->setVisible(!selected);
             edit->setVisible(selected);
+            discardEdit->setVisible(selected);
             newEffect->setVisible(selected||(!appendPending&&editing&&effects.isEmpty()));
         };
         auto read = [&] {
@@ -1192,7 +1197,18 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             note->setText(effects.isEmpty()?(editing?QObject::tr("Đã bỏ tất cả hiệu ứng khỏi danh sách. Áp dụng để xác nhận xóa trên slide này."):QObject::tr("Bấm Áp dụng để tạo một hiệu ứng hoặc + Thêm để soạn nhiều hiệu ứng.")):
                 result.ok?QObject::tr("Timeline dự kiến theo từng lần nhấp. Mỗi đối tượng có tối đa một hiệu ứng vào rồi một hiệu ứng ra, không chồng thời gian. Chưa phát thử trực tiếp; kiểm tra trong PowerPoint sau khi xuất."):result.error);
         };
+        int formRow=-1;
+        auto pendingRowEdit=[&]{
+            return formRow>=0&&formRow<effects.size()&&!sameEffect(read(),effects[formRow]);
+        };
+        auto allowSequenceChange=[&]{
+            if(!pendingRowEdit())return true;
+            note->setText(QObject::tr("Cập nhật dòng đang chỉnh hoặc bấm Bỏ thay đổi trước khi thao tác khác."));
+            return false;
+        };
+        list->canReorder=allowSequenceChange;
         auto refresh = [&](int row) {
+            formRow=-1;
             { QSignalBlocker block(list);list->clear();
               for(int i=0;i<effects.size();++i){auto* item=new QListWidgetItem(list);item->setData(Qt::UserRole,i);}
               updateTimeline();
@@ -1231,13 +1247,13 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             refresh(effects.isEmpty()?-1:qBound(0,state.row,int(effects.size())-1));
         };
         QObject::connect(undoDraft,&QPushButton::clicked,&dialog,[&]{
-            if(undoStates.isEmpty())return;
+            if(undoStates.isEmpty()||!allowSequenceChange())return;
             redoStates.append(snapshotDraft());
             restoreDraft(undoStates.takeLast());updateHistoryButtons();
             note->setText(QObject::tr("Đã hoàn tác thay đổi trong danh sách đang soạn."));
         });
         QObject::connect(redoDraft,&QPushButton::clicked,&dialog,[&]{
-            if(redoStates.isEmpty())return;
+            if(redoStates.isEmpty()||!allowSequenceChange())return;
             undoStates.append(snapshotDraft());
             restoreDraft(redoStates.takeLast());updateHistoryButtons();
             note->setText(QObject::tr("Đã làm lại thay đổi trong danh sách đang soạn."));
@@ -1305,6 +1321,14 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 note->setText(QObject::tr("Không xác minh được thứ tự kéo thả. Đã giữ thứ tự trước đó."));
                 return;
             }
+            QList<ppttransition::AnimationTiming> plan;
+            const auto valid=ppttransition::planAnimation(effects,&plan);
+            if(!valid.ok){
+                effects=previous.effects;
+                refresh(qBound(0,previous.row,int(effects.size())-1));
+                note->setText(valid.error);
+                return;
+            }
             recordDraft(previous);
             refresh(selected);
         };
@@ -1314,6 +1338,12 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             return false;
         };
         QObject::connect(list,&QListWidget::currentRowChanged,&dialog,[&](int row) {
+            if(row!=formRow&&!allowSequenceChange()){
+                QSignalBlocker block(list);
+                list->setCurrentRow(formRow);
+                return;
+            }
+            formRow=row;
             drawTimeline();
             edit->setEnabled(row>=0); remove->setEnabled(row>=0); up->setEnabled(row>0); down->setEnabled(row>=0 && row+1<effects.size());
             if (row<0 || row>=effects.size()){updateEditMode(row);return;}
@@ -1336,6 +1366,13 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             }
             updateEditMode(row);
             playSample();
+        });
+        QObject::connect(discardEdit,&QPushButton::clicked,&dialog,[&]{
+            if(formRow>=0&&formRow<effects.size()){
+                const int row=formRow;
+                refresh(row);
+                note->setText(QObject::tr("Đã khôi phục thông số của hiệu ứng đang chọn."));
+            }
         });
         QObject::connect(newEffect,&QPushButton::clicked,&dialog,[&]{
             const int row=list->currentRow();
@@ -1373,6 +1410,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             effects=proposed;recordDraft(previous);refresh(row);
         });
         QObject::connect(quick,&QPushButton::clicked,&dialog,[&] {
+            if(!allowSequenceChange())return;
             QList<ppttransition::Shape> chosen;
             const auto selection=ppttransition::selectPresetShapes(shapes,selectedIds,&chosen);
             if(!selection.ok){QMessageBox::warning(&dialog,QObject::tr("Animation nhanh"),selection.error);return;}
@@ -1387,14 +1425,38 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             effects=candidate;recordDraft(previous);
             refresh(0);
         });
-        QObject::connect(up,&QPushButton::clicked,&dialog,[&] {
-            const int row=list->currentRow();if(row>0){const auto previous=snapshotDraft();effects.swapItemsAt(row,row-1);recordDraft(previous);refresh(row-1);}
-        });
-        QObject::connect(down,&QPushButton::clicked,&dialog,[&] {
-            const int row=list->currentRow();if(row>=0&&row+1<effects.size()){const auto previous=snapshotDraft();effects.swapItemsAt(row,row+1);recordDraft(previous);refresh(row+1);}
-        });
+        auto changeOrder=[&](int delta){
+            const int row=list->currentRow(),next=row+delta;
+            if(row<0||next<0||next>=effects.size()||!allowSequenceChange())return;
+            auto proposed=effects;proposed.swapItemsAt(row,next);
+            QList<ppttransition::AnimationTiming> plan;
+            const auto valid=ppttransition::planAnimation(proposed,&plan);
+            if(!valid.ok){note->setText(valid.error);return;}
+            const auto previous=snapshotDraft();
+            effects=proposed;recordDraft(previous);refresh(next);
+        };
+        QObject::connect(up,&QPushButton::clicked,&dialog,[&]{changeOrder(-1);});
+        QObject::connect(down,&QPushButton::clicked,&dialog,[&]{changeOrder(1);});
         QObject::connect(remove,&QPushButton::clicked,&dialog,[&] {
-            const int row=list->currentRow();if(row>=0){const auto previous=snapshotDraft();effects.removeAt(row);recordDraft(previous);refresh(qMin(row,int(effects.size())-1));}
+            const int row=list->currentRow();
+            if(row<0||row>=effects.size()||!allowSequenceChange())return;
+            auto proposed=effects;proposed.removeAt(row);
+            if(!proposed.isEmpty()){
+                // Removing the first row of a click group must leave an
+                // explicit click boundary, not an orphaned With/After trigger.
+                if(effects[row].trigger==ppttransition::AnimationTrigger::Click&&row<proposed.size()&&
+                   proposed[row].trigger!=ppttransition::AnimationTrigger::Click){
+                    if(QMessageBox::question(&dialog,QObject::tr("Xóa hiệu ứng"),
+                        QObject::tr("Hiệu ứng kế tiếp sẽ bắt đầu khi nhấp chuột để giữ nhóm phát. Tiếp tục?"),
+                        QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+                    proposed[row].trigger=ppttransition::AnimationTrigger::Click;
+                }
+                QList<ppttransition::AnimationTiming> plan;
+                const auto valid=ppttransition::planAnimation(proposed,&plan);
+                if(!valid.ok){note->setText(valid.error);return;}
+            }
+            const auto previous=snapshotDraft();
+            effects=proposed;recordDraft(previous);refresh(qMin(row,int(effects.size())-1));
         });
         QObject::connect(bb,&QDialogButtonBox::accepted,&dialog,[&]{
             if(!syncOrder()){QMessageBox::warning(&dialog,QObject::tr("Animation"),QObject::tr("Thứ tự chưa hợp lệ; chưa xuất."));return;}
