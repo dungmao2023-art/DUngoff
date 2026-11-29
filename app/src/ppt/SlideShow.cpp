@@ -92,6 +92,10 @@ void SlideShow::readNativeTiming(){
     ft::ZipReader zip;
     if(!zip.open(path,&error))return;
     m_morphSource=path;m_morphEntries=entries;m_morphObjects.resize(m_count);
+    if(const auto* presentation=zip.find(QStringLiteral("ppt/presentation.xml"))){
+        QByteArray xml;
+        if(zip.read(*presentation,&xml,&error,4LL*1024*1024))m_nativePageEmu=slideshow::nativePageEmu(xml);
+    }
     m_nativeEntrances.resize(m_count);
     for(int i=0;i<entries.size();++i){
         const auto* entry=zip.find(entries[i]);QByteArray xml;
@@ -179,7 +183,7 @@ void SlideShow::go(int delta) {
 }
 void SlideShow::stopTransition(){
     m_transitionTimer.stop();m_transitionFrom={};m_transitionPlan={};m_automaticPlayback=false;
-    m_morphPlayback=false;m_morphFrom={};m_morphTo={};m_morphPairs.clear();
+    m_morphPlayback=false;m_morphFrom={};m_morphTo={};m_morphPaintPlan={};
     setProperty("nativeMorphActive",false);
     m_entranceTransitionBounds={};m_entranceTransitionOld={};m_entranceTransitionNew={};
 }
@@ -205,7 +209,8 @@ bool SlideShow::morphScene(int part,bool initial,slideshow::MorphScene* scene,QS
         const auto keys=slideshow::morphMediaKeys(zip,m_morphEntries[part],digest);
         if(!slideshow::morphObjects(xml,&objects,keys))return false;
     }
-    const QSizeF page(qreal(m_w)*635.0,qreal(m_h)*635.0);
+    const QSizeF page=m_nativePageEmu.isValid()&&!m_nativePageEmu.isEmpty()?
+        m_nativePageEmu:QSizeF(qreal(m_w)*635.0,qreal(m_h)*635.0);
     return slideshow::loadMorphScene(*m_doc,m_morphSource,m_morphEntries[part],part,page,objects,initial,
                                     qMin(1280,m_img.width()),qMin(1280,m_img.height()),scene,error);
 }
@@ -218,13 +223,15 @@ bool SlideShow::prepareMorph(int previousPart,const QImage& previous){
         return false;
     }
     const auto pairs=slideshow::matchMorphObjects(from.objects,to.objects);
+    const auto paintPlan=slideshow::prepareMorphPaint(from,to,pairs);
+    if(!paintPlan.valid)return false;
     // Reject any unreliable layer mapping, missing objects or background.
     // A native static frame is the independent endpoint reference.
     auto matchesEndpoint=[&](const QImage& reference,qreal progress){
         const QSize testSize(192,108);
         QImage composed(testSize,QImage::Format_ARGB32_Premultiplied);composed.fill(Qt::black);
         QPainter painter(&composed);
-        const bool ok=slideshow::paintMorph(painter,QRectF(QPointF(0,0),QSizeF(testSize)),from,to,pairs,progress);
+        const bool ok=slideshow::paintMorph(painter,QRectF(QPointF(0,0),QSizeF(testSize)),from,to,paintPlan,progress);
         painter.end();
         if(!ok||reference.isNull())return false;
         const auto expected=reference.scaled(testSize,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
@@ -241,7 +248,7 @@ bool SlideShow::prepareMorph(int previousPart,const QImage& previous){
         std::cerr<<"Morph fallback slide "<<m_part+1<<": endpoint mismatch"<<std::endl;
         return false;
     }
-    m_morphFrom=std::move(from);m_morphTo=std::move(to);m_morphPairs=pairs;
+    m_morphFrom=std::move(from);m_morphTo=std::move(to);m_morphPaintPlan=paintPlan;
     m_morphCache=m_morphTo;m_morphCachePart=m_part;
     m_morphPlayback=true;
     setProperty("nativeMorphActive",true);
@@ -722,7 +729,7 @@ void SlideShow::paintEvent(QPaintEvent*) {
     if(m_transitionTimer.isActive()){
         const qreal progress=qreal(m_transitionClock.elapsed())/m_transitionPlan.durationMs;
         if(m_morphPlayback){
-            if(!slideshow::paintMorph(p,slideRect,m_morphFrom,m_morphTo,m_morphPairs,progress))p.drawImage(slideRect,m_img);
+            if(!slideshow::paintMorph(p,slideRect,m_morphFrom,m_morphTo,m_morphPaintPlan,progress))p.drawImage(slideRect,m_img);
         }else if(m_automaticPlayback&&!m_automaticPlans.isEmpty()){
             paintAutomaticEntrance(p,slideRect,int(m_transitionClock.elapsed()));
         }else if(slideshow::isObjectMotion(m_transitionPlan)&&!m_motionLayers.isEmpty()){
