@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "pdf/PdfToolsDialog.h"
 #include "pdf/PdfOps.h"
+#include "pdf/PdfTextEdit.h"
 #include <QApplication>
 #include <QPdfWriter>
 #include <QPainter>
@@ -90,8 +91,12 @@ int main(int argc,char** argv){
         check(imagePanel&&imageToggle&&deleteImage&&imagePanel->isHidden(),"image tools hidden by default");
         if(imagePanel&&imageToggle&&deleteImage){
             imageToggle->click();check(!imagePanel->isHidden(),"image tools open on demand");
-            check(deleteImage->isEnabled(),"image mode available on loaded page");
-            if(deleteImage->isEnabled())deleteImage->click();
+            auto* noteControl=dlg->findChild<QPushButton*>("pdfAddNote");
+            check(noteControl!=nullptr,"image test can verify page and qpdf readiness");
+            const bool ready=noteControl&&noteControl->isEnabled()&&pdfedit::available();
+            check(deleteImage->isEnabled()==ready,"image mode reflects loaded page and actual PDFium/qpdf capabilities");
+            if(ready){deleteImage->click();check(deleteImage->isChecked(),"image placement mode activated");}
+            else {check(!deleteImage->isChecked()&&!imageToggle->toolTip().isEmpty(),"unavailable image mode remains disabled with explanation");}
             imageToggle->click();check(imagePanel->isHidden()&&!deleteImage->isChecked(),"closing image tools cancels hidden edit mode");
         }
         pageListToggle->click();

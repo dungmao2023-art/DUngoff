@@ -1516,7 +1516,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     auto* annotate=new QPushButton(tr("Thêm ghi chú"),w);annotate->setObjectName("pdfAddNote");annotate->setCheckable(true);annotate->setEnabled(false);bottom->addWidget(annotate);
     auto* addText=new QPushButton(tr("Chèn chữ"),w);addText->setObjectName("pdfInsertText");addText->setCheckable(true);addText->setEnabled(false);bottom->addWidget(addText);
     auto* imageToggle=new QPushButton(tr("Công cụ ảnh…"),w);imageToggle->setObjectName(QStringLiteral("pdfImageToolsToggle"));imageToggle->setCheckable(true);
-    imageToggle->setToolTip(tr("Hiện nhóm chèn, thay, chỉnh và xóa ảnh"));
+    imageToggle->setToolTip(pdfedit::available()?tr("Hiện nhóm chèn, thay, chỉnh và xóa ảnh"):tr("Bản này chưa có backend PDFium chỉnh sửa ảnh; công cụ ảnh không khả dụng."));
     bottom->addWidget(imageToggle);
     auto* imagePanel=new QWidget(w);imagePanel->setObjectName(QStringLiteral("pdfImageToolsPanel"));
     auto* imageTools=new QHBoxLayout(imagePanel);imageTools->setContentsMargins(0,0,0,0);root->addWidget(imagePanel);
@@ -2055,7 +2055,10 @@ QWidget* PdfToolsDialog::buildSearch() {
         else {canvas->setPage(std::move(preview));fitPage();
             scroll->verticalScrollBar()->setValue(0);scroll->horizontalScrollBar()->setValue(0);
             annotate->setEnabled(canvas->hasPage()&&!findQpdf().isEmpty());
-            insertImage->setEnabled(canvas->hasPage()&&pdfedit::available()&&!findQpdf().isEmpty());
+            const bool imageReady=canvas->hasPage()&&pdfedit::available()&&!findQpdf().isEmpty();
+            insertImage->setEnabled(imageReady);
+            imageToggle->setToolTip(imageReady?tr("Hiện nhóm chèn, thay, chỉnh và xóa ảnh"):
+                tr("Chỉnh ảnh cần trang PDF đã tải, PDFium Edit và qpdf."));
             moveImage->setEnabled(insertImage->isEnabled());replaceImage->setEnabled(insertImage->isEnabled());deleteImage->setEnabled(insertImage->isEnabled());addText->setEnabled(annotate->isEnabled());}
         text->setPlainText(extracted.normalized(QString::NormalizationForm_C));
         const auto needle=needleForPage.trimmed().normalized(QString::NormalizationForm_C);
