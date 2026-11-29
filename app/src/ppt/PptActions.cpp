@@ -811,7 +811,13 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         else emit tab->applyPresentationRequested(dest,part,0);
         return true;
     }
-    if(id==QLatin1String("ppt.animationEdit")&&d&&d->canSaveImportedPptx()&&!tab->readOnly()&&!tab->pptMasterMode()&&!tab->pptNotesMode()){
+    const bool nativeEditSelected=id.startsWith(QLatin1String("ppt.animationEdit.native."));
+    const auto nativeEditParts=id.split(QLatin1Char('.'));
+    bool partOk=false,shapeOk=false;
+    const int requestedPart=nativeEditSelected&&nativeEditParts.size()==5?nativeEditParts[3].toInt(&partOk):-1;
+    const unsigned requestedShape=nativeEditSelected&&nativeEditParts.size()==5?nativeEditParts[4].toUInt(&shapeOk):0;
+    if(nativeEditSelected&&(!d||!partOk||!shapeOk||!requestedShape||requestedPart!=d->currentPart()))return true;
+    if((nativeEditSelected||id==QLatin1String("ppt.animationEdit"))&&d&&d->canSaveImportedPptx()&&!tab->readOnly()&&!tab->pptMasterMode()&&!tab->pptNotesMode()){
         d->waitInputIdle();
         const auto source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
         const int part=d->currentPart();
@@ -848,7 +854,12 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
                 QObject::connect(select,&QComboBox::currentIndexChanged,&dialog,load);
                 QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
                 QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-                load(0);dialog.resize(460,240);
+                int initial=0;
+                if(nativeEditSelected){
+                    initial=-1;for(int i=0;i<plans.size();++i)if(plans[i].shapeId==requestedShape)initial=i;
+                    if(initial<0)return true;
+                }
+                select->setCurrentIndex(initial);load(initial);dialog.resize(460,240);
                 if(dialog.exec()!=QDialog::Accepted)return true;
                 const int i=select->currentIndex();if(i<0||i>=plans.size())return true;
                 const auto& plan=plans[i];
@@ -863,6 +874,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
             }
         }
     }
+    if(nativeEditSelected)return true; // Never fall through to an unrelated legacy editor.
     if(id==QLatin1String("ppt.compatibility")){
         // Inspect the exact imported package. Exporting an edited snapshot
         // through Impress can discard Morph and misreport the original file.
