@@ -48,7 +48,10 @@ SlideShow::SlideShow(dung::Document* doc, int startPart, QWidget* parent, bool f
     m_transitionTimer.setInterval(16);
     connect(&m_transitionTimer,&QTimer::timeout,this,[this]{
         if(m_transitionClock.elapsed()>=m_transitionPlan.durationMs){
-            if(m_morphPlayback)setProperty("nativeMorphCompleted",true);
+            if(m_morphPlayback){
+                setProperty("nativeMorphCompleted",m_morphPaintedFrames>0&&!m_morphPaintFailed);
+                setProperty("nativeMorphPaintedFrames",m_morphPaintedFrames);
+            }
             if(m_automaticPlayback&&m_pptxEntranceScene.valid())
                 setProperty("nativePptxEntranceCompleted",true);
             stopTransition();restartAdvance();
@@ -140,6 +143,9 @@ bool SlideShow::previewIncomingTransition(int destination){
     if(destination<0||destination>=m_count||m_part<0||
        slideshow::adjacentVisible(m_visible,m_part,1)!=destination||m_img.isNull())return false;
     m_advance.stop();
+    // Inspector preview is an explicit jump, not the ordinary click-to-finish
+    // gesture. Finish the preceding effect before starting the new Morph.
+    stopTransition();m_blank=0;
     if(m_entrancePart==m_part&&!m_entranceFrames.isEmpty()){
         m_entranceStep=int(m_entranceFrames.size())-1;
         m_img=m_entranceFrames[m_entranceStep];
@@ -282,7 +288,8 @@ bool SlideShow::prepareMorph(int previousPart,const QImage& previous){
         return fallback(tr("Hình đầu hoặc cuối không khớp slide gốc"));
     m_morphFrom=std::move(from);m_morphTo=std::move(to);m_morphPaintPlan=paintPlan;
     m_morphCache=m_morphTo;m_morphCachePart=m_part;
-    m_morphPlayback=true;
+    m_morphPlayback=true;m_morphPaintedFrames=0;m_morphPaintFailed=false;
+    setProperty("nativeMorphPaintedFrames",0);
     setProperty("nativeMorphActive",true);
     if(!isFullScreen())setWindowTitle(tr("Xem trước · Slide %1/%2 · Morph %3 ms").arg(m_part+1).arg(m_count).arg(m_nativeMorphMs[m_part]));
     m_transitionPlan={slideshow::TransitionKind::Fade,m_nativeMorphMs[m_part],0,0};
@@ -304,6 +311,10 @@ void SlideShow::startTransition(const QImage& previous,int previousPart){
             break;
         }
     }
+    // Native Morph fallback remains explicitly a Fade, with the source
+    // duration. Never count it as a completed Morph.
+    if(m_signature==slideshow::SignatureStyle::Native&&m_part>=0&&m_part<m_nativeMorphMs.size()&&m_nativeMorphMs[m_part]>0)
+        m_transitionPlan={slideshow::TransitionKind::Fade,m_nativeMorphMs[m_part],0,0};
     if(m_transitionPlan.kind==slideshow::TransitionKind::Cut)return;
     m_transitionFrom=previous;m_transitionClock.start();m_transitionTimer.start();
 }
@@ -319,6 +330,7 @@ void SlideShow::render() {
     setProperty("nativePptxEntranceCount",0);
     setProperty("nativePptxEntranceCompleted",false);
     setProperty("nativeMorphCompleted",false);
+    setProperty("nativeMorphPaintedFrames",0);
     setProperty("nativeMorphActive",false);
     setProperty("nativeMorphFailure",QString());
     setProperty("presentedSlide",m_part+1);
@@ -752,7 +764,13 @@ void SlideShow::paintEvent(QPaintEvent*) {
     if(m_transitionTimer.isActive()){
         const qreal progress=qreal(m_transitionClock.elapsed())/m_transitionPlan.durationMs;
         if(m_morphPlayback){
-            if(!slideshow::paintMorph(p,slideRect,m_morphFrom,m_morphTo,m_morphPaintPlan,progress))p.drawImage(slideRect,m_img);
+            if(slideshow::paintMorph(p,slideRect,m_morphFrom,m_morphTo,m_morphPaintPlan,progress)){
+                if(progress>0&&progress<1)++m_morphPaintedFrames;
+            }else{
+                m_morphPaintFailed=true;
+                setProperty("nativeMorphFailure",tr("Không vẽ được khung Morph trung gian"));
+                p.drawImage(slideRect,m_img);
+            }
         }else if(m_automaticPlayback&&!m_automaticPlans.isEmpty()){
             paintAutomaticEntrance(p,slideRect,int(m_transitionClock.elapsed()));
         }else if(slideshow::isObjectMotion(m_transitionPlan)&&!m_motionLayers.isEmpty()){
