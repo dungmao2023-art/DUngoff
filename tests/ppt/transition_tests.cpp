@@ -2,6 +2,7 @@
 #include "PptTransition.h"
 #include "SlideNavigation.h"
 #include "SimpleEntrance.h"
+#include "MorphGeometry.h"
 #include <QJsonDocument>
 #include <QCoreApplication>
 #include <QFile>
@@ -58,6 +59,23 @@ int main(int argc, char** argv) {
     check(manual.advanceMs==-1&&slideshow::nativeAdvanceDelay(manual.advanceMs,false)==0,"missing PPTX advance time remains manual");
     const auto morph=slideshow::nativeSlideTiming(QByteArray(R"(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main"><mc:AlternateContent><mc:Choice Requires="p159"><p:transition p14:dur="2000"><p159:morph option="byObject"/></p:transition></mc:Choice><mc:Fallback><p:transition><p:fade/></p:transition></mc:Fallback></mc:AlternateContent></p:sld>)"));
     check(morph.morphMs==2000&&morph.advanceMs==-1,"original Morph choice is distinguished from fallback Fade");
+    const auto morphSource=QByteArray(R"(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:a16="http://schemas.microsoft.com/office/drawing/2014/main"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"><a:extLst><a:ext><a16:creationId id="{A}"/></a:ext></a:extLst></p:cNvPr></p:nvSpPr><p:spPr><a:xfrm rot="5400000"><a:off x="-300" y="100"/><a:ext cx="200" cy="400"/></a:xfrm></p:spPr><p:txBody><a:p><a:r><a:t>Title</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>)");
+    auto morphDest=morphSource; morphDest.replace("x=\"-300\"","x=\"300\"").replace("cx=\"200\"","cx=\"400\"").replace("rot=\"5400000\"","rot=\"0\"");
+    QVector<slideshow::MorphObject> from,to;
+    const bool parsedMorph=slideshow::morphObjects(morphSource,&from)&&slideshow::morphObjects(morphDest,&to);
+    check(parsedMorph&&from.size()==1&&to.size()==1&&from[0].creationId=="{A}"&&from[0].text=="Title"&&from[0].bounds.x()==-300,"Morph reads durable ID, text and off-slide geometry");
+    if(parsedMorph&&from.size()==1&&to.size()==1){
+        const auto pairs=slideshow::matchMorphObjects(from,to);
+        const auto midpoint=slideshow::morphPose(&from[0],&to[0],.5);
+        check(pairs.size()==1&&pairs[0].from==0&&pairs[0].to==0&&midpoint.bounds.x()==0&&
+              midpoint.bounds.width()==300&&midpoint.rotation==45,"Morph matches and interpolates translation, scale and rotation");
+        to[0].creationId="{B}";
+        const auto textPairs=slideshow::matchMorphObjects(from,to);
+        check(textPairs.size()==1&&textPairs[0].from==0&&textPairs[0].to==0,"Morph uniquely matches recreated text");
+        to.append(to[0]);
+        const auto duplicatePairs=slideshow::matchMorphObjects(from,to);
+        check(duplicatePairs.size()==3,"Morph rejects ambiguous duplicate text matches");
+    }
     QString target;
     const auto entrance=QJsonDocument::fromJson(R"({"nodeName":"Seq","children":[{"nodeName":"Par","nodeType":"OnClick","children":[{"nodeName":"Set","attributeName":"Visibility","to":"visible","targetElement":"shape1"}]}]})").object();
     check(slideshow::findSimpleEntrance(entrance,&target)&&target=="shape1","native single on-click visibility entrance plan");
