@@ -92,7 +92,7 @@ bool SlideShow::hidden(int part) {
 void SlideShow::readNativeTiming(){
     m_nativeAdvanceMs.fill(-1,m_count);
     m_nativeMorphMs.fill(-1,m_count);
-    if(m_doc->modified())return;
+    if(!m_doc->importSnapshotCurrent())return;
     // Working copy is the exact file loaded by the engine. Do not re-export:
     // LibreOffice can discard extended transition metadata during export.
     const auto path=QString::fromStdString(dung::toUtf8(m_doc->workingCopy()));
@@ -124,7 +124,7 @@ int SlideShow::advanceDelay() const {
     if(m_transitionTimer.isActive()||m_help||m_inkMode)return 0;
     if(!m_automaticPlans.isEmpty()&&hasPendingEffects()&&m_entranceStep==0&&
        !m_paused&&!m_blank&&m_digits.isEmpty()&&!m_img.isNull())return 1;
-    if(m_intervalMs==0&&!m_doc->modified()&&!m_paused&&!m_blank&&m_digits.isEmpty()&&!m_img.isNull()&&
+    if(m_intervalMs==0&&m_doc->importSnapshotCurrent()&&!m_paused&&!m_blank&&m_digits.isEmpty()&&!m_img.isNull()&&
        m_part>=0&&m_part<m_nativeAdvanceMs.size()&&slideshow::adjacentVisible(m_visible,m_part,1)>=0)
         return slideshow::nativeAdvanceDelay(m_nativeAdvanceMs[m_part],hasPendingEffects());
     return slideshow::autoAdvanceDelay(m_visible,m_part,m_intervalMs,m_paused,m_blank!=0,
@@ -217,7 +217,7 @@ void SlideShow::stopTransition(){
     m_entranceTransitionBounds={};m_entranceTransitionOld={};m_entranceTransitionNew={};
 }
 bool SlideShow::morphScene(int part,bool initial,slideshow::MorphScene* scene,QString* error){
-    if(!scene||m_doc->modified()||m_w<=0||m_h<=0||part<0||part>=m_morphEntries.size())return false;
+    if(!scene||!m_doc->importSnapshotCurrent()||m_w<=0||m_h<=0||part<0||part>=m_morphEntries.size())return false;
     // Reuse the previous destination sprites on the next transition. Only
     // visibility changes after its entrances have played.
     if(initial&&part==m_part&&m_pptxEntranceScene.valid()){
@@ -244,7 +244,7 @@ bool SlideShow::morphScene(int part,bool initial,slideshow::MorphScene* scene,QS
                                     qMin(1280,m_img.width()),qMin(1280,m_img.height()),scene,error);
 }
 bool SlideShow::prepareMorph(int previousPart,const QImage& previous){
-    if(m_part<0||m_part>=m_nativeMorphMs.size()||m_nativeMorphMs[m_part]<=0||m_doc->modified())return false;
+    if(m_part<0||m_part>=m_nativeMorphMs.size()||m_nativeMorphMs[m_part]<=0||!m_doc->importSnapshotCurrent())return false;
     auto fallback=[this](const QString& reason){
         setProperty("nativeMorphFailure",reason);
         if(!isFullScreen())setWindowTitle(tr("Xem trước · Slide %1/%2 · Morph chưa chạy: %3").arg(m_part+1).arg(m_count).arg(reason));
@@ -353,7 +353,7 @@ void SlideShow::resetEntrance(){
 }
 bool SlideShow::preparePptxEntrance(){
     if(m_part<0||m_part>=m_nativeEntrances.size()||m_nativeEntrances[m_part].isEmpty()||
-       !m_doc->supportsSlideLayers()||m_doc->modified())return false;
+       !m_doc->supportsSlideLayers()||!m_doc->importSnapshotCurrent())return false;
     slideshow::MorphScene scene;QString error;
     if(!morphScene(m_part,true,&scene,&error)){
         std::cerr<<"Native PPTX animation fallback slide "<<m_part+1<<": "<<error.toStdString()<<std::endl;
