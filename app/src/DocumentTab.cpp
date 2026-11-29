@@ -567,6 +567,11 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             if(m_pptNotes||m_pptMaster||m_rebuildingParts||!isVisible())return;
             applyNativeCanvasTransform(this,part,payload,handle,dx,dy,angle);
         },Qt::QueuedConnection);
+    connect(m_view,&TileView::nativeTextEditRequested,this,[this](int part,const QString& payload){
+        if(!isVisible()||m_pptNotes||m_pptMaster||m_rebuildingParts||m_doc->currentPart()!=part||
+           QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION))!=payload)return;
+        handlePptAction(this,QStringLiteral("ppt.nativeTextEdit"));
+    },Qt::QueuedConnection);
     QSplitter* pptSplit=nullptr;
     QWidget* pptPaneHost=nullptr;
     QVBoxLayout* pptPanes=nullptr;
