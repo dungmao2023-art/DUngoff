@@ -285,7 +285,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
     if(id==QLatin1String("ppt.compatibility")){
         // Inspect the exact imported package. Exporting an edited snapshot
         // through Impress can discard Morph and misreport the original file.
-        if(!d||d->modified()||d->isNew()){
+        if(!d||!d->importSnapshotCurrent()||d->isNew()){
             QMessageBox::information(tab,QObject::tr("Kiểm tra tương thích PPTX"),
                 QObject::tr("Hãy mở lại tệp PPTX đã lưu để kiểm tra chính xác dữ liệu nguồn. Không xuất hoặc ghi đè tài liệu đang chỉnh."));
             return true;
@@ -411,7 +411,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         QObject::connect(close,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         tree->setCurrentItem(tree->topLevelItem(qBound(0,d->currentPart(),int(entries.size())-1)));
         updatePreview();
-        if(dialog.exec()!=QDialog::Accepted||!safeTab||safeTab->document()!=d||d->modified()||
+        if(dialog.exec()!=QDialog::Accepted||!safeTab||safeTab->document()!=d||!d->importSnapshotCurrent()||
            previewPart<0||previewPart>=d->partCount())return true;
         if(safeTab->pptMasterMode())safeTab->setPptMasterMode(false);
         safeTab->setPptNotesMode(false);d->waitInputIdle();
