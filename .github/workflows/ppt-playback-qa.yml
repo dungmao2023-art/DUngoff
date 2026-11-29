@@ -91,6 +91,7 @@ jobs:
           $env:DUNG_REQUIRE_NATIVE_ENTRANCE = '1'
           $exe = Get-ChildItem build/out -Recurse -Filter dung-pptplaybacktest.exe | Select-Object -First 1
           if (-not $exe) { throw 'Playback test missing' }
+          $env:DUNG_PPT_REQUIRE_REPLAY_CACHE = '1'
           $proc = Start-Process $exe.FullName -ArgumentList @('--original', "$PWD/build/lo/engine/program", "$PWD/smoke-ppt/morph-stress.pptx", "$PWD/report/morph-frames") -PassThru -NoNewWindow -RedirectStandardOutput report/morph-stress.log -RedirectStandardError report/morph-stress.err.log
           if (-not $proc.WaitForExit(240000)) { Stop-Process $proc -Force; throw 'Morph stress timed out' }
           Get-Content report/morph-stress.log
@@ -105,6 +106,7 @@ jobs:
           $env:DUNG_REQUIRE_NATIVE_ENTRANCE = '1'
           $exe = Get-ChildItem build/out -Recurse -Filter dung-pptplaybacktest.exe | Select-Object -First 1
           if (-not $exe) { throw 'Playback test missing' }
+          $env:DUNG_PPT_REQUIRE_REPLAY_CACHE = '1'
           $proc = Start-Process $exe.FullName -ArgumentList @('--original', "$PWD/build/lo/engine/program", "$PWD/smoke-ppt/morph-rich.pptx", "$PWD/report/morph-rich-frames") -PassThru -NoNewWindow -RedirectStandardOutput report/morph-rich.log -RedirectStandardError report/morph-rich.err.log
           if (-not $proc.WaitForExit(360000)) { Stop-Process $proc -Force; throw 'Complex artwork stress timed out' }
           Get-Content report/morph-rich.log
