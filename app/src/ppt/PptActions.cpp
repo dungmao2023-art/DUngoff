@@ -2075,12 +2075,17 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         form->addRow(QObject::tr("Hiệu ứng"), effect);
         form->addRow(QObject::tr("Tốc độ"), speed);
         form->addRow(QObject::tr("Thời lượng Morph"),morphDuration);
+        auto* preserveAdvance=new QCheckBox(QObject::tr("Giữ cách tự chuyển của Morph đã có"),&dialog);
+        preserveAdvance->setChecked(true);
+        preserveAdvance->setToolTip(QObject::tr("Khi sửa Morph đã có, giữ nguyên bấm chuột, thời điểm tự chuyển và tốc độ cũ. Slide chưa có Morph vẫn dùng thiết lập bên dưới."));
+        form->addRow(preserveAdvance);
         form->addRow(click); form->addRow(QObject::tr("Tự chuyển sau (giây)"), seconds); root->addLayout(form);
         auto syncMorphControls=[&]{
             const bool morph=effect->currentIndex()==morphIndex;
             speed->setEnabled(!morph);morphDuration->setEnabled(morph);
             if(auto* label=form->labelForField(morphDuration))label->setVisible(morph);
             morphDuration->setVisible(morph);
+            preserveAdvance->setVisible(morph);
             if(auto* label=form->labelForField(speed))label->setVisible(!morph);
             speed->setVisible(!morph);
         };
@@ -2197,6 +2202,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         const auto dest=output.filePath(QStringLiteral("applied.pptx"));
         ppttransition::Options o; o.effect = ppttransition::Effect(effect->currentIndex()); o.speed = speed->currentIndex(); o.onClick = click->isChecked(); o.autoAdvanceMs = seconds->value()*1000;
         o.morphDurationMs=morphDuration->value();
+        o.preserveMorphAdvance=preserveAdvance->isChecked();
         const auto result = ppttransition::createRangeCopy(source,dest,page->value(),rangeEnd->value(),o,expectedSource);
         if (!result.ok) QMessageBox::warning(tab, QObject::tr("Transition"), result.error);
         else emit tab->applyPresentationRequested(dest,page->value()-1,0);
