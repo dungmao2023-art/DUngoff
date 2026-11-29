@@ -59,7 +59,10 @@ Ribbon::Ribbon(QWidget* parent) : QWidget(parent) {
     connect(m_tabs,&QTabBar::tabBarClicked,this,[this](int index){
         if(index<0)return;
         if(m_collapse->isChecked())m_collapse->setChecked(false);
-        if(m_lastKind==int(DocKind::Presentation)&&m_tabs->tabText(index)==tr("Animation"))emit animationTabSelected();
+        if(m_lastKind==int(DocKind::Presentation)){
+            if(m_tabs->tabText(index)==tr("Animation"))emit animationTabSelected();
+            else if(m_tabs->tabText(index)==tr("Transition"))emit transitionTabSelected();
+        }
     });
     connect(m_tabs, &QTabBar::currentChanged, m_pages, &QStackedWidget::setCurrentIndex);
 }
@@ -300,6 +303,7 @@ QList<Ribbon::Tab> Ribbon::tabsFor(DocKind kind, bool ro) const {
     case DocKind::Presentation:
         return {fileTab,
             {tr("Trang đầu"), {
+                {tr("Tiện ích"), {{QStringLiteral("ppt.intent"), tr("Tôi muốn"), 0xE8A1, QStringLiteral("≡"), false}}},
                 {tr("Trang chiếu"), {
                     {QStringLiteral(".uno:InsertPage"), tr("Slide mới"), 0xE710, QStringLiteral("+"), false},
                     {QStringLiteral(".uno:DuplicatePage"), tr("Nhân bản"), 0xE8C8, QStringLiteral("⧉"), false},
@@ -374,6 +378,7 @@ QList<Ribbon::Tab> Ribbon::tabsFor(DocKind kind, bool ro) const {
                 {QStringLiteral("ppt.transitionWipe"), tr("Quét"), 0xE7B8, QStringLiteral("▷"), false},
                 {QStringLiteral("ppt.transitionDissolve"), tr("Hòa tan"), 0xE7B8, QStringLiteral("▷"), false},
             }}, {tr("Tùy chỉnh"), {
+                {QStringLiteral("ppt.transitionPane"), tr("Tất cả Transition"), 0xE8A1, QStringLiteral("≡"), false},
                 {QStringLiteral("ppt.transitionNote"), tr("Tốc độ / tự chuyển"), 0xE7B8, QStringLiteral("▷"), false},
             }}}},
             {tr("Thiết kế"), {{tr("Bố cục"), {

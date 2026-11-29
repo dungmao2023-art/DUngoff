@@ -149,7 +149,16 @@ int main(int argc, char** argv) {
                 QObject::disconnect(connection);
             }
         }
-        bool slideNew=false, animation=false, show=false, compactBold=false;
+        bool slideNew=false, animation=false, show=false, compactBold=false, intent=false, transitionPane=false;
+        if(k==dung::DocKind::Presentation&&tabs){
+            int animationClicks=0,transitionClicks=0;
+            auto c1=QObject::connect(&r,&Ribbon::animationTabSelected,&r,[&]{++animationClicks;});
+            auto c2=QObject::connect(&r,&Ribbon::transitionTabSelected,&r,[&]{++transitionClicks;});
+            for(int i=0;i<tabs->count();++i)if(tabs->tabText(i)==QStringLiteral("Animation")||tabs->tabText(i)==QStringLiteral("Transition"))
+                QMetaObject::invokeMethod(tabs,"tabBarClicked",Qt::DirectConnection,Q_ARG(int,i));
+            if(animationClicks!=1||transitionClicks!=1){printf("[LOI] PPT ribbon panel routing\n");++fail;}
+            QObject::disconnect(c1);QObject::disconnect(c2);
+        }
         const bool office=k==dung::DocKind::Text||k==dung::DocKind::Spreadsheet;
         bool largePaste=false,numberDrop=false,styleGallery=false,fly=false,masterClose=false;
         r.resize(720,190);r.show();app.processEvents();
@@ -173,6 +182,8 @@ int main(int argc, char** argv) {
             }
             if(id==QLatin1String(".uno:NumberFormatStandard"))numberDrop=b->menu()&&b->menu()->actions().size()>=4;
             if(id==QLatin1String("word:style1"))styleGallery=b->toolButtonStyle()==Qt::ToolButtonTextOnly&&b->width()>=112&&b->text().contains(QLatin1String("AaBbCc"));
+            if(id==QLatin1String("ppt.intent"))intent=true;
+            if(id==QLatin1String("ppt.transitionPane"))transitionPane=true;
             if(id==QLatin1String("ppt.animationFly"))fly=true;
             if(id==QLatin1String("ppt.masterClose"))masterClose=true;
             if(id==QLatin1String(".uno:InsertPage"))slideNew=labeled;
@@ -183,7 +194,7 @@ int main(int argc, char** argv) {
         if(office){bool overflow=false;for(auto* sc:r.findChildren<QScrollArea*>(QStringLiteral("RibbonScroll")))if(sc->isVisible()&&sc->horizontalScrollBar()->maximum()>0)overflow=true;
             if(!overflow){printf("[LỖI] ribbon hẹp không có cuộn ngang\n");++fail;}}
         if(office&&(!largePaste||!compactBold||(k==dung::DocKind::Spreadsheet&&!numberDrop)||(k==dung::DocKind::Text&&!styleGallery))){printf("[LỖI] thiếu bố cục Ribbon Office\n");++fail;}
-        if(k==dung::DocKind::Presentation&&(!slideNew||!animation||!show||!compactBold||!fly||!masterClose)){
+        if(k==dung::DocKind::Presentation&&(!slideNew||!animation||!show||!compactBold||!fly||!masterClose||!intent||!transitionPane)){
             printf("[LỖI] PowerPoint thiếu nhãn thao tác chính hoặc phông chữ không gọn\n");++fail;
         }
     }

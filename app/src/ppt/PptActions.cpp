@@ -176,7 +176,9 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
     } guard(tab);
     dung::Document* d = tab->document();
     std::unique_ptr<QTemporaryDir> snapshot;
-    if(id==QLatin1String("ppt.animationPane")){tab->showAnimationPane(!tab->animationPaneOpen());return true;}
+    if(id==QLatin1String("ppt.intent")){tab->showPptIntent();return true;}
+    if(id==QLatin1String("ppt.transitionPane")){tab->showPptIntent(2);return true;}
+    if(id==QLatin1String("ppt.animationPane")){tab->showAnimationPane(true);return true;}
     const bool animationQuick=id.startsWith(QLatin1String("ppt.animation"));
     const bool transitionQuick=id.startsWith(QLatin1String("ppt.transition"));
     if(id==QLatin1String("ppt.masterView")){

@@ -322,6 +322,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(m_ribbon,&Ribbon::animationTabSelected,this,[this]{
         if(auto* t=current();t&&t->kind()==dung::DocKind::Presentation)t->showAnimationPane(true);
     });
+    connect(m_ribbon,&Ribbon::transitionTabSelected,this,[this]{
+        if(auto* t=current();t&&t->kind()==dung::DocKind::Presentation)t->showPptIntent(2);
+    });
 
     // ---- Phím tắt ứng dụng ----
     auto addShortcut = [this](const QKeySequence& ks, const QString& id) {

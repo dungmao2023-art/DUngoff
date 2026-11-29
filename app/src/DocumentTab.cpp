@@ -588,7 +588,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
     if(m_doc->kind()==DocKind::Presentation){
         pptRail=new QWidget(this);
         pptRail->setObjectName(QStringLiteral("PptRightRail"));
-        pptRail->setFixedWidth(38);
+        pptRail->setFixedWidth(86);
         pptRail->setAttribute(Qt::WA_StyledBackground,true);
         pptRail->setStyleSheet(QStringLiteral("QWidget#PptRightRail{background:#F6F1EE;border-left:1px solid #E7DDD8;}"));
         pptRailActions=new QVBoxLayout(pptRail);
@@ -597,10 +597,10 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
     auto rightTab=[&](const QString& label,const QString& name,const QString& iconName){
         auto* button=panelHandle(pptRail,false,label,name);
         button->setIcon(dung::ui::icon(iconName,QColor("#A94728")));
-        button->setMinimumWidth(0);button->setFixedSize(32,32);
-        button->setText(QString());button->setIconSize(QSize(19,19));
+        button->setMinimumWidth(0);button->setFixedSize(80,34);
+        button->setText(label);button->setIconSize(QSize(14,14));
         button->setStyleSheet(QStringLiteral(
-            "QPushButton{background:transparent;color:#80523E;border:1px solid transparent;border-radius:6px;padding:3px;font-size:10px;text-align:center;}"
+            "QPushButton{background:transparent;color:#80523E;border:1px solid transparent;border-radius:6px;padding:2px;font-size:10px;text-align:left;}"
             "QPushButton:hover{background:#FCEDE6;border-color:#E7C6B8;}"
             "QPushButton:checked{background:#C45530;color:white;border-color:#C45530;}"));
         pptRailActions->addWidget(button);
@@ -729,6 +729,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             {5,tr("Đưa xuống sau"),tr("Đưa đối tượng xuống một lớp"),"ppt.layerDown","move-down","layer"},
             {5,tr("Nhóm đối tượng"),tr("Gộp các đối tượng đã chọn"),"ppt.group","merge-cells","group"},
             {5,tr("Bỏ nhóm"),tr("Tách nhóm đã chọn"),"ppt.ungroup","shape","ungroup"},
+            {3,tr("Animation cho chữ"),tr("Chọn hiệu ứng vào hoặc ra"),"category:1","play","text animation"},
+            {5,tr("Animation cho hình"),tr("Chọn hiệu ứng vào hoặc ra"),"category:1","play","shape animation"},
             {4,tr("Animation cho ảnh"),tr("Chọn kiểu vào, ra hoặc trình bày lần lượt"),"category:1","play","image animation"},
             {5,tr("Chọn hình khối"),tr("Mở thư viện hình và kéo để vẽ"),"ppt.shapes","shape","shape hinh khoi"},
             {5,tr("Chữ nhật"),tr("Kéo chuột trên slide để vẽ"),"ppt.shape.0","shape","shape ve hinh"},
@@ -1133,7 +1135,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         pptRailActions->addWidget(fit);
         middle->addWidget(pptRail);
         if(pptLibraryToggle){
-            // Start with an unobstructed slide. The rail remains discoverable.
+            // Keep the contextual assistant discoverable on every editable PPT tab.
             m_pptIntentRefresh=new QTimer(this);
             m_pptIntentRefresh->setSingleShot(true);m_pptIntentRefresh->setInterval(100);
             connect(m_pptIntentRefresh,&QTimer::timeout,this,[this]{
@@ -1165,6 +1167,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             connect(m_view,&TileView::canvasSelectionFinished,this,[this]{
                 if(m_pptIntentRefresh)m_pptIntentRefresh->start();
             });
+            // Open the actual inspector by default; a deliberate close remains respected.
+            pptLibraryToggle->setChecked(true);
         }
     }
     if (m_doc->kind() == DocKind::Spreadsheet && !m_doc->readOnly()) {
@@ -1631,6 +1635,7 @@ void DocumentTab::hideEvent(QHideEvent* event) {
 
 void DocumentTab::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
+    if(m_pptIntentRefresh)m_pptIntentRefresh->start();
     scheduleAnimationPaneRefresh();
     if(m_rangeRefresh&&m_rangeTools&&m_rangeTools->isVisible())m_rangeRefresh->start();
     if(m_slideRefresh&&!m_pptNotes&&!m_pptMaster&&!m_pendingThumbnails.isEmpty())m_slideRefresh->start(40);
@@ -1692,6 +1697,19 @@ void DocumentTab::tryFormulaPick(int part,const std::string& sheet,unsigned gene
     else if(retries>0) QTimer::singleShot(40,this,[this,part,sheet,generation,retries]{
         tryFormulaPick(part,sheet,generation,retries-1);
     });
+}
+
+void DocumentTab::showPptIntent(int group){
+    auto* handle=findChild<QPushButton*>(QStringLiteral("PptLibraryPanelHandle"));
+    auto* category=findChild<QComboBox*>(QStringLiteral("PptIntentCategory"));
+    auto* follow=findChild<QCheckBox*>(QStringLiteral("PptIntentFollowSelection"));
+    auto* search=findChild<QLineEdit*>(QStringLiteral("PptIntentSearch"));
+    if(!handle||!category||!follow||!search)return;
+    search->clear();
+    follow->setChecked(group<0);
+    category->setCurrentIndex(group>=0&&group<category->count()?group:0);
+    handle->setChecked(true);
+    if(group<0&&m_pptIntentRefresh)m_pptIntentRefresh->start();
 }
 
 bool DocumentTab::animationPaneOpen() const {return m_animationToggle&&m_animationToggle->isChecked();}
