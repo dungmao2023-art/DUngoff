@@ -98,7 +98,7 @@ QStringList slideEntries(const QString& source, QString* error) {
 }
 // Only a transition-only Morph wrapper may be replaced. Reject other
 // compatibility branches, unknown attributes and sound/timing children.
-static bool editableMorphWrapper(const QString& text){
+static bool editableMorphWrapper(const QString& text,QString* choiceAttrs,QString* fallbackAttrs){
     QXmlStreamReader r(text);
     const QString p14=QStringLiteral("http://schemas.microsoft.com/office/powerpoint/2010/main");
     const QString p159=QStringLiteral("http://schemas.microsoft.com/office/powerpoint/2015/09/main");
@@ -125,9 +125,14 @@ static bool editableMorphWrapper(const QString& text){
             }else if(depth==4){
                 if(ns!=P||name!=QLatin1String("transition")||++transitions!=1)return false;
                 for(const auto& a:attrs){
-                    if(a.namespaceUri()==p14&&a.name()==QLatin1String("dur"))continue;
+                    if(a.namespaceUri()==p14&&a.name()==QLatin1String("dur")){
+                        if(branch==2&&fallbackAttrs)*fallbackAttrs+=QStringLiteral(" p14:dur=\"%1\"").arg(a.value().toString().toHtmlEscaped());
+                        continue;
+                    }
                     if(!a.namespaceUri().isEmpty()||(a.name()!=QLatin1String("spd")&&
                        a.name()!=QLatin1String("advClick")&&a.name()!=QLatin1String("advTm")))return false;
+                    auto* target=branch==1?choiceAttrs:fallbackAttrs;
+                    if(target)*target+=QStringLiteral(" %1=\"%2\"").arg(a.name().toString(),a.value().toString().toHtmlEscaped());
                 }
             }else if(depth==5){
                 if(++effects!=1)return false;
@@ -153,7 +158,8 @@ Result patchXml(const QByteArray& xml, const Options& o, QByteArray* output) {
     int depth = 0;
     qsizetype insertion = -1, oldStart = -1, oldEnd = -1;
     bool root = false, common = false, inTransition = false, inMorphWrapper=false;
-    QString rootNamespaces;
+    QString rootNamespaces,existingChoiceAttrs,existingFallbackAttrs;
+    bool existingMorph=false;
     const bool wantsMorph=o.effect==Effect::Morph;
     if(wantsMorph&&(o.morphDurationMs<100||o.morphDurationMs>10000))
         return fail(QStringLiteral("Thời lượng Morph phải từ 100 đến 10000 ms."));
@@ -207,8 +213,9 @@ Result patchXml(const QByteArray& xml, const Options& o, QByteArray* output) {
                 // Parse the exact original wrapper with inherited namespace
                 // declarations supplied by the slide root.
                 const auto wrapper=text.mid(oldStart,oldEnd-oldStart);
-                if(!editableMorphWrapper(QStringLiteral("<scope")+rootNamespaces+QStringLiteral(">")+wrapper+QStringLiteral("</scope>")))
+                if(!editableMorphWrapper(QStringLiteral("<scope")+rootNamespaces+QStringLiteral(">")+wrapper+QStringLiteral("</scope>"),&existingChoiceAttrs,&existingFallbackAttrs))
                     return fail(QStringLiteral("Morph gốc có thành phần chưa hỗ trợ; giữ nguyên."));
+                existingMorph=true;
             }
             if (depth == 2 && inTransition) { oldEnd = xr.characterOffset(); inTransition = false; }
             if (depth == 1 && insertion < 0) insertion = tokenStart();
@@ -222,7 +229,10 @@ Result patchXml(const QByteArray& xml, const Options& o, QByteArray* output) {
         const QString click=o.onClick?QStringLiteral("1"):QStringLiteral("0");
         const QString advance=o.autoAdvanceMs?QStringLiteral(" advTm=\"%1\"").arg(o.autoAdvanceMs):QString();
         const QString commonAttrs=QStringLiteral(" spd=\"slow\" advClick=\"%1\"%2").arg(click,advance);
-        fragment=QStringLiteral("<mc:AlternateContent xmlns:mc=\"%1\" xmlns:p=\"%2\" xmlns:p14=\"http://schemas.microsoft.com/office/powerpoint/2010/main\" xmlns:p159=\"http://schemas.microsoft.com/office/powerpoint/2015/09/main\"><mc:Choice Requires=\"p159\"><p:transition%3 p14:dur=\"%4\"><p159:morph option=\"byObject\"/></p:transition></mc:Choice><mc:Fallback><p:transition%3><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>").arg(MC,P,commonAttrs,QString::number(o.morphDurationMs));
+        const bool preserve=existingMorph&&o.preserveMorphAdvance;
+        const QString choiceAttrs=preserve?existingChoiceAttrs:commonAttrs;
+        const QString fallbackAttrs=preserve?existingFallbackAttrs:commonAttrs;
+        fragment=QStringLiteral("<mc:AlternateContent xmlns:mc=\"%1\" xmlns:p=\"%2\" xmlns:p14=\"http://schemas.microsoft.com/office/powerpoint/2010/main\" xmlns:p159=\"http://schemas.microsoft.com/office/powerpoint/2015/09/main\"><mc:Choice Requires=\"p159\"><p:transition%3 p14:dur=\"%4\"><p159:morph option=\"byObject\"/></p:transition></mc:Choice><mc:Fallback><p:transition%5><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>").arg(MC,P,choiceAttrs,QString::number(o.morphDurationMs),fallbackAttrs);
     }else if (o.effect != Effect::None || o.autoAdvanceMs > 0 || !o.onClick) {
         const QString speeds[] = {QStringLiteral("slow"), QStringLiteral("med"), QStringLiteral("fast")};
         fragment = QStringLiteral("<p:transition xmlns:p=\"%1\" spd=\"%2\" advClick=\"%3\"").arg(P, speeds[o.speed], o.onClick ? QStringLiteral("1") : QStringLiteral("0"));
