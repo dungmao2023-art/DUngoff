@@ -61,15 +61,22 @@ inline bool delay(const Node& node,int* ms,bool required=true){
     return c&&list->children.size()==1&&c->attr("evt").isEmpty()&&
         c->children.isEmpty()&&number(c->attr("delay"),ms,0,30000);
 }
-inline bool groupAutomatic(const Node& node){
+inline bool groupAutomatic(const Node& node,const QString& mainId){
     const auto* list=node.one("stCondLst");
     if(!list||list->children.size()!=2)return false;
     bool indefinite=false,onBegin=false;
     for(const auto& c:list->children){
-        if(c.name!="cond"||!c.children.isEmpty())return false;
-        if(c.attr("evt").isEmpty()&&c.attr("delay")=="indefinite")indefinite=true;
-        else if(c.attr("evt")=="onBegin"&&c.attr("delay")=="0")onBegin=true;
-        else return false;
+        if(c.name!="cond")return false;
+        if(c.attr("evt").isEmpty()&&c.attr("delay")=="indefinite"&&c.children.isEmpty())indefinite=true;
+        else if(c.attr("evt")=="onBegin"&&c.attr("delay")=="0"){
+            // PowerPoint ties the first group to the beginning of mainSeq
+            // using <p:tn val="2"/>. Do not mistake a different timing
+            // reference (or a user click) for an automatic slide entrance.
+            const auto* trigger=c.one("tn");
+            if(!c.children.isEmpty()&&(!trigger||c.children.size()!=1||
+               !trigger->children.isEmpty()||mainId.isEmpty()||trigger->attr("val")!=mainId))return false;
+            onBegin=true;
+        }else return false;
     }
     return indefinite&&onBegin;
 }
@@ -142,7 +149,7 @@ inline bool pptxAutomaticEntrances(const QByteArray& slide,QVector<PptxEntrance>
     if(!root||!main||root->attr("nodeType")!="tmRoot"||main->attr("nodeType")!="mainSeq"||
        !basicTiming(*root)||!basicTiming(*main)||!mainChildren||mainChildren->children.size()!=1)return false;
     const auto* clickGroup=tn(mainChildren->children.first(),"par");
-    if(!clickGroup||!basicTiming(*clickGroup)||!groupAutomatic(*clickGroup))return false;
+    if(!clickGroup||!basicTiming(*clickGroup)||!groupAutomatic(*clickGroup,main->attr("id")))return false;
     const auto* wrappers=clickGroup->one("childTnLst");
     if(!wrappers||wrappers->children.isEmpty())return false;
     QVector<PptxEntrance> plans;QSet<unsigned> used;
