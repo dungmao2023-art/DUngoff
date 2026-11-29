@@ -59,6 +59,34 @@ $stderr = Join-Path $out 'playback.err.log'
 $proc = Start-Process -FilePath $exe -ArgumentList @('--original', ('"' + $engine + '"'), ('"' + $file + '"'), ('"' + $out + '"')) -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 $timedOut = !$proc.WaitForExit(600000)
 if ($timedOut) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue; $code=124 } else { $proc.Refresh(); $code=$proc.ExitCode }
+# When the QA archive includes the real application, also exercise its
+# sidebar on the exact selected deck, in an isolated application profile.
+$uiExe = Join-Path $PSScriptRoot 'DungOffice.exe'
+$uiAvailable = Test-Path -LiteralPath $uiExe -PathType Leaf
+$uiPassed = $false
+$uiExitCode = $null
+$uiTimedOut = $false
+if ($uiAvailable -and !$timedOut -and $null -ne $code -and $code -eq 0) {
+    $uiDir = Join-Path $out 'native-ui'
+    $env:DUNG_LO_PROGRAM = $engine
+    $env:DUNG_PPT_UI_ACCEPT_DIR = $uiDir
+    $env:DUNG_PPT_NATIVE_UI_TEST = '1'
+    try {
+        $uiProc = Start-Process -FilePath $uiExe -ArgumentList @('"' + $file + '"') -PassThru
+        $uiTimedOut = !$uiProc.WaitForExit(180000)
+        if ($uiTimedOut) { Stop-Process -Id $uiProc.Id -Force -ErrorAction SilentlyContinue; $uiExitCode=124 }
+        else { $uiProc.Refresh(); $uiExitCode=$uiProc.ExitCode }
+        $uiLog = Join-Path $uiDir 'ppt-workspace-check.log'
+        if (Test-Path -LiteralPath $uiLog) {
+            $uiPassed = !$uiTimedOut -and $null -ne $uiExitCode -and $uiExitCode -eq 0 -and
+                [bool](Select-String -LiteralPath $uiLog -SimpleMatch 'PASS original file unchanged' -Quiet) -and
+                !(Select-String -LiteralPath $uiLog -Pattern '^FAIL ' -Quiet)
+            Get-Content -LiteralPath $uiLog
+        }
+    } finally {
+        Remove-Item Env:DUNG_PPT_UI_ACCEPT_DIR,Env:DUNG_PPT_NATIVE_UI_TEST -ErrorAction SilentlyContinue
+    }
+}
 $after = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
 $passed = !$timedOut -and $null -ne $code -and $code -eq 0 -and $before -eq $after -and
     [bool](Select-String -LiteralPath $stdout -SimpleMatch 'PASS both original and saved edited presentations play all Morph and entrances' -Quiet)
@@ -82,16 +110,20 @@ $report = [ordered]@{
     allExplicitFontsInstalled = $allFontsInstalled
     missingExplicitFonts = if ($null -ne $fonts) { @($fonts.missingExplicitFonts) } else { @() }
     exactReferencePlaybackPassed = ($passed -and $before -eq $reference)
-    exactReferenceAccepted = ($passed -and $before -eq $reference -and $allFontsInstalled)
+    uiTestAvailable = $uiAvailable
+    uiTestPassed = $uiPassed
+    uiExitCode = $uiExitCode
+    uiTimedOut = $uiTimedOut
+    exactReferenceAccepted = ($passed -and $before -eq $reference -and $allFontsInstalled -and $uiPassed)
     visualReviewStillRequired = $true
 }
 $report | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out 'acceptance.json') -Encoding UTF8
 Get-Content -LiteralPath $stdout
 $report | Format-List
 Write-Host "Local report: $out"
-if (!$passed) { exit 1 }
+if (!$passed -or ($uiAvailable -and !$uiPassed)) { exit 1 }
 if (!$report.exactReferenceAccepted) {
-    Write-Warning 'Playback passed, but exact reference or font acceptance is incomplete. Visual review is still required.'
+    Write-Warning 'Playback passed, but exact reference, font or application UI acceptance is incomplete. Visual review is still required.'
     exit 3
 }
 Write-Host 'Automated reference checks passed. Visual review is still required.'
