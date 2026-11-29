@@ -1704,10 +1704,18 @@ int MainWindow::capturePptWorkspace(const QString& file,const QString& dir) {
     for(auto* recipe:recipes){ids.insert(recipe->property("recipeId").toString());icons=icons&&!recipe->icon().isNull();}
     check(designPanel->isVisible()&&!library->isVisible()&&recipes.size()==9&&ids.size()==9&&icons,
           QStringLiteral("nine visible editable design recipes"));
+    const auto categories=designPanel->findChildren<QPushButton*>(QStringLiteral("PptDesignCategory"));
+    check(categories.size()==4,QStringLiteral("four design category selectors"));
+    for(auto* categoryButton:categories)if(categoryButton->property("sectionKey").toString()==QLatin1String("elements"))categoryButton->click();
+    pump(80);
     const auto elements=designPanel->findChildren<QToolButton*>(QStringLiteral("PptDesignElement"));
     QSet<int> shapeIds;bool shapeIcons=true;
     for(auto* element:elements){shapeIds.insert(element->property("shapeIndex").toInt());shapeIcons=shapeIcons&&!element->icon().isNull();}
     check(elements.size()==7&&shapeIds.size()==7&&shapeIcons,QStringLiteral("seven native editable design elements"));
+    check(!recipes.isEmpty()&&!recipes.first()->isVisible()&&!elements.isEmpty()&&elements.first()->isVisible(),QStringLiteral("design category switches without stacked content"));
+    shot(QStringLiteral("ppt-design-elements"));
+    for(auto* categoryButton:categories)if(categoryButton->property("sectionKey").toString()==QLatin1String("recipes"))categoryButton->click();
+    pump(80);
     shot(QStringLiteral("ppt-design-gallery"));
     const auto originalFingerprint=ppttransition::sourceFingerprint(file);
     emit tab->templateDraftRequested(file,tr("Mẫu kiểm thử"));

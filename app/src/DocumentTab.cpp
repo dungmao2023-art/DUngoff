@@ -21,6 +21,8 @@
 #include "DataAssistWidgets.h"
 #include "tools/dataassist/ExcelBridge.h"
 #include <QScrollArea>
+#include <QButtonGroup>
+#include <QStackedWidget>
 #include <QComboBox>
 #include <QSignalBlocker>
 #include <QCheckBox>
@@ -1018,11 +1020,34 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         auto* heading=new QLabel(tr("Thiết kế nhanh"),body);
         heading->setStyleSheet(QStringLiteral("font-size:15px;font-weight:700;color:#A94728;"));
         layout->addWidget(heading);
-        auto* galleryTitle=new QLabel(tr("Mẫu slide theo mục tiêu"),body);
-        galleryTitle->setStyleSheet(QStringLiteral("font-weight:700;color:#334155;"));layout->addWidget(galleryTitle);
-        auto* galleryHint=new QLabel(tr("Chọn mẫu, nhập nội dung và áp dụng vào slide trống. Các hình và chữ vẫn chỉnh sửa được."),body);
-        galleryHint->setWordWrap(true);layout->addWidget(galleryHint);
-        auto* recipeGrid=new QGridLayout;recipeGrid->setSpacing(4);layout->addLayout(recipeGrid);
+        auto* sections=new QButtonGroup(body);sections->setExclusive(true);
+        auto* sectionBar=new QGridLayout;sectionBar->setSpacing(3);layout->addLayout(sectionBar);
+        auto* sectionStack=new QStackedWidget(body);sectionStack->setObjectName(QStringLiteral("PptDesignSections"));
+        layout->addWidget(sectionStack,1);
+        sectionStack->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
+        auto addSection=[&](const QString& title,const QString& key,int index){
+            auto* button=new QPushButton(title,body);button->setCheckable(true);
+            button->setObjectName(QStringLiteral("PptDesignCategory"));button->setProperty("sectionKey",key);
+            button->setAccessibleName(title);button->setFocusPolicy(Qt::NoFocus);
+            button->setStyleSheet(QStringLiteral("QPushButton{padding:5px 3px;} QPushButton:checked{background:#FCEDE6;border:1px solid #C45530;color:#A94728;font-weight:600;}"));
+            sections->addButton(button,index);sectionBar->addWidget(button,index/2,index%2);
+            auto* scroll=new QScrollArea(sectionStack);scroll->setWidgetResizable(true);
+            scroll->setFrameShape(QFrame::NoFrame);scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+            scroll->setMinimumSize(0,0);
+            auto* page=new QWidget;page->setObjectName(QStringLiteral("PptDesignSection_")+key);
+            auto* pageLayout=new QVBoxLayout(page);pageLayout->setContentsMargins(0,4,0,4);pageLayout->setSpacing(5);
+            scroll->setWidget(page);sectionStack->addWidget(scroll);
+            connect(button,&QPushButton::clicked,sectionStack,[sectionStack,index]{sectionStack->setCurrentIndex(index);});
+            return pageLayout;
+        };
+        {
+        auto* sectionLayout=addSection(tr("Mẫu"),QStringLiteral("recipes"),0);
+        auto* page=sectionLayout->parentWidget();
+        auto* galleryTitle=new QLabel(tr("Mẫu slide theo mục tiêu"),page);
+        galleryTitle->setStyleSheet(QStringLiteral("font-weight:700;color:#334155;"));sectionLayout->addWidget(galleryTitle);
+        auto* galleryHint=new QLabel(tr("Chọn mẫu, nhập nội dung và áp dụng vào slide trống. Các hình và chữ vẫn chỉnh sửa được."),page);
+        galleryHint->setWordWrap(true);sectionLayout->addWidget(galleryHint);
+        auto* recipeGrid=new QGridLayout;recipeGrid->setSpacing(4);sectionLayout->addLayout(recipeGrid);
         struct Recipe {pptdiagram::Layout kind;QString name,id;};
         const Recipe recipes[]{
             {pptdiagram::Layout::LessonAgenda,tr("Bài học"),"ppt.diagramCopy.agenda"},
@@ -1055,7 +1080,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 painter.drawLine(QPointF(r.center().x()-line/2,r.center().y()),QPointF(r.center().x()+line/2,r.center().y()));
             }
             painter.end();
-            auto* button=new QToolButton(body);
+            auto* button=new QToolButton(page);
             button->setObjectName(QStringLiteral("PptDesignRecipe"));
             button->setProperty("recipeId",recipe.id);
             button->setText(recipe.name);button->setAccessibleName(recipe.name);button->setToolTip(tr("Tạo mẫu %1 có thể chỉnh sửa").arg(recipe.name));
@@ -1067,14 +1092,19 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 handlePptAction(this,id);
             });
         }
-        auto* elementsTitle=new QLabel(tr("Thành phần · Hình khối"),body);
+        sectionLayout->addStretch(1);
+        }
+        {
+        auto* sectionLayout=addSection(tr("Hình"),QStringLiteral("elements"),1);
+        auto* page=sectionLayout->parentWidget();
+        auto* elementsTitle=new QLabel(tr("Thành phần · Hình khối"),page);
         elementsTitle->setStyleSheet(QStringLiteral("font-weight:700;color:#334155;"));
-        layout->addWidget(elementsTitle);
-        auto* elementsHint=new QLabel(tr("Chọn hình rồi kéo trên slide. Đổi màu, kích thước và Animation như đối tượng bình thường."),body);
-        elementsHint->setWordWrap(true);layout->addWidget(elementsHint);
-        auto* elementsGrid=new QGridLayout;elementsGrid->setSpacing(4);layout->addLayout(elementsGrid);
+        sectionLayout->addWidget(elementsTitle);
+        auto* elementsHint=new QLabel(tr("Chọn hình rồi kéo trên slide. Đổi màu, kích thước và Animation như đối tượng bình thường."),page);
+        elementsHint->setWordWrap(true);sectionLayout->addWidget(elementsHint);
+        auto* elementsGrid=new QGridLayout;elementsGrid->setSpacing(4);sectionLayout->addLayout(elementsGrid);
         for(int k=0;k<pptshape::count;++k){
-            auto* button=new QToolButton(body);
+            auto* button=new QToolButton(page);
             button->setObjectName(QStringLiteral("PptDesignElement"));
             button->setProperty("shapeIndex",k);
             button->setText(pptshape::label(k));button->setAccessibleName(button->text());
@@ -1089,12 +1119,17 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 handlePptAction(this,QStringLiteral("ppt.shape.%1").arg(k));
             });
         }
-        auto* subtitle=new QLabel(tr("Bố cục slide"),body);
+        sectionLayout->addStretch(1);
+        }
+        {
+        auto* sectionLayout=addSection(tr("Bố cục"),QStringLiteral("layouts"),2);
+        auto* page=sectionLayout->parentWidget();
+        auto* subtitle=new QLabel(tr("Bố cục slide"),page);
         subtitle->setStyleSheet(QStringLiteral("font-weight:600;"));
-        layout->addWidget(subtitle);
-        auto* hint=new QLabel(tr("Chọn bố cục cho slide hiện tại. Hình bên dưới là sơ đồ minh họa, không phải bản xem trước tài liệu."),body);
-        hint->setWordWrap(true);layout->addWidget(hint);
-        auto* grid=new QGridLayout;grid->setSpacing(5);layout->addLayout(grid);
+        sectionLayout->addWidget(subtitle);
+        auto* hint=new QLabel(tr("Chọn bố cục cho slide hiện tại. Hình bên dưới là sơ đồ minh họa, không phải bản xem trước tài liệu."),page);
+        hint->setWordWrap(true);sectionLayout->addWidget(hint);
+        auto* grid=new QGridLayout;grid->setSpacing(5);sectionLayout->addLayout(grid);
         struct LayoutChoice {int code;QString label;QList<QRect> boxes;};
         // Native Impress AutoLayout values (include/xmloff/autolayout.hxx).
         const LayoutChoice choices[]{
@@ -1113,7 +1148,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             p.setPen(QPen(QColor("#D39881"),1,Qt::DashLine));p.setBrush(QColor("#FAE8DF"));
             for(const auto& rect:choice.boxes)p.drawRoundedRect(QRectF(rect),2,2);
             p.end();
-            auto* button=new QToolButton(body);
+            auto* button=new QToolButton(page);
             button->setText(choice.label);button->setToolTip(choice.label);button->setAccessibleName(choice.label);
             button->setIcon(QIcon(pic));button->setIconSize(QSize(88,55));
             button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
@@ -1138,13 +1173,18 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 runCommand(QStringLiteral(".uno:AssignLayout#{\"WhatLayout\":{\"type\":\"long\",\"value\":\"%1\"}}").arg(code));
             });
         }
-        auto* note=new QLabel(tr("Đổi bố cục có thể sắp xếp lại các khung nội dung. Dùng Ctrl+Z để hoàn tác. Trở về chế độ slide thường nếu đang chỉnh ghi chú hoặc master."),body);
-        note->setWordWrap(true);layout->addWidget(note);
-        auto* paletteHeading=new QLabel(tr("Bảng màu chữ"),body);
+        auto* note=new QLabel(tr("Đổi bố cục có thể sắp xếp lại các khung nội dung. Dùng Ctrl+Z để hoàn tác. Trở về chế độ slide thường nếu đang chỉnh ghi chú hoặc master."),page);
+        note->setWordWrap(true);sectionLayout->addWidget(note);
+        sectionLayout->addStretch(1);
+        }
+        {
+        auto* sectionLayout=addSection(tr("Màu"),QStringLiteral("colors"),3);
+        auto* page=sectionLayout->parentWidget();
+        auto* paletteHeading=new QLabel(tr("Bảng màu chữ"),page);
         paletteHeading->setStyleSheet(QStringLiteral("font-weight:600;padding-top:5px;"));
-        layout->addWidget(paletteHeading);
-        auto* paletteHint=new QLabel(tr("Bôi đen chữ cần đổi rồi chọn một màu. Mỗi hàng là một bộ màu gợi ý; không tự đổi nền hoặc toàn bộ slide."),body);
-        paletteHint->setWordWrap(true);layout->addWidget(paletteHint);
+        sectionLayout->addWidget(paletteHeading);
+        auto* paletteHint=new QLabel(tr("Bôi đen chữ cần đổi rồi chọn một màu. Mỗi hàng là một bộ màu gợi ý; không tự đổi nền hoặc toàn bộ slide."),page);
+        paletteHint->setWordWrap(true);sectionLayout->addWidget(paletteHint);
         struct Palette {QString label;const char* colors[4];};
         const Palette palettes[]{
             {tr("Hiện đại"),{"172554","4F46E5","64748B","FFFFFF"}},
@@ -1152,12 +1192,12 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             {tr("Ấm áp"),{"7C2D12","B45309","334155","FFFFFF"}}
         };
         for(const auto& palette:palettes){
-            auto* name=new QLabel(palette.label,body);
-            layout->addWidget(name);
+            auto* name=new QLabel(palette.label,page);
+            sectionLayout->addWidget(name);
             auto* colors=new QHBoxLayout;colors->setSpacing(5);
             for(const char* hex:palette.colors){
                 const QColor color(QStringLiteral("#")+QString::fromLatin1(hex));
-                auto* swatch=new QToolButton(body);
+                auto* swatch=new QToolButton(page);
                 swatch->setFixedSize(36,28);swatch->setFocusPolicy(Qt::NoFocus);
                 swatch->setCursor(Qt::PointingHandCursor);
                 swatch->setToolTip(tr("Đổi màu chữ đã chọn sang %1").arg(color.name().toUpper()));
@@ -1182,9 +1222,14 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                     if(m_view)m_view->setFocus();
                 });
             }
-            colors->addStretch(1);layout->addLayout(colors);
+            colors->addStretch(1);sectionLayout->addLayout(colors);
         }
-        layout->addStretch(1);
+        sectionLayout->addStretch(1);
+        }
+        sections->button(0)->setChecked(true);
+        sectionStack->setCurrentIndex(0);
+        panel->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        body->setMinimumHeight(0);
         panel->setWidget(body);
         auto* toggle=rightTab(tr("Thiết kế"),QStringLiteral("PptDesignPanelHandle"),QStringLiteral("template"));
         toggle->setAccessibleName(tr("Mở hoặc ẩn bảng thiết kế nhanh"));
