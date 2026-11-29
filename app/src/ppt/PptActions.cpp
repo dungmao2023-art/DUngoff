@@ -1521,7 +1521,59 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         }
         d->command(command.toStdString());d->waitInputIdle();tab->view()->setFocus();
     } else if (id == QLatin1String("ppt.layerUp") || id == QLatin1String("ppt.layerDown") || id == QLatin1String("ppt.group") || id == QLatin1String("ppt.ungroup")) {
-        if(d->readOnly()||tab->pptNotesMode())return true;
+        if(d->readOnly()||tab->pptNotesMode()||tab->pptMasterMode())return true;
+        bool morph=false;
+        for(const auto& risk:d->featureLoss())if(risk.id=="pptx-morph")morph=true;
+        if(morph){
+            if(id==QLatin1String("ppt.group")||id==QLatin1String("ppt.ungroup")){
+                QMessageBox::information(tab,QObject::tr("Nhóm đối tượng giữ Morph"),QObject::tr("Chưa hỗ trợ đổi cấu trúc nhóm trên PPTX có Morph. Có thể di chuyển nhóm hiện có, đổi lớp hoặc căn chỉnh mà giữ hiệu ứng."));return true;
+            }
+            if(tab->hasPendingNativeTimingDrafts()||tab->hasPendingNativeTextDrafts()){
+                QMessageBox::information(tab,QObject::tr("Đổi lớp"),QObject::tr("Áp dụng hoặc bỏ bản nháp trước."));return true;
+            }
+            d->waitInputIdle();
+            if(!d->canSaveImportedPptx()){
+                QMessageBox::warning(tab,QObject::tr("Đổi lớp"),QObject::tr("Không còn bản PPTX nguyên cấu trúc để đổi lớp an toàn."));return true;
+            }
+            const auto source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
+            const int part=d->currentPart();const auto fingerprint=ppttransition::sourceFingerprint(source);
+            QString error;ft::ZipReader zip;QByteArray xml;
+            const auto entries=ppttransition::slideEntries(source,&error);
+            QList<ppttransition::NativeLayer> layers;
+            if(fingerprint.size()!=32||part<0||part>=entries.size()||!zip.open(source,&error)){
+                QMessageBox::warning(tab,QObject::tr("Đổi lớp"),QObject::tr("Không đọc được slide gốc."));return true;
+            }
+            const auto* entry=zip.find(entries[part]);
+            if(!entry||!zip.read(*entry,&xml,&error,32LL*1024*1024)||!ppttransition::nativeLayers(xml,&layers).ok||layers.size()<2){
+                QMessageBox::information(tab,QObject::tr("Đổi lớp"),QObject::tr("Không có hai lớp liền kề được hỗ trợ."));return true;
+            }
+            const int direction=id==QLatin1String("ppt.layerUp")?1:-1;
+            QStringList labels;QList<int> indices;
+            for(int i=int(layers.size())-1;i>=0;--i){
+                if(i+direction<0||i+direction>=layers.size())continue;
+                labels.append(QObject::tr("%1 (#%2) · qua %3").arg(layers[i].name).arg(layers[i].shapeId).arg(layers[i+direction].name));
+                indices.append(i);
+            }
+            int suggested=0;
+            QList<ppttransition::NativeGeometry> geometry;
+            const auto bounds=pptintent::graphicBounds(QString::fromStdString(d->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)));
+            if(bounds.isValid()&&ppttransition::nativeGeometry(xml,&geometry).ok){
+                const int match=ppttransition::suggestNativeGeometry(geometry,bounds.x(),bounds.y(),bounds.width(),bounds.height(),true);
+                if(match>=0)for(int i=0;i<indices.size();++i)if(layers[indices[i]].shapeId==geometry[match].shapeId)suggested=i;
+            }
+            bool ok=false;
+            const auto chosen=QInputDialog::getItem(tab,QObject::tr("Đổi lớp giữ Morph"),direction>0?
+                QObject::tr("Đưa đối tượng lên một lớp:"):QObject::tr("Đưa đối tượng xuống một lớp:"),labels,suggested,false,&ok);
+            const int row=labels.indexOf(chosen);
+            if(!ok||row<0||d->currentPart()!=part||!d->canSaveImportedPptx())return true;
+            const int index=indices[row];
+            QTemporaryDir output;if(!output.isValid())return true;
+            const auto dest=output.filePath(QStringLiteral("native-layer-order.pptx"));
+            const auto result=ppttransition::createNativeLayerOrderCopy(source,dest,part+1,layers[index].shapeId,layers[index+direction].shapeId,direction,fingerprint);
+            if(!result.ok)QMessageBox::warning(tab,QObject::tr("Đổi lớp"),result.error);
+            else emit tab->applyPresentationRequested(dest,part,0);
+            return true;
+        }
         const PptEditTarget target(tab);
         const QString command=id==QLatin1String("ppt.group")?QStringLiteral(".uno:FormatGroup"):
             id==QLatin1String("ppt.ungroup")?QStringLiteral(".uno:FormatUngroup"):
