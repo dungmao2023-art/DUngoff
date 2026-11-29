@@ -1,5 +1,5 @@
 ﻿# Kiểm bộ cài Windows từ đầu đến cuối (chạy im lặng trên CI): cài -> kiểm file/registry/lối tắt -> chạy app đã cài -> gỡ -> kiểm sạch.
-# Không kiểm được: giao diện thật của trình cài (trang chọn thành phần, giấy phép, nút bấm) - chỉ chạy chế độ im lặng.
+# Chạy im lặng: kiểm nội dung Unicode đọc lại từ control giấy phép; chưa kiểm hình ảnh giao diện và thao tác nút bấm.
 param(
   [Parameter(Mandatory)] [string]$Setup,      # đường dẫn DungOffice-Setup-*.exe
   [Parameter(Mandatory)] [string]$DistApp,    # build\dist\DungOffice (nguồn đã đóng gói)
@@ -56,6 +56,7 @@ function Install($tag, $components, $tasks, $dir) {
   Say "== Cài [$tag]: $($sargs -join ' ')"
   $p = Start-Process $Setup -ArgumentList $sargs -PassThru -Wait
   Ok ($p.ExitCode -eq 0) "[$tag] bộ cài thoát mã 0 (thực tế $($p.ExitCode))"
+  Ok ((Test-Path -LiteralPath $logFile) -and (Select-String -LiteralPath $logFile -SimpleMatch "DICTIONARY_NOTICE_UNICODE_OK" -Quiet)) "[$tag] actual dictionary memo Unicode round-trip"
   if ($p.ExitCode -ne 0 -and (Test-Path $logFile)) { Get-Content $logFile -Tail 40 | ForEach-Object { Say "    $_" } }
 }
 

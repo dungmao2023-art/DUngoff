@@ -45,6 +45,18 @@ def main():
         text = raw.decode("utf-8-sig")
         if "\ufffd" in text or "Nếu thu phí" in text:
             raise ValueError("Invalid or stale installer text: " + name)
+    iss = (ROOT / "DungOffice.iss").read_text(encoding="utf-8-sig")
+    wizard = iss.split("procedure InitializeWizard;", 1)[1].split(
+        "function ShouldSkipPage", 1)[0]
+    for marker in ("Notice :=", "DỮ LIỆU RIÊNG", "Hồ Ngọc Đức",
+                   "Giấy phép:", "GPL-2.0.txt", "GPL-3.0.txt",
+                   "DictPage.RichEditViewer.Text := Notice;",
+                   "NormalizeNotice(DictPage.RichEditViewer.Text)",
+                   "DICTIONARY_NOTICE_UNICODE_OK"):
+        if marker not in wizard:
+            raise ValueError("Missing Unicode dictionary notice safeguard: " + marker)
+    if not re.search(r"CreateOutputMsgMemoPage\([\s\S]*?,\s*''\);", wizard):
+        raise ValueError("Dictionary notice must not pass Unicode via AnsiString")
     if not args.self_test:
         path = ROOT / "Vietnamese.isl"
         text = normalize(path.read_bytes())

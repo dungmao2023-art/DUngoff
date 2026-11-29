@@ -175,12 +175,20 @@ end;
 var
   DictPage: TOutputMsgMemoWizardPage;
 
-procedure InitializeWizard;
+// The final parameter of CreateOutputMsgMemoPage is AnsiString.
+// Assign the Unicode notice directly to the memo instead; never convert it
+// through the machine's ANSI code page (especially en-US Windows).
+function NormalizeNotice(S: String): String;
 begin
-  DictPage := CreateOutputMsgMemoPage(wpSelectComponents,
-    'Từ điển chính tả tiếng Việt',
-    'Giấy phép và nguồn của thành phần tuỳ chọn này',
-    'Vui lòng đọc thông tin dưới đây. Nếu không muốn cài từ điển, bấm "Quay lại" và bỏ chọn thành phần này.',
+  StringChangeEx(S, #13, '', True);
+  Result := Trim(S);
+end;
+
+procedure InitializeWizard;
+var
+  Notice: String;
+begin
+  Notice :=
     'Đây là DỮ LIỆU RIÊNG (tệp .dic và .aff), không phải mã chương trình của Dũng Office.' + #13#10 +
     'Nó được cài vào thư mục riêng "dictionaries\vi" cạnh ứng dụng; có thể xoá bất cứ lúc nào, ứng dụng vẫn chạy bình thường.' + #13#10 + #13#10 +
     'Tác giả và nguồn:' + #13#10 +
@@ -190,7 +198,23 @@ begin
     'Giấy phép: GNU General Public License. Theo tệp README gốc, danh sách từ có điều khoản GPL phiên bản 2; phần đóng gói của hunspell-vi theo GPL phiên bản 3 (hoặc mới hơn).' + #13#10 +
     'Bạn có quyền dùng, sao chép, sửa và phân phối lại theo các giấy phép đó; không có bảo hành. Mã nguồn chính là các tệp .dic/.aff được cài kèm, bản gốc ở liên kết trên.' + #13#10 +
     'Văn bản đầy đủ: tệp GPL-2.0.txt và GPL-3.0.txt trong thư mục dictionaries\vi sau khi cài.' + #13#10 + #13#10 +
-    'Từ điển này không được liên kết vào chương trình Dũng Office (giấy phép MPL-2.0); hai bên chỉ được phân phối chung trong một bộ cài.');
+    'Từ điển này không được liên kết vào chương trình Dũng Office (giấy phép MPL-2.0); hai bên chỉ được phân phối chung trong một bộ cài.';
+  DictPage := CreateOutputMsgMemoPage(wpSelectComponents,
+    'Từ điển chính tả tiếng Việt',
+    'Giấy phép và nguồn của thành phần tuỳ chọn này',
+    'Vui lòng đọc thông tin dưới đây. Nếu không muốn cài từ điển, bấm "Quay lại" và bỏ chọn thành phần này.',
+    '');
+  DictPage.RichEditViewer.UseRichEdit := False;
+  DictPage.RichEditViewer.Font.Name := 'Segoe UI';
+  DictPage.RichEditViewer.Text := Notice;
+  // Read the actual control back in the compiled installer, including on CI.
+  if NormalizeNotice(DictPage.RichEditViewer.Text) <> NormalizeNotice(Notice) then
+    RaiseException('Dictionary notice Unicode round-trip failed');
+  if (Pos('DỮ LIỆU RIÊNG', DictPage.RichEditViewer.Text) = 0) or
+     (Pos('Hồ Ngọc Đức', DictPage.RichEditViewer.Text) = 0) or
+     (Pos('Giấy phép:', DictPage.RichEditViewer.Text) = 0) then
+    RaiseException('Dictionary notice Vietnamese text lost');
+  Log('DICTIONARY_NOTICE_UNICODE_OK');
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
