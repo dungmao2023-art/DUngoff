@@ -95,7 +95,7 @@ private:
     QPoint m_graphicStart,m_graphicEnd,m_graphicNativeStart;
     int m_graphicDrag=0,m_graphicPart=-1;
     bool m_graphicResizable=false,m_graphicRotatable=false,m_graphicDragMoved=false;
-    bool m_ignoreGraphicRelease=false;
+    bool m_ignoreGraphicRelease=false,m_ignoreGraphicEscapeRelease=false;
     QTimer m_dragTimer;
     QPoint m_dragTwips;
     int m_dragButtons=0,m_dragModifiers=0;

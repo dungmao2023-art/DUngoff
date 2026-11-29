@@ -916,6 +916,11 @@ void TileView::mouseMoveEvent(QMouseEvent* e) {
     if(!m_dragTimer.isActive())m_dragTimer.start();
 }
 void TileView::mouseDoubleClickEvent(QMouseEvent* e) {
+    // A double click on a resize/rotation handle is still a handle gesture,
+    // not a request to enter text editing or deselect the shape.
+    if(e->button()==Qt::LeftButton&&e->modifiers()==Qt::NoModifier&&graphicHandleAt(e->position().toPoint())){
+        mousePressEvent(e);return;
+    }
     flushDragMove();
     setFocus();
     restartBlink();
@@ -935,7 +940,11 @@ void TileView::wheelEvent(QWheelEvent* e) {
 }
 
 void TileView::keyPressEvent(QKeyEvent* e) {
-    if(m_graphicDrag&&e->key()==Qt::Key_Escape){cancelGraphicDrag();e->accept();return;}
+    if(e->key()==Qt::Key_Escape){
+        if(m_graphicDrag){m_ignoreGraphicEscapeRelease=true;cancelGraphicDrag();e->accept();return;}
+        if(m_ignoreGraphicEscapeRelease&&e->isAutoRepeat()){e->accept();return;}
+        m_ignoreGraphicEscapeRelease=false;
+    }
     flushDragMove();
     if(m_isCalc&&!m_autoFillArea.isEmpty()){
         const auto old=selectionPaintRegion();m_autoFillArea=QRect();viewport()->update(old);
@@ -950,6 +959,10 @@ void TileView::keyPressEvent(QKeyEvent* e) {
 }
 
 void TileView::keyReleaseEvent(QKeyEvent* e) {
+    if(e->key()==Qt::Key_Escape&&m_ignoreGraphicEscapeRelease){
+        if(!e->isAutoRepeat())m_ignoreGraphicEscapeRelease=false;
+        e->accept();return;
+    }
     const LokKey k = toLokKey(e);
     if (!k.valid) return;
     m_doc->postKey(LOK_KEYEVENT_KEYUP, k.charCode, k.keyCode);

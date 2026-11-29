@@ -117,10 +117,13 @@ void runGraphicGesture(dung::Engine& eng,const QString& path,const QString& outD
         const auto before=doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION);const auto ups=view.mouseUpDispatches();
         mouse(QEvent::MouseButtonPress,handle);check(view.interactionActive(),"PPT gesture: handle press recognized");
         mouse(QEvent::MouseMove,finish);QKeyEvent esc(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(&view,&esc);
+        QKeyEvent escUp(QEvent::KeyRelease,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(&view,&escUp);
         mouse(QEvent::MouseButtonRelease,finish);pump(200);
         check(!view.interactionActive()&&view.mouseUpDispatches()==ups&&doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)==before,"PPT gesture: Escape and release leave geometry unchanged with no stray mouse-up");
         mouse(QEvent::MouseButtonPress,handle);mouse(QEvent::MouseButtonRelease,handle);pump(200);
         check(doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)==before&&view.mouseUpDispatches()==ups,"PPT gesture: click without movement leaves geometry unchanged");
+        mouse(QEvent::MouseButtonDblClick,handle);mouse(QEvent::MouseButtonRelease,handle);pump(200);
+        check(doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)==before&&view.mouseUpDispatches()==ups,"PPT gesture: double-click on handle does not enter text editing");
         mouse(QEvent::MouseButtonPress,handle);mouse(QEvent::MouseMove,finish);mouse(QEvent::MouseButtonRelease,finish);doc->waitInputIdle();
         const bool resized=waitFor([&]{const QRect r=view.graphicSelectionViewRect();return r.width()>bounds.width()+5&&r.height()>bounds.height()+5;},5000);
         check(resized,"PPT gesture: actual mouse resize changes native selected geometry");
