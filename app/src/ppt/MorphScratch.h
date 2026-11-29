@@ -189,14 +189,26 @@ inline bool morphScratchSlide(const QByteArray& xml,const QVector<MorphObject>& 
     if(verify.hasError()||verified!=ids)return false;
     *out=std::move(draft);return true;
 }
-inline bool morphScratchPresentation(const QByteArray& xml,const QSizeF& canvas,QByteArray* out){
-    if(!out||canvas.isEmpty()||canvas.width()>51206400||canvas.height()>51206400)return false;
+inline bool morphScratchPresentation(const QByteArray& xml,const QSizeF& canvas,QByteArray* out,int selectedPart=-1){
+    if(!out||canvas.isEmpty()||canvas.width()>51206400||canvas.height()>51206400||selectedPart< -1)return false;
     const QString p=QStringLiteral("http://schemas.openxmlformats.org/presentationml/2006/main");
-    QByteArray result;QXmlStreamReader r(xml);QXmlStreamWriter w(&result);int depth=0,found=0;
+    QByteArray result;QXmlStreamReader r(xml);QXmlStreamWriter w(&result);
+    int depth=0,found=0,listDepth=0,skip=0,slideIndex=0,kept=0,listCount=0;
+    bool root=false;
     while(!r.atEnd()){
         r.readNext();if(r.isDTD())return false;
         if(r.isStartElement()){
-            ++depth;
+            if(++depth>64)return false;
+            if(depth==1){root=r.namespaceUri()==p&&r.name()==QLatin1String("presentation");if(!root)return false;}
+            if(skip)continue;
+            if(selectedPart>=0&&depth==2&&r.namespaceUri()==p&&r.name()==QLatin1String("sldIdLst")){
+                if(++listCount!=1)return false;
+                listDepth=depth;
+            }
+            if(listDepth&&depth==listDepth+1&&r.namespaceUri()==p&&r.name()==QLatin1String("sldId")){
+                if(slideIndex++!=selectedPart){skip=depth;continue;}
+                ++kept;
+            }
             if(depth==2&&r.namespaceUri()==p&&r.name()==QLatin1String("sldSz")){
                 if(++found!=1)return false;
                 w.writeStartElement(r.qualifiedName().toString());
@@ -205,9 +217,14 @@ inline bool morphScratchPresentation(const QByteArray& xml,const QSizeF& canvas,
                 w.writeAttribute(QStringLiteral("cy"),QString::number(qRound64(canvas.height())));
                 w.writeAttribute(QStringLiteral("type"),QStringLiteral("custom"));
             }else w.writeCurrentToken(r);
-        }else{w.writeCurrentToken(r);if(r.isEndElement())--depth;}
+        }else if(r.isEndElement()){
+            if(skip){if(depth==skip)skip=0;--depth;continue;}
+            if(depth==listDepth)listDepth=0;
+            w.writeCurrentToken(r);--depth;
+        }else if(!skip)w.writeCurrentToken(r);
     }
-    if(r.hasError()||w.hasError()||found!=1)return false;
+    if(r.hasError()||w.hasError()||!root||found!=1||
+       (selectedPart>=0&&(listCount!=1||kept!=1)))return false;
     *out=result;return true;
 }
 }
