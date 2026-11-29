@@ -2,6 +2,7 @@
 // Mọi nút trên mọi ribbon (Word/Excel/PowerPoint/PDF, thường và chỉ-đọc) đều có icon hợp lệ. QT_QPA_PLATFORM=offscreen.
 #include "Icons.h"
 #include "../../app/src/Ribbon.h"
+#include "../../app/src/ppt/PptIntentContext.h"
 
 #include <QApplication>
 #include <QToolButton>
@@ -22,6 +23,24 @@ int main(int argc, char** argv) {
     const QStringList ids = r.commandIds();
     printf("Số mã lệnh trên ribbon: %d\n", int(ids.size()));
     int fail = 0;
+    const QString appId=QStringLiteral("com.sun.star.presentation.PresentationDocument ");
+    const QPair<QString,int> contexts[]{
+        {QStringLiteral("TextObject"),3},{QStringLiteral("DrawText"),3},
+        {QStringLiteral("Graphic"),4},{QStringLiteral("Draw"),5},
+        {QStringLiteral("DrawLine"),5},{QStringLiteral("MultiObject"),5},
+        {QStringLiteral("Table"),9},{QStringLiteral("DrawPage"),7},
+        {QStringLiteral("NotesPage"),-1},{QStringLiteral("MasterPage"),-1},
+        {QStringLiteral("unknown"),-1}
+    };
+    for(const auto& entry:contexts)
+        if(pptintent::categoryForContext(appId+entry.first)!=entry.second){
+            printf("[LỖI] PPT selection context: %s\n",qPrintable(entry.first));++fail;
+        }
+    if(pptintent::categoryForContext(QStringLiteral("com.sun.star.text.TextDocument Graphic"))!=-1||
+       pptintent::categoryForContext(QStringLiteral("100,200,300,400"))!=-1||
+       pptintent::categoryForContext(QString())!=-1){
+        printf("[LỖI] PPT must not infer object type from unrelated payload\n");++fail;
+    }
     QStringList unmapped, missing;
     for (const QString& id : ids) {
         const QString n = dung::ui::iconNameForCommand(id);

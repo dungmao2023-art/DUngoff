@@ -166,6 +166,14 @@ static void reportPptxCopy(DocumentTab* tab,const QString& dest,const QString& s
 bool handlePptAction(DocumentTab* tab, const QString& id) {
     if (!id.startsWith(QLatin1String("ppt."))) return false;
     if (!tab || tab->kind() != dung::DocKind::Presentation) return true;
+    // Ribbon, context menu and intent cards all use this single edit path.
+    // Block nested/repeated actions while a modal editor or snapshot apply is active.
+    if(tab->property("pptActionBusy").toBool())return true;
+    struct ActionGuard {
+        QPointer<DocumentTab> tab;
+        explicit ActionGuard(DocumentTab* t):tab(t){t->setProperty("pptActionBusy",true);}
+        ~ActionGuard(){if(tab)tab->setProperty("pptActionBusy",false);}
+    } guard(tab);
     dung::Document* d = tab->document();
     std::unique_ptr<QTemporaryDir> snapshot;
     if(id==QLatin1String("ppt.animationPane")){tab->showAnimationPane(!tab->animationPaneOpen());return true;}

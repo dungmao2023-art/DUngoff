@@ -21,6 +21,8 @@
 #include "tools/dataassist/ExcelBridge.h"
 #include <QScrollArea>
 #include <QComboBox>
+#include <QCheckBox>
+#include "ppt/PptIntentContext.h"
 #include "tools/dataassist/FormulaCatalog.h"
 #include <QSplitter>
 #include <QTabWidget>
@@ -497,6 +499,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             if (m_rebuildingParts || row < 0 || row == m_doc->currentPart()) return;
             // Do not render the old thumbnail synchronously on a slide click.
             if(m_slideRefresh&&isVisible()&&!m_pendingThumbnails.isEmpty())m_slideRefresh->start(250);
+            m_pptIntentGroup=-1;
+            if(m_pptIntentRefresh)m_pptIntentRefresh->stop();
             m_doc->setPart(row);
             m_view->resetForPartChange();
             refreshPdfComparison();
@@ -574,6 +578,13 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             tr("Image · Hình ảnh"),tr("Shape · Hình khối"),tr("Diagram · Sơ đồ"),tr("Slide · Thiết kế"),
             tr("Trình chiếu"),tr("Table · Bảng")});
         libLayout->addWidget(category);
+        auto* follow=new QCheckBox(tr("Tự chọn nhóm theo đối tượng"),body);
+        follow->setObjectName(QStringLiteral("PptIntentFollowSelection"));
+        follow->setChecked(true);libLayout->addWidget(follow);
+        auto* contextLabel=new QLabel(tr("Chọn đối tượng trên slide"),body);
+        contextLabel->setObjectName(QStringLiteral("PptIntentSelectionStatus"));
+        contextLabel->setWordWrap(true);contextLabel->setStyleSheet(QStringLiteral("color:#52647C;font-size:11px;"));
+        libLayout->addWidget(contextLabel);
         auto* subtitle=new QLabel(tr("Chọn điều bạn muốn thực hiện"),body);
         subtitle->setWordWrap(true);subtitle->setStyleSheet(QStringLiteral("color:#68768A;font-weight:600;"));libLayout->addWidget(subtitle);
         auto* categories=new QWidget(body);
@@ -1018,7 +1029,38 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         });
         pptRailActions->addStretch(1);
         middle->addWidget(pptRail);
-        if(pptLibraryToggle)pptLibraryToggle->setChecked(true);
+        if(pptLibraryToggle){
+            pptLibraryToggle->setChecked(true);
+            m_pptIntentRefresh=new QTimer(this);
+            m_pptIntentRefresh->setSingleShot(true);m_pptIntentRefresh->setInterval(100);
+            connect(m_pptIntentRefresh,&QTimer::timeout,this,[this]{
+                if(!isVisible()||m_pptMaster||m_pptNotes||m_rebuildingParts||
+                   readOnly()||property("pptActionBusy").toBool()||QApplication::activeModalWidget()||
+                   !m_view||!m_view->hasFocus())return;
+                if(m_view->interactionActive()||!m_doc->inputIdleFor(100)){
+                    m_pptIntentRefresh->start(100);return;
+                }
+                auto* host=findChild<QWidget*>(QStringLiteral("PptInspector"));
+                auto* handle=findChild<QPushButton*>(QStringLiteral("PptLibraryPanelHandle"));
+                auto* follow=findChild<QCheckBox*>(QStringLiteral("PptIntentFollowSelection"));
+                auto* category=findChild<QComboBox*>(QStringLiteral("PptIntentCategory"));
+                auto* search=findChild<QLineEdit*>(QStringLiteral("PptIntentSearch"));
+                auto* status=findChild<QLabel*>(QStringLiteral("PptIntentSelectionStatus"));
+                if(!host||!handle||!follow||!category||!search||!status)return;
+                const int group=m_pptIntentGroup;
+                status->setText(group>=0&&group<category->count()?tr("Đang chọn: %1").arg(category->itemText(group)):
+                    tr("Chưa xác định được loại đối tượng · chọn nhóm thủ công"));
+                // Do not reopen a deliberately collapsed pane or interrupt a
+                // manually locked Animation/Transition workflow.
+                if(host->isHidden()||!follow->isChecked()||group<0||group>=category->count())return;
+                if(!search->text().isEmpty())search->clear();
+                category->setCurrentIndex(group);
+                handle->setChecked(true);
+            });
+            connect(m_view,&TileView::canvasSelectionFinished,this,[this]{
+                if(m_pptIntentRefresh)m_pptIntentRefresh->start();
+            });
+        }
     }
     if (m_doc->kind() == DocKind::Spreadsheet && !m_doc->readOnly()) {
         m_excelTools = new QTabWidget(this);
@@ -1476,6 +1518,7 @@ QString DocumentTab::statusText() const {
 
 void DocumentTab::hideEvent(QHideEvent* event) {
     if(m_animationRefresh)m_animationRefresh->stop();
+    if(m_pptIntentRefresh)m_pptIntentRefresh->stop();
     if(m_slideRefresh)m_slideRefresh->stop();
     if(m_rangeRefresh)m_rangeRefresh->stop();
     QWidget::hideEvent(event);
@@ -1595,6 +1638,10 @@ void DocumentTab::refreshAnimationPane(){
 }
 void DocumentTab::onEngineEvent(int type, const QString& payload) {
     m_view->handleEvent(type, payload);
+    if(type==LOK_CALLBACK_CONTEXT_CHANGED&&m_pptIntentRefresh){
+        m_pptIntentGroup=pptintent::categoryForContext(payload);
+        if(isVisible()&&m_view->hasFocus())m_pptIntentRefresh->start();
+    }
     if(type==LOK_CALLBACK_SET_PART||type==LOK_CALLBACK_INVALIDATE_TILES||type==LOK_CALLBACK_DOCUMENT_SIZE_CHANGED)scheduleAnimationPaneRefresh();
     if (m_rangeRefresh && m_rangeTools && m_rangeTools->isVisible() &&
         (type == LOK_CALLBACK_CELL_ADDRESS || type == LOK_CALLBACK_CELL_SELECTION_AREA ||
@@ -1762,6 +1809,8 @@ void DocumentTab::setPptNotesMode(bool notes) {
     m_doc->setPartMode(notes ? 1 : 0); // LOK_PARTMODE_NOTES / SLIDES, verified in ppt_tests.cpp
     m_doc->waitInputIdle();
     m_pptNotes = notes;
+    m_pptIntentGroup=-1;
+    if(m_pptIntentRefresh)m_pptIntentRefresh->stop();
     m_view->resetForPartChange();
     rebuildParts();
     m_view->setFocus();
@@ -1805,6 +1854,8 @@ bool DocumentTab::setPptMasterMode(bool master) {
         m_view->resetForPartChange();rebuildParts();return false;
     }
     m_pptMaster=master;
+    m_pptIntentGroup=-1;
+    if(m_pptIntentRefresh)m_pptIntentRefresh->stop();
     if(!master){m_doc->setPart(qBound(0,m_beforeMasterPart,m_doc->partCount()-1));m_doc->waitInputIdle();}
     m_view->resetForPartChange();rebuildParts();m_view->setFocus();emit statusChanged();
     return true;

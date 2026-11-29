@@ -46,6 +46,7 @@ public:
 signals:
     void zoomChanged(int percent);
     void cellSelectionFinished();
+    void canvasSelectionFinished();
 
 protected:
     void paintEvent(QPaintEvent*) override;

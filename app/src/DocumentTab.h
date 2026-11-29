@@ -121,6 +121,8 @@ private:
     QListWidget* m_animationList = nullptr;
     QLabel* m_animationSummary = nullptr;
     QTimer* m_animationRefresh = nullptr;
+    QTimer* m_pptIntentRefresh = nullptr;
+    int m_pptIntentGroup = -1;
     QSet<int> m_pendingThumbnails;
     QWidget* m_pdfComparison = nullptr;
     QLabel* m_pdfOriginalImage = nullptr;

@@ -724,6 +724,7 @@ void TileView::mouseReleaseEvent(QMouseEvent* e) {
     m_pressButtons=0;
     m_clickCount = 1;
     if(m_nativeFillDrag){m_nativeFillDrag=false;m_pickValid=false;m_pickComplete=false;return;}
+    if(!m_isCalc&&e->button()==Qt::LeftButton)emit canvasSelectionFinished();
     if (m_isCalc && e->button() == Qt::LeftButton && m_pickValid) {
         QPoint endpoint=e->position().toPoint();
         const QPoint h=headerSize();
