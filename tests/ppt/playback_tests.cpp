@@ -363,6 +363,16 @@ int main(int argc,char** argv){
             std::cerr<<"FAIL saved edited presentation playback or source mutation"<<std::endl;return 1;
         }
         std::cout<<"PASS both original and saved edited presentations play all Morph and entrances"<<std::endl;
+        // Invalidate only the disposable reopened document. A previously
+        // verified native-copy save must not turn into a lossy engine export.
+        const auto guarded=temp.filePath("stale-snapshot-save.pptx");
+        dung::SaveOptions exact;exact.requireVerbatimPptx=true;
+        reopened->markModified();
+        const auto refused=reopened->saveAs(pathOf(guarded),exact);
+        if(refused.ok||QFileInfo::exists(guarded)){
+            std::cerr<<"FAIL stale native snapshot save must not export"<<std::endl;return 1;
+        }
+        std::cout<<"PASS stale native snapshot save blocked before writing"<<std::endl;
         return 0;
     }
     if(args.size()!=3){std::cerr<<"usage: dung-pptplaybacktest PROGRAM PPTX or --original PROGRAM PPTX REPORT_DIR\n";return 2;}
