@@ -236,6 +236,31 @@ int main(int argc, char** argv) {
     auto duplicateNativeTiming=grow;duplicateNativeTiming.replace("id=\"8\"","id=\"7\"");
     check(!patchNativeAutomaticTiming(duplicateNativeTiming,22,500,1000,500,1400,&retimed).ok&&retimed==expectedGrow,
           "Native retiming rejects duplicate timing node identities");
+    const auto effectStart=nativeAuto.indexOf("<p:par><p:cTn id=\"5\"");
+    const QByteArray effectEnd="</p:childTnLst></p:cTn></p:par>";
+    const auto effectClose=nativeAuto.indexOf(effectEnd,effectStart);
+    QByteArray batchAuto=nativeAuto;
+    if(effectStart>=0&&effectClose>effectStart){
+        const auto length=effectClose+effectEnd.size()-effectStart;
+        QByteArray second=nativeAuto.mid(effectStart,length);
+        second.replace("id=\"5\"","id=\"15\"").replace("id=\"6\"","id=\"16\"").replace("id=\"7\"","id=\"17\"")
+            .replace("spid=\"22\"","spid=\"33\"").replace("delay=\"500\"","delay=\"600\"");
+        batchAuto.insert(effectStart+length,second);
+    }
+    QByteArray batchOutput;
+    const QList<NativeTimingEdit> batchEdits{{22,500,1000,700,1200},{33,600,1000,900,1600}};
+    QVector<slideshow::PptxEntrance> batchPlans;
+    check(patchNativeAutomaticTimingBatch(batchAuto,batchEdits,&batchOutput).ok&&
+          slideshow::pptxAutomaticEntrances(batchOutput,&batchPlans)&&batchPlans.size()==2&&
+          batchPlans[0].delayMs==700&&batchPlans[0].plan.durationMs==1200&&
+          batchPlans[1].delayMs==900&&batchPlans[1].plan.durationMs==1600,
+          "Native batch retimes two entrances without replacing their timing tree");
+    const auto batchPrior=batchOutput;
+    auto invalidBatch=batchEdits;invalidBatch[1].expectedDelay=0;
+    check(!patchNativeAutomaticTimingBatch(batchAuto,invalidBatch,&batchOutput).ok&&batchOutput==batchPrior,
+          "Native batch rejects stale second edit atomically");
+    check(!patchNativeAutomaticTimingBatch(batchAuto,{batchEdits[0],batchEdits[0]},&batchOutput).ok&&batchOutput==batchPrior,
+          "Native batch rejects duplicate targets atomically");
     const auto automaticInventory=pptpane::inspectAutomaticXml(nativeAuto);
     check(automaticInventory.available&&automaticInventory.effects.size()==1&&
           automaticInventory.effects[0].trigger=="SlideStart"&&automaticInventory.effects[0].targetNumber==22&&
