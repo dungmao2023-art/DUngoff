@@ -1246,6 +1246,7 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         m_effectPrevious.insert(working,tab);
         addTab(working,index);
         working->restorePptWorkspaceFrom(tab);
+        if(tab->property("nativeTimingApplying").toBool())tab->clearAppliedNativeTimingDrafts();
         statusBar()->showMessage(tr("Đã áp dụng trên tab hiện tại. Quay lại hiệu ứng trước trong ribbon Animation; Ctrl+S để lưu."),8000);
     });
     // Bản sao có lề mới (Word, Windows): mở trong thẻ mới, thẻ cũ giữ nguyên.
