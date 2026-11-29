@@ -823,6 +823,89 @@ static Result createPatchedCopy(const QString& source, const QString& destinatio
     if (slide1<1 || slide1>slides.size()) return fail(error.isEmpty()?QStringLiteral("Slide không tồn tại."):error);
     return createPatchedEntryCopy(source,destination,slides.at(slide1-1),patch,expected);
 }
+namespace {
+struct TextRunSpan { NativeTextRun run; qsizetype start=-1,end=-1; };
+Result scanNativeText(const QString& text,QList<TextRunSpan>* spans){
+    if(!spans||text.size()>32*1024*1024)return fail(QStringLiteral("XML slide quá lớn."));
+    const QString a=QStringLiteral("http://schemas.openxmlformats.org/drawingml/2006/main");
+    QXmlStreamReader r(text);QList<TextRunSpan> found;QSet<unsigned> ids;
+    int depth=0,common=0,tree=0,shape=0,nv=0,body=0,paragraph=0,run=0,leaf=0;
+    bool root=false;unsigned id=0;QString name;TextRunSpan current;
+    while(!r.atEnd()){
+        r.readNext();if(r.isDTD())return fail(QStringLiteral("Không hỗ trợ DTD."));
+        if(r.isStartElement()){
+            ++depth;const auto ns=r.namespaceUri(),n=r.name();
+            if(depth==1){root=ns==P&&n==QLatin1String("sld");if(!root)return fail(QStringLiteral("Không phải XML slide."));}
+            if(depth==2&&ns==P&&n==QLatin1String("cSld"))common=depth;
+            if(common&&depth==common+1&&ns==P&&n==QLatin1String("spTree"))tree=depth;
+            if(tree&&depth==tree+1&&ns==P&&n==QLatin1String("sp")){shape=depth;id=0;name.clear();}
+            if(shape&&depth==shape+1&&ns==P&&n==QLatin1String("nvSpPr"))nv=depth;
+            if(nv&&depth==nv+1&&ns==P&&n==QLatin1String("cNvPr")){
+                bool ok=false;const unsigned value=r.attributes().value(QLatin1String("id")).toUInt(&ok);
+                if(!ok||!value||id||ids.contains(value))return fail(QStringLiteral("ID đối tượng không duy nhất."));
+                id=value;ids.insert(id);name=r.attributes().value(QLatin1String("name")).toString();
+            }
+            if(shape&&depth==shape+1&&ns==P&&n==QLatin1String("txBody"))body=depth;
+            if(body&&depth==body+1&&ns==a&&n==QLatin1String("p"))paragraph=depth;
+            if(paragraph&&depth==paragraph+1&&ns==a&&n==QLatin1String("r"))run=depth;
+            if(run&&depth==run+1&&ns==a&&n==QLatin1String("t")){
+                if(!id)return fail(QStringLiteral("Thiếu ID văn bản."));
+                const auto off=r.characterOffset();
+                if(off<2||off>text.size()||text.at(off-1)!=QLatin1Char('>'))return fail(QStringLiteral("Không xác minh được vị trí chữ."));
+                // Skip self-closing runs; their insertion needs a different XML edit.
+                if(text.at(off-2)==QLatin1Char('/'))continue;
+                leaf=depth;current={{id,name,{}},off,-1};
+            }else if(leaf)return fail(QStringLiteral("Đoạn chữ chứa XML lồng nhau."));
+        }else if(r.isCharacters()&&leaf){
+            current.run.text+=r.text().toString();
+            if(current.run.text.size()>65536)return fail(QStringLiteral("Đoạn chữ quá dài."));
+        }else if(r.isEndElement()){
+            if(leaf&&depth==leaf){
+                current.end=text.lastIndexOf(QLatin1Char('<'),r.characterOffset()-1);
+                if(current.end<current.start||found.size()>=10000)return fail(QStringLiteral("Không xác minh được đoạn chữ."));
+                found.append(current);leaf=0;
+            }
+            if(depth==run)run=0;if(depth==paragraph)paragraph=0;if(depth==body)body=0;
+            if(depth==nv)nv=0;if(depth==shape)shape=0;if(depth==tree)tree=0;if(depth==common)common=0;
+            --depth;
+        }
+    }
+    if(r.hasError()||!root)return fail(QStringLiteral("XML slide không hợp lệ."));
+    *spans=std::move(found);return {true,{}};
+}
+}
+Result nativeTextRuns(const QByteArray& xml,QList<NativeTextRun>* runs){
+    if(!runs)return fail(QStringLiteral("Thiếu danh sách chữ."));
+    const auto text=QString::fromUtf8(xml);
+    if(text.toUtf8()!=xml)return fail(QStringLiteral("Chỉ hỗ trợ XML UTF-8."));
+    QList<TextRunSpan> spans;const auto result=scanNativeText(text,&spans);
+    if(!result.ok)return result;
+    QList<NativeTextRun> out;for(const auto& span:spans)out.append(span.run);
+    *runs=std::move(out);return {true,{}};
+}
+Result patchNativeTextRun(const QByteArray& xml,int index,const NativeTextRun& expected,const QString& replacement,QByteArray* output){
+    if(!output||replacement.size()>65536||replacement.contains(QLatin1Char('\n'))||replacement.contains(QLatin1Char('\r')))
+        return fail(QStringLiteral("Chỉ sửa một đoạn chữ trên cùng dòng; tối đa 65536 ký tự."));
+    QString text=QString::fromUtf8(xml);if(text.toUtf8()!=xml)return fail(QStringLiteral("Chỉ hỗ trợ XML UTF-8."));
+    QList<TextRunSpan> spans;const auto scan=scanNativeText(text,&spans);
+    if(!scan.ok)return scan;
+    if(index<0||index>=spans.size())return fail(QStringLiteral("Đoạn chữ không tồn tại."));
+    const auto target=spans[index];
+    if(target.run.shapeId!=expected.shapeId||target.run.shapeName!=expected.shapeName||target.run.text!=expected.text)
+        return fail(QStringLiteral("Đoạn chữ đã thay đổi; chọn lại."));
+    text.replace(target.start,target.end-target.start,replacement.toHtmlEscaped());
+    QList<TextRunSpan> verify;const auto result=scanNativeText(text,&verify);
+    if(!result.ok||verify.size()!=spans.size())return fail(QStringLiteral("XML sau sửa không hợp lệ."));
+    for(int i=0;i<verify.size();++i)
+        if(verify[i].run.shapeId!=spans[i].run.shapeId||verify[i].run.shapeName!=spans[i].run.shapeName||
+           verify[i].run.text!=(i==index?replacement:spans[i].run.text))return fail(QStringLiteral("Chữ hoặc ID ngoài vùng sửa bị thay đổi."));
+    *output=text.toUtf8();return {true,{}};
+}
+Result createNativeTextCopy(const QString& source,const QString& destination,int slide1,int index,const NativeTextRun& expected,const QString& replacement,const QByteArray& expectedSource){
+    return createPatchedCopy(source,destination,slide1,[&](const QByteArray& xml,QByteArray* out){
+        return patchNativeTextRun(xml,index,expected,replacement,out);
+    },expectedSource);
+}
 Result patchDiagramXml(const QByteArray& xml,qint64 width,qint64 height,const pptdiagram::Options& options,QByteArray* output){
     QList<pptdiagram::Node> nodes;
     if(!output||width<914400||height<914400||width>100000000||height>100000000||!pptdiagram::plan(options,&nodes))
