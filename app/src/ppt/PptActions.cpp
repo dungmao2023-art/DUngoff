@@ -495,7 +495,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         tab->view()->setFocus();
     } else if (id == QLatin1String("ppt.textbox")) {
         armShape(tab, ".uno:Text");
-    } else if (id == QLatin1String("ppt.diagramCopy")) {
+    } else if (id.startsWith(QLatin1String("ppt.diagramCopy"))) {
         if(tab->pptMasterMode()||tab->pptNotesMode())return true;
         QPointer<DocumentTab> safe(tab);
         const auto source=choosePptxSource(tab,snapshot);
@@ -512,6 +512,8 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         auto* title=new QLineEdit(QObject::tr("Kế hoạch dự án"),&dialog);title->setMaxLength(80);
         auto* items=new QPlainTextEdit(&dialog);items->setPlainText(QObject::tr("Ý tưởng\nChuẩn bị\nThực hiện\nKết quả"));items->setMaximumHeight(140);
         auto* layout=new QComboBox(&dialog);layout->addItems({QObject::tr("Quy trình"),QObject::tr("Timeline"),QObject::tr("Sơ đồ tư duy"),QObject::tr("Thẻ nội dung"),QObject::tr("Phân cấp"),QObject::tr("Vòng tuần hoàn")});
+        const QStringList diagramIds{"ppt.diagramCopy","ppt.diagramCopy.timeline","ppt.diagramCopy.mindmap","ppt.diagramCopy.cards","ppt.diagramCopy.hierarchy","ppt.diagramCopy.cycle"};
+        layout->setCurrentIndex(qMax(0,int(diagramIds.indexOf(id))));
         auto* palette=new QComboBox(&dialog);palette->addItems({QObject::tr("Hiện đại"),QObject::tr("Học thuật"),QObject::tr("Ấm áp")});
         form->addRow(QObject::tr("Slide trống"),page);form->addRow(QObject::tr("Tiêu đề"),title);
         form->addRow(QObject::tr("2–6 ý, mỗi dòng một ý"),items);form->addRow(QObject::tr("Bố cục"),layout);form->addRow(QObject::tr("Màu sắc"),palette);
@@ -720,9 +722,14 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             QObject::tr("Ô bàn cờ"),QObject::tr("Tách đôi"),QObject::tr("Bay từ trái"),
             QObject::tr("Bay từ phải"),QObject::tr("Bay từ trên"),QObject::tr("Bay từ dưới"),QObject::tr("Phóng to / thu nhỏ")};
         for(const auto& name:effectNames)effect->addItem(name);
-        effect->setCurrentIndex(id==QLatin1String("ppt.animationAppear")?0:id==QLatin1String("ppt.animationFly")?10:id==QLatin1String("ppt.animationZoom")?14:1);
+        const int initialEffect=id==QLatin1String("ppt.animationAppear")?0:
+            id==QLatin1String("ppt.animationFly")||id==QLatin1String("ppt.animationExitFly")?10:
+            id==QLatin1String("ppt.animationZoom")||id==QLatin1String("ppt.animationExitZoom")?14:
+            id==QLatin1String("ppt.animationWipe")?2:id==QLatin1String("ppt.animationCircle")?4:1;
+        effect->setCurrentIndex(initialEffect);
         auto* direction=new QComboBox;
         direction->addItems({QObject::tr("Xuất hiện"),QObject::tr("Biến mất")});
+        direction->setCurrentIndex(id.startsWith(QLatin1String("ppt.animationExit"))?1:0);
         auto effectIndex=[](const ppttransition::AnimationOptions& o){
             return o.filter!=ppttransition::AnimationFilter::None?int(o.filter)+1:(o.fade?1:0);
         };
@@ -800,6 +807,9 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                           QObject::tr("Mờ dần · từng lần nhấp"),
                           QObject::tr("Mờ dần · lần lượt tự động"),
                           QObject::tr("Mờ dần · đồng thời")});
+        if(id==QLatin1String("ppt.animationPresetClick"))preset->setCurrentIndex(0);
+        else if(id==QLatin1String("ppt.animationPresetAfter"))preset->setCurrentIndex(2);
+        else if(id==QLatin1String("ppt.animationPresetTogether"))preset->setCurrentIndex(3);
         preset->setToolTip(QObject::tr("Xuất hiện tức thì hoặc mờ dần 0,5 giây. Có thể chỉnh riêng từng dòng."));
         auto* presetHint=new QLabel(QObject::tr("15 kiểu hiệu ứng vào/ra. Hiệu ứng nâng cao được ghi vào bản PPTX; trình chiếu trong ứng dụng chưa hỗ trợ đầy đủ."),&dialog);
         presetHint->setWordWrap(true);
@@ -1058,6 +1068,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         auto* speed = new QComboBox; speed->addItems({QObject::tr("Chậm"), QObject::tr("Vừa"), QObject::tr("Nhanh")}); speed->setCurrentIndex(1);
         auto* click = new QCheckBox(QObject::tr("Chuyển khi bấm chuột")); click->setChecked(true);
         auto* seconds = new QSpinBox; seconds->setRange(0, 600); seconds->setSpecialValueText(QObject::tr("Tắt tự chuyển"));
+        if(id==QLatin1String("ppt.transitionNote"))seconds->setValue(5);
         form->addRow(QObject::tr("Từ slide"),page);form->addRow(QObject::tr("Đến slide"),rangeEnd);form->addRow(all);
         rangeEnd->setMinimum(page->value());
         form->addRow(QObject::tr("Hiệu ứng"), effect);
