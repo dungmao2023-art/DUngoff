@@ -63,6 +63,7 @@
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QComboBox>
+#include <QSet>
 #include <QListWidget>
 #include <QRegularExpression>
 #include <QUrl>
@@ -1664,6 +1665,17 @@ int MainWindow::capturePptWorkspace(const QString& file,const QString& dir) {
     check(clickRibbon(tr("Transition")),QStringLiteral("Transition ribbon tab"));pump(150);
     check(library->isVisible()&&!pane->isVisible()&&category->currentIndex()==2,QStringLiteral("Transition assistant visible"));
     shot(QStringLiteral("ppt-transition"));
+    auto* designHandle=tab->findChild<QPushButton*>(QStringLiteral("PptDesignPanelHandle"));
+    auto* designPanel=tab->findChild<QWidget*>(QStringLiteral("PptQuickDesign"));
+    if(!designHandle||!designPanel){check(false,QStringLiteral("design gallery widgets"));return 5;}
+    designHandle->click();pump(150);
+    const auto recipes=designPanel->findChildren<QToolButton*>(QStringLiteral("PptDesignRecipe"));
+    QSet<QString> ids;
+    bool icons=true;
+    for(auto* recipe:recipes){ids.insert(recipe->property("recipeId").toString());icons=icons&&!recipe->icon().isNull();}
+    check(designPanel->isVisible()&&!library->isVisible()&&recipes.size()==9&&ids.size()==9&&icons,
+          QStringLiteral("nine visible editable design recipes"));
+    shot(QStringLiteral("ppt-design-gallery"));
     return failures?5:0;
 }
 

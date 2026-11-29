@@ -31,6 +31,7 @@
 #include "ppt/PptEffectVerification.h"
 #include "ppt/AnimationPaneModel.h"
 #include "ppt/PptActions.h"
+#include "ppt/QuickDiagram.h"
 #include "recovery/RecoveryStore.h"
 
 #include <LibreOfficeKit/LibreOfficeKitEnums.h>
@@ -986,6 +987,55 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         auto* heading=new QLabel(tr("Thiết kế nhanh"),body);
         heading->setStyleSheet(QStringLiteral("font-size:15px;font-weight:700;color:#A94728;"));
         layout->addWidget(heading);
+        auto* galleryTitle=new QLabel(tr("Mẫu slide theo mục tiêu"),body);
+        galleryTitle->setStyleSheet(QStringLiteral("font-weight:700;color:#334155;"));layout->addWidget(galleryTitle);
+        auto* galleryHint=new QLabel(tr("Chọn mẫu, nhập nội dung và áp dụng vào slide trống. Các hình và chữ vẫn chỉnh sửa được."),body);
+        galleryHint->setWordWrap(true);layout->addWidget(galleryHint);
+        auto* recipeGrid=new QGridLayout;recipeGrid->setSpacing(4);layout->addLayout(recipeGrid);
+        struct Recipe {pptdiagram::Layout kind;QString name,id;};
+        const Recipe recipes[]{
+            {pptdiagram::Layout::LessonAgenda,tr("Bài học"),"ppt.diagramCopy.agenda"},
+            {pptdiagram::Layout::Comparison,tr("So sánh"),"ppt.diagramCopy.compare"},
+            {pptdiagram::Layout::KeyTakeaways,tr("Kết luận"),"ppt.diagramCopy.takeaways"},
+            {pptdiagram::Layout::Process,tr("Quy trình"),"ppt.diagramCopy"},
+            {pptdiagram::Layout::Timeline,tr("Timeline"),"ppt.diagramCopy.timeline"},
+            {pptdiagram::Layout::MindMap,tr("Tư duy"),"ppt.diagramCopy.mindmap"},
+            {pptdiagram::Layout::Cards,tr("Thẻ nội dung"),"ppt.diagramCopy.cards"},
+            {pptdiagram::Layout::Hierarchy,tr("Phân cấp"),"ppt.diagramCopy.hierarchy"},
+            {pptdiagram::Layout::Cycle,tr("Tuần hoàn"),"ppt.diagramCopy.cycle"}
+        };
+        for(int k=0;k<9;++k){
+            const auto recipe=recipes[k];
+            pptdiagram::Options sample;sample.layout=recipe.kind;sample.title=recipe.name;
+            sample.items={tr("Ý 1"),tr("Ý 2"),tr("Ý 3"),tr("Ý 4")};sample.palette=k%3;
+            QList<pptdiagram::Node> nodes;
+            if(!pptdiagram::plan(sample,&nodes))continue;
+            // Generated from the real editable PPTX layout model; not screenshots or network assets.
+            QPixmap pix(84,48);pix.fill(QColor("#FFFFFF"));QPainter painter(&pix);
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setPen(QPen(QColor("#64748B"),.7));
+            for(const auto& edge:pptdiagram::edges(sample,nodes))
+                painter.drawLine(QPointF(edge.start.x()*84,edge.start.y()*48),QPointF(edge.end.x()*84,edge.end.y()*48));
+            for(const auto& node:nodes){
+                const QRectF r(node.rect.x()*84,node.rect.y()*48,node.rect.width()*84,node.rect.height()*48);
+                painter.setPen(Qt::NoPen);painter.setBrush(QColor("#"+node.fill));painter.drawRoundedRect(r,1.5,1.5);
+                painter.setPen(QPen(QColor("#"+node.ink),.65));
+                const qreal line=qMin(r.width()*.55,22.0);
+                painter.drawLine(QPointF(r.center().x()-line/2,r.center().y()),QPointF(r.center().x()+line/2,r.center().y()));
+            }
+            painter.end();
+            auto* button=new QToolButton(body);
+            button->setObjectName(QStringLiteral("PptDesignRecipe"));
+            button->setProperty("recipeId",recipe.id);
+            button->setText(recipe.name);button->setAccessibleName(recipe.name);button->setToolTip(tr("Tạo mẫu %1 có thể chỉnh sửa").arg(recipe.name));
+            button->setIcon(QIcon(pix));button->setIconSize(QSize(84,48));button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+            button->setMinimumSize(86,70);button->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);button->setFocusPolicy(Qt::NoFocus);
+            recipeGrid->addWidget(button,k/2,k%2);
+            connect(button,&QToolButton::clicked,this,[this,id=recipe.id]{
+                if(!m_doc||m_doc->readOnly()||m_pptNotes||m_pptMaster||m_rebuildingParts)return;
+                handlePptAction(this,id);
+            });
+        }
         auto* subtitle=new QLabel(tr("Bố cục slide"),body);
         subtitle->setStyleSheet(QStringLiteral("font-weight:600;"));
         layout->addWidget(subtitle);
@@ -1014,7 +1064,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             button->setText(choice.label);button->setToolTip(choice.label);button->setAccessibleName(choice.label);
             button->setIcon(QIcon(pic));button->setIconSize(QSize(88,55));
             button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-            button->setMinimumSize(100,80);button->setFocusPolicy(Qt::NoFocus);
+            button->setMinimumSize(86,76);button->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);button->setFocusPolicy(Qt::NoFocus);
             grid->addWidget(button,k/2,k%2);
             const int code=choice.code;
             connect(button,&QToolButton::clicked,this,[this,code]{
@@ -1055,7 +1105,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             for(const char* hex:palette.colors){
                 const QColor color(QStringLiteral("#")+QString::fromLatin1(hex));
                 auto* swatch=new QToolButton(body);
-                swatch->setFixedSize(43,30);swatch->setFocusPolicy(Qt::NoFocus);
+                swatch->setFixedSize(36,28);swatch->setFocusPolicy(Qt::NoFocus);
                 swatch->setCursor(Qt::PointingHandCursor);
                 swatch->setToolTip(tr("Đổi màu chữ đã chọn sang %1").arg(color.name().toUpper()));
                 swatch->setAccessibleName(swatch->toolTip());
