@@ -376,6 +376,15 @@ int main(int argc,char** argv){
         if(pptpane::relativeDelay(timed,0)!=300||pptpane::relativeDelay(timed,1)!=200||pptpane::relativeDelay(timed,2)!=200){
             std::cerr<<"FAIL inline timing relative start rules"<<std::endl;return 1;
         }
+        const auto move=pptpane::dragTiming(750,300,200,false);
+        const auto resize=pptpane::dragTiming(750,300,500,true);
+        const auto clampLow=pptpane::dragTiming(750,300,-10000,true);
+        const auto clampHigh=pptpane::dragTiming(750,300,60000,false);
+        if(move.durationMs!=750||move.delayMs!=500||resize.durationMs!=1250||resize.delayMs!=300||
+           clampLow.durationMs!=100||clampHigh.delayMs!=30000){
+            std::cerr<<"FAIL timeline drag draft bounds"<<std::endl;return 1;
+        }
+        std::cout<<"PASS timeline drag timing bounds and relative delays"<<std::endl;
         std::cout<<"PASS persistent animation timeline timing and unknown offset safety"<<std::endl;
     }
     {

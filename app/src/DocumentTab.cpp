@@ -47,6 +47,7 @@
 #include <QMenu>
 #include <QAction>
 #include <QPainter>
+#include <QMouseEvent>
 #include <QFontMetrics>
 #include <QColor>
 #include <QIcon>
@@ -86,7 +87,49 @@ public:
         setAttribute(Qt::WA_TransparentForMouseEvents);
         setAccessibleName(m_label+QStringLiteral(" · ")+m_target+QStringLiteral(" · ")+m_details);
     }
+    void enableTimingDrag(int duration,int delay,std::function<void()> select,std::function<void()> edit,std::function<void(int,int)> draft){
+        m_duration=duration;m_delay=delay;m_select=std::move(select);m_edit=std::move(edit);m_draft=std::move(draft);
+        setAttribute(Qt::WA_TransparentForMouseEvents,false);setMouseTracking(true);
+        setToolTip(tr("Kéo thân thanh để đổi độ trễ, kéo mép phải để đổi thời lượng. Bấm Áp dụng thời gian để lưu."));
+    }
 protected:
+    void mousePressEvent(QMouseEvent* e)override{
+        if(e->button()!=Qt::LeftButton||!m_draft){e->ignore();return;}
+        if(m_select)m_select();
+        const auto bar=barRect(m_start,m_end);
+        if(QRectF(bar).adjusted(-4,-5,4,5).contains(e->position())){
+            m_drag=true;m_resize=qAbs(e->position().x()-bar.right())<=8;
+            m_origin=e->globalPosition().x();m_delta=0;
+            setCursor(m_resize?Qt::SizeHorCursor:Qt::ClosedHandCursor);
+        }
+        e->accept();
+    }
+    void mouseMoveEvent(QMouseEvent* e)override{
+        if(!m_drag){
+            const auto bar=barRect(m_start,m_end);
+            if(bar.adjusted(-4,-5,4,5).contains(e->position()))
+                setCursor(qAbs(e->position().x()-bar.right())<=8?Qt::SizeHorCursor:Qt::OpenHandCursor);
+            else unsetCursor();
+            return;
+        }
+        const qreal raw=(e->globalPosition().x()-m_origin)*m_scale/qMax(1,width()-16);
+        m_delta=qRound(qBound(qreal(-30000),raw,qreal(30000))/10)*10;
+        update();e->accept();
+    }
+    void mouseReleaseEvent(QMouseEvent* e)override{
+        if(e->button()!=Qt::LeftButton||!m_drag){e->ignore();return;}
+        m_drag=false;unsetCursor();update();e->accept();
+        if(m_delta!=0&&m_draft){
+            const auto value=pptpane::dragTiming(m_duration,m_delay,m_delta,m_resize);
+            m_draft(value.durationMs,value.delayMs);
+        }
+    }
+    void mouseDoubleClickEvent(QMouseEvent* e)override{
+        if(e->button()==Qt::LeftButton&&m_edit&&e->position().y()<61){m_edit();e->accept();}
+        else e->ignore();
+    }
+    void hideEvent(QHideEvent* e)override{m_drag=false;unsetCursor();QWidget::hideEvent(e);}
+
     void paintEvent(QPaintEvent*)override{
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
         const int w=qMax(1,width()-16);
@@ -100,16 +143,36 @@ protected:
         if(m_start<0||m_end<m_start)return;
         const QRectF track(8,64,w,8);
         p.setPen(Qt::NoPen);p.setBrush(QColor("#E2E8F0"));p.drawRoundedRect(track,4,4);
-        const qreal x=track.left()+track.width()*m_start/m_scale;
-        const qreal end=track.left()+track.width()*m_end/m_scale;
-        const qreal left=qMin(x,track.right()-3);
+        int start=m_start,end=m_end;
+        if(m_drag){
+            const auto draft=pptpane::dragTiming(m_duration,m_delay,m_delta,m_resize);
+            start+=draft.delayMs-m_delay;
+            end+=draft.delayMs-m_delay+draft.durationMs-m_duration;
+        }
+        const auto bar=barRect(start,end);
         p.setBrush(m_exit?QColor("#C65B36"):QColor("#15836D"));
-        p.drawRoundedRect(QRectF(left,64,qMin(track.right()-left,qMax(qreal(3),end-left)),8),4,4);
+        p.drawRoundedRect(bar,4,4);
+        if(m_draft){
+            p.setBrush(Qt::white);
+            p.drawRect(QRectF(bar.right()-qMin(qreal(3),bar.width()/2),bar.top()+1,2,6));
+        }
     }
 private:
+    QRectF barRect(int start,int end)const{
+        const QRectF track(8,64,qMax(1,width()-16),8);
+        const qreal x=track.left()+track.width()*qBound(0,start,m_scale)/m_scale;
+        const qreal finish=track.left()+track.width()*qBound(0,end,m_scale)/m_scale;
+        const qreal left=qMin(x,track.right()-3);
+        return QRectF(left,64,qMin(track.right()-left,qMax(qreal(3),finish-left)),8);
+    }
     QString m_label,m_target,m_details;
     int m_start,m_end,m_scale;
     bool m_exit;
+    bool m_drag=false,m_resize=false;
+    int m_duration=0,m_delay=0,m_delta=0;
+    qreal m_origin=0;
+    std::function<void()> m_select,m_edit;
+    std::function<void(int,int)> m_draft;
 };
 // Panel target state is independent of visibility. Keep the engine canvas stable
 // and make repeated toggle clicks resolve immediately.
@@ -1119,7 +1182,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             connect(clear,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.clearAnimationCopy"));});
             layout->addWidget(clear);
         }
-        auto* note=new QLabel(tr("Chọn + Vào / + Ra để thêm. Nhấp đúp dòng để mở chỉnh sửa chuỗi hiệu ứng tương thích."),m_animationPane);
+        auto* note=new QLabel(tr("Kéo thân thanh: đổi độ trễ. Kéo mép phải: đổi thời lượng. Bấm Áp dụng để lưu (Fade tương thích)."),m_animationPane);
         note->setWordWrap(true);layout->addWidget(note);
         m_animationToggle=rightTab(tr("Animation"),QStringLiteral("PptAnimationPanelHandle"),QStringLiteral("play"));
         pptPanes->addWidget(m_animationPane);m_animationPane->hide();
@@ -1799,6 +1862,18 @@ void DocumentTab::refreshAnimationPane(){
         auto* row=new AnimationTimelineRow(title,target,details,effect.startMs,effect.endMs,groupScale.value(effect.clickGroup,1000),
             effect.category.compare(QStringLiteral("Exit"),Qt::CaseInsensitive)==0||effect.preset.startsWith("ooo-exit-"),m_animationList);
         m_animationList->setItemWidget(item,row);
+        if(m_animationApplyTiming&&known&&item->data(Qt::UserRole+3).toBool()&&effect.durationMs>=100&&effect.durationMs<=10000&&item->data(Qt::UserRole+2).toInt()>=0){
+            row->enableTimingDrag(effect.durationMs,item->data(Qt::UserRole+2).toInt(),
+                [this,item]{m_animationList->setCurrentItem(item);},
+                [this,item]{m_animationList->setCurrentItem(item);handlePptAction(this,QStringLiteral("ppt.animationEdit"));},
+                [this,item](int duration,int delay){
+                    if(m_animationList->currentItem()!=item||validatedAnimationRow()<0||!m_animationApplyTiming->isEnabled())return;
+                    m_animationDuration->setValue(duration/1000.0);
+                    m_animationDelay->setValue(delay/1000.0);
+                    m_animationApplyTiming->setFocus();
+                    m_animationApplyTiming->setToolTip(tr("Thời gian đã kéo chưa được lưu. Bấm Áp dụng thời gian để xác nhận."));
+                });
+        }
     }
 }
 void DocumentTab::onEngineEvent(int type, const QString& payload) {

@@ -28,6 +28,12 @@ inline int relativeDelay(const QVector<Effect>& effects,int row){
     if(base<0||e.startMs<base||e.startMs-base>30000)return -1;
     return e.startMs-base;
 }
+// Pointer drags alter a draft only, bounded by the same limits as planAnimation.
+struct TimingDraft {int durationMs,delayMs;};
+inline TimingDraft dragTiming(int duration,int delay,int deltaMs,bool resize){
+    return {int(qBound<qint64>(100,qint64(duration)+(resize?deltaMs:0),10000)),
+            int(qBound<qint64>(0,qint64(delay)+(resize?0:deltaMs),30000))};
+}
 // A read-only inventory of native timing nodes. Do not guess object names,
 // durations, or trigger order when the engine does not report them.
 inline Inspection inspect(const QJsonObject& slide){
