@@ -60,8 +60,14 @@ int main(int argc, char* argv[]) {
     }
 
     // Một phiên duy nhất: nhấp đúp tệp khi app đang chạy -> chuyển tệp sang cửa sổ cũ rồi thoát.
+    const bool pptPreview=qEnvironmentVariableIntValue("DUNG_PPT_PREVIEW")==1;
+    if(pptPreview){
+        QApplication::setOrganizationName(QStringLiteral("DungOfficeQA"));
+        QApplication::setApplicationName(QStringLiteral("DungOfficePptPreview"));
+        QApplication::setApplicationDisplayName(QStringLiteral("Dũng Office · PPT Preview"));
+    }
     const QStringList files = QApplication::arguments().mid(1);
-    SingleInstance single;
+    SingleInstance single(SingleInstance::defaultKey()+(pptPreview?QStringLiteral("-ppt-preview"):QString()));
     if (single.sendToRunning(files)) return 0;
     single.listen();  // không mở được kênh thì vẫn chạy bình thường, chỉ mất tính năng một phiên
 
@@ -79,7 +85,7 @@ int main(int argc, char* argv[]) {
         if (!files.isEmpty()) w.openFiles(files);
 
         // Tự kiểm tra cập nhật: MẶC ĐỊNH TẮT; chỉ khi người dùng tự bật, tối đa mỗi ngày một lần, chỉ hiện thông báo nhỏ.
-        if (UpdateDialog::autoCheckDue()) {
+        if (!pptPreview && UpdateDialog::autoCheckDue()) {
             QTimer::singleShot(8000, &w, [&w] {
                 auto* uc = new UpdateChecker(&w);
                 QObject::connect(uc, &UpdateChecker::checked, &w, [&w, uc](const update::Release&, bool newer, const QString&) {
