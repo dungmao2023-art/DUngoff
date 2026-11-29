@@ -739,6 +739,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             {1,tr("Bảng Animation"),tr("Xem danh sách hiệu ứng của slide"),"animation","play","quan ly timeline"},
             {1,tr("Xóa Animation"),tr("Xóa hiệu ứng trong phạm vi slide có xác nhận"),"ppt.clearAnimationCopy","delete","xoa bo"},
             {2,tr("Morph · chuyển động đối tượng"),tr("Tạo Morph từ slide trước hoặc đổi thời lượng Morph"),"ppt.transitionEffect.11","transition","morph bien hinh chuyen dong transition"},
+            {2,tr("Ghép đối tượng Morph"),tr("Chọn hai đối tượng giữa hai slide liên tiếp để tạo chuyển động"),"ppt.morphPair","transition","morph ghep doi tuong cap chuyen dong"},
             {2,tr("Không hiệu ứng"),tr("Chọn Transition và tốc độ cho slide"),"ppt.transitionEffect.0","close","transition chuyen slide"},
             {2,tr("Mờ dần"),tr("Chọn Transition và tốc độ cho slide"),"ppt.transitionEffect.1","transition","transition chuyen slide"},
             {2,tr("Đẩy sang trái"),tr("Chọn Transition và tốc độ cho slide"),"ppt.transitionEffect.2","transition","transition chuyen slide"},
