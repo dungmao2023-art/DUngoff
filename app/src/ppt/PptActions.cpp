@@ -228,7 +228,41 @@ static void armShape(DocumentTab* tab, const char* uno) {
 static QString choosePptxSource(DocumentTab* tab,std::unique_ptr<QTemporaryDir>& snapshot){
     if(!tab||tab->readOnly())return {};
     auto* doc=tab->document();doc->waitInputIdle();
-    // Always use the active in-memory document, never an external file that may have changed.
+    // The immutable imported package is the lossless source while the
+    // live document still matches it. Avoid re-exporting native Morph
+    // and other OOXML extensions through Impress in this case.
+    if(doc->importSnapshotCurrent()&&!doc->isNew()){
+        const auto imported=QString::fromStdString(dung::toUtf8(doc->workingCopy()));
+        if(imported.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive)){
+            QString error;
+            const auto slides=ppttransition::slideEntries(imported,&error);
+            if(!slides.isEmpty()&&slides.size()==doc->partCount())return imported;
+            QMessageBox::warning(tab,QObject::tr("Bảo toàn tài liệu"),
+                QObject::tr("Không xác minh được bản PPTX gốc đang mở. Chưa thay đổi tài liệu."));
+            return {};
+        }
+    }
+    // For edited documents, do not export an extended source whose native
+    // Morph metadata cannot be represented by PresentationInfo.
+    const auto imported=QString::fromStdString(dung::toUtf8(doc->workingCopy()));
+    if(imported.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive)&&!doc->isNew()){
+        QString error;ft::ZipReader zip;
+        const auto entries=ppttransition::slideEntries(imported,&error);
+        if(entries.isEmpty()||!zip.open(imported,&error)){
+            QMessageBox::warning(tab,QObject::tr("Bảo toàn tài liệu"),QObject::tr("Không kiểm tra được hiệu ứng gốc. Chưa xuất bản chỉnh sửa."));
+            return {};
+        }
+        for(const auto& entry:entries){
+            const auto* item=zip.find(entry);QByteArray xml;
+            if(!item||!zip.read(*item,&xml,&error,32LL*1024*1024)||
+               slideshow::nativeSlideTiming(xml).morphMs>0){
+                QMessageBox::warning(tab,QObject::tr("Bảo toàn Morph"),
+                    QObject::tr("Tài liệu đã chỉnh sửa và có Morph gốc hoặc không đọc được dữ liệu gốc. Chưa thể bảo đảm xuất lại mà giữ Morph. Chưa thay đổi tài liệu."));
+                return {};
+            }
+        }
+    }
+    // For other edited documents, verify the active in-memory snapshot.
     if(!doc->featureLoss().empty()){
         QMessageBox::warning(tab,QObject::tr("Bảo toàn tài liệu"),QObject::tr("Tài liệu có thành phần chưa bảo toàn khi xuất PPTX. Hãy lưu bản sao đã xác nhận trước khi thêm hiệu ứng."));return {};
     }
