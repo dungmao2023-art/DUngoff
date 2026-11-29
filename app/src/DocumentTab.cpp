@@ -1149,7 +1149,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         m_animationPane->setMinimumWidth(0);
         m_animationPane->setAttribute(Qt::WA_StyledBackground,true);
         m_animationPane->setStyleSheet(QStringLiteral("QWidget#PptAnimationPane{background:#FBFAF9;border-left:1px solid #E7DDD8;} QListWidget{background:white;border:1px solid #E7DDD8;border-radius:6px;} QListWidget::item{padding:6px;}"));
-        auto* layout=new QVBoxLayout(m_animationPane);layout->setContentsMargins(10,10,10,10);layout->setSpacing(8);
+        auto* layout=new QVBoxLayout(m_animationPane);layout->setContentsMargins(8,8,8,8);layout->setSpacing(4);
         auto* heading=new QLabel(tr("Animation"),m_animationPane);
         heading->setStyleSheet(QStringLiteral("font-size:16px;font-weight:700;color:#A94728;"));
         auto* titleRow=new QHBoxLayout;titleRow->addWidget(heading,1);
@@ -1174,31 +1174,35 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             addRow->addWidget(m_animationAdd,1);addRow->addWidget(m_animationExit,1);layout->addLayout(addRow);
         }
         m_animationSummary=new QLabel(m_animationPane);m_animationSummary->setWordWrap(true);layout->addWidget(m_animationSummary);
-        auto* timelineTitle=new QLabel(tr("Thứ tự phát · Timeline"),m_animationPane);
-        timelineTitle->setStyleSheet(QStringLiteral("font-weight:600;"));layout->addWidget(timelineTitle);
-        auto* legend=new QLabel(tr("Xanh: vào  ·  Cam: ra\nThời gian tính trong mỗi lần nhấp."),m_animationPane);
-        legend->setWordWrap(true);layout->addWidget(legend);
+        auto* timelineTitle=new QLabel(tr("Timeline · Thứ tự phát"),m_animationPane);
+        timelineTitle->setStyleSheet(QStringLiteral("font-weight:600;"));
+        timelineTitle->setToolTip(tr("Xanh: hiệu ứng vào. Cam: hiệu ứng ra. Thời gian tính trong từng lần nhấp."));
+        layout->addWidget(timelineTitle);
         m_animationList=new QListWidget(m_animationPane);m_animationList->setObjectName(QStringLiteral("PptAnimationInventory"));
         m_animationList->setWordWrap(true);m_animationList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        m_animationList->setMinimumHeight(90);
         layout->addWidget(m_animationList,1);
         if(!m_doc->readOnly()){
-            auto* clear=new QPushButton(tr("Xóa Animation…"),m_animationPane);
-            connect(clear,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.clearAnimationCopy"));});
-            layout->addWidget(clear);
-            auto* edit=new QPushButton(tr("Chỉnh Animation…"),m_animationPane);
+            auto* actions=new QHBoxLayout;actions->setSpacing(4);
+            auto* edit=new QPushButton(tr("Chỉnh sửa"),m_animationPane);
             edit->setToolTip(tr("Chỉnh từng hiệu ứng đã xác minh, thời lượng, độ trễ và thứ tự."));
             connect(edit,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationEdit"));});
-            layout->addWidget(edit);
+            actions->addWidget(edit,1);
             connect(m_animationList,&QListWidget::itemDoubleClicked,this,[this](QListWidgetItem*){
                 if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationEdit"));
             });
-            auto* replace=new QPushButton(tr("Thay danh sách…"),m_animationPane);
-            replace->setToolTip(tr("Thay toàn bộ Animation trên slide này, có xác nhận."));
-            connect(replace,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationReplace"));});
-            layout->addWidget(replace);
+            auto* more=new QToolButton(m_animationPane);
+            more->setText(tr("Khác"));more->setToolButtonStyle(Qt::ToolButtonTextOnly);
+            more->setPopupMode(QToolButton::InstantPopup);
+            auto* menu=new QMenu(more);
+            auto* replace=menu->addAction(tr("Thay danh sách Animation…"));
+            connect(replace,&QAction::triggered,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationReplace"));});
+            auto* clear=menu->addAction(tr("Xóa Animation…"));
+            connect(clear,&QAction::triggered,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.clearAnimationCopy"));});
+            more->setMenu(menu);actions->addWidget(more);
+            layout->addLayout(actions);
         }
-        auto* note=new QLabel(tr("Chọn + Vào/+ Ra để thêm; nhấp đúp danh sách để chỉnh hiệu ứng đã xác minh. Timeline hiển thị theo từng lần nhấp."),m_animationPane);
-        note->setWordWrap(true);layout->addWidget(note);
+        m_animationList->setToolTip(tr("Nhấp đúp để chỉnh hiệu ứng. Xanh: vào; cam: ra. Thời gian tính theo từng lần nhấp."));
         m_animationToggle=rightTab(tr("Animation"),QStringLiteral("PptAnimationPanelHandle"),QStringLiteral("play"));
         pptPanes->addWidget(m_animationPane);m_animationPane->hide();
         m_animationRefresh=new QTimer(this);m_animationRefresh->setSingleShot(true);m_animationRefresh->setInterval(250);

@@ -1663,6 +1663,7 @@ int MainWindow::capturePptWorkspace(const QString& file,const QString& dir) {
     for(int i=0;i<20&&inventory->count()==0;++i)pump(250);
     check(host->isVisible()&&pane->isVisible()&&!library->isVisible(),QStringLiteral("visible Animation dock"));
     check(inventory->count()>0,QStringLiteral("real animation timeline inventory"));
+    check(inventory->viewport()->height()>=80,QStringLiteral("timeline viewport fits a complete effect row"));
     shot(QStringLiteral("ppt-animation-timeline"));
     check(clickRibbon(tr("Transition")),QStringLiteral("Transition ribbon tab"));pump(150);
     check(library->isVisible()&&!pane->isVisible()&&category->currentIndex()==2,QStringLiteral("Transition assistant visible"));
