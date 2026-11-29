@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "PptTransition.h"
+#include "SlideNavigation.h"
 #include "../tools/filetools/ZipLite.h"
 #include "../word/PageMargins.h"
 #include <QDir>
@@ -94,6 +95,53 @@ QStringList slideEntries(const QString& source, QString* error) {
     if (sr.hasError() || !root || order.isEmpty()) return bad(QStringLiteral("Không đọc được danh sách slide."));
     return order;
 }
+// Only a transition-only Morph wrapper may be replaced. Reject other
+// compatibility branches, unknown attributes and sound/timing children.
+static bool editableMorphWrapper(const QString& text){
+    QXmlStreamReader r(text);
+    const QString p14=QStringLiteral("http://schemas.microsoft.com/office/powerpoint/2010/main");
+    const QString p159=QStringLiteral("http://schemas.microsoft.com/office/powerpoint/2015/09/main");
+    int depth=0,branch=0,choices=0,fallbacks=0,transitions=0,effects=0;
+    while(!r.atEnd()){
+        r.readNext();if(r.isDTD())return false;
+        if(r.isStartElement()){
+            ++depth;
+            const auto ns=r.namespaceUri(),name=r.name();
+            const auto attrs=r.attributes();
+            if(depth==1){
+                if(name!=QLatin1String("scope"))return false;
+            }else if(depth==2){
+                if(ns!=MC||name!=QLatin1String("AlternateContent")||!attrs.isEmpty())return false;
+            }else if(depth==3){
+                if(ns!=MC)return false;
+                if(name==QLatin1String("Choice")&&!choices&&!fallbacks){
+                    ++choices;branch=1;
+                    if(attrs.size()!=1||attrs.value(QLatin1String("Requires")).isEmpty())return false;
+                }else if(name==QLatin1String("Fallback")&&choices==1&&!fallbacks){
+                    ++fallbacks;branch=2;if(!attrs.isEmpty())return false;
+                }else return false;
+                transitions=0;effects=0;
+            }else if(depth==4){
+                if(ns!=P||name!=QLatin1String("transition")||++transitions!=1)return false;
+                for(const auto& a:attrs){
+                    if(a.namespaceUri()==p14&&a.name()==QLatin1String("dur"))continue;
+                    if(!a.namespaceUri().isEmpty()||(a.name()!=QLatin1String("spd")&&
+                       a.name()!=QLatin1String("advClick")&&a.name()!=QLatin1String("advTm")))return false;
+                }
+            }else if(depth==5){
+                if(++effects!=1)return false;
+                if(branch==1){
+                    if(ns!=p159||name!=QLatin1String("morph")||attrs.size()!=1||
+                       attrs.value(QLatin1String("option"))!=QLatin1String("byObject"))return false;
+                }else if(ns!=P||name!=QLatin1String("fade")||!attrs.isEmpty())return false;
+            }else return false;
+        }else if(r.isEndElement()){
+            if(depth==3&&(transitions!=1||effects!=1))return false;
+            --depth;
+        }else if(r.isCharacters()&&!r.isWhitespace())return false;
+    }
+    return !r.hasError()&&choices==1&&fallbacks==1;
+}
 Result patchXml(const QByteArray& xml, const Options& o, QByteArray* output) {
     if (!output || o.speed < 0 || o.speed > 2 || o.autoAdvanceMs < 0 || o.autoAdvanceMs > 600000 || (!o.onClick && !o.autoAdvanceMs))
         return fail(QStringLiteral("Thông số Transition không hợp lệ."));
@@ -103,7 +151,11 @@ Result patchXml(const QByteArray& xml, const Options& o, QByteArray* output) {
     QXmlStreamReader xr(text);
     int depth = 0;
     qsizetype insertion = -1, oldStart = -1, oldEnd = -1;
-    bool root = false, common = false, inTransition = false;
+    bool root = false, common = false, inTransition = false, inMorphWrapper=false;
+    QString rootNamespaces;
+    const bool wantsMorph=o.effect==Effect::Morph;
+    if(wantsMorph&&(o.morphDurationMs<100||o.morphDurationMs>10000))
+        return fail(QStringLiteral("Thời lượng Morph phải từ 100 đến 10000 ms."));
     auto tokenStart = [&]() -> qsizetype {
         const qsizetype off = xr.characterOffset();
         if (off <= 0 || off > text.size() || text.at(off - 1) != QLatin1Char('>')) return -1;
@@ -118,9 +170,18 @@ Result patchXml(const QByteArray& xml, const Options& o, QByteArray* output) {
             if (depth == 1) {
                 root = xr.namespaceUri() == P && xr.name() == QLatin1String("sld");
                 if (!root) return fail(QStringLiteral("Không nhận diện được slide PresentationML."));
+                for(const auto& decl:xr.namespaceDeclarations()){
+                    auto uri=decl.namespaceUri().toString().toHtmlEscaped();
+                    rootNamespaces+=decl.prefix().isEmpty()?QStringLiteral(" xmlns=\"%1\"").arg(uri):
+                        QStringLiteral(" xmlns:%1=\"%2\"").arg(decl.prefix().toString(),uri);
+                }
             } else if (depth == 2) {
                 const auto ns = xr.namespaceUri().toString(), name = xr.name().toString();
-                if (ns == MC && name == QLatin1String("AlternateContent")) return fail(QStringLiteral("Slide có cấu trúc tương thích mở rộng; chưa hỗ trợ thay Transition."));
+                if (ns == MC && name == QLatin1String("AlternateContent")){
+                    if(!wantsMorph||oldStart>=0)return fail(QStringLiteral("Slide có cấu trúc tương thích mở rộng; chưa hỗ trợ thay Transition."));
+                    oldStart=tokenStart();if(oldStart<0)return fail(QStringLiteral("Không xác minh được vị trí Morph."));
+                    inMorphWrapper=true;continue;
+                }
                 if (ns != P) return fail(QStringLiteral("Phần tử slide mở rộng chưa được hỗ trợ."));
                 if (name == QLatin1String("cSld")) common = true;
                 if (name == QLatin1String("transition")) {
@@ -140,6 +201,14 @@ Result patchXml(const QByteArray& xml, const Options& o, QByteArray* output) {
                     return fail(QStringLiteral("Transition cũ có âm thanh hoặc thành phần chưa hỗ trợ; giữ nguyên."));
             }
         } else if (xr.isEndElement()) {
+            if(depth==2&&inMorphWrapper){
+                oldEnd=xr.characterOffset();inMorphWrapper=false;
+                // Parse the exact original wrapper with inherited namespace
+                // declarations supplied by the slide root.
+                const auto wrapper=text.mid(oldStart,oldEnd-oldStart);
+                if(!editableMorphWrapper(QStringLiteral("<scope")+rootNamespaces+QStringLiteral(">")+wrapper+QStringLiteral("</scope>")))
+                    return fail(QStringLiteral("Morph gốc có thành phần chưa hỗ trợ; giữ nguyên."));
+            }
             if (depth == 2 && inTransition) { oldEnd = xr.characterOffset(); inTransition = false; }
             if (depth == 1 && insertion < 0) insertion = tokenStart();
             --depth;
@@ -148,7 +217,12 @@ Result patchXml(const QByteArray& xml, const Options& o, QByteArray* output) {
     if (xr.hasError() || !root || !common || insertion < 0 || (oldStart >= 0 && (oldEnd <= oldStart || oldEnd > text.size())))
         return fail(QStringLiteral("XML slide lỗi hoặc không tìm được vị trí hợp lệ."));
     QString fragment;
-    if (o.effect != Effect::None || o.autoAdvanceMs > 0 || !o.onClick) {
+    if(wantsMorph){
+        const QString click=o.onClick?QStringLiteral("1"):QStringLiteral("0");
+        const QString advance=o.autoAdvanceMs?QStringLiteral(" advTm=\"%1\"").arg(o.autoAdvanceMs):QString();
+        const QString commonAttrs=QStringLiteral(" spd=\"slow\" advClick=\"%1\"%2").arg(click,advance);
+        fragment=QStringLiteral("<mc:AlternateContent xmlns:mc=\"%1\" xmlns:p=\"%2\" xmlns:p14=\"http://schemas.microsoft.com/office/powerpoint/2010/main\" xmlns:p159=\"http://schemas.microsoft.com/office/powerpoint/2015/09/main\"><mc:Choice Requires=\"p159\"><p:transition%3 p14:dur=\"%4\"><p159:morph option=\"byObject\"/></p:transition></mc:Choice><mc:Fallback><p:transition%3><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>").arg(MC,P,commonAttrs,QString::number(o.morphDurationMs));
+    }else if (o.effect != Effect::None || o.autoAdvanceMs > 0 || !o.onClick) {
         const QString speeds[] = {QStringLiteral("slow"), QStringLiteral("med"), QStringLiteral("fast")};
         fragment = QStringLiteral("<p:transition xmlns:p=\"%1\" spd=\"%2\" advClick=\"%3\"").arg(P, speeds[o.speed], o.onClick ? QStringLiteral("1") : QStringLiteral("0"));
         if (o.autoAdvanceMs) fragment += QStringLiteral(" advTm=\"%1\"").arg(o.autoAdvanceMs);
@@ -179,7 +253,9 @@ Result patchXml(const QByteArray& xml, const Options& o, QByteArray* output) {
         if (verify.isStartElement()) { ++depth; if (depth == 2 && verify.namespaceUri() == P && verify.name() == QLatin1String("transition")) ++count; }
         else if (verify.isEndElement()) --depth;
     }
-    if (verify.hasError() || count != (fragment.isEmpty() ? 0 : 1)) return fail(QStringLiteral("XML sau chỉnh không qua kiểm tra."));
+    if (verify.hasError() || count != (fragment.isEmpty()||wantsMorph ? 0 : 1)||
+        (wantsMorph&&slideshow::nativeSlideTiming(patched.toUtf8()).morphMs!=o.morphDurationMs))
+        return fail(QStringLiteral("XML sau chỉnh không qua kiểm tra."));
     *output = patched.toUtf8(); return {true, {}};
 }
 namespace {
@@ -860,6 +936,7 @@ Result createMasterBackgroundCopy(const QString& source,const QString& destinati
     return createPatchedEntryCopy(source,destination,entry,[&](const QByteArray& xml,QByteArray* out){return patchMasterBackground(xml,rgb,out);},expected);
 }
 Result createCopy(const QString& source, const QString& destination, int slide1, const Options& options,const QByteArray& expectedSource) {
+    if(options.effect==Effect::Morph&&slide1<2)return fail(QStringLiteral("Morph cần slide trước đó. Hãy chọn từ slide 2."));
     return createPatchedCopy(source, destination, slide1, [&](const QByteArray& xml, QByteArray* out) { return patchXml(xml, options, out); },expectedSource);
 }
 static Result createPatchedRangeCopy(const QString& source,const QString& destination,int first,int last,
@@ -914,6 +991,7 @@ static Result createPatchedRangeCopy(const QString& source,const QString& destin
     return {true,{}};
 }
 Result createRangeCopy(const QString& source,const QString& destination,int first,int last,const Options& options,const QByteArray& expectedSource){
+    if(options.effect==Effect::Morph&&first<2)return fail(QStringLiteral("Morph cần slide trước đó. Hãy chọn từ slide 2."));
     return createPatchedRangeCopy(source,destination,first,last,[&](const QByteArray& xml,QByteArray* out){return patchXml(xml,options,out);},expectedSource);
 }
 Result createClearAnimationRangeCopy(const QString& source,const QString& destination,int first,int last,const QByteArray& expectedSource){
