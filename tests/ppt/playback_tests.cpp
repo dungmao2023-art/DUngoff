@@ -228,72 +228,97 @@ int main(int argc,char** argv){
         edited.reset();
         if(!doc->activateView()||ppttransition::sourceFingerprint(args[3])!=originalFingerprint)return 1;
         std::cout<<"PASS Engine V2 reopen and save native text/geometry edits; all Morph and entrance timing retained"<<std::endl;
-        const int editorPart=doc->currentPart();
-        auto* show=new SlideShow(doc.get(),0,nullptr,false);
-        QPointer<SlideShow> live(show);
-        auto pump=[&](int ms){
-            QElapsedTimer clock;clock.start();
-            while(live&&clock.elapsed()<ms){QApplication::processEvents();QThread::msleep(10);}
-            return bool(live);
+        // Verify pixels and actual timers on BOTH the source and the edited,
+        // saved package. The source's checksum is rechecked for each run.
+        auto runDeck=[&](dung::Document* deck,const QString& reportDir,const char* label)->int{
+            if(!deck||!deck->activateView()||!deck->supportsSlideLayers()||deck->partCount()!=11||
+               !QDir().mkpath(reportDir))return 1;
+            long pw=0,ph=0;deck->documentSize(pw,ph);
+            if(pw<=0||ph<=0)return 1;
+            deck->setClientView(512,512,int(pw),int(ph),0,0,int(pw),int(ph));
+            deck->waitInputIdle(350,4000);
+            std::cout<<"BEGIN "<<label<<" 11-slide playback"<<std::endl;
+            const int editorPart=deck->currentPart();
+            auto* show=new SlideShow(deck,0,nullptr,false);
+            QPointer<SlideShow> live(show);
+            auto pump=[&](int ms){
+                QElapsedTimer clock;clock.start();
+                while(live&&clock.elapsed()<ms){QApplication::processEvents();QThread::msleep(10);}
+                return bool(live);
+            };
+            auto save=[&](int slide,const QString& phase){
+                if(!live)return false;
+                return live->grab().toImage().save(QDir(reportDir).filePath(QString("slide-%1-%2.png").arg(slide,2,10,QLatin1Char('0')).arg(phase)));
+            };
+            // Do not click through slide 1: it must advance using explicit advTm=0.
+            int morphPassed=0,effectPassed=0,slidesPassed=0;
+            for(int slide=2;slide<=11;++slide){
+                QElapsedTimer deadline;deadline.start();
+                while(live&&live->property("presentedSlide").toInt()!=slide&&deadline.elapsed()<20000)pump(10);
+                if(!live||live->property("presentedSlide").toInt()!=slide){
+                    std::cerr<<"FAIL did not reach slide "<<slide<<std::endl;if(live)delete live.data();return 1;
+                }
+                if(expectedMorph[slide-1]>0){
+                    if(!live->property("nativeMorphActive").toBool()||!save(slide,"morph-start")){
+                        std::cerr<<"FAIL Morph fallback on slide "<<slide<<std::endl;if(live)delete live.data();return 1;
+                    }
+                    const auto before=live->grab().toImage();
+                    pump(expectedMorph[slide-1]/2);
+                    const auto middle=live->grab().toImage();
+                    if(!save(slide,"morph-mid")||before==middle){
+                        std::cerr<<"FAIL unchanged Morph frame on slide "<<slide<<std::endl;if(live)delete live.data();return 1;
+                    }
+                    deadline.restart();
+                    while(live&&!live->property("nativeMorphCompleted").toBool()&&deadline.elapsed()<10000)pump(10);
+                    const int rendered=live?live->property("nativeMorphPaintedFrames").toInt():0;
+                    if(!live||!live->property("nativeMorphCompleted").toBool()||rendered<5){
+                        std::cerr<<"FAIL Morph intermediate rendering on slide "<<slide<<" frames="<<rendered;
+                        if(live)std::cerr<<" "<<live->property("nativeMorphFailure").toString().toStdString();
+                        std::cerr<<std::endl;if(live)delete live.data();return 1;
+                    }
+                    std::cout<<"PASS Morph intermediate frames slide "<<slide<<": "<<rendered<<std::endl;
+                    ++morphPassed;
+                }
+                if(expectedEffects[slide-1]){
+                    if(live->property("nativePptxEntranceCount").toInt()!=expectedEffects[slide-1]){
+                        std::cerr<<"FAIL original entrances on slide "<<slide<<std::endl;if(live)delete live.data();return 1;
+                    }
+                    save(slide,"entrance-start");
+                    pump(250);save(slide,"entrance-mid");
+                    deadline.restart();
+                    while(live&&!live->property("nativePptxEntranceCompleted").toBool()&&deadline.elapsed()<10000)pump(10);
+                    if(!live||!live->property("nativePptxEntranceCompleted").toBool()){
+                        std::cerr<<"FAIL entrance timer on slide "<<slide<<std::endl;if(live)delete live.data();return 1;
+                    }
+                    effectPassed+=expectedEffects[slide-1];
+                }
+                if(!save(slide,"final")||deck->currentPart()!=editorPart||deck->modified()){
+                    std::cerr<<"FAIL final frame or editor state on slide "<<slide<<std::endl;if(live)delete live.data();return 1;
+                }
+                ++slidesPassed;
+                if(slide<11)key(show,Qt::Key_Right);
+            }
+            if(live)delete live.data();
+            const bool ok=slidesPassed==10&&morphPassed==10&&effectPassed==18&&
+                ppttransition::sourceFingerprint(args[3])==originalFingerprint;
+            std::cout<<(ok?"PASS":"FAIL")<<" "<<label<<" 11-slide playback, Morph="<<morphPassed
+                     <<" entrances="<<effectPassed<<" source unchanged"<<std::endl;
+            return ok?0:1;
         };
-        auto save=[&](int slide,const QString& phase){
-            if(!live)return false;
-            return live->grab().toImage().save(QDir(args[4]).filePath(QString("slide-%1-%2.png").arg(slide,2,10,QLatin1Char('0')).arg(phase)));
-        };
-        // Do not click through slide 1: it must advance using explicit advTm=0.
-        int morphPassed=0,effectPassed=0,slidesPassed=0;
-        for(int slide=2;slide<=11;++slide){
-            QElapsedTimer deadline;deadline.start();
-            while(live&&live->property("presentedSlide").toInt()!=slide&&deadline.elapsed()<20000)pump(10);
-            if(!live||live->property("presentedSlide").toInt()!=slide){
-                std::cerr<<"FAIL did not reach slide "<<slide<<std::endl;if(live)delete live.data();return 1;
-            }
-            if(expectedMorph[slide-1]>0){
-                if(!live->property("nativeMorphActive").toBool()||!save(slide,"morph-start")){
-                    std::cerr<<"FAIL Morph fallback on slide "<<slide<<std::endl;if(live)delete live.data();return 1;
-                }
-                const auto before=live->grab().toImage();
-                pump(expectedMorph[slide-1]/2);
-                const auto middle=live->grab().toImage();
-                if(!save(slide,"morph-mid")||before==middle){
-                    std::cerr<<"FAIL unchanged Morph frame on slide "<<slide<<std::endl;if(live)delete live.data();return 1;
-                }
-                deadline.restart();
-                while(live&&!live->property("nativeMorphCompleted").toBool()&&deadline.elapsed()<10000)pump(10);
-                const int rendered=live?live->property("nativeMorphPaintedFrames").toInt():0;
-                if(!live||!live->property("nativeMorphCompleted").toBool()||rendered<5){
-                    std::cerr<<"FAIL Morph intermediate rendering on slide "<<slide<<" frames="<<rendered;
-                    if(live)std::cerr<<" "<<live->property("nativeMorphFailure").toString().toStdString();
-                    std::cerr<<std::endl;if(live)delete live.data();return 1;
-                }
-                std::cout<<"PASS Morph intermediate frames slide "<<slide<<": "<<rendered<<std::endl;
-                ++morphPassed;
-            }
-            if(expectedEffects[slide-1]){
-                if(live->property("nativePptxEntranceCount").toInt()!=expectedEffects[slide-1]){
-                    std::cerr<<"FAIL original entrances on slide "<<slide<<std::endl;if(live)delete live.data();return 1;
-                }
-                save(slide,"entrance-start");
-                pump(250);save(slide,"entrance-mid");
-                deadline.restart();
-                while(live&&!live->property("nativePptxEntranceCompleted").toBool()&&deadline.elapsed()<10000)pump(10);
-                if(!live||!live->property("nativePptxEntranceCompleted").toBool()){
-                    std::cerr<<"FAIL entrance timer on slide "<<slide<<std::endl;if(live)delete live.data();return 1;
-                }
-                effectPassed+=expectedEffects[slide-1];
-            }
-            if(!save(slide,"final")||doc->currentPart()!=editorPart||doc->modified()){
-                std::cerr<<"FAIL final frame or editor state on slide "<<slide<<std::endl;if(live)delete live.data();return 1;
-            }
-            ++slidesPassed;
-            if(slide<11)key(show,Qt::Key_Right);
+        if(runDeck(doc.get(),args[4],"original"))return 1;
+        // Reload the saved file, rather than only testing the in-memory
+        // document that generated it. This catches reopen/import regressions.
+        auto reopened=engine->open(pathOf(editedSave),&err);
+        if(!reopened||!reopened->canSaveImportedPptx()){
+            std::cerr<<"FAIL reopen saved edited presentation "<<err<<std::endl;return 1;
         }
-        if(live)delete live.data();
-        const bool ok=slidesPassed==10&&morphPassed==10&&effectPassed==18&&
-            ppttransition::sourceFingerprint(args[3])==originalFingerprint;
-        std::cout<<(ok?"PASS":"FAIL")<<" original 11-slide playback, Morph="<<morphPassed
-                 <<" entrances="<<effectPassed<<" source unchanged"<<std::endl;
-        return ok?0:1;
+        const auto editedFingerprint=ppttransition::sourceFingerprint(editedSave);
+        if(editedFingerprint.size()!=32||runDeck(reopened.get(),QDir(args[4]).filePath("edited"),"edited-saved")||
+           ppttransition::sourceFingerprint(editedSave)!=editedFingerprint){
+            std::cerr<<"FAIL saved edited presentation playback or source mutation"<<std::endl;return 1;
+        }
+        std::cout<<"PASS both original and saved edited presentations play all Morph and entrances"<<std::endl;
+        return 0;
     }
     if(args.size()!=3){std::cerr<<"usage: dung-pptplaybacktest PROGRAM PPTX or --original PROGRAM PPTX REPORT_DIR\n";return 2;}
     // Exercise the same painter used by the real SlideShow. Endpoints,
