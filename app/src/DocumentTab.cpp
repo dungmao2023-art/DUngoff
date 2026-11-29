@@ -1323,6 +1323,9 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 const double cm=2.54/1440.0;
                 bool hasMorphRisk=false;
                 for(const auto& risk:m_doc->featureLoss())if(risk.id=="pptx-morph")hasMorphRisk=true;
+                if(hasMorphRisk&&!m_doc->importSnapshotCurrent()){
+                    status->setText(tr("Morph: bản chỉnh sửa chưa đồng bộ. Lưu qua engine có thể mất hiệu ứng; bản phục hồi trước vẫn được giữ."));
+                }
                 const bool resizeVisible=!hasMorphRisk&&bounds.isValid()&&bounds.width()*cm>=.1&&bounds.height()*cm>=.1&&
                     bounds.width()*cm<=100&&bounds.height()*cm<=100&&showGeometry&&!host->isHidden()&&handle->isChecked();
                 resizeBox->setVisible(resizeVisible);
@@ -1759,7 +1762,16 @@ void DocumentTab::autosaveTick() {
     if (m_recId.isEmpty()) m_recId = rs.newDocId();
     const QString e = qs(ext);
     std::string err;
-    if (!m_doc->saveRecoveryCopy(toPath(rs.dataPath(m_recId, e)), &err)) return;
+    if (!m_doc->saveRecoveryCopy(toPath(rs.dataPath(m_recId, e)), &err)){
+        if(m_doc->kind()==DocKind::Presentation&&!m_doc->importSnapshotCurrent()){
+            for(const auto& risk:m_doc->featureLoss())if(risk.id=="pptx-morph"){
+                if(auto* status=findChild<QLabel*>(QStringLiteral("PptIntentSelectionStatus")))
+                    status->setText(tr("Chưa tự lưu được bản giữ Morph. Bản phục hồi trước không bị thay đổi."));
+                break;
+            }
+        }
+        return;
+    }
     const QString orig = m_doc->isNew() ? QString() : fromPath(m_doc->originalPath());
     const QString original = recovery::snapshotOrigin(m_savedPath,m_recOriginSet,m_recOrigin,orig);
     const QString name=m_savedPath.isEmpty()?qs(m_doc->displayName()):QFileInfo(m_savedPath).fileName();
