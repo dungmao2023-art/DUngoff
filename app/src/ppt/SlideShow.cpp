@@ -28,6 +28,11 @@
 #include <limits>
 #include <utility>
 
+namespace {
+// -1 is an inspected slide without a native advance time; -2 means unread.
+constexpr int kUnreadNativeTiming=-2;
+}
+
 SlideShow::SlideShow(dung::Document* doc, int startPart, QWidget* parent, bool fullscreen, QScreen* targetScreen, int intervalMs, slideshow::SignatureStyle signature)
     : QWidget(parent, Qt::Window), m_signature(signature), m_doc(doc), m_part(startPart), m_count(doc->partCount()), m_intervalMs(intervalMs) {
     m_resizeRender.setSingleShot(true);
@@ -126,13 +131,10 @@ void SlideShow::readNativeTiming(){
         if(zip.read(*presentation,&xml,&error,4LL*1024*1024))m_nativePageEmu=slideshow::nativePageEmu(xml);
     }
     m_nativeEntrances.resize(m_count);
-    for(int i=0;i<entries.size();++i){
-        const auto* entry=zip.find(entries[i]);QByteArray xml;
-        if(!entry||!zip.read(*entry,&xml,&error,32LL*1024*1024))continue;
-        const auto timing=slideshow::nativeSlideTiming(xml);
-        m_nativeAdvanceMs[i]=timing.advanceMs;m_nativeMorphMs[i]=timing.morphMs;
-        slideshow::pptxAutomaticEntrances(xml,&m_nativeEntrances[i]);
-    }
+    // Defer individual slide XML inflation and timing-tree parsing until
+    // navigation actually visits the slide. The modal snapshot is immutable.
+    m_nativeAdvanceMs.fill(kUnreadNativeTiming,m_count);
+    setProperty("nativeTimingSlidesRead",0);
 }
 bool SlideShow::hasPendingEffects() const {
     return m_entrancePart==m_part&&!m_entranceFrames.isEmpty()&&
@@ -191,16 +193,22 @@ void SlideShow::go(int delta) {
             }else if(delta>0&&next-1<m_entrancePlans.size()){
                 const auto plan=m_entrancePlans[next-1];
                 if(plan.kind!=slideshow::TransitionKind::Cut){
-                    const QRect bounds=slideshow::changedBounds(previous,m_img);
-                    if(slideshow::isObjectMotion(plan)&&!m_motionLayers.isEmpty()){
-                        m_transitionFrom=previous;m_transitionPlan=plan;
-                        m_transitionClock.start();m_transitionTimer.start();
-                    }else if(!slideshow::isObjectMotion(plan)&&!bounds.isEmpty()){
-                        m_entranceTransitionBounds=bounds;
-                        m_entranceTransitionOld=previous.copy(bounds);
-                        m_entranceTransitionNew=m_img.copy(bounds);
-                        m_transitionFrom=previous;m_transitionPlan=plan;
-                        m_transitionClock.start();m_transitionTimer.start();
+                    if(slideshow::isObjectMotion(plan)){
+                        // Motion playback already has verified layer bounds.
+                        // Avoid a full-frame pixel scan on each Fly/Zoom click.
+                        if(!m_motionLayers.isEmpty()){
+                            m_transitionFrom=previous;m_transitionPlan=plan;
+                            m_transitionClock.start();m_transitionTimer.start();
+                        }
+                    }else{
+                        const QRect bounds=slideshow::changedBounds(previous,m_img);
+                        if(!bounds.isEmpty()){
+                            m_entranceTransitionBounds=bounds;
+                            m_entranceTransitionOld=previous.copy(bounds);
+                            m_entranceTransitionNew=m_img.copy(bounds);
+                            m_transitionFrom=previous;m_transitionPlan=plan;
+                            m_transitionClock.start();m_transitionTimer.start();
+                        }
                     }
                 }
             }
@@ -391,6 +399,22 @@ void SlideShow::render() {
     if (m_part < 0 || m_part >= m_count || m_w <= 0 || m_h <= 0 ||
         m_w > std::numeric_limits<int>::max() || m_h > std::numeric_limits<int>::max() ||
         width() <= 0 || height() <= 0) return;
+    // Resolve the current slide before preparing its entrances, transition
+    // or auto-advance. Cache both successful and failed reads for this show.
+    if(m_part<m_nativeAdvanceMs.size()&&m_nativeAdvanceMs[m_part]==kUnreadNativeTiming){
+        m_nativeAdvanceMs[m_part]=-1;
+        ft::ZipReader zip;QString error;QByteArray xml;
+        if(zip.open(m_morphSource,&error)){
+            const auto* entry=zip.find(m_morphEntries[m_part]);
+            if(entry&&zip.read(*entry,&xml,&error,32LL*1024*1024)){
+                const auto timing=slideshow::nativeSlideTiming(xml);
+                m_nativeAdvanceMs[m_part]=timing.advanceMs;
+                m_nativeMorphMs[m_part]=timing.morphMs;
+                slideshow::pptxAutomaticEntrances(xml,&m_nativeEntrances[m_part]);
+            }
+        }
+        setProperty("nativeTimingSlidesRead",property("nativeTimingSlidesRead").toInt()+1);
+    }
     // Bound the backing bitmap even on high-DPI/large multi-monitor setups.
     const qreal dpr = devicePixelRatioF();
     // Large image-heavy presentations do not need a 4K CPU tile for each
