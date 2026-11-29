@@ -58,6 +58,8 @@ private:
     QString m_morphSource;
     QStringList m_morphEntries;
     QVector<QVector<slideshow::MorphObject>> m_morphObjects;
+    QHash<QString,QString> m_morphMediaDigest;
+    QHash<QString,slideshow::MorphMediaPreview> m_morphMediaPreviews;
     slideshow::MorphScene m_morphFrom,m_morphTo,m_morphCache;
     slideshow::MorphPaintPlan m_morphPaintPlan;
     QSizeF m_nativePageEmu;
