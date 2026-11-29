@@ -34,7 +34,7 @@ inline bool morphScratchSlide(const QByteArray& xml,const QVector<MorphObject>& 
     }
     // Leave room for shadow and text overflow, while retaining source extents
     // so wrapping, font size and picture cropping stay native.
-    draft.canvasEmu=QSizeF(qCeil(maxW*1.3),qCeil(maxH*1.3));
+    draft.canvasEmu=QSizeF(std::ceil(maxW*1.3),std::ceil(maxH*1.3));
     if(draft.canvasEmu.width()>51206400||draft.canvasEmu.height()>51206400)return false;
     for(const auto& o:objects){
         QRectF b=o.bounds;
