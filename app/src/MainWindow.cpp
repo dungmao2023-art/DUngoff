@@ -1734,9 +1734,25 @@ int MainWindow::capturePptWorkspace(const QString& file,const QString& dir) {
         }
         if(textPart<0){check(false,QStringLiteral("two editable native text runs"));return 5;}
         updated->document()->setPart(textPart);pump(350);
-        if(updated->document()->currentPart()!=textPart||!updated->showNativeTextSelection(true)){
-            check(false,QStringLiteral("open native slide text browser"));return 5;
-        }
+        auto visibleAction=[&](const QString& id)->QToolButton*{
+            for(auto* button:updated->findChildren<QToolButton*>(QStringLiteral("PptLibraryCard")))
+                if(button->isVisible()&&button->property("intentId").toString()==id)return button;
+            return nullptr;
+        };
+        updated->showPptIntent(4);pump(100);
+        check(visibleAction(QStringLiteral("ppt.nativeGeometryEdit"))&&visibleAction(QStringLiteral("ppt.alignObjects"))&&
+              visibleAction(QStringLiteral("ppt.layerUp"))&&visibleAction(QStringLiteral("ppt.layerDown")),
+              QStringLiteral("native image context exposes four safe geometry and layer actions"));
+        shot(QStringLiteral("ppt-native-image-context"));
+        updated->showPptIntent(2);pump(100);
+        check(visibleAction(QStringLiteral("ppt.previewMorph"))&&visibleAction(QStringLiteral("ppt.transitionEffect.11")),
+              QStringLiteral("native transition context exposes direct Morph preview"));
+        updated->showPptIntent(3);pump(100);
+        auto* textAction=visibleAction(QStringLiteral("ppt.nativeTextEdit"));
+        check(textAction&&visibleAction(QStringLiteral("ppt.nativeTextBatchEdit")),
+              QStringLiteral("native text context exposes inline edit and batch replace"));
+        if(failures||updated->document()->currentPart()!=textPart||!textAction)return 5;
+        textAction->click();
         pump(200);
         auto* textBox=updated->findChild<QWidget*>(QStringLiteral("PptInlineNativeText"));
         auto* textRuns=updated->findChild<QComboBox*>(QStringLiteral("PptInlineNativeTextRuns"));
