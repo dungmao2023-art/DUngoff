@@ -13,6 +13,7 @@
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
 #include <functional>
+#include <algorithm>
 #include <QRegularExpression>
 
 namespace ppttransition {
@@ -822,6 +823,105 @@ static Result createPatchedCopy(const QString& source, const QString& destinatio
     const auto slides=slideEntries(source,&error);
     if (slide1<1 || slide1>slides.size()) return fail(error.isEmpty()?QStringLiteral("Slide không tồn tại."):error);
     return createPatchedEntryCopy(source,destination,slides.at(slide1-1),patch,expected);
+}
+namespace {
+struct GeometrySpan { NativeGeometry object; qsizetype start[4]{-1,-1,-1,-1},length[4]{}; };
+bool sameGeometry(const NativeGeometry& a,const NativeGeometry& b){
+    return a.shapeId==b.shapeId&&a.name==b.name&&a.kind==b.kind&&a.x==b.x&&a.y==b.y&&a.w==b.w&&a.h==b.h;
+}
+bool validGeometry(const NativeGeometry& g){
+    return g.x>=-1000000000LL&&g.x<=1000000000LL&&g.y>=-1000000000LL&&g.y<=1000000000LL&&
+           g.w>0&&g.w<=1000000000LL&&g.h>0&&g.h<=1000000000LL;
+}
+Result scanNativeGeometry(const QString& text,QList<GeometrySpan>* output){
+    if(!output||text.size()>32*1024*1024)return fail(QStringLiteral("XML slide quá lớn."));
+    const QString a=QStringLiteral("http://schemas.openxmlformats.org/drawingml/2006/main");
+    QXmlStreamReader r(text);QList<GeometrySpan> result;QSet<unsigned> ids;
+    int depth=0,common=0,tree=0,shape=0,nv=0,props=0,xfrm=0;
+    bool root=false,unsupported=false;GeometrySpan current;
+    auto readPair=[&](int index,const QString& key1,const QString& key2,qint64& v1,qint64& v2){
+        const auto end=r.characterOffset();
+        if(end<=0||end>text.size()||text.at(end-1)!=QLatin1Char('>'))return false;
+        const auto begin=text.lastIndexOf(QLatin1Char('<'),end-1);
+        if(begin<0||r.attributes().size()!=2)return false;
+        const auto tag=text.mid(begin,end-begin);
+        auto attr=[&](int i,const QString& key,qint64& value){
+            if(current.start[i]>=0)return false;
+            bool ok=false;value=r.attributes().value(key).toLongLong(&ok);if(!ok)return false;
+            const QRegularExpression re(QStringLiteral("\\s%1\\s*=\\s*([\"'])(-?[0-9]+)\\1").arg(key));
+            const auto match=re.match(tag);
+            if(!match.hasMatch()||match.captured(2).toLongLong()!=value)return false;
+            current.start[i]=begin+match.capturedStart(2);current.length[i]=match.capturedLength(2);return true;
+        };
+        return attr(index,key1,v1)&&attr(index+1,key2,v2);
+    };
+    while(!r.atEnd()){
+        r.readNext();if(r.isDTD())return fail(QStringLiteral("Không hỗ trợ DTD."));
+        if(r.isStartElement()){
+            if(++depth>64)return fail(QStringLiteral("XML lồng quá sâu."));
+            const auto ns=r.namespaceUri(),n=r.name();
+            if(depth==1){root=ns==P&&n==QLatin1String("sld");if(!root)return fail(QStringLiteral("Không phải XML slide."));}
+            if(depth==2&&ns==P&&n==QLatin1String("cSld"))common=depth;
+            if(common&&depth==common+1&&ns==P&&n==QLatin1String("spTree"))tree=depth;
+            if(tree&&depth==tree+1&&ns==P&&(n==QLatin1String("sp")||n==QLatin1String("pic"))){
+                shape=depth;current={};current.object.kind=n.toString();unsupported=false;
+            }
+            if(shape&&depth==shape+1&&ns==P&&(n==QLatin1String("nvSpPr")||n==QLatin1String("nvPicPr")))nv=depth;
+            if(nv&&depth==nv+1&&ns==P&&n==QLatin1String("cNvPr")){
+                bool ok=false;auto id=r.attributes().value(QLatin1String("id")).toUInt(&ok);
+                if(!ok||!id||current.object.shapeId||ids.contains(id))return fail(QStringLiteral("ID đối tượng không duy nhất."));
+                ids.insert(id);current.object.shapeId=id;current.object.name=r.attributes().value(QLatin1String("name")).toString();
+            }
+            if(shape&&depth==shape+1&&ns==P&&n==QLatin1String("spPr"))props=depth;
+            if(props&&depth==props+1&&ns==a&&n==QLatin1String("xfrm"))xfrm=depth;
+            if(xfrm&&depth==xfrm+1&&ns==a){
+                if(n==QLatin1String("off")&&!readPair(0,QStringLiteral("x"),QStringLiteral("y"),current.object.x,current.object.y))unsupported=true;
+                if(n==QLatin1String("ext")&&!readPair(2,QStringLiteral("cx"),QStringLiteral("cy"),current.object.w,current.object.h))unsupported=true;
+            }
+        }else if(r.isEndElement()){
+            if(depth==nv)nv=0;if(depth==props)props=0;if(depth==xfrm)xfrm=0;
+            if(depth==shape){
+                if(!unsupported&&current.object.shapeId&&current.start[0]>=0&&current.start[1]>=0&&current.start[2]>=0&&current.start[3]>=0&&validGeometry(current.object)){
+                    if(result.size()>=10000)return fail(QStringLiteral("Quá nhiều đối tượng."));
+                    result.append(current);
+                }
+                shape=0;
+            }
+            if(depth==tree)tree=0;if(depth==common)common=0;--depth;
+        }
+    }
+    if(r.hasError()||!root)return fail(QStringLiteral("XML slide không hợp lệ."));
+    *output=std::move(result);return {true,{}};
+}
+}
+Result nativeGeometry(const QByteArray& xml,QList<NativeGeometry>* objects){
+    if(!objects)return fail(QStringLiteral("Thiếu danh sách đối tượng."));
+    const auto text=QString::fromUtf8(xml);if(text.toUtf8()!=xml)return fail(QStringLiteral("Chỉ hỗ trợ XML UTF-8."));
+    QList<GeometrySpan> spans;const auto scan=scanNativeGeometry(text,&spans);if(!scan.ok)return scan;
+    QList<NativeGeometry> out;for(const auto& s:spans)out.append(s.object);
+    *objects=std::move(out);return {true,{}};
+}
+Result patchNativeGeometry(const QByteArray& xml,const NativeGeometry& expected,const NativeGeometry& replacement,QByteArray* output){
+    if(!output||!validGeometry(replacement)||expected.shapeId!=replacement.shapeId||
+       expected.name!=replacement.name||expected.kind!=replacement.kind)return fail(QStringLiteral("Kích thước hoặc đối tượng không hợp lệ."));
+    QString text=QString::fromUtf8(xml);if(text.toUtf8()!=xml)return fail(QStringLiteral("Chỉ hỗ trợ XML UTF-8."));
+    QList<GeometrySpan> spans;const auto scan=scanNativeGeometry(text,&spans);if(!scan.ok)return scan;
+    int index=-1;for(int i=0;i<spans.size();++i)if(spans[i].object.shapeId==expected.shapeId)index=i;
+    if(index<0||!sameGeometry(spans[index].object,expected))return fail(QStringLiteral("Đối tượng đã thay đổi; chọn lại."));
+    const auto target=spans[index];const qint64 values[]{replacement.x,replacement.y,replacement.w,replacement.h};
+    // Replace from the end to keep earlier source offsets valid.
+    QList<int> order{0,1,2,3};std::sort(order.begin(),order.end(),[&](int a,int b){return target.start[a]>target.start[b];});
+    for(const int i:order)text.replace(target.start[i],target.length[i],QString::number(values[i]));
+    QList<GeometrySpan> verify;const auto checked=scanNativeGeometry(text,&verify);
+    if(!checked.ok||verify.size()!=spans.size())return fail(QStringLiteral("Không xác minh được XML sau sửa."));
+    for(int i=0;i<verify.size();++i)if(!sameGeometry(verify[i].object,i==index?replacement:spans[i].object))
+        return fail(QStringLiteral("Đối tượng ngoài vùng sửa bị thay đổi."));
+    *output=text.toUtf8();return {true,{}};
+}
+Result createNativeGeometryCopy(const QString& source,const QString& destination,int slide1,const NativeGeometry& expected,const NativeGeometry& replacement,const QByteArray& expectedSource){
+    return createPatchedCopy(source,destination,slide1,[&](const QByteArray& xml,QByteArray* out){
+        return patchNativeGeometry(xml,expected,replacement,out);
+    },expectedSource);
 }
 namespace {
 struct TextRunSpan { NativeTextRun run; qsizetype start=-1,end=-1; };
