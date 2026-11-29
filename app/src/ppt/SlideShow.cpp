@@ -87,11 +87,13 @@ void SlideShow::readNativeTiming(){
     ft::ZipReader zip;
     if(!zip.open(path,&error))return;
     m_morphSource=path;m_morphEntries=entries;m_morphObjects.resize(m_count);
+    m_nativeEntrances.resize(m_count);
     for(int i=0;i<entries.size();++i){
         const auto* entry=zip.find(entries[i]);QByteArray xml;
         if(!entry||!zip.read(*entry,&xml,&error,32LL*1024*1024))continue;
         const auto timing=slideshow::nativeSlideTiming(xml);
         m_nativeAdvanceMs[i]=timing.advanceMs;m_nativeMorphMs[i]=timing.morphMs;
+        slideshow::pptxAutomaticEntrances(xml,&m_nativeEntrances[i]);
     }
 }
 bool SlideShow::hasPendingEffects() const {
@@ -173,12 +175,16 @@ void SlideShow::go(int delta) {
 void SlideShow::stopTransition(){
     m_transitionTimer.stop();m_transitionFrom={};m_transitionPlan={};m_automaticPlayback=false;
     m_morphPlayback=false;m_morphFrom={};m_morphTo={};m_morphPairs.clear();
+    setProperty("nativeMorphActive",false);
     m_entranceTransitionBounds={};m_entranceTransitionOld={};m_entranceTransitionNew={};
 }
 bool SlideShow::morphScene(int part,bool initial,slideshow::MorphScene* scene,QString* error){
     if(!scene||m_doc->modified()||m_w<=0||m_h<=0||part<0||part>=m_morphEntries.size())return false;
     // Reuse the previous destination sprites on the next transition. Only
     // visibility changes after its entrances have played.
+    if(initial&&part==m_part&&m_pptxEntranceScene.valid()){
+        *scene=m_pptxEntranceScene;return true;
+    }
     if(!initial&&part==m_morphCachePart&&m_morphCache.valid()){
         *scene=m_morphCache;
         for(int i=0;i<scene->objects.size();++i)scene->visible[i]=!scene->objects[i].hidden;
@@ -233,6 +239,7 @@ bool SlideShow::prepareMorph(int previousPart,const QImage& previous){
     m_morphFrom=std::move(from);m_morphTo=std::move(to);m_morphPairs=pairs;
     m_morphCache=m_morphTo;m_morphCachePart=m_part;
     m_morphPlayback=true;
+    setProperty("nativeMorphActive",true);
     m_transitionPlan={slideshow::TransitionKind::Fade,m_nativeMorphMs[m_part],0,0};
     m_transitionClock.start();m_transitionTimer.start();
     std::cerr<<"Morph ready slide "<<m_part+1<<" pairs="<<pairs.size()<<std::endl;
@@ -263,6 +270,9 @@ void SlideShow::render() {
     const int previousStep=m_entrancePart==m_part?m_entranceStep:0;
     resetEntrance();
     m_img = QImage();
+    setProperty("nativePptxEntranceCount",0);
+    setProperty("nativeMorphActive",false);
+    setProperty("presentedSlide",m_part+1);
     if(m_w<=0||m_h<=0)m_doc->documentSize(m_w,m_h);
     if(qEnvironmentVariableIsSet("DUNG_PPT_LAYER_TRACE"))
         std::cerr<<"Render part="<<m_part<<" count="<<m_count<<" doc="<<m_w<<"x"<<m_h<<" window="<<width()<<"x"<<height()<<std::endl;
@@ -280,7 +290,7 @@ void SlideShow::render() {
     m_img.fill(Qt::white);
     // Prefer native layers for supported animations; never require the
     // unrelated static tile renderer to succeed first.
-    if(prepareEntrance()){
+    if(preparePptxEntrance()||prepareEntrance()){
         m_entranceStep=qBound(0,previousStep,int(m_entranceFrames.size())-1);
         m_img=m_entranceFrames[m_entranceStep];
         return;
@@ -290,6 +300,101 @@ void SlideShow::render() {
 }
 void SlideShow::resetEntrance(){
     m_entranceFrames.clear();m_entrancePlans.clear();m_automaticPlans.clear();m_motionLayers.clear();m_entranceStep=0;m_entrancePart=-1;
+    m_pptxEntranceScene={};m_pptxEntrancePlans.clear();
+}
+bool SlideShow::preparePptxEntrance(){
+    if(m_part<0||m_part>=m_nativeEntrances.size()||m_nativeEntrances[m_part].isEmpty()||
+       !m_doc->supportsSlideLayers()||m_doc->modified())return false;
+    slideshow::MorphScene scene;QString error;
+    if(!morphScene(m_part,true,&scene,&error)){
+        std::cerr<<"Native PPTX animation fallback slide "<<m_part+1<<": "<<error.toStdString()<<std::endl;
+        return false;
+    }
+    QHash<unsigned,slideshow::PptxEntrance> plans;
+    QVector<slideshow::AutomaticEntrance> timers;
+    for(const auto& e:m_nativeEntrances[m_part]){
+        plans.insert(e.shapeId,e);
+        timers.append({QString::number(e.shapeId),e.plan,e.delayMs,e.turnAndGrow});
+    }
+    QSet<unsigned> resolved;
+    for(int i=0;i<scene.objects.size();++i){
+        const auto& object=scene.objects[i];
+        if(plans.contains(object.shapeId)){
+            if(scene.visible[i]||object.hidden)return false;
+            resolved.insert(object.shapeId);
+        }else if(scene.visible[i]==object.hidden)return false;
+    }
+    if(resolved.size()!=plans.size())return false;
+    const auto size=scene.background.size();
+    QVector<QImage> frames;
+    for(bool final:{false,true}){
+        QImage frame(size,QImage::Format_ARGB32_Premultiplied);
+        if(frame.isNull())return false;
+        frame.fill(Qt::white);
+        QPainter p(&frame);
+        const QRectF view(QPointF(0,0),QSizeF(size));
+        p.drawImage(view,scene.background);
+        for(int i=0;i<scene.objects.size();++i){
+            const auto& o=scene.objects[i];
+            if(o.hidden||(!final&&!scene.visible[i]))continue;
+            slideshow::paintMorphSprite(p,view,scene.pageEmu,scene.sprites[i],
+                {o.bounds,o.rotation,1},o.flipH,o.flipV,1);
+        }
+        p.end();frames.append(std::move(frame));
+    }
+    if(frames[0]==frames[1])return false;
+    m_pptxEntranceScene=std::move(scene);m_pptxEntrancePlans=std::move(plans);
+    m_automaticPlans=std::move(timers);
+    m_entranceFrames=std::move(frames);m_entranceStep=0;m_entrancePart=m_part;
+    // Share the isolated textures between entrance and Morph preparation.
+    setProperty("nativePptxEntranceCount",int(m_pptxEntrancePlans.size()));
+    std::cerr<<"Native PPTX automatic entrances slide "<<m_part+1<<" count="<<m_pptxEntrancePlans.size()<<std::endl;
+    return true;
+}
+void SlideShow::paintPptxEntrance(QPainter& painter,const QRectF& slide,int elapsedMs){
+    const auto& scene=m_pptxEntranceScene;
+    painter.save();painter.setClipRect(slide,Qt::IntersectClip);
+    painter.drawImage(slide,scene.background);
+    for(int i=0;i<scene.objects.size();++i){
+        const auto& o=scene.objects[i];
+        if(o.hidden)continue;
+        const auto it=m_pptxEntrancePlans.constFind(o.shapeId);
+        slideshow::MorphPose pose{o.bounds,o.rotation,1};
+        if(it==m_pptxEntrancePlans.cend()){
+            if(scene.visible[i])slideshow::paintMorphSprite(painter,slide,scene.pageEmu,scene.sprites[i],pose,o.flipH,o.flipV,1);
+            continue;
+        }
+        const auto& e=it.value();
+        if(elapsedMs<e.delayMs)continue;
+        const qreal progress=qBound(qreal(0),qreal(elapsedMs-e.delayMs)/qMax(1,e.plan.durationMs),qreal(1));
+        painter.save();
+        qreal opacity=1;
+        if(e.turnAndGrow){
+            const auto center=pose.bounds.center();
+            pose.bounds.setSize(pose.bounds.size()*progress);pose.bounds.moveCenter(center);
+            pose.rotation+=90*(1-progress);opacity=progress;
+        }else if(e.plan.kind==slideshow::TransitionKind::Fade)opacity=progress;
+        else if(e.plan.kind==slideshow::TransitionKind::Wipe&&progress<1){
+            const qreal sx=slide.width()/scene.pageEmu.width(),sy=slide.height()/scene.pageEmu.height();
+            // Clip in object-local coordinates, including the sprite's
+            // native painted extent (text overflow and shadow).
+            const auto originalTransform=painter.worldTransform();
+            painter.translate(slide.topLeft());painter.scale(sx,sy);
+            painter.translate(pose.bounds.center());painter.rotate(pose.rotation);
+            painter.scale(o.flipH?-1:1,o.flipV?-1:1);
+            const auto local=scene.sprites[i].localRect;
+            QRectF clip((local.x()-.5)*pose.bounds.width(),(local.y()-.5)*pose.bounds.height(),
+                        local.width()*pose.bounds.width(),local.height()*pose.bounds.height());
+            if(e.plan.dx){clip.setWidth(clip.width()*progress);if(e.plan.dx>0)clip.moveRight((local.right()-.5)*pose.bounds.width());}
+            else{clip.setHeight(clip.height()*progress);if(e.plan.dy>0)clip.moveBottom((local.bottom()-.5)*pose.bounds.height());}
+            painter.setClipRect(clip,Qt::IntersectClip);
+            // Restore only the transform, retaining the device-space clip.
+            painter.setWorldTransform(originalTransform);
+        }
+        slideshow::paintMorphSprite(painter,slide,scene.pageEmu,scene.sprites[i],pose,o.flipH,o.flipV,opacity);
+        painter.restore();
+    }
+    painter.restore();
 }
 bool SlideShow::prepareEntrance(){
     // Avoid native layer API for unsupported animation trees.
@@ -429,6 +534,9 @@ bool SlideShow::prepareEntrance(){
 }
 
 void SlideShow::paintAutomaticEntrance(QPainter& painter,const QRectF& slide,int elapsedMs){
+    if(m_pptxEntranceScene.valid()){
+        paintPptxEntrance(painter,slide,elapsedMs);return;
+    }
     painter.save();painter.setClipRect(slide,Qt::IntersectClip);painter.fillRect(slide,Qt::white);
     for(const auto& layer:m_motionLayers){
         if(layer.firstStep==0){painter.drawImage(slide,layer.bitmap);continue;}
