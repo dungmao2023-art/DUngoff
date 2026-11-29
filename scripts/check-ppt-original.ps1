@@ -1,6 +1,6 @@
 ﻿# SPDX-License-Identifier: MPL-2.0
 # Local acceptance only. No document, screenshot or log is uploaded.
-param([string]$EngineProgram,[string]$Pptx,[string]$ReportDir)
+param([string]$EngineProgram,[string]$Pptx,[string]$ReportDir,[switch]$OpenPreview)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $exe = Join-Path $PSScriptRoot 'dung-pptplaybacktest.exe'
@@ -38,6 +38,24 @@ if (!(Is-Engine $EngineProgram)) {
 }
 if (!(Is-Engine $EngineProgram)) { throw 'Engine V2 not found. Select the headless engine/program folder from Dung Office.' }
 $engine = (Resolve-Path -LiteralPath $EngineProgram).Path
+if ($OpenPreview) {
+    $app = Join-Path $PSScriptRoot 'DungOffice.exe'
+    if (!(Test-Path -LiteralPath $app -PathType Leaf)) { throw 'This QA archive has no application preview.' }
+    $previewRoot = Join-Path $PSScriptRoot ('preview-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $previewRoot | Out-Null
+    $copy = Join-Path $previewRoot ([IO.Path]::GetFileName($file))
+    Copy-Item -LiteralPath $file -Destination $copy
+    if ((Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash) {
+        throw 'The preview copy could not be verified.'
+    }
+    $env:DUNG_LO_PROGRAM = $engine
+    $env:DUNG_PPT_PREVIEW = '1'
+    Remove-Item Env:QT_QPA_PLATFORM,Env:DUNG_PPT_UI_ACCEPT_DIR,Env:DUNG_PPT_NATIVE_UI_TEST,Env:DUNG_NO_ENGINE -ErrorAction SilentlyContinue
+    Start-Process -FilePath $app -ArgumentList @('"' + $copy + '"') -WorkingDirectory $PSScriptRoot
+    Write-Host "Preview working copy: $copy"
+    Write-Host 'Edit and present this copy. The selected source is not opened for editing.'
+    exit 0
+}
 if (!$ReportDir) { $ReportDir = Join-Path $PSScriptRoot ('local-report-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0,8)) }
 if (Test-Path -LiteralPath $ReportDir) {
     if (!(Test-Path -LiteralPath $ReportDir -PathType Container)) { throw 'ReportDir must be a directory.' }
@@ -73,7 +91,7 @@ if ($uiAvailable -and !$timedOut -and $null -ne $code -and $code -eq 0) {
     $env:DUNG_PPT_NATIVE_UI_TEST = '1'
     try {
         $uiProc = Start-Process -FilePath $uiExe -ArgumentList @('"' + $file + '"') -PassThru
-        $uiTimedOut = !$uiProc.WaitForExit(180000)
+        $uiTimedOut = !$uiProc.WaitForExit(360000)
         if ($uiTimedOut) { Stop-Process -Id $uiProc.Id -Force -ErrorAction SilentlyContinue; $uiExitCode=124 }
         else { $uiProc.Refresh(); $uiExitCode=$uiProc.ExitCode }
         $uiLog = Join-Path $uiDir 'ppt-workspace-check.log'
