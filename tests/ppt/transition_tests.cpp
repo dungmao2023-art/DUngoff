@@ -136,6 +136,22 @@ int main(int argc, char** argv) {
     check(patchAnimationXml(animXml,anim,&animated).ok && animated.contains("spid=\"42\"") && animated.contains("dur=\"750\"") &&
         animated.contains("presetID=\"10\"") && animated.indexOf("<p:timing") > animated.indexOf("<p:transition") &&
         animated.indexOf("<p:timing") < animated.indexOf("<p:extLst"), "animation targets real shape and preserves transition order");
+    // Compatibility markup can wrap a transition without containing animation.
+    const QByteArray wrapper = "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:p14=\"http://schemas.microsoft.com/office/powerpoint/2010/main\"><mc:Choice Requires=\"p14\"><p:transition p14:dur=\"750\"><p14:flash/></p:transition></mc:Choice><mc:Fallback><p:transition><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>";
+    QByteArray compatible=animXml;compatible.replace("<p:transition/>",wrapper);
+    QByteArray compatibleAnimated, compatibleRestored;
+    check(patchAnimationXml(compatible,anim,&compatibleAnimated).ok &&
+          compatibleAnimated.contains(wrapper) &&
+          compatibleAnimated.indexOf("<p:timing") > compatibleAnimated.indexOf("</mc:AlternateContent>") &&
+          compatibleAnimated.indexOf("<p:timing") < compatibleAnimated.indexOf("<p:extLst>") &&
+          clearAnimationXml(compatibleAnimated,&compatibleRestored).ok && compatibleRestored==compatible,
+          "animation preserves transition compatibility wrapper and clear restores exact bytes");
+    QByteArray hiddenTiming=compatible;hiddenTiming.replace("<p:transition><p:fade/></p:transition>","<p:timing/>");
+    check(!patchAnimationXml(hiddenTiming,anim,&out).ok,"reject hidden timing in compatibility branch");
+    QByteArray mixedBranch=compatible;mixedBranch.replace("<p:fade/>","<p:timing/>");
+    check(!patchAnimationXml(mixedBranch,anim,&out).ok,"reject unexpected timing inside transition");
+    QByteArray unknown=animXml;unknown.replace("<p:transition/>","<x:unknown xmlns:x=\"urn:unknown\"/>");
+    check(!patchAnimationXml(unknown,anim,&out).ok,"reject unknown slide-level markup");
     // All eight added filter families support both entrance and exit.
     const QList<QPair<AnimationFilter,QByteArray>> extraFilters{
         {AnimationFilter::Wipe,"wipe(left)"},{AnimationFilter::Blinds,"blinds(vertical)"},
