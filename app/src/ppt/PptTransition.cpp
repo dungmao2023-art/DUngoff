@@ -1043,6 +1043,38 @@ Result nativeTextRuns(const QByteArray& xml,QList<NativeTextRun>* runs){
     QList<NativeTextRun> out;for(const auto& span:spans)out.append(span.run);
     *runs=std::move(out);return {true,{}};
 }
+Result patchNativeTextBatch(const QByteArray& xml,const QList<NativeTextEdit>& edits,QByteArray* output){
+    if(!output||edits.isEmpty()||edits.size()>256)return fail(QStringLiteral("Chọn từ 1 đến 256 đoạn chữ."));
+    QString text=QString::fromUtf8(xml);if(text.toUtf8()!=xml)return fail(QStringLiteral("Chỉ hỗ trợ XML UTF-8."));
+    QList<TextRunSpan> spans;const auto scan=scanNativeText(text,&spans);if(!scan.ok)return scan;
+    QHash<int,QString> replacements;QList<int> order;
+    qint64 total=0;
+    for(const auto& edit:edits){
+        if(edit.index<0||edit.index>=spans.size()||replacements.contains(edit.index)||
+           edit.replacement.size()>65536||edit.replacement.contains(QLatin1Char('\n'))||edit.replacement.contains(QLatin1Char('\r')))
+            return fail(QStringLiteral("Đoạn chữ không hợp lệ hoặc bị trùng."));
+        const auto& original=spans[edit.index].run;
+        if(original.shapeId!=edit.expected.shapeId||original.shapeName!=edit.expected.shapeName||original.text!=edit.expected.text)
+            return fail(QStringLiteral("Đoạn chữ đã thay đổi; chọn lại."));
+        total+=edit.replacement.size();if(total>1024*1024)return fail(QStringLiteral("Nội dung sửa quá lớn."));
+        replacements.insert(edit.index,edit.replacement);order.append(edit.index);
+    }
+    std::sort(order.begin(),order.end(),[&](int a,int b){return spans[a].start>spans[b].start;});
+    for(int i:order)if(spans[i].run.text!=replacements.value(i))
+        text.replace(spans[i].start,spans[i].end-spans[i].start,replacements.value(i).toHtmlEscaped());
+    QList<TextRunSpan> verify;const auto checked=scanNativeText(text,&verify);
+    if(!checked.ok||verify.size()!=spans.size())return fail(QStringLiteral("XML sau sửa không hợp lệ."));
+    for(int i=0;i<verify.size();++i)
+        if(verify[i].run.shapeId!=spans[i].run.shapeId||verify[i].run.shapeName!=spans[i].run.shapeName||
+           verify[i].run.text!=replacements.value(i,spans[i].run.text))
+            return fail(QStringLiteral("Chữ hoặc ID ngoài vùng sửa bị thay đổi."));
+    *output=text.toUtf8();return {true,{}};
+}
+Result createNativeTextBatchCopy(const QString& source,const QString& destination,int slide1,const QList<NativeTextEdit>& edits,const QByteArray& expectedSource){
+    return createPatchedCopy(source,destination,slide1,[&](const QByteArray& xml,QByteArray* out){
+        return patchNativeTextBatch(xml,edits,out);
+    },expectedSource);
+}
 Result patchNativeTextRun(const QByteArray& xml,int index,const NativeTextRun& expected,const QString& replacement,QByteArray* output){
     if(!output||replacement.size()>65536||replacement.contains(QLatin1Char('\n'))||replacement.contains(QLatin1Char('\r')))
         return fail(QStringLiteral("Chỉ sửa một đoạn chữ trên cùng dòng; tối đa 65536 ký tự."));
