@@ -761,7 +761,10 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             countDrafts();
         });
         connect(textApply,&QPushButton::clicked,this,[=]{
-            if(property("pptActionBusy").toBool()||textBox->isHidden()||m_pptMaster||m_pptNotes||!m_doc->canSaveImportedPptx())return;
+            if(property("pptActionBusy").toBool()||textBox->isHidden()||m_pptMaster||m_pptNotes)return;
+            if(!m_doc->canSaveImportedPptx()){
+                QMessageBox::warning(this,tr("Chữ chưa áp dụng"),tr("Bản PPTX đã thay đổi ngoài công cụ này. Bản nháp được giữ để bạn sao chép nội dung hoặc bỏ trước khi lưu."));return;
+            }
             if(hasPendingNativeTimingDrafts()){
                 showAnimationPane(true);QMessageBox::information(this,tr("Animation chưa áp dụng"),tr("Áp dụng hoặc đặt lại bản nháp Animation trước khi sửa chữ."));return;
             }
@@ -1408,6 +1411,14 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             };
             auto stage=[=]{
                 auto* item=selected();if(!item)return;
+                if(hasPendingNativeTextDrafts()){
+                    const QSignalBlocker bd(delay),bt(duration);
+                    delay->setValue(item->data(Qt::UserRole+2).toInt()/1000.0);
+                    duration->setValue(item->data(Qt::UserRole+3).toInt()/1000.0);
+                    showPptIntent(3);
+                    QMessageBox::information(this,tr("Chữ chưa áp dụng"),tr("Áp dụng hoặc bỏ bản nháp chữ trước khi chỉnh Animation."));
+                    return;
+                }
                 if(m_nativeTimingDrafts.isEmpty()){
                     const auto source=QString::fromStdString(dung::toUtf8(m_doc->workingCopy()));
                     m_nativeTimingDraftFingerprint=ppttransition::sourceFingerprint(source);
@@ -2166,7 +2177,12 @@ void DocumentTab::clearAppliedNativeTextDrafts(){
 
 bool DocumentTab::showNativeTextSelection(){
     if(m_doc->kind()!=DocKind::Presentation||readOnly()||m_pptMaster||m_pptNotes||
-       !m_doc->canSaveImportedPptx()||property("pptActionBusy").toBool())return false;
+       property("pptActionBusy").toBool())return false;
+    if(hasPendingNativeTimingDrafts()){
+        showAnimationPane(true);
+        QMessageBox::information(this,tr("Animation chưa áp dụng"),tr("Áp dụng hoặc đặt lại bản nháp Animation trước khi sửa chữ."));
+        return true;
+    }
     auto* box=findChild<QWidget*>(QStringLiteral("PptInlineNativeText"));
     auto* combo=findChild<QComboBox*>(QStringLiteral("PptInlineNativeTextRuns"));
     auto* edit=findChild<QLineEdit*>(QStringLiteral("PptInlineNativeTextValue"));
@@ -2174,6 +2190,7 @@ bool DocumentTab::showNativeTextSelection(){
     if(hasPendingNativeTextDrafts()){
         showPptIntent(3);box->show();edit->setFocus();return true;
     }
+    if(!m_doc->canSaveImportedPptx())return false;
     const int part=m_doc->currentPart();
     const auto graphic=QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION));
     const auto bounds=pptintent::graphicBounds(graphic);if(!bounds.isValid())return false;
