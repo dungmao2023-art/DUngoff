@@ -370,6 +370,11 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         note->setWordWrap(true);root->addWidget(note);
         auto* select=new QComboBox(&dialog);
         for(const auto& object:objects)select->addItem(QStringLiteral("%1 (#%2) · %3").arg(object.name).arg(object.shapeId).arg(object.kind==QLatin1String("pic")?QObject::tr("Ảnh"):QObject::tr("Hình")));
+        select->setPlaceholderText(QObject::tr("Chọn chính xác ảnh hoặc hình cần sửa"));
+        const auto selectedBounds=pptintent::graphicBounds(QString::fromStdString(d->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)));
+        const int suggested=selectedBounds.isValid()?ppttransition::suggestNativeGeometry(objects,selectedBounds.x(),selectedBounds.y(),selectedBounds.width(),selectedBounds.height()):-1;
+        select->setCurrentIndex(suggested);
+        if(suggested>=0)note->setText(note->text()+QObject::tr("\nGợi ý từ vùng chọn: %1 (#%2). Kiểm tra lại tên trước khi áp dụng.").arg(objects[suggested].name).arg(objects[suggested].shapeId));
         root->addWidget(select);
         auto* form=new QFormLayout;
         auto field=[&](const QString& title,bool size){
@@ -398,6 +403,13 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         });
         load(select->currentIndex());
         auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);root->addWidget(buttons);
+        auto enableFields=[&](int index){
+            const bool enabled=index>=0&&index<objects.size();
+            for(auto* spin:{x,y,w,h})spin->setEnabled(enabled);
+            locked->setEnabled(enabled);buttons->button(QDialogButtonBox::Ok)->setEnabled(enabled);
+        };
+        QObject::connect(select,&QComboBox::currentIndexChanged,&dialog,enableFields);
+        enableFields(select->currentIndex());
         QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
         QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         if(dialog.exec()!=QDialog::Accepted)return true;
