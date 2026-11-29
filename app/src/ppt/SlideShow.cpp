@@ -235,8 +235,9 @@ bool SlideShow::morphScene(int part,bool initial,slideshow::MorphScene* scene,QS
         const auto* entry=zip.find(m_morphEntries[part]);
         if(!entry||!zip.read(*entry,&xml,error,32LL*1024*1024))return false;
         QHash<QString,QString> digest;
-        const auto keys=slideshow::morphMediaKeys(zip,m_morphEntries[part],digest);
-        if(!slideshow::morphObjects(xml,&objects,keys))return false;
+        QHash<QString,slideshow::MorphMediaPreview> previews,previewCache;
+        const auto keys=slideshow::morphMediaKeys(zip,m_morphEntries[part],digest,&previews,&previewCache);
+        if(!slideshow::morphObjects(xml,&objects,keys,previews))return false;
     }
     const QSizeF page=m_nativePageEmu.isValid()&&!m_nativePageEmu.isEmpty()?
         m_nativePageEmu:QSizeF(qreal(m_w)*635.0,qreal(m_h)*635.0);
