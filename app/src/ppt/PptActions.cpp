@@ -836,7 +836,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
                 auto* note=new QLabel(QObject::tr("Chỉnh nhiều hiệu ứng trong một lần. Giữ nguyên đối tượng, kiểu hiệu ứng và Morph. Thời gian tính từ lúc mở slide; độ trễ không thể nhỏ hơn độ trễ nhóm gốc."),&dialog);
                 note->setWordWrap(true);root->addWidget(note);
                 auto* table=new QTableWidget(int(plans.size()),3,&dialog);
-                table->setHorizontalHeaderLabels({QObject::tr("Đối tượng / Animation"),QObject::tr("Bắt đầu (ms)"),QObject::tr("Thời lượng (ms)")});
+                table->setHorizontalHeaderLabels({QObject::tr("Đối tượng / Animation"),QObject::tr("Bắt đầu (giây)"),QObject::tr("Thời lượng (giây)")});
                 table->horizontalHeader()->setSectionResizeMode(0,QHeaderView::Stretch);
                 table->horizontalHeader()->setSectionResizeMode(1,QHeaderView::ResizeToContents);
                 table->horizontalHeader()->setSectionResizeMode(2,QHeaderView::ResizeToContents);
@@ -847,7 +847,13 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
                 root->addWidget(table,1);
                 QList<ppttransition::NativeGeometry> shapes;
                 ppttransition::nativeGeometry(xml,&shapes);
-                QVector<QSpinBox*> delays,durations;
+                QVector<QDoubleSpinBox*> delays,durations;
+                auto secondsField=[&](int minimum,int maximum,int value){
+                    auto* spin=new QDoubleSpinBox(table);spin->setDecimals(3);
+                    spin->setRange(minimum/1000.0,maximum/1000.0);spin->setSingleStep(.05);
+                    spin->setValue(value/1000.0);spin->setKeyboardTracking(false);
+                    return spin;
+                };
                 int initial=nativeEditSelected?-1:0;
                 for(int i=0;i<plans.size();++i){
                     const auto& plan=plans[i];QString name;
@@ -856,8 +862,8 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
                     const auto effect=plan.turnAndGrow?QObject::tr("Xoay và phóng to"):plan.plan.kind==slideshow::TransitionKind::Wipe?QObject::tr("Quét"):QObject::tr("Mờ dần");
                     auto* item=new QTableWidgetItem(QStringLiteral("%1 · %2").arg(name,effect));
                     item->setToolTip(item->text());table->setItem(i,0,item);
-                    auto* delay=new QSpinBox(table);delay->setRange(plan.baseDelayMs,30000);delay->setSingleStep(50);delay->setValue(plan.delayMs);
-                    auto* duration=new QSpinBox(table);duration->setRange(100,10000);duration->setSingleStep(50);duration->setValue(plan.plan.durationMs);
+                    auto* delay=secondsField(plan.baseDelayMs,30000,plan.delayMs);
+                    auto* duration=secondsField(100,10000,plan.plan.durationMs);
                     delay->setAccessibleName(QObject::tr("Bắt đầu: %1").arg(name));duration->setAccessibleName(QObject::tr("Thời lượng: %1").arg(name));
                     table->setCellWidget(i,1,delay);table->setCellWidget(i,2,duration);delays.append(delay);durations.append(duration);
                     if(nativeEditSelected&&plan.shapeId==requestedShape)initial=i;
@@ -870,7 +876,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
                 auto collect=[&]{
                     QList<ppttransition::NativeTimingEdit> edits;
                     for(int i=0;i<plans.size();++i){
-                        const auto& plan=plans[i];const int delay=delays[i]->value(),duration=durations[i]->value();
+                        const auto& plan=plans[i];const int delay=qRound(delays[i]->value()*1000.0),duration=qRound(durations[i]->value()*1000.0);
                         if(delay!=plan.delayMs||duration!=plan.plan.durationMs)
                             edits.append({plan.shapeId,plan.delayMs,plan.plan.durationMs,delay,duration});
                     }
@@ -878,14 +884,14 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
                 };
                 auto refresh=[&]{
                     const auto edits=collect();int span=0;
-                    for(int i=0;i<plans.size();++i)span=qMax(span,delays[i]->value()+durations[i]->value());
+                    for(int i=0;i<plans.size();++i)span=qMax(span,qRound((delays[i]->value()+durations[i]->value())*1000.0));
                     count->setText(QObject::tr("%1 hiệu ứng đã sửa · Kết thúc sau %2 giây").arg(edits.size()).arg(span/1000.0,0,'f',2));
                     apply->setEnabled(!edits.isEmpty());reset->setEnabled(!edits.isEmpty());
                 };
-                for(auto* spin:delays)QObject::connect(spin,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&](int){refresh();});
-                for(auto* spin:durations)QObject::connect(spin,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&](int){refresh();});
+                for(auto* spin:delays)QObject::connect(spin,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double){refresh();});
+                for(auto* spin:durations)QObject::connect(spin,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double){refresh();});
                 QObject::connect(reset,&QPushButton::clicked,&dialog,[&]{
-                    for(int i=0;i<plans.size();++i){delays[i]->setValue(plans[i].delayMs);durations[i]->setValue(plans[i].plan.durationMs);}
+                    for(int i=0;i<plans.size();++i){delays[i]->setValue(plans[i].delayMs/1000.0);durations[i]->setValue(plans[i].plan.durationMs/1000.0);}
                     refresh();
                 });
                 QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
