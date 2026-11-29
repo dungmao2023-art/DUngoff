@@ -75,6 +75,7 @@ public:
     void showAnimationPane(bool open=true);
     bool animationPaneOpen() const;
     bool hasPendingNativeTimingDrafts() const {return !m_nativeTimingDrafts.isEmpty();}
+    void clearAppliedNativeTimingDrafts();
 
 signals:
     void titleChanged();
