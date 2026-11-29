@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "PptTransition.h"
 #include "SlideNavigation.h"
+#include "PptxAutomaticPlayback.h"
 #include "../tools/filetools/ZipLite.h"
 #include "../word/PageMargins.h"
 #include <QDir>
@@ -833,6 +834,87 @@ static Result createPatchedCopy(const QString& source, const QString& destinatio
     const auto slides=slideEntries(source,&error);
     if (slide1<1 || slide1>slides.size()) return fail(error.isEmpty()?QStringLiteral("Slide không tồn tại."):error);
     return createPatchedEntryCopy(source,destination,slides.at(slide1-1),patch,expected);
+}
+Result patchNativeAutomaticTiming(const QByteArray& xml,unsigned shapeId,int expectedDelay,int expectedDuration,int delay,int duration,QByteArray* output){
+    if(!output||!shapeId||delay<0||delay>30000||duration<100||duration>10000)
+        return fail(QStringLiteral("Thời lượng hoặc độ trễ không hợp lệ."));
+    QVector<slideshow::PptxEntrance> before,after;
+    if(!slideshow::pptxAutomaticEntrances(xml,&before))return fail(QStringLiteral("Timing gốc chưa hỗ trợ chỉnh sửa."));
+    int index=-1;for(int i=0;i<before.size();++i)if(before[i].shapeId==shapeId)index=i;
+    if(index<0)return fail(QStringLiteral("Không tìm thấy hiệu ứng."));
+    const auto& target=before[index];
+    if(target.delayMs!=expectedDelay||target.plan.durationMs!=expectedDuration||delay<target.baseDelayMs)
+        return fail(QStringLiteral("Timing đã đổi hoặc độ trễ nhỏ hơn độ trễ nhóm."));
+    if(delay==expectedDelay&&duration==expectedDuration){*output=xml;return {true,{}};}
+    QSet<QString> wanted;
+    wanted.insert(target.effectNodeId);
+    for(const auto& id:target.durationNodeIds)wanted.insert(id);
+    if(wanted.contains(QString())||wanted.size()!=target.durationNodeIds.size()+1||target.durationNodeIds.isEmpty())
+        return fail(QStringLiteral("ID timing không duy nhất."));
+    QString text=QString::fromUtf8(xml);
+    if(text.toUtf8()!=xml||text.size()>32*1024*1024)return fail(QStringLiteral("XML không hỗ trợ."));
+    struct Span{qsizetype start,length;int value;};
+    QList<Span> spans;QSet<QString> seen,changedDur;
+    QXmlStreamReader r(text);int depth=0,timing=0,effect=0,conditions=0,delayCount=0;
+    auto capture=[&](const QString& name,int old,int value){
+        const auto end=r.characterOffset();
+        if(end<=0||end>text.size()||text.at(end-1)!=QLatin1Char('>'))return false;
+        const auto begin=text.lastIndexOf(QLatin1Char('<'),end-1);
+        if(begin<0)return false;
+        bool ok=false;const auto actual=r.attributes().value(name).toInt(&ok);
+        const QRegularExpression pattern(QStringLiteral("\\s%1\\s*=\\s*([\"'])([0-9]+)\\1").arg(name));
+        const auto match=pattern.match(text.mid(begin,end-begin));
+        if(!ok||actual!=old||!match.hasMatch()||match.captured(2).toInt()!=old)return false;
+        if(old!=value)spans.append({begin+match.capturedStart(2),match.capturedLength(2),value});
+        return true;
+    };
+    while(!r.atEnd()){
+        r.readNext();if(r.isDTD())return fail(QStringLiteral("Không hỗ trợ DTD."));
+        if(r.isStartElement()){
+            ++depth;if(depth>64)return fail(QStringLiteral("XML lồng quá sâu."));
+            if(depth==2&&r.namespaceUri()==P&&r.name()==QLatin1String("timing"))timing=depth;
+            if(!timing||r.namespaceUri()!=P)continue;
+            if(r.name()==QLatin1String("cTn")){
+                const auto id=r.attributes().value(QLatin1String("id")).toString();
+                if(wanted.contains(id)){
+                    if(seen.contains(id))return fail(QStringLiteral("ID timing bị trùng."));
+                    seen.insert(id);
+                    if(id==target.effectNodeId)effect=depth;
+                    else {
+                        if(!effect||!capture(QStringLiteral("dur"),expectedDuration,duration))return fail(QStringLiteral("Không xác minh được thời lượng."));
+                        changedDur.insert(id);
+                    }
+                }
+            }
+            if(effect&&depth==effect+1&&r.name()==QLatin1String("stCondLst"))conditions=depth;
+            if(conditions&&depth==conditions+1&&r.name()==QLatin1String("cond")){
+                if(++delayCount!=1||!capture(QStringLiteral("delay"),expectedDelay-target.baseDelayMs,delay-target.baseDelayMs))
+                    return fail(QStringLiteral("Không xác minh được độ trễ."));
+            }
+        }else if(r.isEndElement()){
+            if(depth==conditions)conditions=0;if(depth==effect)effect=0;if(depth==timing)timing=0;--depth;
+        }
+    }
+    if(r.hasError()||seen!=wanted||delayCount!=1||changedDur.size()!=target.durationNodeIds.size())
+        return fail(QStringLiteral("Không xác minh được toàn bộ timing."));
+    std::sort(spans.begin(),spans.end(),[](const Span& a,const Span& b){return a.start>b.start;});
+    for(const auto& span:spans)text.replace(span.start,span.length,QString::number(span.value));
+    const auto patched=text.toUtf8();
+    if(!slideshow::pptxAutomaticEntrances(patched,&after)||after.size()!=before.size())
+        return fail(QStringLiteral("Timing sau sửa không hợp lệ."));
+    for(int i=0;i<before.size();++i){
+        const auto& a=before[i];const auto& b=after[i];
+        if(a.shapeId!=b.shapeId||a.plan.kind!=b.plan.kind||a.plan.dx!=b.plan.dx||a.plan.dy!=b.plan.dy||
+           a.turnAndGrow!=b.turnAndGrow||a.baseDelayMs!=b.baseDelayMs||a.effectNodeId!=b.effectNodeId||a.durationNodeIds!=b.durationNodeIds||
+           b.delayMs!=(i==index?delay:a.delayMs)||b.plan.durationMs!=(i==index?duration:a.plan.durationMs))
+            return fail(QStringLiteral("Hiệu ứng ngoài vùng sửa bị thay đổi."));
+    }
+    *output=patched;return {true,{}};
+}
+Result createNativeAutomaticTimingCopy(const QString& source,const QString& destination,int slide1,unsigned shapeId,int expectedDelay,int expectedDuration,int delay,int duration,const QByteArray& expectedSource){
+    return createPatchedCopy(source,destination,slide1,[&](const QByteArray& xml,QByteArray* out){
+        return patchNativeAutomaticTiming(xml,shapeId,expectedDelay,expectedDuration,delay,duration,out);
+    },expectedSource);
 }
 namespace {
 struct GeometrySpan { NativeGeometry object; qsizetype start[5]{-1,-1,-1,-1,-1},length[5]{}; bool rotationAttribute=false; };
