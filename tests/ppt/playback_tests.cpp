@@ -179,23 +179,48 @@ int main(int argc,char** argv){
     {
         auto fresh=engine->createNew(dung::DocKind::Presentation,&err);
         if(!fresh){std::cerr<<"FAIL create fresh PPT "<<err<<std::endl;return 1;}
-        fresh->setClientView(512,512,7680,7680,0,0,7680,7680);
+        long w=0,h=0;fresh->documentSize(w,h);
+        if(w<=0||h<=0){std::cerr<<"FAIL fresh PPT page size"<<std::endl;return 1;}
+        fresh->setClientView(512,512,int(w),int(h),0,0,int(w),int(h));
         QImage frame(512,512,QImage::Format_ARGB32_Premultiplied);
-        fresh->paintPartTile(frame.bits(),0,512,512,0,0,7680,7680);
+        if(!fresh->paintPartTile(frame.bits(),0,512,512,0,0,int(w),int(h))){std::cerr<<"FAIL render fresh PPT"<<std::endl;return 1;}
+        const auto before=temp.filePath("fresh-before-shape.pptx");
+        if(!fresh->saveRecoveryCopy(pathOf(before),&err)){std::cerr<<"FAIL baseline fresh PPT "<<err<<std::endl;return 1;}
+        QString why;const auto baseline=ppttransition::slideShapes(before,1,&why);
+        std::cout<<"Fresh baseline shape count "<<baseline.size()<<" : "<<why.toStdString()<<std::endl;
+        if(!fresh->activateView()){std::cerr<<"FAIL activate fresh PPT"<<std::endl;return 1;}
         fresh->command(".uno:BasicShapes.rectangle");
-        // LOK mouse enum: down=0, up=1, move=2; same gesture as native shape smoke.
-        fresh->postMouse(0,1500,1500,1,1,0);fresh->postMouse(2,4000,3000,1,1,0);fresh->postMouse(1,4000,3000,1,1,0);
+        fresh->waitInputIdle(350,4000);
+        // Draw outside the default title/subtitle placeholder region.
+        const int x1=int(w*.72),y1=int(h*.78),x2=int(w*.90),y2=int(h*.93);
+        fresh->postMouse(0,x1,y1,1,1,0);fresh->postMouse(2,x2,y2,1,1,0);fresh->postMouse(1,x2,y2,1,1,0);
         fresh->waitInputIdle(350,4000);
         const auto source=temp.filePath("fresh-unsaved-snapshot.pptx");
         if(!fresh->saveRecoveryCopy(pathOf(source),&err)){std::cerr<<"FAIL export fresh PPT "<<err<<std::endl;return 1;}
-        QString why;const auto targets=ppttransition::slideShapes(source,1,&why);
-        if(targets.isEmpty()){std::cerr<<"FAIL fresh PPT Animation target discovery: "<<why.toStdString()<<std::endl;return 1;}
+        const auto targets=ppttransition::slideShapes(source,1,&why);
+        for(const auto& target:targets)std::cout<<"Fresh PPT target "<<target.id<<" "<<target.name.toStdString()<<std::endl;
+        if(targets.size()!=baseline.size()+1){std::cerr<<"FAIL fresh PPT expected one newly inserted object: "<<why.toStdString()<<std::endl;return 1;}
         ppttransition::AnimationOptions effect;effect.shapeId=targets.last().id;effect.fade=true;effect.durationMs=750;
         const auto dest=temp.filePath("fresh-animated.pptx");const auto hash=ppttransition::sourceFingerprint(source);
         const auto result=ppttransition::createAnimationCopy(source,dest,1,effect,hash);
-        if(!result.ok){std::cerr<<"FAIL fresh PPT Animation: "<<result.error.toStdString()<<std::endl;return 1;}
+        if(!result.ok){std::cerr<<"FAIL fresh PPT Animation export: "<<result.error.toStdString()<<std::endl;return 1;}
+        if(ppttransition::sourceFingerprint(source)!=hash){std::cerr<<"FAIL fresh PPT source modified"<<std::endl;return 1;}
         auto reopened=engine->open(pathOf(dest),&err);
-        if(!reopened||!ppteffect::hasAnimation(QByteArray::fromStdString(reopened->presentationInfo()),0)||ppttransition::sourceFingerprint(source)!=hash){std::cerr<<"FAIL fresh PPT Animation reopen/preservation "<<err<<std::endl;return 1;}
+        if(!reopened){std::cerr<<"FAIL fresh PPT animated document open "<<err<<std::endl;return 1;}
+        reopened->setClientView(512,512,int(w),int(h),0,0,int(w),int(h));
+        reopened->waitInputIdle(350,4000);
+        const auto info=QByteArray::fromStdString(reopened->presentationInfo());
+        std::cout<<"Fresh PPT metadata: "<<info.constData()<<std::endl;
+        if(!ppteffect::hasAnimation(info,0)){std::cerr<<"FAIL fresh PPT no Animation target in engine metadata"<<std::endl;return 1;}
+        const auto roundtrip=temp.filePath("fresh-animation-roundtrip.pptx");
+        if(!reopened->saveRecoveryCopy(pathOf(roundtrip),&err)){std::cerr<<"FAIL fresh PPT Animation roundtrip save "<<err<<std::endl;return 1;}
+        auto verified=engine->open(pathOf(roundtrip),&err);
+        if(!verified){std::cerr<<"FAIL fresh PPT Animation roundtrip open "<<err<<std::endl;return 1;}
+        verified->waitInputIdle(350,4000);
+        const auto roundtripInfo=QByteArray::fromStdString(verified->presentationInfo());
+        if(!ppteffect::hasAnimation(roundtripInfo,0)||!ppteffect::equivalent(info,roundtripInfo,reopened->partCount())){
+            std::cerr<<"FAIL fresh PPT Animation roundtrip metadata: "<<roundtripInfo.constData()<<std::endl;return 1;
+        }
         std::cout<<"PASS create new unsaved presentation, snapshot, add Animation, reopen with native metadata"<<std::endl;
     }
     // The diagram must be a real editable PPTX rendered by the engine,
