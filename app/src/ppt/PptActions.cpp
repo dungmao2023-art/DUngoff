@@ -458,7 +458,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         }
         QDialog dialog(tab);dialog.setWindowTitle(QObject::tr("Vị trí và kích thước giữ Morph · Slide %1").arg(part+1));
         auto* root=new QVBoxLayout(&dialog);
-        auto* note=new QLabel(QObject::tr("Sửa tọa độ gốc theo cm, kể cả ngoài slide. Giữ nguyên tên, ID, góc xoay và hiệu ứng. Nhóm được di chuyển hoặc đổi kích thước nguyên khối; chưa sửa tọa độ riêng từng hình con, đường nối hoặc bảng."),&dialog);
+        auto* note=new QLabel(QObject::tr("Sửa tọa độ gốc theo cm, kể cả ngoài slide. Giữ nguyên tên, ID và hiệu ứng. Có thể sửa góc xoay; khung xanh là hình học trước khi xoay. Nhóm được di chuyển hoặc đổi kích thước nguyên khối; chưa sửa tọa độ riêng từng hình con, đường nối hoặc bảng."),&dialog);
         note->setWordWrap(true);root->addWidget(note);
         auto* select=new QComboBox(&dialog);
         for(const auto& object:objects)select->addItem(QStringLiteral("%1 (#%2) · %3").arg(object.name).arg(object.shapeId).arg(object.kind==QLatin1String("pic")?QObject::tr("Ảnh"):object.kind==QLatin1String("grpSp")?QObject::tr("Nhóm"):QObject::tr("Hình")));
@@ -501,6 +501,9 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         };
         auto* x=field(QObject::tr("X"),false);auto* y=field(QObject::tr("Y"),false);
         auto* w=field(QObject::tr("Rộng"),true);auto* h=field(QObject::tr("Cao"),true);
+        auto* rotation=new QDoubleSpinBox(&dialog);
+        rotation->setRange(-360,360);rotation->setDecimals(5);rotation->setSingleStep(5);
+        rotation->setKeyboardTracking(false);rotation->setSuffix(QStringLiteral("°"));form->addRow(QObject::tr("Góc xoay"),rotation);
         auto* locked=new QCheckBox(QObject::tr("Khóa tỷ lệ"),&dialog);locked->setChecked(true);form->addRow(locked);
         root->addLayout(form);
         constexpr double emuPerCm=360000.0;
@@ -510,8 +513,9 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         };
         auto load=[&](int index){
             if(index<0||index>=objects.size()){preview->clearObject();return;}
-            const auto& g=objects[index];const QSignalBlocker bx(x),by(y),bw(w),bh(h);
+            const auto& g=objects[index];const QSignalBlocker bx(x),by(y),bw(w),bh(h),br(rotation);
             x->setValue(g.x/emuPerCm);y->setValue(g.y/emuPerCm);w->setValue(g.w/emuPerCm);h->setValue(g.h/emuPerCm);
+            rotation->setValue(g.rotation/60000.0);
             syncPreview(true);
         };
         preview->changed=[&](const QRectF& r){
@@ -535,7 +539,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);root->addWidget(buttons);
         auto enableFields=[&](int index){
             const bool enabled=index>=0&&index<objects.size();
-            for(auto* spin:{x,y,w,h})spin->setEnabled(enabled);
+            for(auto* spin:{x,y,w,h,rotation})spin->setEnabled(enabled);
             locked->setEnabled(enabled);buttons->button(QDialogButtonBox::Ok)->setEnabled(enabled);
         };
         QObject::connect(select,&QComboBox::currentIndexChanged,&dialog,enableFields);
@@ -550,7 +554,8 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
             return qRound64(spin->value()*emuPerCm);
         };
         changed.x=emu(x,old.x);changed.y=emu(y,old.y);changed.w=emu(w,old.w);changed.h=emu(h,old.h);
-        if(changed.x==old.x&&changed.y==old.y&&changed.w==old.w&&changed.h==old.h)return true;
+        changed.rotation=qRound64(rotation->value()*60000.0);
+        if(changed.x==old.x&&changed.y==old.y&&changed.w==old.w&&changed.h==old.h&&changed.rotation==old.rotation)return true;
         if(!d->canSaveImportedPptx()||d->currentPart()!=part){
             QMessageBox::warning(tab,QObject::tr("Vị trí và kích thước giữ Morph"),QObject::tr("Slide đã thay đổi. Chưa áp dụng."));return true;
         }
