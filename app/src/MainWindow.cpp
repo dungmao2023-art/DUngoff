@@ -62,6 +62,10 @@
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QComboBox>
+#include <QDoubleSpinBox>
+#include "ppt/PptTransition.h"
+#include "ppt/PptxAutomaticPlayback.h"
+#include "tools/filetools/ZipLite.h"
 #include <QListWidget>
 #include <QRegularExpression>
 #include <QUrl>
@@ -1638,6 +1642,66 @@ int MainWindow::capturePptWorkspace(const QString& file,const QString& dir) {
     auto* inventory=tab->findChild<QListWidget*>(QStringLiteral("PptAnimationInventory"));
     if(!host||!library||!category||!follow||!more||!ribbonTabs||!pane||!inventory){check(false,QStringLiteral("PPT UI widgets"));return 5;}
     auto shot=[&](const QString& name){check(grab().save(dir+QLatin1Char('/')+name+QStringLiteral(".png")),name+QStringLiteral(" screenshot"));};
+    if(qEnvironmentVariableIsSet("DUNG_PPT_NATIVE_UI_TEST")){
+        const auto fingerprint=ppttransition::sourceFingerprint(file);
+        tab->showAnimationPane(true);
+        auto* delay=pane->findChild<QDoubleSpinBox*>(QStringLiteral("PptNativeDelay"));
+        auto* duration=pane->findChild<QDoubleSpinBox*>(QStringLiteral("PptNativeDuration"));
+        auto* apply=pane->findChild<QPushButton*>(QStringLiteral("PptNativeTimingApply"));
+        if(!delay||!duration||!apply||fingerprint.size()!=32){
+            check(false,QStringLiteral("native sidebar controls and source fingerprint"));return 5;
+        }
+        auto selectSlide=[&](int part){
+            tab->document()->setPart(part);
+            tab->showAnimationPane(false);tab->showAnimationPane(true);
+            for(int i=0;i<30;++i){
+                pump(150);
+                auto* item=inventory->currentItem();
+                if(pane->property("nativeAutomaticTimeline").toBool()&&item&&
+                   item->data(Qt::UserRole).toUInt()&&item->data(Qt::UserRole+1).toInt()==part&&duration->isVisible())return true;
+            }
+            return false;
+        };
+        // Synthetic fixture and reference deck both have native effects on slides 2 and 3.
+        if(!selectSlide(1)){check(false,QStringLiteral("slide 2 native timeline"));return 5;}
+        const auto shape1=inventory->currentItem()->data(Qt::UserRole).toUInt();
+        const int value1=qRound(duration->value()*1000)+100;
+        duration->setValue(value1/1000.0);
+        check(apply->isEnabled()&&tab->hasPendingNativeTimingDrafts(),QStringLiteral("stage first slide"));
+        if(!selectSlide(2)){check(false,QStringLiteral("slide 3 native timeline"));return 5;}
+        const auto shape2=inventory->currentItem()->data(Qt::UserRole).toUInt();
+        const int value2=qRound(duration->value()*1000)+200;
+        duration->setValue(value2/1000.0);
+        if(!selectSlide(1)){check(false,QStringLiteral("return to slide 2"));return 5;}
+        check(qRound(duration->value()*1000)==value1&&apply->isEnabled(),QStringLiteral("draft survives slide navigation"));
+        shot(QStringLiteral("ppt-native-timing-drafts"));
+        if(failures)return 5;
+        QPointer<DocumentTab> previous(tab);
+        apply->click();pump(600);
+        auto* updated=current();
+        if(!updated||updated==previous.data()||updated->hasPendingNativeTimingDrafts()||
+           !updated->document()->canSaveImportedPptx()){
+            check(false,QStringLiteral("apply replaces verified working tab"));return 5;
+        }
+        check(updated->document()->currentPart()==1&&updated->animationPaneOpen(),QStringLiteral("keep slide and sidebar"));
+        const auto source=QString::fromStdString(dung::toUtf8(updated->document()->workingCopy()));
+        QString why;ft::ZipReader zip;
+        const auto entries=ppttransition::slideEntries(source,&why);
+        if(entries.size()!=11||!zip.open(source,&why)){check(false,QStringLiteral("read patched package"));return 5;}
+        for(int part:{1,2}){
+            QByteArray xml;QVector<slideshow::PptxEntrance> effects;
+            const auto* entry=zip.find(entries[part]);
+            bool found=false;
+            if(entry&&zip.read(*entry,&xml,&why,32LL*1024*1024)&&slideshow::pptxAutomaticEntrances(xml,&effects)){
+                for(const auto& effect:effects)if(effect.shapeId==(part==1?shape1:shape2)&&
+                    effect.plan.durationMs==(part==1?value1:value2))found=true;
+            }
+            check(found,QStringLiteral("native timing actually updated slide %1").arg(part+1));
+        }
+        check(ppttransition::sourceFingerprint(file)==fingerprint,QStringLiteral("original file unchanged"));
+        shot(QStringLiteral("ppt-native-timing-applied"));
+        return failures?5:0;
+    }
     check(host->isVisible()&&library->isVisible()&&follow->isChecked(),QStringLiteral("assistant visible by default"));
     shot(QStringLiteral("ppt-assistant-default"));
     follow->setChecked(false);
