@@ -19,6 +19,7 @@ class Ribbon : public QWidget {
 public:
     explicit Ribbon(QWidget* parent = nullptr);
     void setKind(dung::DocKind kind, bool readOnly);
+    void toggleCollapsed();
     void setDocumentFonts(const QStringList& names);
     void setCommandState(const QString& cmd, const QString& value);
     void resetStates(const QHash<QString, QString>& states);

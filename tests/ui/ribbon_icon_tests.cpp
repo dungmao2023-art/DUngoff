@@ -9,6 +9,7 @@
 #include <QComboBox>
 #include <QEvent>
 #include <QTabBar>
+#include <QStackedWidget>
 #include <QMenu>
 #include <QAction>
 #include <QScrollArea>
@@ -55,6 +56,19 @@ int main(int argc, char** argv) {
     for (auto k : {dung::DocKind::Text, dung::DocKind::Spreadsheet, dung::DocKind::Presentation, dung::DocKind::Drawing}) {
         r.setKind(k, false);
         QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+        auto* collapse=r.findChild<QToolButton*>(QStringLiteral("RibbonCollapse"));
+        auto* tabs=r.findChild<QTabBar*>(QStringLiteral("RibbonTabs"));
+        auto* pages=r.findChild<QStackedWidget*>();
+        if(!collapse||!tabs||!pages){printf("[LOI] ribbon collapse controls missing\n");++fail;}
+        else{
+            const int current=tabs->currentIndex();
+            r.toggleCollapsed();
+            if(!collapse->isChecked()||!pages->isHidden()||tabs->isHidden()){printf("[LOI] collapse did not preserve tab row\n");++fail;}
+            QMetaObject::invokeMethod(tabs,"tabBarClicked",Qt::DirectConnection,Q_ARG(int,current));
+            if(collapse->isChecked()||pages->isHidden()||tabs->currentIndex()!=current){printf("[LOI] current tab click did not reopen ribbon\n");++fail;}
+            r.toggleCollapsed();r.toggleCollapsed();
+            if(collapse->isChecked()||pages->isHidden()){printf("[LOI] ribbon toggle round trip\n");++fail;}
+        }
         if(k!=dung::DocKind::Drawing){
             auto* family=r.findChild<QComboBox*>(QStringLiteral("RibbonFontFamily"));
             auto* size=r.findChild<QComboBox*>(QStringLiteral("RibbonFontSize"));

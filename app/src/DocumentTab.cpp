@@ -794,7 +794,11 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         libLayout->addStretch(1);library->setWidget(body);pptPanes->addWidget(library);library->hide();
         connect(pptLibraryToggle,&QPushButton::toggled,library,&QWidget::setVisible);
         pptFormatToggle=rightTab(tr("Định dạng"),QStringLiteral("PptFormatPanelHandle"),QStringLiteral("shape"));
-        pptFormatPanel=new QWidget(this);
+        auto* formatScroll=new QScrollArea(pptPaneHost);
+        formatScroll->setObjectName(QStringLiteral("PptFormatScroll"));
+        formatScroll->setFrameShape(QFrame::NoFrame);formatScroll->setWidgetResizable(true);
+        formatScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        pptFormatPanel=new QWidget(formatScroll);
         pptFormatPanel->setObjectName(QStringLiteral("PptFormatPanel"));
         pptFormatPanel->setMinimumWidth(0);
         pptFormatPanel->setAttribute(Qt::WA_StyledBackground,true);
@@ -833,8 +837,9 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         action(tr("Nhóm đối tượng"),QStringLiteral("ppt.group"),QStringLiteral("merge-cells"));
         action(tr("Bỏ nhóm"),QStringLiteral("ppt.ungroup"),QStringLiteral("table"));
         layout->addStretch(1);
-        pptPanes->addWidget(pptFormatPanel);pptFormatPanel->hide();
-        connect(pptFormatToggle,&QPushButton::toggled,pptFormatPanel,&QWidget::setVisible);
+        formatScroll->setWidget(pptFormatPanel);
+        pptPanes->addWidget(formatScroll);formatScroll->hide();
+        connect(pptFormatToggle,&QPushButton::toggled,formatScroll,&QWidget::setVisible);
     }
     if(m_doc->kind()==DocKind::Presentation&&!m_doc->readOnly()){
         m_view->setContextMenuPolicy(Qt::CustomContextMenu);

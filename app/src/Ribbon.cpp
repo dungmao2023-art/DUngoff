@@ -49,16 +49,18 @@ Ribbon::Ribbon(QWidget* parent) : QWidget(parent) {
     m_collapse=new QToolButton(this);m_collapse->setObjectName(QStringLiteral("RibbonCollapse"));
     m_collapse->setCheckable(true);m_collapse->setAutoRaise(true);m_collapse->setFixedSize(28,26);
     m_collapse->setAccessibleName(tr("Thu gọn hoặc mở thanh công cụ"));
-    m_collapse->setArrowType(Qt::UpArrow);m_collapse->setToolTip(tr("Thu gọn thanh công cụ"));
+    m_collapse->setArrowType(Qt::UpArrow);m_collapse->setToolTip(tr("Thu gọn thanh công cụ (Ctrl+F1)"));
     tabRow->addWidget(m_collapse);v->addLayout(tabRow);v->addWidget(m_pages);
     connect(m_collapse,&QToolButton::toggled,this,[this](bool collapsed){
         m_pages->setVisible(!collapsed);
         m_collapse->setArrowType(collapsed?Qt::DownArrow:Qt::UpArrow);
-        m_collapse->setToolTip(collapsed?tr("Mở thanh công cụ"):tr("Thu gọn thanh công cụ"));
+        m_collapse->setToolTip(collapsed?tr("Mở thanh công cụ (Ctrl+F1)"):tr("Thu gọn thanh công cụ (Ctrl+F1)"));
     });
     connect(m_tabs,&QTabBar::tabBarClicked,this,[this](int index){if(index>=0&&m_collapse->isChecked())m_collapse->setChecked(false);});
     connect(m_tabs, &QTabBar::currentChanged, m_pages, &QStackedWidget::setCurrentIndex);
 }
+
+void Ribbon::toggleCollapsed(){if(m_collapse)m_collapse->toggle();}
 
 QList<Ribbon::Tab> Ribbon::tabsFor(DocKind kind, bool ro) const {
     // Biểu tượng: lấy từ dung::ui::iconNameForCommand(id) (app/src/ui/CommandIcons.cpp); 2 trường glyph cũ không còn dùng.

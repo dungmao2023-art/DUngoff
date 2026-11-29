@@ -349,6 +349,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     navPinAction->setShortcutContext(Qt::WindowShortcut);
     connect(navPinAction,&QAction::triggered,this,[this]{if(m_sidebarPin)m_sidebarPin->toggle();});
     addAction(navPinAction);
+    addShortcut(QKeySequence(QStringLiteral("Ctrl+F1")), QStringLiteral("toggleRibbon"));
     addShortcut(QKeySequence(QStringLiteral("Ctrl+K")), QStringLiteral("palette"));
     addShortcut(QKeySequence::Open, QStringLiteral("open"));
     addShortcut(QKeySequence::Save, QStringLiteral("save"));
@@ -1378,7 +1379,8 @@ void MainWindow::refreshStatus() {
 void MainWindow::onAppAction(const QString& id) {
     auto* t = current();
     const bool docVisible = t && m_stack->currentWidget() == m_docArea;
-    if (id == QLatin1String("palette")) showPalette();
+    if (id == QLatin1String("toggleRibbon")) {if(docVisible)m_ribbon->toggleCollapsed();}
+    else if (id == QLatin1String("palette")) showPalette();
     else if (id == QLatin1String("open")) openDialog();
     else if (id == QLatin1String("newWorkbook")) newDoc(DocKind::Spreadsheet);
     else if (id == QLatin1String("pdfEditCopy")) {
