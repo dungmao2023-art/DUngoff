@@ -374,6 +374,20 @@ int main(int argc, char** argv) {
     check(!patchXml(compatible,newMorph,&out).ok,"Refuse replacing unrelated extended transition with Morph");
     newMorph.morphDurationMs=0;
     check(!patchXml(animXml,newMorph,&out).ok,"Reject invalid Morph duration");
+    {
+        auto automatic=authoredMorph;
+        automatic.replace("advClick=\"1\"","advClick=\"0\" advTm=\"0\"");
+        Options durationOnly;durationOnly.effect=Effect::Morph;durationOnly.morphDurationMs=1700;
+        QByteArray retimed;
+        check(patchXml(automatic,durationOnly,&retimed).ok&&
+              slideshow::nativeSlideTiming(retimed).advanceMs==0&&
+              slideshow::nativeSlideTiming(retimed).morphMs==1700&&retimed.count("advClick=\"0\"")==2,
+              "Retiming existing Morph preserves immediate automatic advance and click flags");
+        durationOnly.preserveMorphAdvance=false;durationOnly.autoAdvanceMs=4200;
+        check(patchXml(automatic,durationOnly,&retimed).ok&&
+              slideshow::nativeSlideTiming(retimed).advanceMs==4200&&retimed.count("advClick=\"1\"")==2,
+              "Explicit Morph timing override replaces original automatic advance");
+    }
     QByteArray compatibleAnimated, compatibleRestored;
     check(patchAnimationXml(compatible,anim,&compatibleAnimated).ok &&
           compatibleAnimated.contains(wrapper) &&
