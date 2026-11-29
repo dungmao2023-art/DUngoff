@@ -306,6 +306,27 @@ int main(int argc, char** argv) {
             changed.w=0;check(!patchNativeGeometry(original,objects[0],changed,&patched).ok,"Reject zero geometry");
         }
     }
+    {
+        const QByteArray grouped=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:grpSp><p:nvGrpSpPr><p:cNvPr id="9" name="!!Group"/></p:nvGrpSpPr><p:grpSpPr><a:xfrm rot="60000"><a:off x="-100" y="200"/><a:ext cx="300" cy="400"/><a:chOff x="10" y="20"/><a:chExt cx="30" cy="40"/></a:xfrm></p:grpSpPr><p:grpSp><p:nvGrpSpPr><p:cNvPr id="10" name="Inner"/></p:nvGrpSpPr><p:sp><p:nvSpPr><p:cNvPr id="11" name="Child"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="10" y="20"/><a:ext cx="30" cy="40"/></a:xfrm></p:spPr><p:txBody><a:p><a:r><a:rPr b="1"/><a:t>Child text</a:t></a:r></a:p></p:txBody></p:sp></p:grpSp></p:grpSp></p:spTree></p:cSld><p:timing/></p:sld>)XML";
+        QList<NativeGeometry> groups;QList<NativeTextRun> words;QByteArray changed;
+        check(nativeGeometry(grouped,&groups).ok&&groups.size()==1&&groups[0].shapeId==9&&groups[0].kind=="grpSp",
+              "Native geometry lists outer group, not local children");
+        if(groups.size()==1){
+            auto moved=groups[0];moved.w=600;
+            auto expected=grouped;expected.replace("cx=\"300\"","cx=\"600\"");
+            check(patchNativeGeometry(grouped,groups[0],moved,&changed).ok&&changed==expected,
+                  "Whole-group resize retains child transforms, rotation and timing bytes");
+        }
+        check(nativeTextRuns(grouped,&words).ok&&words.size()==1&&words[0].shapeId==11&&words[0].text=="Child text",
+              "Native text editor resolves nested group text by child ID");
+        if(words.size()==1){
+            auto expected=grouped;expected.replace("Child text","Changed child");
+            check(patchNativeTextRun(grouped,0,words[0],"Changed child",&changed).ok&&changed==expected,
+                  "Group text edit retains all other XML bytes");
+        }
+        auto bad=grouped;bad.replace("cx=\"30\" cy=\"40\"/></a:xfrm></p:grpSpPr>","cx=\"0\" cy=\"40\"/></a:xfrm></p:grpSpPr>");
+        check(nativeGeometry(bad,&groups).ok&&groups.isEmpty(),"Reject group with invalid child coordinate system");
+    }
     const QByteArray animXml = "<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id=\"42\" name=\"Box\"/></p:nvSpPr></p:sp></p:spTree></p:cSld><p:transition/><p:extLst/></p:sld>";
     {
         const QByteArray blank="<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld></p:sld>";
