@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: MPL-2.0
+#pragma once
+#include "MorphGeometry.h"
+#include <QPainter>
+#include <QImage>
+#include <algorithm>
+namespace slideshow {
+// A sprite contains the isolated, UNROTATED object and its painted extent
+// in local normalized object coordinates. Transparent padding is preserved;
+// e.g. text overflow and shadows can extend outside [0,1].
+struct MorphSprite {
+    QImage image;
+    QRectF localRect{0,0,1,1};
+    bool valid() const {return !image.isNull()&&localRect.isValid();}
+};
+struct MorphScene {
+    QSizeF pageEmu;
+    QVector<MorphObject> objects;
+    QVector<MorphSprite> sprites;
+    QVector<bool> visible;
+    QImage background;
+    bool valid() const {
+        if(!pageEmu.isValid()||pageEmu.isEmpty()||objects.size()!=sprites.size()||
+           objects.size()!=visible.size()||objects.isEmpty()||background.isNull())return false;
+        for(int i=0;i<objects.size();++i)if(visible[i]&&!sprites[i].valid())return false;
+        return true;
+    }
+};
+inline void paintMorphSprite(QPainter& p,const QRectF& viewport,const QSizeF& page,
+                             const MorphSprite& sprite,const MorphPose& pose,
+                             bool flipH,bool flipV,qreal opacity){
+    if(!sprite.valid()||opacity<=0||pose.opacity<=0)return;
+    const qreal sx=viewport.width()/page.width(),sy=viewport.height()/page.height();
+    const auto b=pose.bounds;
+    // Rotate in page coordinates before mapping to the screen, preserving
+    // the original non-square object ratio and full off-slide trajectories.
+    p.save();
+    p.translate(viewport.topLeft());p.scale(sx,sy);
+    p.translate(b.center());p.rotate(pose.rotation);
+    p.scale(flipH?-1:1,flipV?-1:1);
+    const auto local=sprite.localRect;
+    const QRectF dest((local.x()-.5)*b.width(),(local.y()-.5)*b.height(),
+                      local.width()*b.width(),local.height()*b.height());
+    p.setOpacity(qBound(qreal(0),opacity*pose.opacity,qreal(1)));
+    p.drawImage(dest,sprite.image);
+    p.restore();
+}
+// Pair order follows native slide stacking. Unmatched outgoing objects remain
+// in their original relative order and disappear without a whole-slide fade.
+// During a changed stacking order, switch ordering at the midpoint.
+inline QVector<MorphPair> morphPaintOrder(const QVector<MorphPair>& pairs,qreal t){
+    auto result=pairs;
+    std::stable_sort(result.begin(),result.end(),[t](const MorphPair& a,const MorphPair& b){
+        const auto key=[t](const MorphPair& p){
+            if(p.from>=0&&p.to>=0)return t<.5?p.from:p.to;
+            if(p.from>=0)return p.from;
+            return p.to;
+        };
+        return key(a)<key(b);
+    });
+    return result;
+}
+inline bool paintMorph(QPainter& p,const QRectF& viewport,const MorphScene& from,
+                       const MorphScene& to,const QVector<MorphPair>& pairs,qreal progress){
+    if(!from.valid()||!to.valid()||from.pageEmu!=to.pageEmu||viewport.isEmpty())return false;
+    QSet<int> usedFrom,usedTo;
+    for(const auto& pair:pairs){
+        if(pair.from< -1||pair.to< -1||(pair.from<0&&pair.to<0)||
+           pair.from>=from.objects.size()||pair.to>=to.objects.size())return false;
+        if(pair.from>=0){if(usedFrom.contains(pair.from))return false;usedFrom.insert(pair.from);}
+        if(pair.to>=0){if(usedTo.contains(pair.to))return false;usedTo.insert(pair.to);}
+    }
+    if(usedFrom.size()!=from.objects.size()||usedTo.size()!=to.objects.size())return false;
+    const qreal raw=qBound(qreal(0),progress,qreal(1));
+    const qreal t=raw*raw*(3-2*raw);
+    p.save();p.setClipRect(viewport,Qt::IntersectClip);
+    p.setRenderHint(QPainter::SmoothPixmapTransform,true);
+    p.drawImage(viewport,from.background);
+    if(t>0&&from.background!=to.background){
+        p.save();p.setOpacity(t);p.drawImage(viewport,to.background);p.restore();
+    }
+    for(const auto& pair:morphPaintOrder(pairs,t)){
+        const bool a=pair.from>=0&&from.visible[pair.from];
+        const bool b=pair.to>=0&&to.visible[pair.to];
+        if(!a&&!b)continue;
+        const MorphObject* ao=pair.from>=0?&from.objects[pair.from]:nullptr;
+        const MorphObject* bo=pair.to>=0?&to.objects[pair.to]:nullptr;
+        auto pose=morphPose(ao,bo,t);
+        if(a&&b){
+            const auto& old=from.sprites[pair.from];const auto& next=to.sprites[pair.to];
+            // Identical pixels: one moving texture, no double-opacity artifact.
+            if(old.image==next.image&&old.localRect==next.localRect&&ao->flipH==bo->flipH&&ao->flipV==bo->flipV){
+                paintMorphSprite(p,viewport,from.pageEmu,old,pose,ao->flipH,ao->flipV,1);
+            }else{
+                // Text/style/crop changes are blended at the interpolated pose,
+                // rather than cross-fading the entire slide.
+                paintMorphSprite(p,viewport,from.pageEmu,old,pose,ao->flipH,ao->flipV,1-t);
+                paintMorphSprite(p,viewport,to.pageEmu,next,pose,bo->flipH,bo->flipV,t);
+            }
+        }else if(a){
+            pose.opacity=1;paintMorphSprite(p,viewport,from.pageEmu,from.sprites[pair.from],pose,ao->flipH,ao->flipV,1-t);
+        }else{
+            pose.opacity=1;paintMorphSprite(p,viewport,to.pageEmu,to.sprites[pair.to],pose,bo->flipH,bo->flipV,t);
+        }
+    }
+    p.restore();return true;
+}
+}
