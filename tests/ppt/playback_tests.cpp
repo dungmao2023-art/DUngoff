@@ -14,6 +14,9 @@
 #include <QMouseEvent>
 #include <QFile>
 #include <QFileInfo>
+#include <QDir>
+#include <QCryptographicHash>
+#include <QVariant>
 #include <QImage>
 #include <QPixmap>
 #include <QPointer>
@@ -27,6 +30,8 @@
 #include "SimpleEntrance.h"
 #include <QPainter>
 #include "SlideTransitionPlayback.h"
+#include "SlideNavigation.h"
+#include "PptxAutomaticPlayback.h"
 
 namespace {
 std::filesystem::path pathOf(const QString& path){
@@ -98,7 +103,107 @@ int redPixels(const QImage& img){
 int main(int argc,char** argv){
     QApplication app(argc,argv);
     const auto args=app.arguments();
-    if(args.size()!=3){std::cerr<<"usage: dung-pptplaybacktest PROGRAM PPTX\n";return 2;}
+    if(args.size()==5&&args[1]=="--original"){
+        // The user's original file stays outside the public repository.
+        // This mode exercises the actual QWidget, native layers and timers.
+        QTemporaryDir temp;
+        if(!temp.isValid()||!QDir().mkpath(args[4]))return 2;
+        const auto originalFingerprint=ppttransition::sourceFingerprint(args[3]);
+        if(originalFingerprint.size()!=32)return 2;
+        QString error;ft::ZipReader zip;
+        const auto entries=ppttransition::slideEntries(args[3],&error);
+        if(entries.size()!=11||!zip.open(args[3],&error))return 2;
+        QVector<int> expectedEffects;
+        QVector<int> expectedMorph;
+        int totalEffects=0,totalMorph=0;
+        for(const auto& entry:entries){
+            const auto* item=zip.find(entry);QByteArray xml;
+            if(!item||!zip.read(*item,&xml,&error,32LL*1024*1024))return 2;
+            QVector<slideshow::PptxEntrance> plans;
+            slideshow::pptxAutomaticEntrances(xml,&plans);
+            const auto timing=slideshow::nativeSlideTiming(xml);
+            expectedEffects.append(int(plans.size()));expectedMorph.append(timing.morphMs);
+            totalEffects+=int(plans.size());if(timing.morphMs>0)++totalMorph;
+        }
+        const QVector<int> required{0,1,5,1,0,2,6,0,3,0,0};
+        if(expectedEffects!=required||totalEffects!=18||totalMorph!=10){
+            std::cerr<<"FAIL original timing decode: entrances="<<totalEffects<<" morph="<<totalMorph<<std::endl;return 1;
+        }
+        std::string err;
+        auto engine=dung::Engine::create(pathOf(args[2]),pathOf(temp.filePath("profile")),pathOf(temp.filePath("work")),&err);
+        if(!engine){std::cerr<<err<<std::endl;return 1;}
+        auto doc=engine->open(pathOf(args[3]),&err);
+        if(!doc||doc->partCount()!=11||!doc->supportsSlideLayers()){
+            std::cerr<<"FAIL open original on native Engine V2: "<<err<<std::endl;return 1;
+        }
+        long w=0,h=0;doc->documentSize(w,h);
+        if(w<=0||h<=0)return 1;
+        doc->setClientView(512,512,int(w),int(h),0,0,int(w),int(h));
+        doc->waitInputIdle(350,4000);
+        const int editorPart=doc->currentPart();
+        auto* show=new SlideShow(doc.get(),0,nullptr,false);
+        QPointer<SlideShow> live(show);
+        auto pump=[&](int ms){
+            QElapsedTimer clock;clock.start();
+            while(live&&clock.elapsed()<ms){QApplication::processEvents();QThread::msleep(10);}
+            return bool(live);
+        };
+        auto save=[&](int slide,const QString& phase){
+            if(!live)return false;
+            return live->grab().toImage().save(QDir(args[4]).filePath(QString("slide-%1-%2.png").arg(slide,2,10,QLatin1Char('0')).arg(phase)));
+        };
+        // Do not click through slide 1: it must advance using explicit advTm=0.
+        int morphPassed=0,effectPassed=0,slidesPassed=0;
+        for(int slide=2;slide<=11;++slide){
+            QElapsedTimer deadline;deadline.start();
+            while(live&&live->property("presentedSlide").toInt()!=slide&&deadline.elapsed()<20000)pump(10);
+            if(!live||live->property("presentedSlide").toInt()!=slide){
+                std::cerr<<"FAIL did not reach slide "<<slide<<std::endl;if(live)delete live.data();return 1;
+            }
+            if(expectedMorph[slide-1]>0){
+                if(!live->property("nativeMorphActive").toBool()||!save(slide,"morph-start")){
+                    std::cerr<<"FAIL Morph fallback on slide "<<slide<<std::endl;if(live)delete live.data();return 1;
+                }
+                const auto before=live->grab().toImage();
+                pump(expectedMorph[slide-1]/2);
+                const auto middle=live->grab().toImage();
+                if(!save(slide,"morph-mid")||before==middle){
+                    std::cerr<<"FAIL unchanged Morph frame on slide "<<slide<<std::endl;if(live)delete live.data();return 1;
+                }
+                deadline.restart();
+                while(live&&!live->property("nativeMorphCompleted").toBool()&&deadline.elapsed()<10000)pump(10);
+                if(!live||!live->property("nativeMorphCompleted").toBool()){
+                    std::cerr<<"FAIL Morph timer on slide "<<slide<<std::endl;if(live)delete live.data();return 1;
+                }
+                ++morphPassed;
+            }
+            if(expectedEffects[slide-1]){
+                if(live->property("nativePptxEntranceCount").toInt()!=expectedEffects[slide-1]){
+                    std::cerr<<"FAIL original entrances on slide "<<slide<<std::endl;if(live)delete live.data();return 1;
+                }
+                save(slide,"entrance-start");
+                pump(250);save(slide,"entrance-mid");
+                deadline.restart();
+                while(live&&!live->property("nativePptxEntranceCompleted").toBool()&&deadline.elapsed()<10000)pump(10);
+                if(!live||!live->property("nativePptxEntranceCompleted").toBool()){
+                    std::cerr<<"FAIL entrance timer on slide "<<slide<<std::endl;if(live)delete live.data();return 1;
+                }
+                effectPassed+=expectedEffects[slide-1];
+            }
+            if(!save(slide,"final")||doc->currentPart()!=editorPart||doc->modified()){
+                std::cerr<<"FAIL final frame or editor state on slide "<<slide<<std::endl;if(live)delete live.data();return 1;
+            }
+            ++slidesPassed;
+            if(slide<11)key(show,Qt::Key_Right);
+        }
+        if(live)delete live.data();
+        const bool ok=slidesPassed==10&&morphPassed==10&&effectPassed==18&&
+            ppttransition::sourceFingerprint(args[3])==originalFingerprint;
+        std::cout<<(ok?"PASS":"FAIL")<<" original 11-slide playback, Morph="<<morphPassed
+                 <<" entrances="<<effectPassed<<" source unchanged"<<std::endl;
+        return ok?0:1;
+    }
+    if(args.size()!=3){std::cerr<<"usage: dung-pptplaybacktest PROGRAM PPTX or --original PROGRAM PPTX REPORT_DIR\n";return 2;}
     // Exercise the same painter used by the real SlideShow. Endpoints,
     // intermediate frames and direction must differ from a static cut.
     {
