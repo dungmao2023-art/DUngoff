@@ -12,6 +12,7 @@
 #include "MorphSceneLoader.h"
 #include "../tools/filetools/ZipLite.h"
 #include <QFontDatabase>
+#include <QClipboard>
 #include <QTreeWidget>
 #include <QTableWidget>
 #include <QHeaderView>
@@ -767,7 +768,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         for(int i=0;i<runs.size();++i)select->addItem(QStringLiteral("%1 (#%2) · %3").arg(runs[i].shapeName).arg(runs[i].shapeId).arg(runs[i].text.left(55)),i);
         root->addWidget(select);
         auto* form=new QFormLayout;
-        auto* size=new QDoubleSpinBox(&dialog);size->setRange(0,4000);size->setDecimals(2);
+        auto* size=new QDoubleSpinBox(&dialog);size->setRange(0,4000);size->setDecimals(2);size->setSingleStep(1);
         size->setSpecialValueText(QObject::tr("Giữ nguyên"));size->setSuffix(QStringLiteral(" pt"));
         auto* bold=new QComboBox(&dialog);auto* italic=new QComboBox(&dialog);
         bold->addItems({QObject::tr("Giữ nguyên"),QObject::tr("Không đậm"),QObject::tr("Đậm")});
@@ -789,6 +790,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         if(dialog.exec()!=QDialog::Accepted)return true;
         const int index=select->currentIndex();
         ppttransition::NativeTextStyle changes{size->value()>0?qRound(size->value()*100):-1,bold->currentIndex()-1,italic->currentIndex()-1};
+        if(changes.size>=0&&changes.size<100){QMessageBox::information(tab,QObject::tr("Định dạng chữ"),QObject::tr("Cỡ chữ phải ít nhất 1 pt."));return true;}
         if(changes.size<0&&changes.bold<0&&changes.italic<0)return true;
         if(index<0||index>=runs.size()||d->currentPart()!=part||!d->canSaveImportedPptx())return true;
         QTemporaryDir output;if(!output.isValid())return true;
@@ -1061,24 +1063,25 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
             QMessageBox::warning(tab,QObject::tr("Kiểm tra tương thích"),QObject::tr("Không đọc được thứ tự slide: %1").arg(error));return true;
         }
         QPointer<DocumentTab> safeTab(tab);
-        QDialog dialog(tab);dialog.setWindowTitle(QObject::tr("Kiểm tra tương thích PPTX"));dialog.resize(760,500);
+        QDialog dialog(tab);dialog.setWindowTitle(QObject::tr("Kiểm tra tương thích PPTX"));dialog.resize(920,560);
         auto* layout=new QVBoxLayout(&dialog);
         auto* summary=new QLabel(&dialog);summary->setWordWrap(true);layout->addWidget(summary);
         auto* tree=new QTreeWidget(&dialog);
-        tree->setHeaderLabels({QObject::tr("Slide"),QObject::tr("Transition"),QObject::tr("Animation tự chạy"),QObject::tr("Ghi chú")});
+        tree->setHeaderLabels({QObject::tr("Slide"),QObject::tr("Transition"),QObject::tr("Animation tự chạy"),QObject::tr("Ghi chú"),QObject::tr("Font cần kiểm tra")});
         tree->setRootIsDecorated(false);tree->setAlternatingRowColors(true);
         tree->setColumnWidth(0,55);tree->setColumnWidth(1,140);tree->setColumnWidth(2,145);layout->addWidget(tree,1);
         QSet<QString> fonts,embeddedFonts;
+        QHash<int,QSet<QString>> fontsBySlide;
         const QString drawing=QStringLiteral("http://schemas.openxmlformats.org/drawingml/2006/main");
         const QString presentation=QStringLiteral("http://schemas.openxmlformats.org/presentationml/2006/main");
         int morphCount=0,entranceCount=0,unknownCount=0,unreadable=0;
-        auto inspectFonts=[&](const QByteArray& xml){
+        auto inspectFonts=[&](const QByteArray& xml,int part){
             QXmlStreamReader r(xml);
             while(!r.atEnd()){
                 r.readNext();if(r.isDTD())return false;
                 if(!r.isStartElement()||r.namespaceUri()!=drawing)continue;
                 const auto font=r.attributes().value(QLatin1String("typeface")).toString().trimmed();
-                if(!font.isEmpty()&&!font.startsWith(QLatin1Char('+'))&&font.size()<256)fonts.insert(font);
+                if(!font.isEmpty()&&!font.startsWith(QLatin1Char('+'))&&font.size()<256){fonts.insert(font);fontsBySlide[part].insert(font);}
             }
             return !r.hasError();
         };
@@ -1088,7 +1091,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
             item->setData(0,Qt::UserRole,i);
             item->setData(1,Qt::UserRole,false);
             if(!entry||!zip.read(*entry,&xml,&error,32LL*1024*1024)){
-                item->setText(3,QObject::tr("Không đọc được XML"));++unreadable;continue;
+                item->setText(3,QObject::tr("Không đọc được XML"));item->setText(4,QObject::tr("Chưa xác minh"));++unreadable;continue;
             }
             const auto timing=slideshow::nativeSlideTiming(xml);
             if(timing.morphMs>0){
@@ -1113,7 +1116,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
             QStringList notes;
             if(timing.advanceMs>=0)notes<<QObject::tr("Tự chuyển: %1 ms").arg(timing.advanceMs);
             if(timing.morphMs>0)notes<<QObject::tr("Cần xem trước Morph thực tế");
-            if(!inspectFonts(xml)){notes<<QObject::tr("Font: chưa đọc đủ");++unreadable;}
+            if(!inspectFonts(xml,i)){notes<<QObject::tr("Font: chưa đọc đủ");item->setText(4,QObject::tr("Chưa xác minh"));++unreadable;}
             item->setText(3,notes.join(QStringLiteral(" · ")));
         }
         // Detect declared embedded font families without exporting or installing them.
@@ -1140,11 +1143,28 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
             if(embeddedFonts.contains(font.toCaseFolded()))embeddedOnly<<font;else missing<<font;
         }
         missing.sort(Qt::CaseInsensitive);embeddedOnly.sort(Qt::CaseInsensitive);
+        QStringList slideFontReport;int affectedSlides=0;
+        for(int i=0;i<entries.size();++i){
+            auto* item=tree->topLevelItem(i);if(!item)continue;
+            QStringList absent,embedded;
+            for(const auto& family:fontsBySlide.value(i)){
+                const auto key=family.toCaseFolded();if(installed.contains(key))continue;
+                if(embeddedFonts.contains(key))embedded<<family;else absent<<family;
+            }
+            absent.sort(Qt::CaseInsensitive);embedded.sort(Qt::CaseInsensitive);
+            QStringList issues;
+            if(!absent.isEmpty())issues<<QObject::tr("Thiếu: %1").arg(absent.join(QStringLiteral(", ")));
+            if(!embedded.isEmpty())issues<<QObject::tr("Chỉ nhúng: %1").arg(embedded.join(QStringLiteral(", ")));
+            if(!issues.isEmpty()){++affectedSlides;slideFontReport<<QObject::tr("Slide %1: %2").arg(i+1).arg(issues.join(QStringLiteral(" · ")));}
+            if(!item->text(4).isEmpty())issues.prepend(item->text(4));
+            const auto detail=issues.isEmpty()?QObject::tr("Không phát hiện thiếu"):issues.join(QStringLiteral(" · "));
+            item->setText(4,detail);item->setToolTip(4,detail);
+        }
         auto* fontReport=new QLabel(&dialog);fontReport->setWordWrap(true);fontReport->setTextInteractionFlags(Qt::TextSelectableByMouse);
         QString fontText=missing.isEmpty()?QObject::tr("Không phát hiện font trực tiếp còn thiếu."):
             QObject::tr("Font không có trên máy và không khai báo nhúng: %1").arg(missing.join(QStringLiteral(", ")));
         if(!embeddedOnly.isEmpty())fontText+=QObject::tr("\nFont chỉ có khai báo nhúng (cần kiểm tra render): %1").arg(embeddedOnly.join(QStringLiteral(", ")));
-        fontText+=QObject::tr("\nChưa kiểm tra font kế thừa từ theme/master hoặc độ giống từng pixel.");
+        fontText+=QObject::tr("\n%1/%2 slide có font trực tiếp cần kiểm tra. Không tự đổi font hoặc cài font. Chưa kiểm tra font kế thừa từ theme/master hay độ giống từng pixel.").arg(affectedSlides).arg(entries.size());
         fontReport->setTextFormat(Qt::PlainText);fontReport->setText(fontText);layout->addWidget(fontReport);
         summary->setText(QObject::tr("%1 slide · %2 Morph · %3 Animation tự chạy đọc được · %4 slide có timing cần kiểm tra · %5 lỗi đọc. Đây là kiểm tra cấu trúc, không phải kết quả nghiệm thu trình chiếu.")
                          .arg(entries.size()).arg(morphCount).arg(entranceCount).arg(unknownCount).arg(unreadable));
@@ -1153,6 +1173,10 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         auto* close=new QDialogButtonBox(QDialogButtonBox::Close,&dialog);
         auto* preview=close->addButton(QObject::tr("Xem slide"),QDialogButtonBox::ActionRole);
         auto* morphPreview=close->addButton(QObject::tr("Xem chuyển cảnh"),QDialogButtonBox::ActionRole);
+        auto* copyFonts=close->addButton(QObject::tr("Sao chép báo cáo font"),QDialogButtonBox::ActionRole);
+        QObject::connect(copyFonts,&QPushButton::clicked,&dialog,[&]{
+            QApplication::clipboard()->setText(fontText+QStringLiteral("\n\n")+slideFontReport.join(QLatin1Char('\n')));
+        });
         layout->addWidget(close);
         int previewPart=-1;bool beforeMorph=false;
         auto updatePreview=[&]{
