@@ -53,6 +53,9 @@ struct SaveOptions {
     // Người dùng đã xem danh sách tính năng sẽ KHÔNG được giữ (font nhúng, macro, SmartArt...) và đồng ý.
     // Mặc định KHÔNG: nếu tệp gốc có tính năng sẽ mất, saveAs từ chối và nêu chính xác từng mục.
     bool allowFeatureLoss = false;
+    // A UI action that promised a native package copy must never silently
+    // fall back to an engine export if pending input changes the snapshot.
+    bool requireVerbatimPptx = false;
 };
 
 struct SaveResult {
