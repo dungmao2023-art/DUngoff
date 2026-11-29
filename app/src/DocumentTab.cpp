@@ -1215,7 +1215,11 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         auto* preview=new QPushButton(tr("▶ Xem trước"),m_animationPane);
         preview->setToolTip(tr("Phát slide hiện tại bằng trình chiếu thật"));
         connect(preview,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.preview"));});
-        toolbar->addWidget(preview,1);layout->addLayout(toolbar);
+        toolbar->addWidget(preview,1);
+        auto* morphPreview=new QPushButton(tr("Morph"),m_animationPane);
+        morphPreview->setToolTip(tr("Xem chuyển cảnh Morph từ slide trước vào slide hiện tại"));
+        connect(morphPreview,&QPushButton::clicked,this,[this]{handlePptAction(this,QStringLiteral("ppt.previewMorph"));});
+        toolbar->addWidget(morphPreview);layout->addLayout(toolbar);
         if(!m_doc->readOnly()){
             auto* addRow=new QHBoxLayout;
             m_animationAdd=new QPushButton(tr("+ Vào"),m_animationPane);
@@ -1354,7 +1358,12 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 const QPointer<DocumentTab> safe(this);
                 struct Busy {QPointer<DocumentTab> tab;~Busy(){if(tab)tab->setProperty("pptActionBusy",false);}} busy{safe};
                 setProperty("pptActionBusy",true);m_doc->waitInputIdle();
-                if(!safe||!m_doc->canSaveImportedPptx()||m_doc->currentPart()!=part)return;
+                if(!safe)return;
+                if(!m_doc->canSaveImportedPptx()){
+                    QMessageBox::warning(this,tr("Animation chưa áp dụng"),
+                        tr("Bản PPTX đã thay đổi ngoài trình chỉnh Animation. Bản nháp vẫn được giữ; đặt lại bản nháp trước khi lưu hoặc tiếp tục chỉnh sửa."));return;
+                }
+                if(m_doc->currentPart()!=part)return;
                 const auto source=QString::fromStdString(dung::toUtf8(m_doc->workingCopy()));
                 const QFileInfo file(source);
                 const auto nativeKey=QByteArray("native:")+source.toUtf8()+':'+QByteArray::number(file.size())+':'+
