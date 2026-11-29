@@ -374,23 +374,10 @@ bool SlideShow::preparePptxEntrance(){
         }else if(scene.visible[i]==object.hidden)return false;
     }
     if(resolved.size()!=plans.size())return false;
-    const auto size=scene.background.size();
-    QVector<QImage> frames;
-    for(bool final:{false,true}){
-        QImage frame(size,QImage::Format_ARGB32_Premultiplied);
-        if(frame.isNull())return false;
-        frame.fill(Qt::white);
-        QPainter p(&frame);
-        const QRectF view(QPointF(0,0),QSizeF(size));
-        p.drawImage(view,scene.background);
-        for(int i=0;i<scene.objects.size();++i){
-            const auto& o=scene.objects[i];
-            if(o.hidden||(!final&&!scene.visible[i]))continue;
-            slideshow::paintMorphSprite(p,view,scene.pageEmu,scene.sprites[i],
-                {o.bounds,o.rotation,1},o.flipH,o.flipV,1);
-        }
-        p.end();frames.append(std::move(frame));
-    }
+    // Start and end with native original pixels, not the reconstructed
+    // sprite frames. The loader has already verified both endpoints.
+    QVector<QImage> frames{scene.nativeInitial,scene.nativeFinal};
+    if(frames[0].isNull()||frames[1].isNull())return false;
     if(frames[0]==frames[1])return false;
     m_pptxEntranceScene=std::move(scene);m_pptxEntrancePlans=std::move(plans);
     m_automaticPlans=std::move(timers);
