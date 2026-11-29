@@ -26,15 +26,22 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: pip install python-pptx
       - uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
           arch: win64_msvc2022_64
           cache: true
+      # The Qt installer may switch PATH to its own newer Python.
+      # Select the fixture interpreter AFTER installing Qt.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install and verify fixture dependencies
+        run: |
+          python -m pip install --only-binary=:all: python-pptx
+          if ($LASTEXITCODE) { exit 1 }
+          python -c "import sys, pptx; print(sys.executable, pptx.__version__)"
+          if ($LASTEXITCODE) { exit 1 }
       - uses: actions/cache@v4
         with:
           path: build/lo/engine
