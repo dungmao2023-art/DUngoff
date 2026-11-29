@@ -290,6 +290,11 @@ int main(int argc, char** argv) {
     {
         const QByteArray original=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:pic><p:nvPicPr><p:cNvPr id="9" name="!!Photo"/></p:nvPicPr><p:spPr><a:xfrm rot="60000"><a:off x="-100" y="200"/><a:ext cx="300" cy="400"/></a:xfrm></p:spPr></p:pic><p:sp><p:nvSpPr><p:cNvPr id="10" name="Other"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="500" y="600"/><a:ext cx="700" cy="800"/></a:xfrm></p:spPr></p:sp></p:spTree></p:cSld><p:transition/><p:timing/></p:sld>)XML";
         QList<NativeGeometry> objects;QByteArray patched;
+        const QList<NativeGeometry> choices{{1,"A","pic",6350,12700,19050,25400},{2,"B","sp",63500,127000,190500,254000}};
+        check(suggestNativeGeometry(choices,10,20,30,40)==0&&suggestNativeGeometry(choices,100,200,300,400)==1&&
+              suggestNativeGeometry(choices,50,50,30,40)==-1&&
+              suggestNativeGeometry({choices[0],choices[0]},10,20,30,40)==-1,
+              "Suggest unique exact graphic selection only, reject ambiguous and unmatched coordinates");
         check(nativeGeometry(original,&objects).ok&&objects.size()==2&&objects[0].shapeId==9&&objects[0].x==-100,
               "Native position editor reads off-slide image coordinates");
         if(objects.size()==2){
