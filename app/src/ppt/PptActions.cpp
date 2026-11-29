@@ -811,6 +811,58 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         else emit tab->applyPresentationRequested(dest,part,0);
         return true;
     }
+    if(id==QLatin1String("ppt.animationEdit")&&d&&d->canSaveImportedPptx()&&!tab->readOnly()&&!tab->pptMasterMode()&&!tab->pptNotesMode()){
+        d->waitInputIdle();
+        const auto source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
+        const int part=d->currentPart();
+        QString error;ft::ZipReader zip;QByteArray xml;
+        const auto entries=ppttransition::slideEntries(source,&error);
+        QVector<slideshow::PptxEntrance> plans;
+        if(part>=0&&part<entries.size()&&zip.open(source,&error)){
+            const auto* entry=zip.find(entries[part]);
+            if(entry&&zip.read(*entry,&xml,&error,32LL*1024*1024)&&slideshow::pptxAutomaticEntrances(xml,&plans)){
+                const auto fingerprint=ppttransition::sourceFingerprint(source);
+                if(fingerprint.isEmpty())return true;
+                QDialog dialog(tab);dialog.setWindowTitle(QObject::tr("Chỉnh Animation tự chạy · Slide %1").arg(part+1));
+                auto* root=new QVBoxLayout(&dialog);
+                auto* note=new QLabel(QObject::tr("Đổi thời gian bắt đầu và thời lượng. Giữ nguyên hiệu ứng, đối tượng, thứ tự và Morph. Chọn từng hiệu ứng rồi áp dụng vào tab hiện tại."),&dialog);
+                note->setWordWrap(true);root->addWidget(note);
+                auto* form=new QFormLayout;
+                auto* select=new QComboBox(&dialog);
+                QList<ppttransition::NativeGeometry> shapes;
+                ppttransition::nativeGeometry(xml,&shapes);
+                for(const auto& plan:plans){
+                    QString name;
+                    for(const auto& shape:shapes)if(shape.shapeId==plan.shapeId){name=shape.name;break;}
+                    if(name.isEmpty())name=QObject::tr("Đối tượng #%1").arg(plan.shapeId);
+                    const auto effect=plan.turnAndGrow?QObject::tr("Xoay và phóng to"):plan.plan.kind==slideshow::TransitionKind::Wipe?QObject::tr("Quét"):QObject::tr("Mờ dần");
+                    select->addItem(QStringLiteral("%1 · %2").arg(name,effect));
+                }
+                form->addRow(QObject::tr("Hiệu ứng"),select);
+                auto* delay=new QSpinBox(&dialog);delay->setRange(0,30000);delay->setSingleStep(50);delay->setSuffix(QStringLiteral(" ms"));
+                auto* duration=new QSpinBox(&dialog);duration->setRange(100,10000);duration->setSingleStep(50);duration->setSuffix(QStringLiteral(" ms"));
+                form->addRow(QObject::tr("Bắt đầu sau"),delay);form->addRow(QObject::tr("Thời lượng"),duration);root->addLayout(form);
+                auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);root->addWidget(buttons);
+                buttons->button(QDialogButtonBox::Ok)->setText(QObject::tr("Áp dụng"));
+                auto load=[&](int i){if(i<0||i>=plans.size())return;delay->setMinimum(plans[i].baseDelayMs);delay->setValue(plans[i].delayMs);duration->setValue(plans[i].plan.durationMs);};
+                QObject::connect(select,&QComboBox::currentIndexChanged,&dialog,load);
+                QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+                QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+                load(0);dialog.resize(460,240);
+                if(dialog.exec()!=QDialog::Accepted)return true;
+                const int i=select->currentIndex();if(i<0||i>=plans.size())return true;
+                const auto& plan=plans[i];
+                if(delay->value()==plan.delayMs&&duration->value()==plan.plan.durationMs)return true;
+                if(!d->canSaveImportedPptx()||d->currentPart()!=part)return true;
+                QTemporaryDir temp;if(!temp.isValid())return true;
+                const auto dest=temp.filePath(QStringLiteral("native-retiming.pptx"));
+                const auto result=ppttransition::createNativeAutomaticTimingCopy(source,dest,part+1,plan.shapeId,plan.delayMs,plan.plan.durationMs,delay->value(),duration->value(),fingerprint);
+                if(!result.ok)QMessageBox::warning(tab,QObject::tr("Chỉnh Animation"),result.error);
+                else emit tab->applyPresentationRequested(dest,part,0);
+                return true;
+            }
+        }
+    }
     if(id==QLatin1String("ppt.compatibility")){
         // Inspect the exact imported package. Exporting an edited snapshot
         // through Impress can discard Morph and misreport the original file.
