@@ -372,7 +372,7 @@ int main(int argc,char** argv){
         if((requireNative||!info.isEmpty())&&!ppteffect::hasAnimation(info,0)){std::cerr<<"FAIL fresh PPT no Animation target in engine metadata"<<std::endl;return 1;}
         if(!verifyFreshFade(dest,int(targets.size()),effect.shapeId)){std::cerr<<"FAIL fresh PPT source effect XML"<<std::endl;return 1;}
         const auto roundtrip=temp.filePath("fresh-animation-roundtrip.pptx");
-        if(!reopened->saveRecoveryCopy(pathOf(roundtrip),&err)){std::cerr<<"FAIL fresh PPT Animation roundtrip save "<<err<<std::endl;return 1;}
+        if(!reopened->saveRecoveryCopy(pathOf(roundtrip),&err,true)){std::cerr<<"FAIL fresh PPT Animation roundtrip save "<<err<<std::endl;return 1;}
         auto verified=engine->open(pathOf(roundtrip),&err);
         if(!verified){std::cerr<<"FAIL fresh PPT Animation roundtrip open "<<err<<std::endl;return 1;}
         verified->waitInputIdle(350,4000);
@@ -470,7 +470,7 @@ int main(int argc,char** argv){
     if(!metadata.isEmpty()){
         const auto roundtrip=temp.filePath("animation-roundtrip.pptx");
         std::string saveError;
-        if(!doc->saveRecoveryCopy(pathOf(roundtrip),&saveError)){
+        if(!doc->saveRecoveryCopy(pathOf(roundtrip),&saveError,true)){
             std::cerr<<"FAIL effect snapshot "<<saveError<<std::endl;return 1;
         }
         auto reopened=engine->open(pathOf(roundtrip),&err);
