@@ -4,6 +4,7 @@
 #include "SimpleEntrance.h"
 #include "MorphGeometry.h"
 #include "MorphRenderer.h"
+#include "MorphScratch.h"
 #include <QJsonDocument>
 #include <QCoreApplication>
 #include <QFile>
@@ -76,6 +77,24 @@ int main(int argc, char** argv) {
         to.append(to[0]);
         const auto duplicatePairs=slideshow::matchMorphObjects(from,to);
         check(duplicatePairs.size()==3,"Morph rejects ambiguous duplicate text matches");
+    }
+    QVector<slideshow::MorphObject> scratchObjects;
+    slideshow::MorphScratch scratch;
+    const bool scratchOk=slideshow::morphObjects(morphSource,&scratchObjects)&&
+        slideshow::morphScratchSlide(morphSource,scratchObjects,QSizeF(1000,600),&scratch);
+    check(scratchOk&&scratch.centered.size()==1&&scratch.shapeIds==QVector<unsigned>{2}&&
+          scratch.initiallyVisible==QVector<bool>{true}&&scratch.canvasEmu.height()>=780,
+          "Morph scratch assigns stable isolated target and enlarged canvas");
+    if(scratchOk){
+        QVector<slideshow::MorphObject> centered;
+        check(slideshow::morphObjects(scratch.slideXml,&centered)&&centered.size()==1&&
+              centered[0].bounds==scratch.centered[0]&&centered[0].rotation==0&&
+              centered[0].text=="Title"&&centered[0].creationId=="{A}",
+              "Morph scratch moves and unrotates only top-level transform, retains text and identity");
+        QByteArray resized;
+        const QByteArray pres(R"(<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:sldSz cx="1000" cy="600"/></p:presentation>)");
+        check(slideshow::morphScratchPresentation(pres,scratch.canvasEmu,&resized)&&resized.contains("cx=\"1300\"")&&resized.contains("cy=\"780\""),
+              "Morph scratch enlarges only the temporary presentation canvas");
     }
     // A real pixel test, not merely a check of the geometry data model.
     slideshow::MorphScene sceneA,sceneB;
