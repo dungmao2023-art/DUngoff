@@ -994,6 +994,19 @@ bool Document::renderSlideLayers(int part,const std::string& hash,int width,int 
     });
 }
 
+bool Document::withScratchPresentation(const fs::path& path,
+                                       const std::function<bool(Document&)>& render){
+    if(!m_engine||kind()!=DocKind::Presentation||!render||!supportsSlideLayers())return false;
+    // Destruction order is intentional: close the scratch document before
+    // restoring the original view, including every early return.
+    struct RestoreView {Document* document;~RestoreView(){document->activateView();}} restore{this};
+    std::string error;
+    auto scratch=m_engine->open(path,&error);
+    if(!scratch||scratch->kind()!=DocKind::Presentation||
+       !scratch->activateView()||!scratch->supportsSlideLayers())return false;
+    return render(*scratch);
+}
+
 void Document::setClientView(int pxTileW, int pxTileH, int twipTileW, int twipTileH, int visX,
                              int visY, int visW, int visH) {
     onEngine([&] {
