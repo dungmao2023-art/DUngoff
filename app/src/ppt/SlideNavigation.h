@@ -2,6 +2,7 @@
 #pragma once
 #include <QString>
 #include <QSize>
+#include <QSizeF>
 #include <algorithm>
 #include <limits>
 #include <QVector>
@@ -61,6 +62,26 @@ inline NativeSlideTiming nativeSlideTiming(const QByteArray& xml){
     if(preferred.morphMs>=0||preferred.advanceMs>=0)return preferred;
     if(direct.advanceMs>=0||direct.morphMs>=0)return direct;
     return legacy;
+}
+inline QSizeF nativePageEmu(const QByteArray& xml){
+    const QString p=QStringLiteral("http://schemas.openxmlformats.org/presentationml/2006/main");
+    QXmlStreamReader r(xml);int depth=0,found=0;QSizeF page;bool root=false;
+    while(!r.atEnd()){
+        r.readNext();if(r.isDTD())return {};
+        if(r.isStartElement()){
+            ++depth;
+            if(depth==1){root=r.namespaceUri()==p&&r.name()==QLatin1String("presentation");if(!root)return {};}
+            if(depth==2&&r.namespaceUri()==p&&r.name()==QLatin1String("sldSz")){
+                if(++found!=1)return {};
+                bool x=false,y=false;
+                const auto w=r.attributes().value(QLatin1String("cx")).toLongLong(&x);
+                const auto h=r.attributes().value(QLatin1String("cy")).toLongLong(&y);
+                if(!x||!y||w<1||h<1||w>51206400||h>51206400)return {};
+                page=QSizeF(w,h);
+            }
+        }else if(r.isEndElement())--depth;
+    }
+    return !r.hasError()&&root&&found==1?page:QSizeF();
 }
 inline int nativeAdvanceDelay(int explicitMs,bool pendingEffects){
     return explicitMs>=0&&!pendingEffects?qMax(1,explicitMs):0;
