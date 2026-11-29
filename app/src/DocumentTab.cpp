@@ -1083,11 +1083,16 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         m_animationList->setWordWrap(true);m_animationList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         layout->addWidget(m_animationList,1);
         if(!m_doc->readOnly()){
+            m_animationEdit=new QPushButton(tr("Chỉnh hiệu ứng…"),m_animationPane);
+            m_animationEdit->setObjectName(QStringLiteral("PptAnimationEditExisting"));m_animationEdit->setEnabled(false);
+            connect(m_animationEdit,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationEdit"));});
+            connect(m_animationList,&QListWidget::itemDoubleClicked,this,[this](QListWidgetItem*){if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationEdit"));});
+            layout->addWidget(m_animationEdit);
             auto* clear=new QPushButton(tr("Xóa Animation…"),m_animationPane);
             connect(clear,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.clearAnimationCopy"));});
             layout->addWidget(clear);
         }
-        auto* note=new QLabel(tr("Chọn + Vào hoặc + Ra để soạn hiệu ứng. Bảng này hiển thị hiệu ứng đã lưu; chỉnh trực tiếp hiệu ứng cũ chưa được hỗ trợ."),m_animationPane);
+        auto* note=new QLabel(tr("Chọn + Vào / + Ra để thêm. Nhấp đúp dòng để mở chỉnh sửa chuỗi hiệu ứng tương thích."),m_animationPane);
         note->setWordWrap(true);layout->addWidget(note);
         m_animationToggle=rightTab(tr("Animation"),QStringLiteral("PptAnimationPanelHandle"),QStringLiteral("play"));
         pptPanes->addWidget(m_animationPane);m_animationPane->hide();
@@ -1697,6 +1702,7 @@ void DocumentTab::refreshAnimationPane(){
         m_animationInventoryKey.clear();m_animationList->clear();m_animationSummary->setText(tr("Trở về chế độ slide thường để xem Animation."));
         if(m_animationAdd)m_animationAdd->setEnabled(false);
         if(m_animationExit)m_animationExit->setEnabled(false);
+        if(m_animationEdit)m_animationEdit->setEnabled(false);
         return;
     }
     if(m_view->interactionActive()||!m_doc->inputIdleFor(200)){m_animationRefresh->start();return;}
@@ -1705,8 +1711,9 @@ void DocumentTab::refreshAnimationPane(){
     const auto slide=ppteffect::slide(info,part);
     const auto inventory=pptpane::inspect(slide);
     const bool existing=ppteffect::hasAnimation(info,part)||!inventory.effects.isEmpty();
-    if(m_animationAdd)m_animationAdd->setEnabled(!existing);
-    if(m_animationExit)m_animationExit->setEnabled(!existing);
+    if(m_animationAdd)m_animationAdd->setEnabled(true);
+    if(m_animationExit)m_animationExit->setEnabled(true);
+    if(m_animationEdit)m_animationEdit->setEnabled(existing);
     const auto key=QByteArray::number(part)+':'+QJsonDocument(slide.value("animations").toObject()).toJson(QJsonDocument::Compact)+ (inventory.available?":available":":unknown");
     if(key==m_animationInventoryKey)return;
     m_animationInventoryKey=key;

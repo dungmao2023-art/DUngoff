@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QMap>
 #include <QSet>
 #include <QTemporaryDir>
 #include <QXmlStreamReader>
@@ -457,6 +458,165 @@ Result clearAnimationXml(const QByteArray& xml,QByteArray* output){
     if(!after.error.isEmpty()||after.hasTiming||after.shapes.size()!=before.shapes.size())return fail(QStringLiteral("XML sau xóa timing không qua kiểm tra."));
     *output=text.toUtf8();return {true,{}};
 }
+namespace {
+// Normalize only known engine serialization differences. All unknown
+// timing nodes/attributes must match the regenerated tree or editing fails.
+bool timingSignature(const QByteArray& xml,QByteArray* signature){
+    QXmlStreamReader r(xml);QByteArray bytes;QXmlStreamWriter w(&bytes);
+    QStringList path;QSet<unsigned> ids;int count=0;
+    while(!r.atEnd()){
+        r.readNext();
+        if(r.isDTD())return false;
+        if(r.isStartElement()){
+            const auto n=r.namespaceUri()==P?r.name().toString():QStringLiteral("!");
+            path.append(n);
+            if(path.size()<2||path[1]!="timing")continue;
+            if(++count>20000||path.size()>64||n=="!")return false;
+            QMap<QString,QString> attrs;
+            for(const auto& a:r.attributes()){
+                if(!a.namespaceUri().isEmpty())return false;
+                const auto k=a.name().toString(),v=a.value().toString();
+                if(n=="cTn"&&k=="id"){
+                    bool ok=false;const unsigned id=v.toUInt(&ok);
+                    if(!ok||!id||ids.contains(id))return false;
+                    ids.insert(id);continue;
+                }
+                if((n=="cTn"&&k=="presetSubtype"&&v=="0")||
+                   (n=="seq"&&k=="concurrent"&&v=="1")||
+                   (n=="seq"&&k=="nextAc"&&v=="seek")||
+                   (n=="cBhvr"&&k=="additive"&&v=="repl")||
+                   (n=="cond"&&k=="delay"&&v=="0"&&path.size()>2&&
+                    (path[path.size()-2]=="prevCondLst"||path[path.size()-2]=="nextCondLst")))continue;
+                attrs.insert(k,v);
+            }
+            w.writeStartElement(n);
+            for(auto i=attrs.cbegin();i!=attrs.cend();++i)w.writeAttribute(i.key(),i.value());
+        }else if(r.isEndElement()){
+            if(path.size()>=2&&path[1]=="timing")w.writeEndElement();
+            if(!path.isEmpty())path.removeLast();
+        }else if(r.isCharacters()&&path.size()>=2&&path[1]=="timing"&&!r.isWhitespace())w.writeCharacters(r.text().toString());
+        else if(r.isProcessingInstruction()&&path.size()>=2&&path[1]=="timing")return false;
+    }
+    if(r.hasError()||count==0)return false;
+    *signature=bytes;return true;
+}
+Result unsupportedTiming(){return fail(QStringLiteral("Animation có cấu trúc chưa hỗ trợ chỉnh sửa an toàn. Đã giữ nguyên mọi hiệu ứng."));}
+}
+Result readEditableAnimationXml(const QByteArray& xml,QList<Shape>* shapes,QList<AnimationOptions>* effects){
+    if(!shapes||!effects)return fail(QStringLiteral("Thiếu bộ đệm Animation."));
+    const auto text=QString::fromUtf8(xml);
+    if(text.toUtf8()!=xml)return unsupportedTiming();
+    const auto scan=scanAnimation(text);
+    if(!scan.error.isEmpty())return fail(scan.error);
+    if(scan.shapes.isEmpty())return fail(QStringLiteral("Chưa có đối tượng trên slide. Hãy chèn chữ, ảnh hoặc hình trước."));
+    if(!scan.hasTiming||scan.emptyTiming){*shapes=scan.shapes;effects->clear();return {true,{}};}
+    const QString clickPath=QStringLiteral("sld/timing/tnLst/par/cTn/childTnLst/seq/cTn/childTnLst/par/cTn");
+    const QString groupPath=clickPath+QStringLiteral("/childTnLst/par/cTn");
+    const QString effectPath=groupPath+QStringLiteral("/childTnLst/par/cTn");
+    QXmlStreamReader r(xml);QStringList path;QList<AnimationOptions> parsed;
+    QList<AnimationTiming> plan;int click=0,absolute=-1,depth=0,duration=-1;
+    AnimationOptions o;bool active=false;
+    while(!r.atEnd()){
+        r.readNext();
+        if(r.isDTD())return unsupportedTiming();
+        if(r.isStartElement()){
+            const auto n=r.namespaceUri()==P?r.name().toString():QStringLiteral("!");
+            path.append(n);
+            if(path.size()<2||path[1]!="timing")continue;
+            if(path.size()>64||n=="!")return unsupportedTiming();
+            const auto at=path.join(QLatin1Char('/'));const auto a=r.attributes();
+            if(at==clickPath){++click;if(click>100)return unsupportedTiming();}
+            else if(at==groupPath)absolute=-1;
+            else if(at==groupPath+QStringLiteral("/stCondLst/cond")){
+                bool ok=false;absolute=a.value("delay").toInt(&ok);
+                if(!ok||absolute<0||absolute>600000)return unsupportedTiming();
+            }else if(at==effectPath){
+                if(active||absolute<0||click<1||parsed.size()>=100)return unsupportedTiming();
+                active=true;depth=int(path.size());duration=-1;o=AnimationOptions{};
+                const auto klass=a.value("presetClass").toString(),trigger=a.value("nodeType").toString();
+                if(klass!="entr"&&klass!="exit")return unsupportedTiming();
+                o.exit=klass=="exit";
+                if(trigger=="clickEffect")o.trigger=AnimationTrigger::Click;
+                else if(trigger=="withEffect")o.trigger=AnimationTrigger::WithPrevious;
+                else if(trigger=="afterEffect")o.trigger=AnimationTrigger::AfterPrevious;
+                else return unsupportedTiming();
+                bool ok=false;const int preset=a.value("presetID").toInt(&ok);if(!ok)return unsupportedTiming();
+                const int subtype=a.value("presetSubtype").toInt();
+                switch(preset){
+                case 1:o.durationMs=100;break;
+                case 10:o.fade=true;break;
+                case 22:o.filter=AnimationFilter::Wipe;break;
+                case 3:o.filter=AnimationFilter::Blinds;break;
+                case 6:o.filter=AnimationFilter::Circle;break;
+                case 8:o.filter=AnimationFilter::Diamond;break;
+                case 9:o.filter=AnimationFilter::Dissolve;break;
+                case 21:o.filter=AnimationFilter::Wheel;break;
+                case 5:o.filter=AnimationFilter::Checkerboard;break;
+                case 16:o.filter=AnimationFilter::Split;break;
+                case 2:
+                    if(subtype==8)o.filter=AnimationFilter::FlyLeft;
+                    else if(subtype==2)o.filter=AnimationFilter::FlyRight;
+                    else if(subtype==1)o.filter=AnimationFilter::FlyTop;
+                    else if(subtype==4)o.filter=AnimationFilter::FlyBottom;
+                    else return unsupportedTiming();
+                    break;
+                case 23:o.filter=AnimationFilter::Zoom;break;
+                default:return unsupportedTiming();
+                }
+            }else if(active&&n=="spTgt"){
+                bool ok=false;const unsigned id=a.value("spid").toUInt(&ok);
+                if(!ok||!id||(o.shapeId&&o.shapeId!=id))return unsupportedTiming();
+                o.shapeId=id;
+            }else if(active&&(at==effectPath+QStringLiteral("/childTnLst/animEffect/cBhvr/cTn")||
+                              at==effectPath+QStringLiteral("/childTnLst/anim/cBhvr/cTn"))){
+                bool ok=false;const int ms=a.value("dur").toInt(&ok);
+                if(!ok||ms<100||ms>10000||(duration>=0&&duration!=ms))return unsupportedTiming();
+                duration=ms;
+            }
+        }else if(r.isEndElement()){
+            if(active&&path.size()==depth){
+                active=false;if(!o.shapeId)return unsupportedTiming();
+                if(timedEffect(o)){if(duration<100)return unsupportedTiming();o.durationMs=duration;}
+                else if(duration>=0)return unsupportedTiming();
+                int relative=0;
+                if(o.trigger!=AnimationTrigger::Click){
+                    if(plan.isEmpty()||plan.last().click!=click)return unsupportedTiming();
+                    relative=o.trigger==AnimationTrigger::WithPrevious?plan.last().startMs:plan.last().endMs;
+                }else if(click!=(plan.isEmpty()?1:plan.last().click+1))return unsupportedTiming();
+                o.delayMs=absolute-relative;parsed.append(o);
+                if(!planAnimation(parsed,&plan).ok||plan.last().startMs!=absolute)return unsupportedTiming();
+            }
+            if(!path.isEmpty())path.removeLast();
+        }
+    }
+    if(r.hasError()||active||parsed.isEmpty())return unsupportedTiming();
+    QByteArray clean,recreated,oldSignature,newSignature;
+    if(!clearAnimationXml(xml,&clean).ok||!patchAnimationSequenceXml(clean,parsed,&recreated).ok||
+       !timingSignature(xml,&oldSignature)||!timingSignature(recreated,&newSignature)||oldSignature!=newSignature)
+        return unsupportedTiming();
+    *shapes=scan.shapes;*effects=parsed;return {true,{}};
+}
+Result readEditableAnimation(const QString& source,int slide1,QList<Shape>* shapes,QList<AnimationOptions>* effects){
+    QString e;const auto order=slideEntries(source,&e);
+    if(slide1<1||slide1>order.size())return fail(e.isEmpty()?QStringLiteral("Slide không tồn tại."):e);
+    ft::ZipReader z;QByteArray xml;
+    if(!z.open(source,&e)||!read(z,order.at(slide1-1),&xml,&e))return fail(e);
+    return readEditableAnimationXml(xml,shapes,effects);
+}
+Result replaceEditableAnimationXml(const QByteArray& xml,const QList<AnimationOptions>& effects,QByteArray* output){
+    if(!output)return fail(QStringLiteral("Thiếu bộ đệm Animation."));
+    QList<Shape> shapes;QList<AnimationOptions> existing;
+    const auto checked=readEditableAnimationXml(xml,&shapes,&existing);
+    if(!checked.ok)return checked;
+    if(existing.isEmpty()){
+        if(effects.isEmpty()){*output=xml;return {true,{}};}
+        return patchAnimationSequenceXml(xml,effects,output);
+    }
+    QByteArray clean;
+    const auto cleared=clearAnimationXml(xml,&clean);if(!cleared.ok)return cleared;
+    if(effects.isEmpty()){*output=clean;return {true,{}};}
+    return patchAnimationSequenceXml(clean,effects,output);
+}
 Result patchAnimationXml(const QByteArray& xml, const AnimationOptions& o, QByteArray* output) {
     return patchAnimationSequenceXml(xml, {o}, output);
 }
@@ -788,6 +948,9 @@ Result createClearAnimationCopy(const QString& source,const QString& destination
 }
 Result createAnimationCopy(const QString& source, const QString& destination, int slide1, const AnimationOptions& options,const QByteArray& expectedSource) {
     return createAnimationSequenceCopy(source, destination, slide1, {options},expectedSource);
+}
+Result createEditableAnimationCopy(const QString& source,const QString& destination,int slide1,const QList<AnimationOptions>& effects,const QByteArray& expectedSource){
+    return createPatchedCopy(source,destination,slide1,[&](const QByteArray& xml,QByteArray* out){return replaceEditableAnimationXml(xml,effects,out);},expectedSource);
 }
 Result createAnimationSequenceCopy(const QString& source, const QString& destination, int slide1, const QList<AnimationOptions>& effects,const QByteArray& expectedSource) {
     return createPatchedCopy(source, destination, slide1, [&](const QByteArray& xml, QByteArray* out) { return patchAnimationSequenceXml(xml, effects, out); },expectedSource);

@@ -273,6 +273,25 @@ int main(int argc,char** argv){
             std::cerr<<"FAIL fresh PPT Animation roundtrip metadata: "<<roundtripInfo.constData()<<std::endl;return 1;
         }
         if(!verifyFreshFade(roundtrip,int(targets.size()))){std::cerr<<"FAIL fresh PPT engine-exported Fade XML"<<std::endl;return 1;}
+        QList<ppttransition::Shape> editShapes;QList<ppttransition::AnimationOptions> editEffects;
+        const auto imported=ppttransition::readEditableAnimation(roundtrip,1,&editShapes,&editEffects);
+        if(!imported.ok||editEffects.size()!=1||!editEffects[0].fade||editEffects[0].durationMs!=750){
+            std::cerr<<"FAIL import engine-saved Animation for editing "<<imported.error.toStdString()<<std::endl;return 1;
+        }
+        editEffects[0].durationMs=1250;editEffects[0].delayMs=300;
+        const auto changed=temp.filePath("fresh-edit-animation.pptx");
+        const auto applied=ppttransition::createEditableAnimationCopy(roundtrip,changed,1,editEffects,ppttransition::sourceFingerprint(roundtrip));
+        if(!applied.ok){std::cerr<<"FAIL edit existing Animation "<<applied.error.toStdString()<<std::endl;return 1;}
+        auto edited=engine->open(pathOf(changed),&err);
+        if(!edited){std::cerr<<"FAIL reopen edited Animation "<<err<<std::endl;return 1;}
+        const auto changedAgain=temp.filePath("fresh-edit-animation-roundtrip.pptx");
+        if(!edited->saveRecoveryCopy(pathOf(changedAgain),&err)){std::cerr<<"FAIL save edited Animation "<<err<<std::endl;return 1;}
+        editEffects.clear();
+        const auto readAgain=ppttransition::readEditableAnimation(changedAgain,1,&editShapes,&editEffects);
+        if(!readAgain.ok||editEffects.size()!=1||editEffects[0].durationMs!=1250||editEffects[0].delayMs!=300){
+            std::cerr<<"FAIL edited Animation duration/delay preserved "<<readAgain.error.toStdString()<<std::endl;return 1;
+        }
+        std::cout<<"PASS edit and roundtrip saved Animation duration and delay"<<std::endl;
         std::cout<<"PASS create new unsaved presentation, add Animation and engine save/reopen with "
                  <<(info.isEmpty()?"XML verification (no native metadata ABI)":"native metadata and XML")<<std::endl;
     }

@@ -268,6 +268,19 @@ int main(int argc, char** argv) {
     check(!timing.hasError() && unique && ids.size()==11,"all timing nodes unique, XML well formed");
     check(!patchAnimationSequenceXml(twoShapes,{first,first},&out).ok,"reject duplicate entrance target");
     check(!patchAnimationSequenceXml(sequence,{first,second},&out).ok,"reject existing timing");
+    QList<Shape> editableShapes;QList<AnimationOptions> editableEffects;
+    check(readEditableAnimationXml(sequence,&editableShapes,&editableEffects).ok&&editableEffects.size()==2&&
+          editableEffects[0].shapeId==second.shapeId&&editableEffects[1].shapeId==first.shapeId,"import verified sequence");
+    if(editableEffects.size()==2){
+        editableEffects[0].fade=true;editableEffects[0].durationMs=1250;editableEffects[0].delayMs=300;
+        QByteArray replaced,restored;QList<AnimationOptions> again;
+        check(replaceEditableAnimationXml(sequence,editableEffects,&replaced).ok&&
+              readEditableAnimationXml(replaced,&editableShapes,&again).ok&&again.size()==2&&again[0].durationMs==1250&&again[0].delayMs==300&&
+              clearAnimationXml(replaced,&restored).ok&&restored==twoShapes,"edit existing duration/delay; preserve outside timing");
+        auto extra=sequence;extra.replace("</p:tnLst>","</p:tnLst><p:bldLst><p:bldP spid=\"2\" grpId=\"0\"/></p:bldLst>");
+        QByteArray sentinel="untouched";
+        check(!replaceEditableAnimationXml(extra,editableEffects,&sentinel).ok&&sentinel=="untouched","reject unknown build list without altering output");
+    }
     check(!patchAnimationSequenceXml(twoShapes,{},&out).ok,"reject empty sequence");
     QByteArray threeShapes=twoShapes;
     threeShapes.replace("</p:spTree>","<p:sp><p:nvSpPr><p:cNvPr id=\"44\" name=\"Third\"/></p:nvSpPr></p:sp></p:spTree>");

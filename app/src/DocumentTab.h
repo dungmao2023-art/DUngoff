@@ -125,6 +125,7 @@ private:
     QByteArray m_animationInventoryKey;
     QPushButton* m_animationAdd = nullptr;
     QPushButton* m_animationExit = nullptr;
+    QPushButton* m_animationEdit = nullptr;
     QTimer* m_animationRefresh = nullptr;
     QTimer* m_pptIntentRefresh = nullptr;
     int m_pptIntentGroup = -1;

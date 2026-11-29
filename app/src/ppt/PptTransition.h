@@ -80,6 +80,11 @@ Result patchAnimationXml(const QByteArray& xml, const AnimationOptions& options,
 Result createAnimationCopy(const QString& source, const QString& destination, int slide1, const AnimationOptions& options, const QByteArray& expectedSource = {});
 Result patchAnimationSequenceXml(const QByteArray& xml, const QList<AnimationOptions>& effects, QByteArray* output);
 Result createAnimationSequenceCopy(const QString& source, const QString& destination, int slide1, const QList<AnimationOptions>& effects, const QByteArray& expectedSource = {});
+// Read and replace only timing trees we can completely reconstruct.
+Result readEditableAnimationXml(const QByteArray& xml,QList<Shape>* shapes,QList<AnimationOptions>* effects);
+Result readEditableAnimation(const QString& source,int slide1,QList<Shape>* shapes,QList<AnimationOptions>* effects);
+Result replaceEditableAnimationXml(const QByteArray& xml,const QList<AnimationOptions>& effects,QByteArray* output);
+Result createEditableAnimationCopy(const QString& source,const QString& destination,int slide1,const QList<AnimationOptions>& effects,const QByteArray& expectedSource);
 // Generate editable shapes only in a verified blank slide of a saved copy.
 Result patchDiagramXml(const QByteArray& xml,qint64 width,qint64 height,const pptdiagram::Options& options,QByteArray* output);
 Result createDiagramCopy(const QString& source,const QString& destination,int slide1,const pptdiagram::Options& options,const QByteArray& expectedSource={});
