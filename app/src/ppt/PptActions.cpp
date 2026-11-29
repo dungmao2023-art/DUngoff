@@ -45,6 +45,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QMouseEvent>
+#include <QEvent>
 #include <QPixmap>
 #include <QIcon>
 #include <functional>
@@ -82,9 +83,47 @@ public:
     bool selectedTimed=false;
     std::function<void(int)> rowSelected;
     std::function<void(int,int,bool)> timingDragged;
+    std::function<bool(int,int,bool,QRectF&,QString&)> timingPreview;
 protected:
+    void paintEvent(QPaintEvent* event) override {
+        QLabel::paintEvent(event);
+        if(!previewActive)return;
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.scale(width()/560.0,height()/104.0);
+        painter.setClipRect(QRectF(76,18,468,86));
+        if(previewValid){
+            painter.setPen(QPen(QColor("#1D4ED8"),1.5,Qt::DashLine));
+            painter.setBrush(QColor(37,99,235,100));
+            painter.drawRoundedRect(previewBar,3,3);
+        }
+        painter.setClipping(false);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(previewValid?QColor("#1E40AF"):QColor("#9F1239"));
+        painter.drawRoundedRect(QRectF(78,0,464,18),3,3);
+        painter.setPen(Qt::white);
+        painter.drawText(QRectF(84,0,452,18),Qt::AlignCenter,
+            painter.fontMetrics().elidedText(previewText,Qt::ElideRight,452));
+    }
+    void mouseMoveEvent(QMouseEvent* event) override {
+        if(dragRow>=0&&(event->buttons()&Qt::LeftButton)&&dragWidth==width()&&selectedRow==dragRow){
+            const int dx=event->pos().x()-dragX;
+            previewActive=qAbs(dx)>=4;
+            if(previewActive&&timingPreview){
+                previewValid=timingPreview(dragRow,deltaMs(dx),resizeEnd,previewBar,previewText);
+            }
+            update();event->accept();return;
+        }
+        QLabel::mouseMoveEvent(event);
+    }
+    bool event(QEvent* event) override {
+        if(event->type()==QEvent::UngrabMouse||event->type()==QEvent::Hide){
+            if(dragRow>=0){dragRow=-1;previewActive=false;setCursor(Qt::PointingHandCursor);update();}
+        }
+        return QLabel::event(event);
+    }
     void mousePressEvent(QMouseEvent* event) override {
-        dragRow=-1;
+        dragRow=-1;previewActive=false;update();
         if(event->button()==Qt::LeftButton&&height()>0&&width()>0){
             const int y=event->pos().y()*104/height();
             const qreal x=event->pos().x()*560.0/width();
@@ -105,12 +144,11 @@ protected:
     }
     void mouseReleaseEvent(QMouseEvent* event) override {
         if(dragRow>=0&&event->button()==Qt::LeftButton){
-            const int row=dragRow;dragRow=-1;
+            const int row=dragRow;dragRow=-1;previewActive=false;update();
             setCursor(Qt::PointingHandCursor);
             const int dx=event->pos().x()-dragX;
             if(qAbs(dx)>=4&&dragWidth==width()&&selectedRow==row&&timingDragged){
-                const double delta=double(dx)*560.0/dragWidth*dragSpan/468.0;
-                timingDragged(row,qRound(qBound(-600000.0,delta,600000.0)),resizeEnd);
+                timingDragged(row,deltaMs(dx),resizeEnd);
             }
             event->accept();return;
         }
@@ -118,7 +156,13 @@ protected:
     }
 private:
     int dragRow=-1,dragX=0,dragWidth=1,dragSpan=1;
-    bool resizeEnd=false;
+    bool resizeEnd=false,previewActive=false,previewValid=false;
+    QRectF previewBar;
+    QString previewText;
+    int deltaMs(int dx) const {
+        const double delta=double(dx)*560.0/qMax(1,dragWidth)*dragSpan/468.0;
+        return qRound(qBound(-600000.0,delta,600000.0));
+    }
 };
 
 // A modal dialog may process queued engine callbacks. Revalidate the original
@@ -1131,22 +1175,45 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             edit->setEnabled(row>=0);remove->setEnabled(row>=0);
             up->setEnabled(row>0);down->setEnabled(row>=0&&row+1<effects.size());
         };
-        timelineGraphic->timingDragged=[&](int row,int deltaMs,bool resizeEnd){
-            if(row!=list->currentRow()||row<0||row>=effects.size())return;
-            if(!sameEffect(read(),effects[row])){
-                note->setText(QObject::tr("Hãy cập nhật thông số đang sửa trước khi kéo Timeline."));
-                return;
-            }
-            auto proposed=effects;
+        // Preview and commit share the same proposal and validation. Mouse
+        // movement never changes the draft sequence or writes the document.
+        auto proposeTiming=[&](int row,int deltaMs,bool resizeEnd,
+                QList<ppttransition::AnimationOptions>& proposed,
+                QList<ppttransition::AnimationTiming>& plan)->ppttransition::Result{
+            if(row!=list->currentRow()||row<0||row>=effects.size())
+                return {false,QObject::tr("Chọn lại hiệu ứng trước khi kéo.")};
+            if(!sameEffect(read(),effects[row]))
+                return {false,QObject::tr("Cập nhật thông số đang sửa trước khi kéo Timeline.")};
+            proposed=effects;
             auto& o=proposed[row];
             if(resizeEnd){
-                if(!ppttransition::timedEffect(o))return;
+                if(!ppttransition::timedEffect(o))return {false,QObject::tr("Hiệu ứng tức thời không có thời lượng.")};
                 o.durationMs=qBound(100,o.durationMs+deltaMs,10000);
             }else o.delayMs=qBound(0,o.delayMs+deltaMs,30000);
+            return ppttransition::planAnimation(proposed,&plan);
+        };
+        timelineGraphic->timingPreview=[&](int row,int deltaMs,bool resizeEnd,QRectF& bar,QString& message){
+            QList<ppttransition::AnimationOptions> proposed;
             QList<ppttransition::AnimationTiming> plan;
-            const auto valid=ppttransition::planAnimation(proposed,&plan);
+            const auto valid=proposeTiming(row,deltaMs,resizeEnd,proposed,plan);
+            if(!valid.ok){message=valid.error;return false;}
+            const auto& o=proposed.at(row);
+            const auto& timing=plan.at(row);
+            const qreal start=76+468.0*timing.startMs/qMax(1,timelineGraphic->spanMs);
+            const qreal end=76+468.0*timing.endMs/qMax(1,timelineGraphic->spanMs);
+            const qreal left=qBound(76.0,start,541.0);
+            bar=QRectF(left,timelineGraphic->selectedBar.y(),qBound(3.0,end-left,544.0-left),12);
+            message=QObject::tr("%1: %2 s · Thả chuột để cập nhật")
+                .arg(resizeEnd?QObject::tr("Thời lượng"):QObject::tr("Độ trễ"))
+                .arg((resizeEnd?o.durationMs:o.delayMs)/1000.0,0,'f',2);
+            return true;
+        };
+        timelineGraphic->timingDragged=[&](int row,int deltaMs,bool resizeEnd){
+            QList<ppttransition::AnimationOptions> proposed;
+            QList<ppttransition::AnimationTiming> plan;
+            const auto valid=proposeTiming(row,deltaMs,resizeEnd,proposed,plan);
             if(!valid.ok){note->setText(valid.error);return;}
-            if(sameEffect(o,effects[row]))return;
+            if(sameEffect(proposed.at(row),effects[row]))return;
             effects=proposed;
             refresh(row);
             note->setText(QObject::tr("Đã chỉnh Timeline. Bấm Áp dụng để lưu vào slide."));
