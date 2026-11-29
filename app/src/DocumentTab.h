@@ -19,6 +19,7 @@ class QTimer;
 class QTabBar;
 class QTabWidget;
 class QListWidget;
+class QDoubleSpinBox;
 class TileView;
 class PdfToolsDialog;
 
@@ -71,6 +72,7 @@ public:
     void setEffectHistoryPaused(bool paused);
     void showAnimationPane(bool open=true);
     bool animationPaneOpen() const;
+    int validatedAnimationRow() const;
 
 signals:
     void titleChanged();
@@ -126,6 +128,9 @@ private:
     QPushButton* m_animationAdd = nullptr;
     QPushButton* m_animationExit = nullptr;
     QPushButton* m_animationEdit = nullptr;
+    QDoubleSpinBox* m_animationDuration = nullptr;
+    QDoubleSpinBox* m_animationDelay = nullptr;
+    QPushButton* m_animationApplyTiming = nullptr;
     QTimer* m_animationRefresh = nullptr;
     QTimer* m_pptIntentRefresh = nullptr;
     int m_pptIntentGroup = -1;

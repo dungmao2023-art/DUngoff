@@ -16,6 +16,18 @@ inline int secondsMs(const QString& value){
     return qRound(seconds*1000);
 }
 struct Inspection {bool available=false,truncated=false;QVector<Effect> effects;};
+// Recover a relative delay only from known timing within the same click group.
+inline int relativeDelay(const QVector<Effect>& effects,int row){
+    if(row<0||row>=effects.size())return -1;
+    const auto& e=effects[row];
+    if(e.clickGroup<1||e.startMs<0)return -1;
+    if(e.trigger=="OnClick")return e.startMs<=30000?e.startMs:-1;
+    if(row==0||effects[row-1].clickGroup!=e.clickGroup)return -1;
+    const auto& previous=effects[row-1];
+    const int base=e.trigger=="WithPrevious"?previous.startMs:e.trigger=="AfterPrevious"?previous.endMs:-1;
+    if(base<0||e.startMs<base||e.startMs-base>30000)return -1;
+    return e.startMs-base;
+}
 // A read-only inventory of native timing nodes. Do not guess object names,
 // durations, or trigger order when the engine does not report them.
 inline Inspection inspect(const QJsonObject& slide){

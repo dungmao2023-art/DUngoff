@@ -21,6 +21,8 @@
 #include "tools/dataassist/ExcelBridge.h"
 #include <QScrollArea>
 #include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
 #include <QCheckBox>
 #include "ppt/PptIntentContext.h"
 #include "tools/dataassist/FormulaCatalog.h"
@@ -1088,6 +1090,31 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             connect(m_animationEdit,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationEdit"));});
             connect(m_animationList,&QListWidget::itemDoubleClicked,this,[this](QListWidgetItem*){if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationEdit"));});
             layout->addWidget(m_animationEdit);
+            auto* timingForm=new QFormLayout;timingForm->setContentsMargins(0,0,0,0);timingForm->setSpacing(4);
+            m_animationDuration=new QDoubleSpinBox(m_animationPane);
+            m_animationDuration->setObjectName(QStringLiteral("PptInlineAnimationDuration"));
+            m_animationDuration->setRange(0.1,10);m_animationDuration->setDecimals(3);m_animationDuration->setSingleStep(0.1);m_animationDuration->setSuffix(tr(" s"));
+            m_animationDelay=new QDoubleSpinBox(m_animationPane);
+            m_animationDelay->setObjectName(QStringLiteral("PptInlineAnimationDelay"));
+            m_animationDelay->setRange(0,30);m_animationDelay->setDecimals(3);m_animationDelay->setSingleStep(0.1);m_animationDelay->setSuffix(tr(" s"));
+            timingForm->addRow(tr("Thời lượng"),m_animationDuration);timingForm->addRow(tr("Độ trễ"),m_animationDelay);layout->addLayout(timingForm);
+            m_animationApplyTiming=new QPushButton(tr("Áp dụng thời gian"),m_animationPane);
+            m_animationApplyTiming->setObjectName(QStringLiteral("PptInlineAnimationApply"));layout->addWidget(m_animationApplyTiming);
+            auto loadTiming=[this](int row){
+                auto* item=m_animationList->item(row);
+                const bool valid=item&&item->data(Qt::UserRole+1).toInt()>=100&&item->data(Qt::UserRole+1).toInt()<=10000&&item->data(Qt::UserRole+2).toInt()>=0&&
+                    item->data(Qt::UserRole+3).toBool();
+                m_animationDuration->setEnabled(valid);m_animationDelay->setEnabled(valid);m_animationApplyTiming->setEnabled(valid);
+                if(valid){m_animationDuration->setValue(item->data(Qt::UserRole+1).toInt()/1000.0);m_animationDelay->setValue(item->data(Qt::UserRole+2).toInt()/1000.0);}
+                m_animationApplyTiming->setToolTip(valid?tr("Áp dụng thời lượng và độ trễ cho dòng đang chọn"):tr("Chọn Fade có thời gian xác định; các hiệu ứng khác dùng Chỉnh hiệu ứng."));
+            };
+            connect(m_animationList,&QListWidget::currentRowChanged,this,loadTiming);loadTiming(-1);
+            connect(m_animationApplyTiming,&QPushButton::clicked,this,[this]{
+                if(m_pptMaster||m_pptNotes)return;
+                const int row=validatedAnimationRow();
+                if(row<0){scheduleAnimationPaneRefresh();return;}
+                handlePptAction(this,QStringLiteral("ppt.animationTiming.%1.%2.%3").arg(row).arg(qRound(m_animationDuration->value()*1000)).arg(qRound(m_animationDelay->value()*1000)));
+            });
             auto* clear=new QPushButton(tr("Xóa Animation…"),m_animationPane);
             connect(clear,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.clearAnimationCopy"));});
             layout->addWidget(clear);
@@ -1689,6 +1716,13 @@ void DocumentTab::tryFormulaPick(int part,const std::string& sheet,unsigned gene
 }
 
 bool DocumentTab::animationPaneOpen() const {return m_animationToggle&&m_animationToggle->isChecked();}
+int DocumentTab::validatedAnimationRow() const{
+    if(!m_animationList||m_pptMaster||m_pptNotes||!animationPaneOpen()||m_view->interactionActive())return -1;
+    const auto slide=ppteffect::slide(QByteArray::fromStdString(m_doc->presentationInfo()),m_doc->currentPart());
+    if(slide.isEmpty())return -1;
+    const auto key=QByteArray::number(m_doc->currentPart())+':'+QJsonDocument(slide.value("animations").toObject()).toJson(QJsonDocument::Compact)+":available";
+    return key==m_animationInventoryKey?m_animationList->currentRow():-1;
+}
 void DocumentTab::showAnimationPane(bool open){
     if(m_animationToggle)m_animationToggle->setChecked(open);
     if(open)scheduleAnimationPaneRefresh();
@@ -1756,6 +1790,9 @@ void DocumentTab::refreshAnimationPane(){
             .arg(effect.startMs/1000.0,0,'f',2).arg(effect.endMs/1000.0,0,'f',2)+QStringLiteral(" · ")+details;
         else details+=QStringLiteral(" · ")+tr("Chưa rõ vị trí thời gian");
         auto* item=new QListWidgetItem(m_animationList);
+        item->setData(Qt::UserRole+1,effect.durationMs);
+        item->setData(Qt::UserRole+2,pptpane::relativeDelay(inventory.effects,index-1));
+        item->setData(Qt::UserRole+3,!inventory.truncated&&(effect.preset=="ooo-entrance-fade-in"||effect.preset=="ooo-exit-fade-out"));
         item->setData(Qt::AccessibleTextRole,title+QStringLiteral(" · ")+target+QStringLiteral(" · ")+details);
         item->setSizeHint(QSize(0,known?80:65));
         item->setToolTip(title+QStringLiteral("\n")+target+QStringLiteral("\n")+details+QStringLiteral("\n")+effect.preset);

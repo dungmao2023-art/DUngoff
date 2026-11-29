@@ -366,6 +366,16 @@ int main(int argc,char** argv){
            timeline.effects[1].clickGroup!=2||timeline.effects[1].startMs!=-1||timeline.effects[1].endMs!=-1){
             std::cerr<<"FAIL persistent animation timeline timing/unknown offset"<<std::endl;return 1;
         }
+        if(pptpane::relativeDelay(timeline.effects,0)!=400||pptpane::relativeDelay(timeline.effects,1)!=-1){
+            std::cerr<<"FAIL inline timing delay safety"<<std::endl;return 1;
+        }
+        QVector<pptpane::Effect> timed(3);
+        timed[0].trigger="OnClick";timed[0].clickGroup=1;timed[0].startMs=300;timed[0].endMs=1050;
+        timed[1].trigger="WithPrevious";timed[1].clickGroup=1;timed[1].startMs=500;timed[1].endMs=1000;
+        timed[2].trigger="AfterPrevious";timed[2].clickGroup=1;timed[2].startMs=1200;timed[2].endMs=1700;
+        if(pptpane::relativeDelay(timed,0)!=300||pptpane::relativeDelay(timed,1)!=200||pptpane::relativeDelay(timed,2)!=200){
+            std::cerr<<"FAIL inline timing relative start rules"<<std::endl;return 1;
+        }
         std::cout<<"PASS persistent animation timeline timing and unknown offset safety"<<std::endl;
     }
     {
