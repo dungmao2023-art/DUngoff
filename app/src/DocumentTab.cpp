@@ -993,13 +993,18 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         connect(preview,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.preview"));});
         layout->addWidget(preview);
         if(!m_doc->readOnly()){
-            auto* add=new QPushButton(tr("Thêm Animation…"),m_animationPane);
+            auto* add=new QPushButton(tr("+ Thêm Animation…"),m_animationPane);
+            add->setToolTip(tr("Thêm hiệu ứng vào danh sách hiện có nếu cấu trúc được xác minh."));
             connect(add,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationCopy"));});
             layout->addWidget(add);
             auto* edit=new QPushButton(tr("Chỉnh Animation hiện có…"),m_animationPane);
             edit->setToolTip(tr("Mở danh sách hiệu ứng đã xác minh để sửa thời lượng, độ trễ và thứ tự."));
             connect(edit,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationEdit"));});
             layout->addWidget(edit);
+            connect(m_animationList,&QListWidget::itemDoubleClicked,this,[this](QListWidgetItem*){
+                if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationEdit"));
+            });
+            m_animationList->setToolTip(tr("Nhấp đúp để mở trình chỉnh sửa danh sách Animation đã xác minh."));
             auto* replace=new QPushButton(tr("Thay danh sách Animation…"),m_animationPane);
             replace->setToolTip(tr("Tạo lại toàn bộ hiệu ứng trên slide này với xác nhận; không sửa từng hiệu ứng cũ."));
             connect(replace,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationReplace"));});

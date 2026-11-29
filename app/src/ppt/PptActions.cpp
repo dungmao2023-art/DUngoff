@@ -729,10 +729,11 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         const bool editRequested=id==QLatin1String("ppt.animationEdit");
         const bool replaceRequested=id==QLatin1String("ppt.animationReplace");
         bool hasTiming=false;
-        const auto shapes = ppttransition::slideShapes(source,page,&error,replaceRequested||editRequested,&hasTiming);
+        const auto shapes = ppttransition::slideShapes(source,page,&error,true,&hasTiming);
         if (shapes.isEmpty()) { QMessageBox::warning(tab, QObject::tr("Animation"), error); return true; }
-        const bool editing=editRequested&&hasTiming;
         const bool replacing=replaceRequested&&hasTiming;
+        const bool editing=hasTiming&&!replacing;
+        const bool appendMode=editing&&!editRequested;
         QList<ppttransition::AnimationOptions> existing;
         if(editing){
             const auto loaded=ppttransition::readAnimationSequence(source,page,&existing);
@@ -747,7 +748,7 @@ QPushButton:hover{background:#FDF0EA;border-color:#C45530;} QPushButton:disabled
 QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
 )"));
         auto* root = new QVBoxLayout(&dialog);
-        auto* heading = new QLabel(QObject::tr("1. Chọn đối tượng · 2. Chọn hiệu ứng · 3. Sắp thứ tự"), &dialog);
+        auto* heading = new QLabel(appendMode?QObject::tr("Thêm vào danh sách hiện có · chọn đối tượng và hiệu ứng"):QObject::tr("1. Chọn đối tượng · 2. Chọn hiệu ứng · 3. Sắp thứ tự"), &dialog);
         heading->setStyleSheet(QStringLiteral("font-weight:700;font-size:15px;color:#17294D;")); root->addWidget(heading);
         if(replacing){
             auto* replaceHint=new QLabel(QObject::tr("Tạo danh sách mới thay cho toàn bộ Animation cũ của slide này, không phải sửa từng hiệu ứng. Hủy để giữ nguyên. Chưa thay đổi tài liệu cho đến khi Áp dụng và xác nhận."),&dialog);
@@ -1084,8 +1085,20 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
             dialog.accept();
         }); QObject::connect(bb,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-        refresh(editing?0:-1);
+        refresh(editing&&!appendMode?0:-1);
         if (dialog.exec()!=QDialog::Accepted || effects.isEmpty()) return true;
+        // Opening and applying an untouched editor should not replace the document or its undo history.
+        if(editing&&effects.size()==existing.size()){
+            bool same=true;
+            for(int i=0;i<effects.size();++i){
+                const auto& x=effects[i];const auto& y=existing[i];
+                if(x.shapeId!=y.shapeId||x.fade!=y.fade||x.exit!=y.exit||x.filter!=y.filter||
+                   x.trigger!=y.trigger||x.delayMs!=y.delayMs||(ppttransition::timedEffect(x)&&x.durationMs!=y.durationMs)){
+                    same=false;break;
+                }
+            }
+            if(same)return true;
+        }
         QTemporaryDir output;
         if(!output.isValid()){QMessageBox::warning(tab,QObject::tr("Animation"),QObject::tr("Không tạo được bản làm việc tạm."));return true;}
         const auto dest=output.filePath(QStringLiteral("applied.pptx"));

@@ -190,6 +190,8 @@ int main(int argc, char** argv) {
               filtered.contains(QByteArray("filter=\"")+pair.second+"\"")&&
               filtered.contains(exiting?"transition=\"out\"":"transition=\"in\"")&&
               filtered.contains(exiting?"val=\"hidden\"":"val=\"visible\"")&&
+              readAnimationSequenceXml(filtered,&decoded).ok&&decoded.size()==1&&decoded.first().filter==pair.first&&
+              decoded.first().exit==exiting&&decoded.first().durationMs==650&&
               clearAnimationXml(filtered,&restored).ok&&restored==animXml,
               "extended animation filter roundtrip");
     }
@@ -202,7 +204,9 @@ int main(int argc, char** argv) {
                   patchAnimationXml(animXml,motion,&result).ok&&
                   result.contains(zoom?"presetID=\"23\"":"presetID=\"2\"")&&
                   result.count("<p:anim calcmode=")==(zoom?2:1)&&result.contains("tm=\"100000\"")&&
-                  result.contains("dur=\"800\"")&&clearAnimationXml(result,&restored).ok&&restored==animXml,
+                  result.contains("dur=\"800\"")&&readAnimationSequenceXml(result,&decoded).ok&&
+                  decoded.size()==1&&decoded.first().filter==f&&decoded.first().exit==exit&&
+                  clearAnimationXml(result,&restored).ok&&restored==animXml,
                   "motion and zoom animation keyframe roundtrip");
         }
     }
@@ -214,6 +218,11 @@ int main(int argc, char** argv) {
     check(!clearAnimationXml(animXml,&cleared).ok&&cleared==animXml,"no timing rejected without changing output");
     QByteArray emptyTiming=animXml;emptyTiming.replace("<p:extLst/>","<p:timing/><p:extLst/>");
     check(clearAnimationXml(emptyTiming,&cleared).ok&&cleared==animXml,"clear self-closing timing only");
+    QByteArray fromEmptyTiming;
+    check(patchAnimationXml(emptyTiming,anim,&fromEmptyTiming).ok&&fromEmptyTiming==animated,
+          "empty timing placeholder does not block new animation");
+    QByteArray unknownEmpty=emptyTiming;unknownEmpty.replace("<p:timing/>","<p:timing><p:extLst/></p:timing>");
+    check(!patchAnimationXml(unknownEmpty,anim,&out).ok,"preserve nonempty unknown timing");
     QByteArray duplicateTiming=emptyTiming;duplicateTiming.replace("<p:extLst/>","<p:timing/><p:extLst/>");
     check(!clearAnimationXml(duplicateTiming,&cleared).ok,"reject duplicate timing");
     QByteArray complexTiming=animXml;complexTiming.replace("<p:extLst/>","<p:timing><p:tnLst><!-- keep parsing --><p:par/></p:tnLst></p:timing><p:extLst/>");
@@ -287,6 +296,12 @@ int main(int argc, char** argv) {
           mixed.count("nodeType=\"clickEffect\"")==1 && mixed.count("nodeType=\"withEffect\"")==1 &&
           mixed.count("nodeType=\"afterEffect\"")==1 && mixed.count("delay=\"indefinite\"")==1 &&
           mixed.contains("delay=\"800\""),"mixed triggers share a click group with correct offset");
+    QByteArray regeneratedMixed;
+    check(readAnimationSequenceXml(mixed,&decoded).ok&&decoded.size()==3&&
+          decoded[1].trigger==AnimationTrigger::WithPrevious&&decoded[1].delayMs==100&&
+          decoded[2].trigger==AnimationTrigger::AfterPrevious&&decoded[2].delayMs==200&&
+          patchAnimationSequenceXml(threeShapes,decoded,&regeneratedMixed).ok&&regeneratedMixed==mixed,
+          "load editable mixed trigger timeline without changing semantics");
     check(!planAnimation({with,first},&plan).ok,"first row cannot depend on absent previous animation");
     check(!patchAnimationSequenceXml(threeShapes,{after},&out).ok,"reject dependent first animation");
     // Exit presets remain distinct from entrance presets and delay the hidden state until fade finishes.
