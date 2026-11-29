@@ -11,6 +11,7 @@
 #include <QPlainTextEdit>
 #include <QListWidget>
 #include <QSpinBox>
+#include <QComboBox>
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QFileDialog>
@@ -53,6 +54,9 @@ int main(int argc,char** argv){
             auto* page=reader->findChild<QSpinBox*>("pdfPageNumber");
             check(file&&file->text()!=source&&dungpdf::fingerprint(file->text())==hash&&!reader->readerDirty(),"embedded reader starts private edit session");
             if(next&&page){next->click();check(page->value()==2,"embedded reader page navigation");}
+            auto* zoom=reader->findChild<QComboBox*>("pdfReaderZoom");
+            check(zoom!=nullptr,"embedded zoom control present");
+            if(zoom){reader->zoomReader(0);const int base=zoom->currentIndex();reader->zoomReader(1);check(zoom->currentIndex()==base+1,"native zoom in one step");reader->zoomReader(-1);check(zoom->currentIndex()==base,"native zoom out one step");}
             check(reader->confirmReaderClose()&&dungpdf::fingerprint(source)==hash,"embedded reader clean close protects original");
             delete reader;
         }
@@ -80,6 +84,16 @@ int main(int argc,char** argv){
         }
         check(file->text()==source&&page->value()==1&&page->maximum()==2&&next->isEnabled(),"automatically open first page");
         check(search->isHidden()&&extracted->isHidden()&&pageList->isHidden(),"compact reading layout by default");
+        auto* imagePanel=dlg->findChild<QWidget*>("pdfImageToolsPanel");
+        auto* imageToggle=dlg->findChild<QPushButton*>("pdfImageToolsToggle");
+        auto* deleteImage=dlg->findChild<QPushButton*>("pdfDeleteImage");
+        check(imagePanel&&imageToggle&&deleteImage&&imagePanel->isHidden(),"image tools hidden by default");
+        if(imagePanel&&imageToggle&&deleteImage){
+            imageToggle->click();check(!imagePanel->isHidden(),"image tools open on demand");
+            check(deleteImage->isEnabled(),"image mode available on loaded page");
+            if(deleteImage->isEnabled())deleteImage->click();
+            imageToggle->click();check(imagePanel->isHidden()&&!deleteImage->isChecked(),"closing image tools cancels hidden edit mode");
+        }
         pageListToggle->click();
         check(!pageList->isHidden()&&pageList->count()==2,"show page list on demand");
         pageListToggle->click();
@@ -98,8 +112,12 @@ int main(int argc,char** argv){
         check(ocrPage->isVisible()&&page->value()==2,"return from OCR preserves reader page");
         searchToggle->click();query->setText("PAGE");
         check(!search->isHidden()&&page->value()==2&&extracted->toPlainText().contains("PAGE TWO"),"typing search does not clear reading page");
+        auto* submit=dlg->findChild<QPushButton*>("pdfSearchSubmit");int searchCalls=0;
+        check(submit!=nullptr,"search submit control present");
+        if(submit)QObject::connect(submit,&QPushButton::clicked,dlg,[&searchCalls]{++searchCalls;});
         query->setText("NO SUCH TEXT 1937");
         QMetaObject::invokeMethod(query,"returnPressed",Qt::DirectConnection);
+        check(searchCalls==1,"Enter submits exactly once");
         check(page->value()==2&&extracted->toPlainText().contains("PAGE TWO"),"search miss keeps reading page");
         query->setText("PAGE");
         QMetaObject::invokeMethod(query,"returnPressed",Qt::DirectConnection);

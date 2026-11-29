@@ -1419,7 +1419,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     if(m_embedded)note->hide(); // tooltips and status already provide contextual guidance
     auto* actions=new QHBoxLayout;
     auto* browse=new QPushButton(tr("Đọc / sửa trực tiếp"),w);
-    auto* go=new QPushButton(tr("Tìm trong PDF"),w);
+    auto* go=new QPushButton(tr("Tìm trong PDF"),w);go->setObjectName(QStringLiteral("pdfSearchSubmit"));
     auto* findToggle=new QPushButton(tr("Tìm chữ…"),w);findToggle->setObjectName("pdfSearchToggle");findToggle->setCheckable(true);
     auto* showText=new QPushButton(tr("Xem chữ trích xuất"),w);showText->setObjectName("pdfTextToggle");showText->setCheckable(true);
     actions->addWidget(browse);actions->addWidget(findToggle);actions->addWidget(showText);actions->addStretch();
@@ -1443,7 +1443,6 @@ QWidget* PdfToolsDialog::buildSearch() {
         searchPanel->setVisible(on);findToggle->setText(on?tr("Ẩn tìm kiếm"):tr("Tìm chữ…"));
         if(on)query->setFocus();
     });
-    connect(query,&QLineEdit::returnPressed,go,&QPushButton::click);
     root->addLayout(actions);root->addLayout(historyBar);
     if(m_embedded){
         // The tab owns the source; don't allow silently switching to another file.
@@ -1475,7 +1474,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     auto* scroll=new PdfPageScroll(w);
     scroll->setWidgetResizable(false);scroll->setAlignment(Qt::AlignCenter);
     scroll->setMinimumSize(240,220);scroll->setWidget(canvas);
-    auto* zoom=new QComboBox(w);zoom->setAccessibleName(tr("Mức thu phóng trang PDF"));
+    auto* zoom=new QComboBox(w);zoom->setObjectName(QStringLiteral("pdfReaderZoom"));zoom->setAccessibleName(tr("Mức thu phóng trang PDF"));
     zoom->addItem(tr("Vừa trang"),0);
     zoom->addItem(tr("Vừa chiều rộng"),-1);
     for(int percent:{100,125,150,200,250,300})zoom->addItem(QString::number(percent)+QStringLiteral("%"),percent);
