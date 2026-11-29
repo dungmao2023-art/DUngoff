@@ -113,6 +113,13 @@ int main(int argc, char** argv) {
     sceneA.visible.append(true);sceneB.visible.append(true);
     const auto movingPairs=slideshow::matchMorphObjects(sceneA.objects,sceneB.objects);
     const auto prepared=slideshow::prepareMorphPaint(sceneA,sceneB,movingPairs);
+    const auto independent=slideshow::composeMorphScene(sceneB,false);
+    check(!independent.isNull()&&independent.pixelColor(70,30)==QColor(Qt::red)&&
+          slideshow::morphFrameMatches(independent,independent),
+          "Morph native reference comparison accepts identical endpoints");
+    QImage different=independent;different.fill(Qt::black);
+    check(!slideshow::morphFrameMatches(independent,different)&&!slideshow::morphFrameMatches(independent,QImage()),
+          "Morph native reference comparison rejects missing or different frame");
     check(prepared.valid&&prepared.sameBackground&&prepared.sameSpriteDestinations.contains(0),
           "Morph texture comparison and layer order prepared once");
     auto invalidPairs=movingPairs;invalidPairs.append(movingPairs.first());
