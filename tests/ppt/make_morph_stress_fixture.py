@@ -134,6 +134,31 @@ def rich_assets(slide, i):
         line.name = "!!Diagram line"
         line.line.color.rgb = RGBColor(24,94,128)
 
+# Match the reference's top-level object counts without copying its
+# artwork, text, coordinates or theme. The extra content stresses both
+# independent sprite rendering and native multi-run text preservation.
+RICH_OBJECT_COUNTS = [7,10,14,12,10,11,13,7,12,10,5]
+
+def fill_rich_objects(slide, i):
+    target = RICH_OBJECT_COUNTS[i]
+    count = len(slide.shapes)
+    for j in range(max(0,target-count)):
+        x = 0.45 + (j%4)*2.6
+        y = 2.65 + (j//4)*.62 + (i%3)*.07
+        label = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(2.35), Inches(.52))
+        label.name = "!!Synthetic detail %02d"%(j+1)
+        p = label.text_frame.paragraphs[0]
+        a = p.add_run()
+        a.text = "Section %02d: "%(j+1)
+        a.font.bold = True
+        a.font.color.rgb = RGBColor(24,94,128)
+        b = p.add_run()
+        b.text = "Note %02d"%(i+1)
+        b.font.italic = True
+        p.font.name = "Arial"
+        p.font.size = Pt(12)
+    assert len(slide.shapes) >= target
+
 def make(out, rich=False):
     prs = Presentation()
     prs.slide_width, prs.slide_height = Inches(13.333333), Inches(7.5)
@@ -174,6 +199,7 @@ def make(out, rich=False):
         plan.append(ids)
         if rich:
             rich_assets(slide, i)
+            fill_rich_objects(slide, i)
     out = Path(out)
     out.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
@@ -205,6 +231,12 @@ def make(out, rich=False):
             root = ET.fromstring(check.read("ppt/slides/slide%d.xml"%i))
             counts.append(len(root.xpath("//*[local-name()='cTn'][@presetClass='entr']")))
         assert counts == [len(x) for x in EFFECTS] and sum(counts)==18
+        if rich:
+            actual = [len(ET.fromstring(check.read("ppt/slides/slide%d.xml"%i)).xpath(
+                "//*[local-name()='spTree']/*[not(local-name()='nvGrpSpPr' or local-name()='grpSpPr')]"))
+                for i in range(1,12)]
+            assert all(a>=b for a,b in zip(actual,RICH_OBJECT_COUNTS)),actual
+            print("Rich fixture top-level objects:", actual)
     print("Synthetic fixture: 11 slides, 10 Morph, 18 entrances:",out)
 
 if __name__=="__main__":
