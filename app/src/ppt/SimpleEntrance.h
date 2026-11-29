@@ -118,6 +118,62 @@ inline bool findEntrancePlans(const QJsonObject& root,QVector<ClickEntrance>* ou
     }
     *output=candidate;return true;
 }
+// Automatic initial group: preserve the exact offsets of simultaneous
+// native WithPrevious effects. Refuse multiple groups, manual clicks or
+// unknown trees instead of inventing an automatic trigger.
+struct AutomaticEntrance {QString target;TransitionPlan plan;int delayMs=0;};
+inline bool findAutomaticEntrances(const QJsonObject& root,QVector<AutomaticEntrance>* output){
+    if(!output)return false;
+    output->clear();
+    QVector<AutomaticEntrance> candidate;
+    QSet<QString> targets;
+    int visited=0,mainSequences=0;
+    auto readDelay=[](const QString& value,int* ms){
+        if(value.isEmpty()||value=="0"){*ms=0;return true;}
+        if(!value.endsWith('s'))return false;
+        bool ok=false;const double sec=value.chopped(1).toDouble(&ok);
+        if(!ok||!std::isfinite(sec)||sec<0||sec>30)return false;
+        *ms=qRound(sec*1000);return true;
+    };
+    auto visit=[&](auto&& self,const QJsonObject& node,int depth,int offset)->bool{
+        if(depth>24||++visited>128||node.contains("repeatCount")||
+           node.contains("repeatDur")||node.contains("autoreverse"))return false;
+        const auto type=node.value("nodeType").toString();
+        const auto kind=node.value("nodeName").toString();
+        if(type=="OnClick"||type=="AfterPrevious"||type=="InteractiveSequence")return false;
+        if(type=="MainSequence"){
+            if(++mainSequences!=1||node.value("children").toArray().size()!=1)return false;
+        }
+        const auto begin=node.value("begin").toString();
+        int delay=0;
+        if(begin!="OnNext"&&begin!="OnBegin"){
+            if(!readDelay(begin,&delay))return false;
+        }else if(type=="WithPrevious")return false;
+        if(offset+delay>30000)return false;
+        offset+=delay;
+        if(type=="WithPrevious"){
+            // Reuse the verified entire-shape effect decoder; the wrapper's
+            // delay belongs to this automatic group, not its leaf effect.
+            auto effect=node;
+            effect.insert("nodeType","OnClick");
+            effect.insert("begin","0s");
+            QVector<ClickEntrance> decoded;
+            if(!findEntrancePlans(effect,&decoded)||decoded.size()!=1||candidate.size()>=16)return false;
+            const auto& e=decoded.first();
+            if(targets.contains(e.target))return false;
+            targets.insert(e.target);
+            candidate.append(AutomaticEntrance{e.target,e.plan,offset});
+            return true;
+        }
+        if(kind!="Par"&&kind!="Seq")return false;
+        const auto children=node.value("children").toArray();
+        if(children.isEmpty())return false;
+        for(const auto& child:children)if(!child.isObject()||!self(self,child.toObject(),depth+1,offset))return false;
+        return true;
+    };
+    if(!visit(visit,root,0,0)||mainSequences!=1||candidate.isEmpty())return false;
+    *output=candidate;return true;
+}
 inline bool findClickEntrances(const QJsonObject& root,QStringList* targets){
     if(!targets)return false;
     targets->clear();QVector<ClickEntrance> plans;
