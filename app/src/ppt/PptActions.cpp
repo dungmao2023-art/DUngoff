@@ -465,6 +465,44 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         ~ActionGuard(){if(tab)tab->setProperty("pptActionBusy",false);}
     } guard(tab);
     dung::Document* d = tab->document();
+    const bool previewAction=id==QLatin1String("ppt.show")||id==QLatin1String("ppt.showHere")||
+        id==QLatin1String("ppt.preview")||id==QLatin1String("ppt.previewMorph")||
+        id==QLatin1String("ppt.showTimed")||id==QLatin1String("ppt.showSignature")||id==QLatin1String("ppt.compatibility");
+    if(previewAction&&tab->hasPendingNativeTimingDrafts()){
+        tab->showAnimationPane(true);
+        QMessageBox::information(tab,QObject::tr("Animation chưa áp dụng"),
+            QObject::tr("Áp dụng hoặc đặt lại bản nháp trong bảng Animation trước khi trình chiếu, để xem đúng thời gian hiệu ứng."));
+        return true;
+    }
+    if(id==QLatin1String("ppt.previewMorph")){
+        if(!d||tab->pptMasterMode()||tab->pptNotesMode()||!d->importSnapshotCurrent()){
+            QMessageBox::information(tab,QObject::tr("Xem Morph"),QObject::tr("Chọn slide thường trong PPTX còn nguyên cấu trúc gốc."));return true;
+        }
+        const int part=d->currentPart();
+        const auto source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
+        QString error;ft::ZipReader zip;QByteArray xml;
+        const auto entries=ppttransition::slideEntries(source,&error);
+        if(part<=0||part>=entries.size()||!zip.open(source,&error)){
+            QMessageBox::information(tab,QObject::tr("Xem Morph"),QObject::tr("Slide này không có chuyển cảnh Morph từ slide trước."));return true;
+        }
+        const auto* entry=zip.find(entries[part]);
+        if(!entry||!zip.read(*entry,&xml,&error,32LL*1024*1024)||slideshow::nativeSlideTiming(xml).morphMs<=0){
+            QMessageBox::information(tab,QObject::tr("Xem Morph"),QObject::tr("Không tìm thấy Morph gốc trên slide này."));return true;
+        }
+        const QRegularExpression hidden(QStringLiteral("\\\"visible\\\"\\s*:\\s*\\\"?0"));
+        int start=part-1;
+        while(start>=0&&QString::fromStdString(d->partInfo(start)).contains(hidden))--start;
+        if(start<0||QString::fromStdString(d->partInfo(part)).contains(hidden)){
+            QMessageBox::information(tab,QObject::tr("Xem Morph"),QObject::tr("Không có slide trước đang hiển thị hoặc slide đích đã ẩn."));return true;
+        }
+        d->waitInputIdle();
+        if(d->currentPart()!=part||!d->importSnapshotCurrent())return true;
+        auto* show=new SlideShow(d,start,tab,false);
+        if(!show->previewIncomingTransition(part)){
+            show->close();QMessageBox::information(tab,QObject::tr("Xem Morph"),QObject::tr("Không thể xem chuyển cảnh của slide này."));
+        }
+        return true;
+    }
     std::unique_ptr<QTemporaryDir> snapshot;
     if(id==QLatin1String("ppt.intent")){tab->showPptIntent();return true;}
     if(id==QLatin1String("ppt.morphPair")){
