@@ -916,6 +916,24 @@ Result createNativeAutomaticTimingCopy(const QString& source,const QString& dest
         return patchNativeAutomaticTiming(xml,shapeId,expectedDelay,expectedDuration,delay,duration,out);
     },expectedSource);
 }
+Result patchNativeAutomaticTimingBatch(const QByteArray& xml,const QList<NativeTimingEdit>& edits,QByteArray* output){
+    if(!output||edits.isEmpty()||edits.size()>32)return fail(QStringLiteral("Chọn từ 1 đến 32 hiệu ứng."));
+    QByteArray current=xml;QSet<unsigned> seen;
+    for(const auto& edit:edits){
+        if(!edit.shapeId||seen.contains(edit.shapeId))return fail(QStringLiteral("Đối tượng timing bị trùng hoặc không hợp lệ."));
+        seen.insert(edit.shapeId);
+        QByteArray next;
+        const auto result=patchNativeAutomaticTiming(current,edit.shapeId,edit.expectedDelay,edit.expectedDuration,edit.delay,edit.duration,&next);
+        if(!result.ok)return result;
+        current=std::move(next);
+    }
+    *output=std::move(current);return {true,{}};
+}
+Result createNativeAutomaticTimingBatchCopy(const QString& source,const QString& destination,int slide1,const QList<NativeTimingEdit>& edits,const QByteArray& expectedSource){
+    return createPatchedCopy(source,destination,slide1,[&](const QByteArray& xml,QByteArray* out){
+        return patchNativeAutomaticTimingBatch(xml,edits,out);
+    },expectedSource);
+}
 namespace {
 struct GeometrySpan { NativeGeometry object; qsizetype start[5]{-1,-1,-1,-1,-1},length[5]{}; bool rotationAttribute=false; };
 bool sameGeometry(const NativeGeometry& a,const NativeGeometry& b){
