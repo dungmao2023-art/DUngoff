@@ -449,6 +449,12 @@ int main(int argc,char** argv){
             const int editorPart=deck->currentPart();
             auto* show=new SlideShow(deck,0,nullptr,false);
             QPointer<SlideShow> live(show);
+            // A large deck must not inflate every slide's XML before the
+            // first frame. The original and edited snapshots use the same path.
+            if(show->property("nativeTimingSlidesRead").toInt()!=1){
+                std::cerr<<"FAIL initial playback parsed more or fewer than one slide timing"<<std::endl;
+                delete show;return 1;
+            }
             auto pump=[&](int ms){
                 QElapsedTimer clock;clock.start();
                 while(live&&clock.elapsed()<ms){QApplication::processEvents();QThread::msleep(10);}
@@ -465,6 +471,10 @@ int main(int argc,char** argv){
                 while(live&&live->property("presentedSlide").toInt()!=slide&&deadline.elapsed()<20000)pump(10);
                 if(!live||live->property("presentedSlide").toInt()!=slide){
                     std::cerr<<"FAIL did not reach slide "<<slide<<std::endl;if(live)delete live.data();return 1;
+                }
+                if(live->property("nativeTimingSlidesRead").toInt()!=slide){
+                    std::cerr<<"FAIL lazy timing count at slide "<<slide<<std::endl;
+                    delete live.data();return 1;
                 }
                 if(expectedMorph[slide-1]>0){
                     if(!live->property("nativeMorphActive").toBool()||!save(slide,"morph-start")){
@@ -520,6 +530,7 @@ int main(int argc,char** argv){
                 key(show,Qt::Key_Right);
                 const auto prepareMs=replay.elapsed();
                 if(!live||live->property("presentedSlide").toInt()!=11||
+                   live->property("nativeTimingSlidesRead").toInt()!=11||
                    !live->property("nativeMorphActive").toBool()){
                     std::cerr<<"FAIL replay Morph on slide 11"<<std::endl;if(live)delete live.data();return 1;
                 }
