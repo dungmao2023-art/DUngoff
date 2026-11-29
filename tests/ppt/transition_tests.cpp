@@ -81,6 +81,22 @@ int main(int argc, char** argv) {
         const auto duplicatePairs=slideshow::matchMorphObjects(from,to);
         check(duplicatePairs.size()==3,"Morph rejects ambiguous duplicate text matches");
     }
+    // Re-encoded image with tiny dimension change: identical visual
+    // content should move, not fade out/in. Ambiguous copies must not pair.
+    slideshow::MorphObject imageA,imageB;
+    imageA.kind=imageB.kind="pic";imageA.creationId="{X}";imageB.creationId="{Y}";
+    imageA.mediaKey="hash-a";imageB.mediaKey="hash-b";
+    QImage sample(64,64,QImage::Format_RGBA8888_Premultiplied);sample.fill(QColor(80,120,180,255));
+    imageA.mediaPreview={QSize(1268,2472),sample};
+    imageB.mediaPreview={QSize(1269,2473),sample};
+    auto nearPairs=slideshow::matchMorphObjects({imageA},{imageB});
+    check(nearPairs.size()==1&&nearPairs[0].from==0&&nearPairs[0].to==0,
+          "Morph matches visually identical re-encoded picture with different ID and pixel size");
+    check(slideshow::matchMorphObjects({imageA},{imageB,imageB}).size()==3,
+          "Morph rejects ambiguous visually similar picture candidates");
+    imageB.mediaPreview.thumbnail.fill(Qt::black);
+    check(slideshow::matchMorphObjects({imageA},{imageB}).size()==2,
+          "Morph does not match unrelated image content");
     QVector<slideshow::MorphObject> scratchObjects;
     slideshow::MorphScratch scratch;
     const bool scratchOk=slideshow::morphObjects(morphSource,&scratchObjects)&&
