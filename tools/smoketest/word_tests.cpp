@@ -603,19 +603,26 @@ int runWordTests(const fs::path& program, const fs::path& out) {
             if(!list)break;
             list->setClientView(512,512,7680,7680,0,0,7680,7680);
             run(*list,".uno:GoToStartOfDoc");
-            run(*list,w::findNext("LIST_SECOND",false));
-            const bool found=selText(*list)=="LIST_SECOND";
-            check(found,"Find exact second list item");
+            // Select only a prefix strictly within the second paragraph.
+            // Collapsing a whole paragraph search and moving right crossed
+            // into LIST_THIRD on both Linux and Windows in run #771.
+            run(*list,w::findNext("LIST_SEC",false));
+            const bool found=selText(*list)=="LIST_SEC";
+            check(found,"Find unique interior prefix of second list item");
             if(!found)continue;
-            // KEY_LEFT collapses to start; then KEY_RIGHT twice puts the
-            // caret inside LIST_SECOND, not at a paragraph boundary.
-            for(int key:{1026,1027,1027}){
-                list->postKey(LOK_KEYEVENT_KEYINPUT,0,key);
-                list->postKey(LOK_KEYEVENT_KEYUP,0,key);
+            auto key=[&](int code){
+                list->postKey(LOK_KEYEVENT_KEYINPUT,0,code);
+                list->postKey(LOK_KEYEVENT_KEYUP,0,code);
                 list->waitInputIdle();settle();
-            }
+            };
+            key(1027); // collapse to right of LIST_SEC, before OND
+            for(int i=0;i<3;++i)key(1027|0x1000); // Shift+Right
+            const bool exact=selText(*list)=="OND";
+            check(exact,"Verify actual caret is inside LIST_SECOND before level change");
+            if(!exact)continue;
+            key(1026); // collapse within LIST_SECOND
             const bool caretOnly=selText(*list).empty();
-            check(caretOnly,"Single caret for list level");
+            check(caretOnly,"Single verified caret for list level");
             if(!caretOnly)continue;
             run(*list,promote?".uno:IncrementLevel":".uno:DecrementLevel");
             snap(promote?"word-list-promoted.docx":"word-list-deeper.docx");
