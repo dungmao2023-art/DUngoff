@@ -97,6 +97,20 @@ jobs:
           Get-Content report/morph-stress.err.log
           $proc.Refresh()
           if ($null -eq $proc.ExitCode -or $proc.ExitCode -ne 0) { exit 1 }
+      - name: Complex artwork Morph playback (pictures, nested groups and connectors)
+        run: |
+          python tests/ppt/make_morph_stress_fixture.py smoke-ppt/morph-rich.pptx --rich
+          if ($LASTEXITCODE) { exit 1 }
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:DUNG_REQUIRE_NATIVE_ENTRANCE = '1'
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-pptplaybacktest.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Playback test missing' }
+          $proc = Start-Process $exe.FullName -ArgumentList @('--original', "$PWD/build/lo/engine/program", "$PWD/smoke-ppt/morph-rich.pptx", "$PWD/report/morph-rich-frames") -PassThru -NoNewWindow -RedirectStandardOutput report/morph-rich.log -RedirectStandardError report/morph-rich.err.log
+          if (-not $proc.WaitForExit(360000)) { Stop-Process $proc -Force; throw 'Complex artwork stress timed out' }
+          Get-Content report/morph-rich.log
+          Get-Content report/morph-rich.err.log
+          $proc.Refresh()
+          if ($null -eq $proc.ExitCode -or $proc.ExitCode -ne 0) { exit 1 }
       - name: Prepare local original-file acceptance runner (not an installer)
         if: always()
         run: |
