@@ -213,7 +213,7 @@ public:
     // --- Bản phục hồi (tự lưu) ---
     // Ghi một bản sao của trạng thái hiện tại vào `dest` (định dạng theo đuôi tệp) để khôi phục sau sự cố.
     // KHÔNG đổi cờ "đã sửa", KHÔNG coi là lần lưu của người dùng, KHÔNG đụng tệp gốc. Ghi ra tệp tạm rồi đổi tên.
-    bool saveRecoveryCopy(const fs::path& dest, std::string* error = nullptr);
+    bool saveRecoveryCopy(const fs::path& dest, std::string* error = nullptr, bool forceEngineExport = false);
     // Đuôi tệp dùng cho bản phục hồi của tài liệu này (docx/xlsx/pptx theo loại).
     std::string recoveryExt() const;
     // Tài liệu này được mở từ một bản phục hồi: nhớ tệp gốc và tên hiển thị thật; đánh dấu "chưa lưu".
