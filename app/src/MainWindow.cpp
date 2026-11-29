@@ -1663,8 +1663,13 @@ int MainWindow::captureShots(const QString& dir) {
         if(m_stack->geometry()!=before||m_sidebarSlot->width()!=72||m_sideBar->width()!=241||!m_sideBar->isVisible()){
             log << "SIDEBAR-OVERLAY geometry or visibility failure " << sz.width() << "x" << sz.height() << "\n";
             ++problems;
+        } else {
+            log << "SIDEBAR-OVERLAY PASS " << sz.width() << "x" << sz.height() << "\n";
         }
-        grab().save(dir + QStringLiteral("/ui-sidebar-expanded-%1x%2.png").arg(sz.width()).arg(sz.height()));
+        if (!grab().save(dir + QStringLiteral("/ui-sidebar-expanded-%1x%2.png").arg(sz.width()).arg(sz.height()))) {
+            log << "SIDEBAR-OVERLAY screenshot save failure " << sz.width() << "x" << sz.height() << "\n";
+            ++problems;
+        }
         applyCompact(true);
         for (const Page& pg : pages) {
             pg.show();
