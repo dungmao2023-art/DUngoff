@@ -1241,11 +1241,12 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             connect(clear,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.clearAnimationCopy"));});
             layout->addWidget(clear);
             auto* edit=new QPushButton(tr("Chỉnh Animation…"),m_animationPane);
+            edit->setObjectName(QStringLiteral("PptAnimationEdit"));
             edit->setToolTip(tr("Chỉnh từng hiệu ứng đã xác minh, thời lượng, độ trễ và thứ tự."));
             connect(edit,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationEdit"));});
             layout->addWidget(edit);
             connect(m_animationList,&QListWidget::itemDoubleClicked,this,[this](QListWidgetItem*){
-                if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationEdit"));
+                if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,m_animationPane->property("nativeAutomaticTimeline").toBool()?QStringLiteral("ppt.preview"):QStringLiteral("ppt.animationEdit"));
             });
             auto* replace=new QPushButton(tr("Thay danh sách…"),m_animationPane);
             replace->setToolTip(tr("Thay toàn bộ Animation trên slide này, có xác nhận."));
@@ -1954,8 +1955,20 @@ void DocumentTab::refreshAnimationPane(){
         inventory=pptpane::inspect(slide);
         key=QByteArray::number(part)+':'+QJsonDocument(slide.value("animations").toObject()).toJson(QJsonDocument::Compact)+(inventory.available?":available":":unknown");
     }
-    if(m_animationAdd)m_animationAdd->setEnabled(true);
-    if(m_animationExit)m_animationExit->setEnabled(true);
+    m_animationPane->setProperty("nativeAutomaticTimeline",automatic);
+    const auto unavailable=tr("Timeline tự chạy gốc: hiện chỉ đọc và xem trước; chưa hỗ trợ sửa timing mà vẫn giữ nguyên hiệu ứng.");
+    if(m_animationAdd){
+        m_animationAdd->setEnabled(!automatic);
+        m_animationAdd->setToolTip(automatic?unavailable:tr("Chọn đối tượng và hiệu ứng xuất hiện"));
+    }
+    if(m_animationExit){
+        m_animationExit->setEnabled(!automatic);
+        m_animationExit->setToolTip(automatic?unavailable:tr("Chọn đối tượng và hiệu ứng biến mất"));
+    }
+    if(auto* edit=m_animationPane->findChild<QPushButton*>(QStringLiteral("PptAnimationEdit"))){
+        edit->setEnabled(!automatic);
+        edit->setToolTip(automatic?unavailable:tr("Chỉnh từng hiệu ứng đã xác minh, thời lượng, độ trễ và thứ tự."));
+    }
     if(key==m_animationInventoryKey)return;
     m_animationInventoryKey=key;
     m_animationList->clear();
@@ -1963,7 +1976,7 @@ void DocumentTab::refreshAnimationPane(){
     if(inventory.effects.isEmpty()){
         m_animationSummary->setText(ppteffect::hasAnimation(info,part)?tr("Slide %1 · Có timing chưa phân loại").arg(part+1):tr("Slide %1 · Chưa có Animation").arg(part+1));return;
     }
-    m_animationSummary->setText(tr("Slide %1 · %2 hiệu ứng%3").arg(part+1).arg(inventory.effects.size()).arg(inventory.truncated?tr(" (giới hạn hiển thị)"):QString()));
+    m_animationSummary->setText(tr("Slide %1 · %2 hiệu ứng%3").arg(part+1).arg(inventory.effects.size()).arg(automatic?tr(" · Timing gốc (chỉ đọc, nhấp đúp để xem trước)"):inventory.truncated?tr(" (giới hạn hiển thị)"):QString()));
     QHash<int,int> groupScale;
     for(const auto& effect:inventory.effects)if((automatic||effect.clickGroup>0)&&effect.endMs>=0)
         groupScale[effect.clickGroup]=qMax(groupScale.value(effect.clickGroup,1000),effect.endMs);
