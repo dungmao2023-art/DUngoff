@@ -1180,6 +1180,11 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
     connect(tab, &DocumentTab::openSavedPresentationRequested, this, &MainWindow::openPath, Qt::QueuedConnection);
     connect(tab,&DocumentTab::applyPresentationRequested,this,[this,tab](const QString& path,int part,int expectation){
         if(tab!=current()||tab->kind()!=DocKind::Presentation||tab->readOnly())return;
+        if(tab->hasPendingNativeTextDrafts()&&!tab->property("nativeTextApplying").toBool()){
+            tab->showPptIntent(3);
+            QMessageBox::information(this,tr("Chữ chưa áp dụng"),tr("Áp dụng hoặc bỏ bản nháp chữ trước khi thay bản làm việc."));
+            return;
+        }
         if(tab->hasPendingNativeTimingDrafts()&&!tab->property("nativeTimingApplying").toBool()){
             tab->showAnimationPane(true);
             QMessageBox::information(this,tr("Animation chưa áp dụng"),tr("Áp dụng hoặc đặt lại bản nháp Animation trước khi thay bản làm việc."));
@@ -1251,6 +1256,7 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         addTab(working,index);
         working->restorePptWorkspaceFrom(tab);
         if(tab->property("nativeTimingApplying").toBool())tab->clearAppliedNativeTimingDrafts();
+        if(tab->property("nativeTextApplying").toBool())tab->clearAppliedNativeTextDrafts();
         statusBar()->showMessage(tr("Đã áp dụng trên tab hiện tại. Quay lại hiệu ứng trước trong ribbon Animation; Ctrl+S để lưu."),8000);
     });
     // Bản sao có lề mới (Word, Windows): mở trong thẻ mới, thẻ cũ giữ nguyên.
