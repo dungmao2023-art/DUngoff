@@ -4,6 +4,7 @@
 #include "SimpleEntrance.h"
 #include "MorphGeometry.h"
 #include "MorphRenderer.h"
+#include "PptxAutomaticPlayback.h"
 #include "MorphScratch.h"
 #include <QJsonDocument>
 #include <QCoreApplication>
@@ -127,6 +128,24 @@ int main(int argc, char** argv) {
     const auto hiddenEnd=morphFrame(1);
     check(!hiddenEnd.isNull()&&hiddenEnd.pixelColor(70,30)==QColor(Qt::white),
           "Morph respects destination initial animation visibility");
+    // Minimal synthetic OOXML reproducing the timing-reference shape used by
+    // PowerPoint. No original user content is included in the public repo.
+    const QByteArray nativeAuto(R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" nodeType="tmRoot"><p:childTnLst><p:seq><p:cTn id="2" nodeType="mainSeq" dur="indefinite"><p:childTnLst>
+<p:par><p:cTn id="3" fill="hold"><p:stCondLst><p:cond delay="indefinite"/><p:cond evt="onBegin" delay="0"><p:tn val="2"/></p:cond></p:stCondLst><p:childTnLst>
+<p:par><p:cTn id="4" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>
+<p:par><p:cTn id="5" presetID="10" presetClass="entr" nodeType="withEffect"><p:stCondLst><p:cond delay="500"/></p:stCondLst><p:childTnLst>
+<p:set><p:cBhvr><p:cTn id="6" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn><p:tgtEl><p:spTgt spid="22"/></p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>
+<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn id="7" dur="1000"/><p:tgtEl><p:spTgt spid="22"/></p:tgtEl></p:cBhvr></p:animEffect>
+</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing></p:sld>)XML");
+    QVector<slideshow::PptxEntrance> nativePlans;
+    check(slideshow::pptxAutomaticEntrances(nativeAuto,&nativePlans)&&nativePlans.size()==1&&
+          nativePlans[0].shapeId==22&&nativePlans[0].delayMs==500&&nativePlans[0].plan.durationMs==1000&&
+          nativePlans[0].plan.kind==slideshow::TransitionKind::Fade,
+          "PPTX automatic entrance resolves explicit main sequence onBegin reference and delay");
+    auto wrongReference=nativeAuto;wrongReference.replace("<p:tn val=\"2\"/>","<p:tn val=\"3\"/>");
+    check(!slideshow::pptxAutomaticEntrances(wrongReference,&nativePlans)&&nativePlans.isEmpty(),
+          "PPTX automatic entrance rejects unrelated timing node reference");
     QString target;
     const auto entrance=QJsonDocument::fromJson(R"({"nodeName":"Seq","children":[{"nodeName":"Par","nodeType":"OnClick","children":[{"nodeName":"Set","attributeName":"Visibility","to":"visible","targetElement":"shape1"}]}]})").object();
     check(slideshow::findSimpleEntrance(entrance,&target)&&target=="shape1","native single on-click visibility entrance plan");
