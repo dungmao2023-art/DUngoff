@@ -19,6 +19,7 @@ class QTabBar;
 class QTabWidget;
 class QListWidget;
 class TileView;
+class PdfToolsDialog;
 
 class DocumentTab : public QWidget {
     Q_OBJECT
@@ -29,6 +30,10 @@ public:
     dung::Document* document() const { return m_doc.get(); }
     dung::DocKind kind() const { return m_doc->kind(); }
     bool readOnly() const { return m_doc->readOnly(); }
+    bool hasNativePdfReader() const { return m_pdfReader!=nullptr; }
+    bool modifiedForUi() const;
+    void focusEditor();
+    void findPdfText();
     QString title() const;
     QString activeFilePath() const;
     void setSaveConflictCheck(std::function<bool(const QString&)> check) { m_saveConflictCheck=std::move(check); }
@@ -97,6 +102,7 @@ private:
 
     std::unique_ptr<dung::Document> m_doc;
     TileView* m_view = nullptr;
+    PdfToolsDialog* m_pdfReader = nullptr;
     QLineEdit* m_nameBox = nullptr;
     QLineEdit* m_formula = nullptr;
     QTabBar* m_sheets = nullptr;

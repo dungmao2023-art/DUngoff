@@ -7,6 +7,7 @@
 #include "SavePathPolicy.h"
 #include "print/PrintDialog.h"
 #include "print/PrintRender.h"
+#include "pdf/PdfToolsDialog.h"
 #include <QPixmap>
 #include <QTemporaryDir>
 #include <QThread>
@@ -903,6 +904,24 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
         });
     }
     v->addLayout(middle, 1);
+    if(m_doc->kind()==DocKind::Drawing&&m_doc->readOnly()&&!m_doc->isNew()){
+        const auto path=fromPath(m_doc->originalPath());
+        if(path.endsWith(QLatin1String(".pdf"),Qt::CaseInsensitive)){
+            m_pdfReader=PdfToolsDialog::createEmbeddedReader(this,path);
+            if(m_pdfReader){
+                // Hide the import-based canvas; native PDF edits and rendering
+                // now share one persistent page workspace in this same tab.
+                for(int i=0;i<v->count();++i)if(auto* w=v->itemAt(i)->widget())w->hide();
+                for(int i=0;i<middle->count();++i)if(auto* w=middle->itemAt(i)->widget())w->hide();
+                v->addWidget(m_pdfReader,1);
+                m_pdfReader->setDestinationCheck([this](const QString& p){return checkSaveConflict(p);});
+                connect(m_pdfReader,&PdfToolsDialog::readerChanged,this,[this]{emit titleChanged();emit statusChanged();});
+                connect(m_pdfReader,&PdfToolsDialog::readerSaved,this,[this](const QString& p){
+                    m_savedPath=p;emit savedTo(p);emit titleChanged();emit statusChanged();
+                });
+            }
+        }
+    }
 
     // ---- Thanh sheet (Excel) ----
     if (m_doc->kind() == DocKind::Spreadsheet) {
@@ -939,7 +958,7 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
             if (self) self->onEngineEvent(type, payload);
         }, Qt::QueuedConnection);
     });
-    QTimer::singleShot(0, m_view, qOverload<>(&QWidget::setFocus));
+    QTimer::singleShot(0,this,[this]{focusEditor();});
 
     // Tự lưu bản phục hồi mỗi ~2 phút, chỉ khi có thay đổi. Không bao giờ ghi vào tệp gốc.
     m_autosave = new QTimer(this);
@@ -1098,6 +1117,9 @@ void DocumentTab::autosaveTick() {
     }
 }
 
+bool DocumentTab::modifiedForUi() const {return m_pdfReader?m_pdfReader->readerDirty():m_doc->modified();}
+void DocumentTab::focusEditor(){if(m_pdfReader)m_pdfReader->focusReader();else if(m_view)m_view->setFocus();}
+void DocumentTab::findPdfText(){if(m_pdfReader)m_pdfReader->findReader();}
 QString DocumentTab::activeFilePath() const {
     if (!m_savedPath.isEmpty()) return m_savedPath;
     if (m_pptWorkingCopy || m_doc->isNew()) return {};
@@ -1106,12 +1128,13 @@ QString DocumentTab::activeFilePath() const {
 
 QString DocumentTab::title() const {
     QString t = m_savedPath.isEmpty() ? qs(m_doc->displayName()) : QFileInfo(m_savedPath).fileName();
-    if (m_doc->readOnly()) t += tr(" (chỉ đọc)");
-    if (m_doc->modified()) t += QStringLiteral(" •");
+    if (m_doc->readOnly()&&!m_pdfReader) t += tr(" (chỉ đọc)");
+    if (modifiedForUi()) t += QStringLiteral(" •");
     return t;
 }
 
 QString DocumentTab::statusText() const {
+    if(m_pdfReader)return tr("PDF · Chỉnh sửa trên trang · %1").arg(m_pdfReader->readerPath());
     QString s = QString::fromUtf8(dung::kindName(m_doc->kind()));
     // The part widgets are already synchronized with the engine on part events.
     // Status painting must not issue two synchronous engine calls on every cell click.
@@ -1334,6 +1357,11 @@ void DocumentTab::onEngineEvent(int type, const QString& payload) {
 }
 
 void DocumentTab::runCommand(const QString& uno) {
+    if(m_pdfReader){
+        if(uno==QLatin1String(".uno:Undo"))m_pdfReader->undoReader(false);
+        else if(uno==QLatin1String(".uno:Redo"))m_pdfReader->undoReader(true);
+        return;
+    }
     if(m_pptMaster && (uno.startsWith(QLatin1String(".uno:InsertPage"))||uno.startsWith(QLatin1String(".uno:DuplicatePage"))||
        uno.startsWith(QLatin1String(".uno:DeletePage"))||uno.startsWith(QLatin1String(".uno:MovePage"))||
        uno.startsWith(QLatin1String(".uno:HideSlide"))||uno.startsWith(QLatin1String(".uno:ShowSlide")))){
@@ -1365,6 +1393,7 @@ static bool publishSelection(dung::Document* doc) {
 }
 
 void DocumentTab::copy() {
+    if(m_pdfReader){m_pdfReader->copyReader();return;}
     if (!m_doc) return;
     m_doc->waitInputIdle();
     if (publishSelection(m_doc.get())) m_doc->command(".uno:Copy");
@@ -1398,7 +1427,10 @@ void DocumentTab::paste(bool plainText) {
     if (m_view) m_view->setFocus();
 }
 
-void DocumentTab::setZoom(int percent) { m_view->setZoom(percent); }
+void DocumentTab::setZoom(int percent) {
+    if(m_pdfReader){m_pdfReader->zoomReader(percent<100?-1:1);return;}
+    m_view->setZoom(percent);
+}
 
 void DocumentTab::setPptNotesMode(bool notes) {
     if (m_doc->kind() != DocKind::Presentation || m_pptNotes == notes) return;
@@ -1455,6 +1487,7 @@ bool DocumentTab::setPptMasterMode(bool master) {
     return true;
 }
 void DocumentTab::stepPart(int delta) {
+    if(m_pdfReader){m_pdfReader->stepReader(delta);return;}
     if (!m_slides || m_slides->count() == 0) return;
     const int r = qBound(0, m_slides->currentRow() + delta, m_slides->count() - 1);
     m_slides->setCurrentRow(r);
@@ -1579,11 +1612,13 @@ bool DocumentTab::doSave(const QString& path, bool confirmedReplace) {
 }
 
 bool DocumentTab::save() {
+    if(m_pdfReader)return m_pdfReader->saveReader();
     if (m_savedPath.isEmpty()) return saveAs();
     return doSave(m_savedPath, true);
 }
 
 bool DocumentTab::saveAs() {
+    if(m_pdfReader)return m_pdfReader->saveReader();
     const auto natives = dung::nativeSaveFormats(m_doc->kind());
     if (natives.empty()) {
         QMessageBox::information(this, tr("Lưu thành"),
@@ -1626,6 +1661,7 @@ bool DocumentTab::saveAs() {
 }
 
 bool DocumentTab::exportPdf() {
+    if(m_pdfReader)return m_pdfReader->saveReader();
     QString base = m_savedPath.isEmpty() ? fromPath(m_doc->suggestSaveAsPath("pdf"))
                                          : QFileInfo(m_savedPath).absolutePath() + QLatin1Char('/') +
                                                QFileInfo(m_savedPath).completeBaseName() + QStringLiteral(".pdf");
@@ -1643,6 +1679,11 @@ bool DocumentTab::exportPdf() {
 }
 
 bool DocumentTab::printDocument() {
+    if(m_pdfReader){
+        const auto path=m_pdfReader->readerRevision();
+        if(path.isEmpty()){QMessageBox::warning(this,tr("In PDF"),tr("Không xác minh được bản PDF đang mở."));return false;}
+        PrintDialog::run(this,path,-1,title());return true;
+    }
     // Xem trước và in dùng CÙNG MỘT tệp PDF → không lệch giữa xem trước và bản in.
     QTemporaryDir tmp;
     QString pdfPath;
@@ -1672,6 +1713,7 @@ bool DocumentTab::printDocument() {
 }
 
 bool DocumentTab::maybeClose() {
+    if(m_pdfReader)return m_pdfReader->confirmReaderClose();
     if (!m_doc->modified()) return true;
     QMessageBox box(this);
     box.setIcon(QMessageBox::Question);

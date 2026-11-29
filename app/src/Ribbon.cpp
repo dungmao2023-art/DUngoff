@@ -114,7 +114,7 @@ QList<Ribbon::Tab> Ribbon::tabsFor(DocKind kind, bool ro) const {
             {tr("Trang đầu"), {file, view}},
             {tr("Công cụ PDF"), {
                 {tr("Chỉnh sửa"), {
-                    {QStringLiteral("pdfEditCopy"), tr("Tạo bản chỉnh sửa"), 0xE8D2, QStringLiteral("T"), false},
+                    {QStringLiteral("pdfEditCopy"), tr("Chỉnh sửa PDF"), 0xE8D2, QStringLiteral("T"), false},
                 }},
                 {tr("Trang"), {
                     {QStringLiteral("pdfPrev"), tr("Trang trước"), 0xE70E, QStringLiteral("▲"), false},

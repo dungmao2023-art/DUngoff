@@ -24,12 +24,38 @@ public:
     enum Tab { Merge = 0, Split = 1, Rotate = 2, Compress = 3, Info = 4, Number = 5, Stamp = 6, Images = 7, Blank = 8, Reorder = 9, Ocr = 10, Search = 11, NoteForm = 12 };
     // Mở hộp thoại (chặn cho tới khi đóng). `initialPath` là PDF đang mở (có thể rỗng).
     static void run(QWidget* parent, Tab tab, const QString& initialPath);
+    // A persistent native PDF workspace in the document tab, not a modal tool.
+    static PdfToolsDialog* createEmbeddedReader(QWidget* parent,const QString& path);
+    bool readerDirty() const { return m_readerDirty; }
+    bool confirmReaderClose() { return !m_confirmClose || m_confirmClose(); }
+    bool saveReader() { return m_saveReader && m_saveReader(); }
+    QString readerPath() const { return m_readerPath; }
+    QString readerRevision() const { return m_readerRevision ? m_readerRevision() : QString(); }
+    void focusReader() { if(m_focusReader)m_focusReader(); }
+    void findReader() { if(m_findReader)m_findReader(); }
+    void copyReader() { if(m_copyReader)m_copyReader(); }
+    void stepReader(int delta) { if(m_stepReader)m_stepReader(delta); }
+    void zoomReader(int delta) { if(m_zoomReader)m_zoomReader(delta); }
+    void undoReader(bool redo) { if(m_undoReader)m_undoReader(redo); }
+    void setDestinationCheck(std::function<bool(const QString&)> f) { m_destinationCheck=std::move(f); }
+
+signals:
+    void readerChanged();
+    void readerSaved(const QString& path);
 
 public slots:
     void reject() override;
 private:
     std::function<bool()> m_confirmClose;
-    explicit PdfToolsDialog(QWidget* parent);
+    explicit PdfToolsDialog(QWidget* parent,bool embedded=false);
+    bool m_embedded=false,m_readerDirty=false,m_readerReady=false;
+    QString m_readerPath;
+    std::function<bool()> m_saveReader;
+    std::function<QString()> m_readerRevision;
+    std::function<void()> m_focusReader,m_findReader,m_copyReader;
+    std::function<void(int)> m_stepReader,m_zoomReader;
+    std::function<void(bool)> m_undoReader;
+    std::function<bool(const QString&)> m_destinationCheck;
 
     QWidget* buildMerge();
     QWidget* buildSplit();

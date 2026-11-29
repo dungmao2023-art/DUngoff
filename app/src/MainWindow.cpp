@@ -971,7 +971,7 @@ void MainWindow::showDocuments() {
     m_stack->setCurrentWidget(m_docArea);
     if (auto* side = qobject_cast<QWidget*>(property("sidebar").value<QObject*>()))
         if (auto* b = qobject_cast<QPushButton*>(side->property("docsBtn").value<QObject*>())) b->setChecked(true);
-    if (auto* t = current()) t->view()->setFocus();
+    if (auto* t = current()) t->focusEditor();
     refreshStatus();
 }
 
@@ -1277,21 +1277,21 @@ void MainWindow::refreshStatus() {
     m_saveLabel->setVisible(docs);
     if (docs) {
         m_toolLabel->setText(QString::fromUtf8(dung::kindName(t->document()->kind())));
-        QString saveText=t->readOnly()?tr("Chỉ đọc"):
-            t->document()->modified()?tr("<span style='color:#AF791D'>● Chưa lưu</span>"):
+        QString saveText=t->readOnly()&&!t->hasNativePdfReader()?tr("Chỉ đọc"):
+            t->modifiedForUi()?tr("<span style='color:#AF791D'>● Chưa lưu</span>"):
             tr("<span style='color:#21866E'>✓ Đã lưu</span>");
         const auto& fl=t->document()->featureLoss();
-        if(!fl.empty())saveText+=tr(" · <span style='color:#AF791D'>⚠ Lưu sẽ mất %1 loại thành phần</span>").arg(fl.size());
-        const QString tip=fl.empty()?QString():QString::fromStdString(dung::describeFeatureLoss(fl));
+        if(!t->hasNativePdfReader()&&!fl.empty())saveText+=tr(" · <span style='color:#AF791D'>⚠ Lưu sẽ mất %1 loại thành phần</span>").arg(fl.size());
+        const QString tip=t->hasNativePdfReader()||fl.empty()?QString():QString::fromStdString(dung::describeFeatureLoss(fl));
         if(m_saveLabel->textFormat()!=Qt::RichText)m_saveLabel->setTextFormat(Qt::RichText);
         if(m_saveLabel->text()!=saveText)m_saveLabel->setText(saveText);
         if(m_saveLabel->toolTip()!=tip)m_saveLabel->setToolTip(tip);
     }
-    if (docs) m_top->setSaveText(t->readOnly() ? tr("● Chỉ đọc") : t->document()->modified() ? tr("● Chưa lưu") : tr("● Đã lưu"));
+    if (docs) m_top->setSaveText(t->readOnly()&&!t->hasNativePdfReader() ? tr("● Chỉ đọc") : t->modifiedForUi() ? tr("● Chưa lưu") : tr("● Đã lưu"));
     else m_top->setSaveText(tr("● Lưu trên máy bạn"));
-    m_roLabel->setVisible(docs && t->readOnly());
-    m_zoom->setVisible(docs);
-    m_zoomLabel->setVisible(docs);
+    m_roLabel->setVisible(docs && t->readOnly()&&!t->hasNativePdfReader());
+    m_zoom->setVisible(docs&&!t->hasNativePdfReader());
+    m_zoomLabel->setVisible(docs&&!t->hasNativePdfReader());
     QString title = tr("Dũng Office");
     if (docs) title = t->title() + QStringLiteral(" — ") + title;
     if(windowTitle()!=title)setWindowTitle(title);
@@ -1304,6 +1304,7 @@ void MainWindow::onAppAction(const QString& id) {
     else if (id == QLatin1String("open")) openDialog();
     else if (id == QLatin1String("newWorkbook")) newDoc(DocKind::Spreadsheet);
     else if (id == QLatin1String("pdfEditCopy")) {
+        if(docVisible&&t->hasNativePdfReader()){t->focusEditor();return;}
         if (!docVisible || t->kind() != DocKind::Drawing || !t->readOnly()) return;
         const QString original = fromPath(t->document()->originalPath());
         if (!original.endsWith(QLatin1String(".pdf"), Qt::CaseInsensitive)) return;
@@ -1344,7 +1345,13 @@ void MainWindow::onAppAction(const QString& id) {
             {QStringLiteral("images"), PdfToolsDialog::Images}, {QStringLiteral("blank"), PdfToolsDialog::Blank},
             {QStringLiteral("reorder"), PdfToolsDialog::Reorder}, {QStringLiteral("ocr"), PdfToolsDialog::Ocr}, {QStringLiteral("search"), PdfToolsDialog::Search}};
         QString path;
-        if (docVisible && t->kind() == DocKind::Drawing && !t->document()->isNew()) {
+        if(docVisible&&t->hasNativePdfReader()){
+            if(id==QLatin1String("pdfTools:search")){t->findPdfText();return;}
+            if(t->modifiedForUi()){
+                QMessageBox::information(this,tr("PDF đang chỉnh sửa"),tr("Hãy lưu PDF trong tab trước khi dùng công cụ xử lý cả tệp."));return;
+            }
+            path=t->activeFilePath();
+        }else if (docVisible && t->kind() == DocKind::Drawing && !t->document()->isNew()) {
             const QString p = fromPath(t->document()->originalPath());
             if (p.endsWith(QLatin1String(".pdf"), Qt::CaseInsensitive)) path = p;
         }
