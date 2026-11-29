@@ -19,6 +19,9 @@ struct MorphScene {
     QVector<MorphSprite> sprites;
     QVector<bool> visible;
     QImage background;
+    // Independent reference frames from the original native slide layers,
+    // never from the scratch package used to obtain isolated sprites.
+    QImage nativeInitial,nativeFinal;
     bool valid() const {
         if(!pageEmu.isValid()||pageEmu.isEmpty()||objects.size()!=sprites.size()||
            objects.size()!=visible.size()||objects.isEmpty()||background.isNull())return false;
@@ -44,6 +47,44 @@ inline void paintMorphSprite(QPainter& p,const QRectF& viewport,const QSizeF& pa
     p.setOpacity(qBound(qreal(0),opacity*pose.opacity,qreal(1)));
     p.drawImage(dest,sprite.image);
     p.restore();
+}
+// Compare the entire reference at a fixed bounded resolution. A mild
+// tolerance permits native raster/antialiasing differences, not missing shapes.
+inline bool morphFrameMatches(const QImage& actual,const QImage& reference){
+    if(actual.isNull()||reference.isNull())return false;
+    const QSize sampleSize=reference.size().scaled(QSize(256,256),Qt::KeepAspectRatio);
+    if(sampleSize.isEmpty())return false;
+    const auto a=actual.scaled(sampleSize,Qt::IgnoreAspectRatio,Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB32);
+    const auto b=reference.scaled(sampleSize,Qt::IgnoreAspectRatio,Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB32);
+    if(a.isNull()||b.isNull())return false;
+    qint64 total=0;int severe=0;
+    for(int y=0;y<sampleSize.height();++y){
+        const auto* ar=reinterpret_cast<const QRgb*>(a.constScanLine(y));
+        const auto* br=reinterpret_cast<const QRgb*>(b.constScanLine(y));
+        for(int x=0;x<sampleSize.width();++x){
+            const int d=qMax(qAbs(qRed(ar[x])-qRed(br[x])),qMax(qAbs(qGreen(ar[x])-qGreen(br[x])),qAbs(qBlue(ar[x])-qBlue(br[x]))));
+            total+=d;if(d>64)++severe;
+        }
+    }
+    const int count=sampleSize.width()*sampleSize.height();
+    return total<=12LL*count&&severe*10<=count;
+}
+inline QImage composeMorphScene(const MorphScene& scene,bool initial){
+    if(!scene.valid())return {};
+    QImage frame(scene.background.size(),QImage::Format_ARGB32_Premultiplied);
+    if(frame.isNull())return {};
+    frame.fill(Qt::white);
+    QPainter p(&frame);p.setRenderHint(QPainter::SmoothPixmapTransform,true);
+    const QRectF view(QPointF(0,0),QSizeF(frame.size()));
+    p.drawImage(view,scene.background);
+    p.setClipRect(view,Qt::IntersectClip);
+    for(int i=0;i<scene.objects.size();++i){
+        const auto& o=scene.objects[i];
+        if(o.hidden||(initial&&!scene.visible[i]))continue;
+        if(!scene.sprites[i].valid())return {};
+        paintMorphSprite(p,view,scene.pageEmu,scene.sprites[i],{o.bounds,o.rotation,1},o.flipH,o.flipV,1);
+    }
+    p.end();return frame;
 }
 // Pair order follows native slide stacking. Unmatched outgoing objects remain
 // in their original relative order and disappear without a whole-slide fade.
