@@ -80,6 +80,9 @@ Result patchAnimationXml(const QByteArray& xml, const AnimationOptions& options,
 Result createAnimationCopy(const QString& source, const QString& destination, int slide1, const AnimationOptions& options, const QByteArray& expectedSource = {});
 Result patchAnimationSequenceXml(const QByteArray& xml, const QList<AnimationOptions>& effects, QByteArray* output);
 Result createAnimationSequenceCopy(const QString& source, const QString& destination, int slide1, const QList<AnimationOptions>& effects, const QByteArray& expectedSource = {});
+// Decode only sequences that can be reproduced exactly by our timing writer.
+Result readAnimationSequenceXml(const QByteArray& xml,QList<AnimationOptions>* effects);
+Result readAnimationSequence(const QString& source,int slide1,QList<AnimationOptions>* effects);
 // Explicit replacement: remove old timing only in a temporary working copy, then validate the new sequence.
 Result replaceAnimationSequenceXml(const QByteArray& xml,const QList<AnimationOptions>& effects,QByteArray* output);
 Result createReplaceAnimationSequenceCopy(const QString& source,const QString& destination,int slide1,const QList<AnimationOptions>& effects,const QByteArray& expectedSource = {});

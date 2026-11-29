@@ -996,6 +996,10 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             auto* add=new QPushButton(tr("Thêm Animation…"),m_animationPane);
             connect(add,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationCopy"));});
             layout->addWidget(add);
+            auto* edit=new QPushButton(tr("Chỉnh Animation hiện có…"),m_animationPane);
+            edit->setToolTip(tr("Mở danh sách hiệu ứng đã xác minh để sửa thời lượng, độ trễ và thứ tự."));
+            connect(edit,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationEdit"));});
+            layout->addWidget(edit);
             auto* replace=new QPushButton(tr("Thay danh sách Animation…"),m_animationPane);
             replace->setToolTip(tr("Tạo lại toàn bộ hiệu ứng trên slide này với xác nhận; không sửa từng hiệu ứng cũ."));
             connect(replace,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationReplace"));});
@@ -1009,7 +1013,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             });
             layout->addWidget(intents);
         }
-        auto* note=new QLabel(tr("Danh sách hiện tại dùng để xem hiệu ứng. Có thể tạo hoặc thay toàn bộ danh sách; chưa hỗ trợ sửa riêng từng hiệu ứng cũ."),m_animationPane);
+        auto* note=new QLabel(tr("Chỉnh riêng từng hiệu ứng nếu cấu trúc được xác minh. Hiệu ứng ngoài phạm vi hỗ trợ được giữ nguyên."),m_animationPane);
         note->setWordWrap(true);layout->addWidget(note);
         m_animationToggle=rightTab(tr("Animation"),QStringLiteral("PptAnimationPanelHandle"),QStringLiteral("play"));
         pptPanes->addWidget(m_animationPane);m_animationPane->hide();

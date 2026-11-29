@@ -152,6 +152,16 @@ int main(int argc, char** argv) {
     check(!patchAnimationXml(mixedBranch,anim,&out).ok,"reject unexpected timing inside transition");
     QByteArray unknown=animXml;unknown.replace("<p:transition/>","<x:unknown xmlns:x=\"urn:unknown\"/>");
     check(!patchAnimationXml(unknown,anim,&out).ok,"reject unknown slide-level markup");
+    QList<AnimationOptions> decoded;
+    const auto loaded=readAnimationSequenceXml(animated,&decoded);
+    check(loaded.ok&&decoded.size()==1&&decoded.first().shapeId==42&&decoded.first().fade&&
+          decoded.first().durationMs==750&&decoded.first().delayMs==200,
+          "decode existing animation for editing");
+    QByteArray unknownTiming=animated;unknownTiming.replace("presetID=\"10\"","presetID=\"99\"");
+    check(!readAnimationSequenceXml(unknownTiming,&decoded).ok&&decoded.size()==1,
+          "refuse unknown preset without mutating editor state");
+    QByteArray changedTiming=animated;changedTiming.replace("restart=\"never\"","restart=\"always\"");
+    check(!readAnimationSequenceXml(changedTiming,&decoded).ok,"refuse timing semantics not reproduced by writer");
     AnimationOptions replacement=anim;replacement.durationMs=1200;
     QByteArray replaced, expectedReplacement;
     check(replaceAnimationSequenceXml(animated,{replacement},&replaced).ok &&
