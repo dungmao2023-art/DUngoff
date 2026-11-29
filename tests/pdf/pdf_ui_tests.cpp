@@ -45,6 +45,12 @@ int main(int argc,char** argv){
         std::cout<<(ok?"PASS ":"FAIL ")<<label<<std::endl;
         if(!ok)++failures;
     };
+    // Never silently downgrade the reader test when the verified SDK is configured.
+#ifdef DUNG_HAVE_PDFIUM_EDIT
+    check(pdfedit::available(),"reader test has real PDFium editing backend");
+#else
+    check(!pdfedit::available(),"optional PDFium backend unavailable as configured");
+#endif
     {
         QWidget host;
         auto* reader=PdfToolsDialog::createEmbeddedReader(&host,source);
@@ -95,6 +101,9 @@ int main(int argc,char** argv){
             check(noteControl!=nullptr,"image test can verify page and qpdf readiness");
             const bool ready=noteControl&&noteControl->isEnabled()&&pdfedit::available();
             check(deleteImage->isEnabled()==ready,"image mode reflects loaded page and actual PDFium/qpdf capabilities");
+#ifdef DUNG_HAVE_PDFIUM_EDIT
+            check(ready,"real SDK build must enable image editing on loaded page with qpdf");
+#endif
             if(ready){deleteImage->click();check(deleteImage->isChecked(),"image placement mode activated");}
             else {check(!deleteImage->isChecked()&&!imageToggle->toolTip().isEmpty(),"unavailable image mode remains disabled with explanation");}
             imageToggle->click();check(imagePanel->isHidden()&&!deleteImage->isChecked(),"closing image tools cancels hidden edit mode");
