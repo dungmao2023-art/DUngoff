@@ -359,8 +359,22 @@ int main(int argc, char** argv) {
         check(nativeCanvasTransform(g,9,0,0,2700000,&changed)&&changed.rotation==2700000&&changed.x==g.x,
               "Canvas rotate preserves geometry and uses OOXML angle");
         check(!nativeCanvasTransform(g,1,100,0,0,&changed),"Reject crossing canvas resize handles");
-        g.rotation=60000;
-        check(!nativeCanvasTransform(g,10,1,1,0,&changed),"Reject unverifiable rotated selection rectangle");
+        g.rotation=5400000; // 90 degrees
+        check(nativeCanvasTransform(g,10,1,1,0,&changed)&&changed.rotation==g.rotation&&changed.x==g.x+635,
+              "Translate rotated object without altering its original transform size or rotation");
+        check(nativeCanvasTransform(g,9,0,0,2700000,&changed)&&changed.rotation==8100000,
+              "Rotate already rotated object by relative gesture");
+        check(!nativeCanvasTransform(g,8,1,1,0,&changed),"Reject rotated canvas resize without local transform");
+        // Original (10,20,100,200) twips rotated around its centre becomes
+        // (-40,70,200,100). Both representations identify the same object.
+        check(suggestNativeGeometry({g},-40,70,200,100,true)==0&&
+              suggestNativeGeometry({g},10,20,100,200,true)==0&&
+              suggestNativeGeometry({g},-40,70,200,100)==-1,
+              "Rotated canvas bounds match only when rotation-aware operation is allowed");
+        NativeGeometry overlap{8,"Overlap","pic",-25400,44450,127000,63500};
+        check(suggestNativeGeometry({g,overlap},-40,70,200,100,true)==-1&&
+              suggestNativeGeometry({g,overlap},-40,70,200,100,false)==-1,
+              "Reject ambiguous rotated and unrotated overlapping objects");
     }
     const QByteArray animXml = "<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id=\"42\" name=\"Box\"/></p:nvSpPr></p:sp></p:spTree></p:cSld><p:transition/><p:extLst/></p:sld>";
     {
