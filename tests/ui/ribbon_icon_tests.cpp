@@ -42,6 +42,12 @@ int main(int argc, char** argv) {
        pptintent::categoryForContext(QString())!=-1){
         printf("[LỖI] PPT must not infer object type from unrelated payload\n");++fail;
     }
+    if(pptintent::recommendedCommands(3).first()!=QLatin1String("ppt.fontSize")||
+       !pptintent::recommendedCommands(4).contains(QStringLiteral("category:1"))||
+       !pptintent::recommendedCommands(7).contains(QStringLiteral("category:2"))||
+       !pptintent::recommendedCommands(-1).isEmpty()){
+        printf("[LOI] PPT contextual recommended tasks\n");++fail;
+    }
     QStringList unmapped, missing;
     for (const QString& id : ids) {
         const QString n = dung::ui::iconNameForCommand(id);
