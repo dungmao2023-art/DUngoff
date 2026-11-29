@@ -737,8 +737,11 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         else emit tab->applyPresentationRequested(dest,part,0);
         return true;
     }
-    if(id==QLatin1String("ppt.nativeTextEdit")){
+    if(id==QLatin1String("ppt.nativeTextEdit")||id==QLatin1String("ppt.nativeTextBatchEdit")){
         if(!d||tab->readOnly()||tab->pptNotesMode()||tab->pptMasterMode())return true;
+        if(tab->hasPendingNativeTextDrafts()||tab->hasPendingNativeTimingDrafts()){
+            QMessageBox::information(tab,QObject::tr("Bản nháp chưa áp dụng"),QObject::tr("Áp dụng hoặc bỏ bản nháp hiện tại trước khi mở công cụ tìm và thay thế."));return true;
+        }
         d->waitInputIdle();
         if(!d->canSaveImportedPptx()){
             QMessageBox::information(tab,QObject::tr("Sửa chữ giữ hiệu ứng"),QObject::tr("Cần mở PPTX chưa thay đổi qua engine. Không xuất lại bản đã chỉnh vì có thể mất Morph."));
@@ -796,6 +799,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         bulkLayout->addWidget(find);bulkLayout->addWidget(replace);bulkLayout->addWidget(stage);bulkLayout->addWidget(bulkHint);
         root->addWidget(bulkPanel);bulkPanel->hide();
         QObject::connect(bulk,&QCheckBox::toggled,bulkPanel,&QWidget::setVisible);
+        if(id==QLatin1String("ppt.nativeTextBatchEdit"))bulk->setChecked(true);
         auto* count=new QLabel(&dialog);root->addWidget(count);
         auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);root->addWidget(buttons);
         buttons->button(QDialogButtonBox::Ok)->setText(QObject::tr("Áp dụng"));
