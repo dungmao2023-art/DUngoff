@@ -7,7 +7,7 @@
 #include "QuickDiagram.h"
 namespace ppttransition {
 enum class Effect { None, Fade, PushLeft, WipeLeft, Dissolve, PushRight, PushUp, PushDown, WipeRight, WipeUp, WipeDown, Morph };
-struct Options { Effect effect = Effect::Fade; int speed = 1; bool onClick = true; int autoAdvanceMs = 0; int morphDurationMs = 2000; };
+struct Options { Effect effect = Effect::Fade; int speed = 1; bool onClick = true; int autoAdvanceMs = 0; int morphDurationMs = 2000; bool preserveMorphAdvance = true; };
 struct Result { bool ok = false; QString error; };
 // Full content identity; empty means unreadable, never a valid fingerprint.
 QByteArray sourceFingerprint(const QString& source);
