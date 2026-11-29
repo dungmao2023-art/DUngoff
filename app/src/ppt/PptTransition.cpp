@@ -874,9 +874,10 @@ static Result createPatchedRangeCopy(const QString& source,const QString& destin
     if(first<1||last<first||last>slides.size()||last-first+1>100)
         return fail(error.isEmpty()?QStringLiteral("Chọn khoảng slide hợp lệ, tối đa 100 slide mỗi lần."):error);
     if(first==last)return createPatchedCopy(source,destination,first,patch,expected);
-    // Bound repeated package rewrites; a future single-pass ZIP writer can raise this.
-    if(src.size()>100LL*1024*1024 || src.size()*(last-first+1)>1024LL*1024*1024)
-        return fail(QStringLiteral("Gói quá lớn cho chỉnh sửa hàng loạt; hãy chọn ít slide hơn."));
+    // Single streaming ZIP pass, independent of number of patched slides.
+    // Keep an explicit package size limit and bounded XML memory below.
+    if(src.size()>512LL*1024*1024)
+        return fail(QStringLiteral("Gói PPTX vượt giới hạn 512 MiB cho chỉnh sửa hàng loạt."));
     ft::ZipReader original;if(!original.open(source,&error))return fail(error);
     QHash<QString,QByteArray> patches;qint64 totalXml=0;
     for(int i=first;i<=last;++i){
@@ -890,14 +891,9 @@ static Result createPatchedRangeCopy(const QString& source,const QString& destin
     }
     QTemporaryDir temp(QDir(dst.absolutePath()).filePath(QStringLiteral(".DungOffice-ppt-XXXXXX")));
     if(!temp.isValid())return fail(QStringLiteral("Không tạo được thư mục tạm."));
-    QString current=source;
-    for(int i=first;i<=last;++i){
-        const QString next=temp.filePath(QStringLiteral("step-%1.pptx").arg(i));
-        const auto entry=slides.at(i-1);
-        if(!dung::word::replaceZipEntry(current,next,entry,patches.value(entry),&error))return fail(error);
-        if(current!=source&&!QFile::remove(current))return fail(QStringLiteral("Không dọn được bản tạm."));
-        current=next;
-    }
+    const QString current=temp.filePath(QStringLiteral("patched.pptx"));
+    if(patches.size()!=last-first+1)return fail(QStringLiteral("Khoảng chọn có mục slide trùng lặp."));
+    if(!dung::word::replaceZipEntries(source,current,patches,&error))return fail(error);
     {
         ft::ZipReader check;
         if(!check.open(current,&error)||check.entries().size()!=original.entries().size())
