@@ -94,6 +94,8 @@ bool SlideShow::hidden(int part) {
 
 void SlideShow::readNativeTiming(){
     m_morphMediaDigest.clear();m_morphMediaPreviews.clear();
+    m_morphReplayCache.clear();m_morphReplayHits=0;
+    setProperty("nativeMorphReplayHits",0);
     m_nativeAdvanceMs.fill(-1,m_count);
     m_nativeMorphMs.fill(-1,m_count);
     if(!m_doc->importSnapshotCurrent())return;
@@ -235,6 +237,15 @@ bool SlideShow::morphScene(int part,bool initial,slideshow::MorphScene* scene,QS
         for(int i=0;i<scene->objects.size();++i)scene->visible[i]=!scene->objects[i].hidden;
         return true;
     }
+    const int width=qMin(1280,m_img.width()),height=qMin(1280,m_img.height());
+    if(width<=0||height<=0)return false;
+    const auto replayKey=QStringLiteral("%1:%2:%3").arg(part).arg(width).arg(height);
+    if(const auto* cached=m_morphReplayCache.object(replayKey)){
+        *scene=*cached;
+        if(!initial)for(int i=0;i<scene->objects.size();++i)scene->visible[i]=!scene->objects[i].hidden;
+        setProperty("nativeMorphReplayHits",++m_morphReplayHits);
+        return true;
+    }
     auto& objects=m_morphObjects[part];
     if(objects.isEmpty()){
         ft::ZipReader zip;QByteArray xml;
@@ -252,8 +263,19 @@ bool SlideShow::morphScene(int part,bool initial,slideshow::MorphScene* scene,QS
     }
     const QSizeF page=m_nativePageEmu.isValid()&&!m_nativePageEmu.isEmpty()?
         m_nativePageEmu:QSizeF(qreal(m_w)*635.0,qreal(m_h)*635.0);
-    return slideshow::loadMorphScene(*m_doc,m_morphSource,m_morphEntries[part],part,page,objects,initial,
-                                    qMin(1280,m_img.width()),qMin(1280,m_img.height()),scene,error);
+    // Store canonical initial visibility only; completing an entrance
+    // changes a returned copy, never the cached verified scene.
+    slideshow::MorphScene loaded;
+    if(!slideshow::loadMorphScene(*m_doc,m_morphSource,m_morphEntries[part],part,page,objects,true,
+                                  width,height,&loaded,error))return false;
+    qint64 bytes=loaded.background.sizeInBytes()+loaded.nativeInitial.sizeInBytes()+loaded.nativeFinal.sizeInBytes();
+    for(const auto& sprite:loaded.sprites)bytes+=sprite.image.sizeInBytes();
+    const qint64 cost=qMax<qint64>(1,(bytes+1023)/1024);
+    if(cost<=m_morphReplayCache.maxCost())
+        m_morphReplayCache.insert(replayKey,new slideshow::MorphScene(loaded),qsizetype(cost));
+    *scene=std::move(loaded);
+    if(!initial)for(int i=0;i<scene->objects.size();++i)scene->visible[i]=!scene->objects[i].hidden;
+    return true;
 }
 bool SlideShow::prepareMorph(int previousPart,const QImage& previous){
     if(m_part<0||m_part>=m_nativeMorphMs.size()||m_nativeMorphMs[m_part]<=0||!m_doc->importSnapshotCurrent())return false;
