@@ -1233,6 +1233,72 @@ static Result createPatchedRangeCopy(const QString& source,const QString& destin
     if(!QFile::rename(current,destination))return fail(QStringLiteral("Không đặt được tên đích; không ghi đè."));
     return {true,{}};
 }
+Result patchMorphObjectName(const QByteArray& xml,const NativeGeometry& expected,const QString& name,QByteArray* output){
+    if(!output||!name.startsWith(QLatin1String("!!"))||name.size()<3||name.size()>128)
+        return fail(QStringLiteral("Tên ghép Morph không hợp lệ."));
+    QList<NativeGeometry> objects;
+    const auto scan=nativeGeometry(xml,&objects);if(!scan.ok)return scan;
+    bool found=false;
+    for(const auto& object:objects)if(sameGeometry(object,expected))found=true;
+    if(!found)return fail(QStringLiteral("Đối tượng ghép đã thay đổi; chọn lại."));
+    if(expected.name.startsWith(QLatin1String("!!"))&&expected.name!=name)
+        return fail(QStringLiteral("Đối tượng đã có tên ghép Morph khác; không tự ghi đè."));
+    const auto text=QString::fromUtf8(xml);
+    QXmlStreamReader r(text);
+    qsizetype start=-1,length=0;int matchingId=0,matchingName=0;
+    while(!r.atEnd()){
+        r.readNext();if(r.isDTD())return fail(QStringLiteral("Không hỗ trợ DTD."));
+        if(!r.isStartElement()||r.namespaceUri()!=P||r.name()!=QLatin1String("cNvPr"))continue;
+        const auto attrs=r.attributes();bool ok=false;
+        const auto id=attrs.value(QLatin1String("id")).toUInt(&ok);
+        const auto oldName=attrs.value(QLatin1String("name")).toString();
+        if(oldName==name)++matchingName;
+        if(!ok||id!=expected.shapeId)continue;
+        if(++matchingId!=1||oldName!=expected.name)return fail(QStringLiteral("ID hoặc tên đối tượng không duy nhất."));
+        const auto end=r.characterOffset();
+        const auto begin=end>0&&end<=text.size()?text.lastIndexOf(QLatin1Char('<'),end-1):-1;
+        if(begin<0)return fail(QStringLiteral("Không xác minh được thẻ tên đối tượng."));
+        // Tokenize complete attribute values, rather than matching the word
+        // name inside another attribute's quoted content.
+        const auto tag=text.mid(begin,end-begin);
+        const QRegularExpression attr(QStringLiteral("\\s+([A-Za-z_:][A-Za-z0-9_.:-]*)\\s*=\\s*([\"'])(.*?)\\2"),QRegularExpression::DotMatchesEverythingOption);
+        auto it=attr.globalMatch(tag);
+        while(it.hasNext()){
+            const auto m=it.next();if(m.captured(1)!=QLatin1String("name"))continue;
+            if(start>=0)return fail(QStringLiteral("Tên XML bị trùng."));
+            start=begin+m.capturedStart(3);length=m.capturedLength(3);
+        }
+    }
+    if(r.hasError()||matchingId!=1||start<0||matchingName>(expected.name==name?1:0))
+        return fail(QStringLiteral("Tên ghép Morph đã được dùng hoặc không xác minh được đối tượng."));
+    if(expected.name==name){*output=xml;return {true,{}};}
+    QString patched=text;patched.replace(start,length,name.toHtmlEscaped().replace(QLatin1Char('\''),QStringLiteral("&apos;")));
+    const auto bytes=patched.toUtf8();
+    QList<NativeGeometry> after;
+    const auto verify=nativeGeometry(bytes,&after);
+    if(!verify.ok||after.size()!=objects.size())return fail(QStringLiteral("Không xác minh được tên Morph sau sửa."));
+    for(int i=0;i<objects.size();++i){
+        auto wanted=objects[i];if(wanted.shapeId==expected.shapeId)wanted.name=name;
+        if(!sameGeometry(wanted,after[i]))return fail(QStringLiteral("Đối tượng ngoài vùng ghép bị thay đổi."));
+    }
+    *output=bytes;return {true,{}};
+}
+Result createMorphPairCopy(const QString& source,const QString& destination,int firstSlide1,const NativeGeometry& from,const NativeGeometry& to,const Options& options,const QByteArray& expectedSource){
+    if(firstSlide1<1||firstSlide1>=100000||from.kind!=to.kind||options.effect!=Effect::Morph)
+        return fail(QStringLiteral("Chọn hai đối tượng cùng loại ở hai slide liên tiếp."));
+    const bool namedFrom=from.name.startsWith(QLatin1String("!!")),namedTo=to.name.startsWith(QLatin1String("!!"));
+    if(namedFrom&&namedTo&&from.name!=to.name)return fail(QStringLiteral("Hai đối tượng đã thuộc hai cặp Morph khác nhau."));
+    const QString name=namedFrom?from.name:namedTo?to.name:QStringLiteral("!!DungMorph-%1-%2-%3").arg(firstSlide1).arg(from.shapeId).arg(to.shapeId);
+    int index=0;
+    return createPatchedRangeCopy(source,destination,firstSlide1,firstSlide1+1,[&](const QByteArray& xml,QByteArray* out){
+        const bool first=index++==0;
+        QByteArray named;
+        const auto rename=patchMorphObjectName(xml,first?from:to,name,&named);
+        if(!rename.ok)return rename;
+        if(first){*out=named;return Result{true,{}};}
+        return patchXml(named,options,out);
+    },expectedSource);
+}
 Result createRangeCopy(const QString& source,const QString& destination,int first,int last,const Options& options,const QByteArray& expectedSource){
     if(options.effect==Effect::Morph&&first<2)return fail(QStringLiteral("Morph cần slide trước đó. Hãy chọn từ slide 2."));
     return createPatchedRangeCopy(source,destination,first,last,[&](const QByteArray& xml,QByteArray* out){return patchXml(xml,options,out);},expectedSource);
