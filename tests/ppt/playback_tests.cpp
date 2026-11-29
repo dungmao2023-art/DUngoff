@@ -302,6 +302,40 @@ int main(int argc,char** argv){
         };
         const auto blank=render(original.get(),0),neighbour=render(original.get(),1);
         if(blank.isNull()||neighbour.isNull()||blank==neighbour){std::cerr<<"FAIL diagram baseline"<<std::endl;return 1;}
+        // Exercise the same insertion and layout commands as the recipe dialog,
+        // then verify the result in an actual saved deck with its old neighbours.
+        {
+            auto copy=engine->open(pathOf(source),&err);
+            if(!copy||!copy->activateView()){std::cerr<<"FAIL recipe insertion open"<<std::endl;return 1;}
+            copy->setPart(0);copy->waitInputIdle();
+            copy->command(".uno:InsertPage");copy->waitInputIdle(350,4000);
+            if(copy->partCount()!=3||copy->currentPart()!=1){
+                std::cerr<<"FAIL recipe insertion position"<<std::endl;return 1;
+            }
+            copy->command(".uno:AssignLayout",R"({"WhatLayout":{"type":"long","value":"20"}})");
+            copy->waitInputIdle(350,4000);
+            const auto inserted=temp.filePath("recipe-inserted.pptx");
+            if(!copy->saveRecoveryCopy(pathOf(inserted),&err)){
+                std::cerr<<"FAIL recipe insertion save"<<std::endl;return 1;
+            }
+            copy.reset();
+            QString why;
+            if(!ppttransition::diagramEligibleSlides(inserted,&why).contains(2)){
+                std::cerr<<"FAIL inserted page not blank "<<why.toStdString()<<std::endl;return 1;
+            }
+            pptdiagram::Options o;o.layout=pptdiagram::Layout::LessonAgenda;
+            o.title=QStringLiteral("Nội dung bài học");o.items={QStringLiteral("Mục tiêu"),QStringLiteral("Thực hành"),QStringLiteral("Tổng kết")};
+            const auto designed=temp.filePath("recipe-inserted-designed.pptx");
+            const auto result=ppttransition::createDiagramCopy(inserted,designed,2,o);
+            if(!result.ok){std::cerr<<"FAIL inserted recipe write "<<result.error.toStdString()<<std::endl;return 1;}
+            auto ready=engine->open(pathOf(designed),&err);
+            if(!ready||ready->partCount()!=3||render(ready.get(),0)!=blank||
+               render(ready.get(),2)!=neighbour||render(ready.get(),1).isNull()||
+               render(ready.get(),1)==blank||ppttransition::sourceFingerprint(source)!=fingerprint){
+                std::cerr<<"FAIL inserted recipe changed original neighbours"<<std::endl;return 1;
+            }
+            std::cout<<"PASS native recipe insertion preserves old slide order and content"<<std::endl;
+        }
         for(const auto layout:{pptdiagram::Layout::Process,pptdiagram::Layout::MindMap,pptdiagram::Layout::LessonAgenda,pptdiagram::Layout::Comparison,pptdiagram::Layout::KeyTakeaways}){
             pptdiagram::Options o;o.title=QStringLiteral("Sơ đồ thử nghiệm");
             o.items={QStringLiteral("Ý tưởng"),QStringLiteral("Chuẩn bị"),QStringLiteral("Thực hiện"),QStringLiteral("Kết quả")};o.layout=layout;

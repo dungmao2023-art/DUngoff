@@ -607,9 +607,9 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         if(insert){
             // Create the page in a disposable engine copy, not the active editor.
             // Cancel or any failure leaves the user's live document untouched.
-            QString why;auto copy=EngineHost::instance().open(source,&why);
             const auto before=QByteArray::fromStdString(d->presentationInfo());
             const int oldCount=d->partCount(),oldPart=d->currentPart();
+            QString why;auto copy=EngineHost::instance().open(source,&why);
             const auto fail=[&](const QString& message){
                 copy.reset();d->activateView();
                 QMessageBox::warning(tab,QObject::tr("Tạo slide mới"),message);
