@@ -99,6 +99,14 @@ int main(int argc, char** argv) {
         check(slideshow::morphScratchPresentation(pres,scratch.canvasEmu,&resized)&&resized.contains("cx=\"1300\"")&&resized.contains("cy=\"780\""),
               "Morph scratch enlarges only the temporary presentation canvas");
     }
+    // The scratch copy must not reroute independently centered connectors.
+    const QByteArray connected(R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:cxnSp><p:nvCxnSpPr><p:cNvPr id="8" name="Elbow"/><p:cNvCxnSpPr><a:stCxn id="2" idx="2"/><a:endCxn id="3" idx="0"/></p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr><p:spPr><a:xfrm><a:off x="40" y="50"/><a:ext cx="80" cy="200"/></a:xfrm><a:prstGeom prst="bentConnector3"><a:avLst><a:gd name="adj1" fmla="val 45000"/></a:avLst></a:prstGeom></p:spPr></p:cxnSp></p:spTree></p:cSld></p:sld>)XML");
+    QVector<slideshow::MorphObject> connectorObjects;slideshow::MorphScratch connectorScratch;
+    check(slideshow::morphObjects(connected,&connectorObjects)&&
+          slideshow::morphScratchSlide(connected,connectorObjects,QSizeF(1000,600),&connectorScratch)&&
+          !connectorScratch.slideXml.contains("stCxn")&&!connectorScratch.slideXml.contains("endCxn")&&
+          connectorScratch.slideXml.contains("bentConnector3")&&connectorScratch.slideXml.contains("val 45000"),
+          "Morph scratch detaches external endpoints but preserves connector routing geometry");
     // A real pixel test, not merely a check of the geometry data model.
     slideshow::MorphScene sceneA,sceneB;
     sceneA.pageEmu=sceneB.pageEmu=QSizeF(100,60);
