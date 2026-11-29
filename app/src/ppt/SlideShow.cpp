@@ -349,6 +349,26 @@ void SlideShow::paintAutomaticEntrance(QPainter& painter,const QRectF& slide,int
         const qreal sx=slide.width()/layer.bitmap.width(),sy=slide.height()/layer.bitmap.height();
         const QRectF region(slide.left()+layer.bounds.x()*sx,slide.top()+layer.bounds.y()*sy,
                             layer.bounds.width()*sx,layer.bounds.height()*sy);
+        if(e.turnAndGrow){
+            painter.save();
+            painter.translate(region.center());
+            painter.rotate(90*(1-progress));
+            painter.scale(progress,progress);
+            painter.setOpacity(progress);
+            painter.drawImage(QRectF(-region.width()/2,-region.height()/2,region.width(),region.height()),
+                              layer.bitmap,QRectF(layer.bounds));
+            painter.restore();continue;
+        }
+        if(e.plan.kind==slideshow::TransitionKind::Fade){
+            painter.save();painter.setOpacity(progress);painter.drawImage(region,layer.bitmap,QRectF(layer.bounds));painter.restore();continue;
+        }
+        if(e.plan.kind==slideshow::TransitionKind::Wipe){
+            QRectF clip=region;
+            if(e.plan.dx){clip.setWidth(region.width()*progress);if(e.plan.dx>0)clip.moveRight(region.right());}
+            else{clip.setHeight(region.height()*progress);if(e.plan.dy>0)clip.moveBottom(region.bottom());}
+            painter.save();painter.setClipRect(clip,Qt::IntersectClip);
+            painter.drawImage(region,layer.bitmap,QRectF(layer.bounds));painter.restore();continue;
+        }
         // Isolated bitmap preserves z-order; use the same verified masks as
         // the manual entrance renderer, with a transparent starting image.
         const auto source=layer.bitmap.copy(layer.bounds);
