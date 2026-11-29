@@ -1613,18 +1613,23 @@ void DocumentTab::scheduleAnimationPaneRefresh(){
 void DocumentTab::refreshAnimationPane(){
     if(!m_animationList||!animationPaneOpen()||!isVisible())return;
     if(m_pptMaster||m_pptNotes){
-        m_animationList->clear();m_animationSummary->setText(tr("Trở về chế độ slide thường để xem Animation."));return;
+        m_animationInventoryPart=-1;m_animationList->clear();m_animationSummary->setText(tr("Trở về chế độ slide thường để xem Animation."));return;
     }
     if(m_view->interactionActive()||!m_doc->inputIdleFor(200)){m_animationRefresh->start();return;}
     const int part=m_doc->currentPart();
     const auto info=QByteArray::fromStdString(m_doc->presentationInfo());
     const auto slide=ppteffect::slide(info,part);
     const auto inventory=pptpane::inspect(slide);
-    m_animationList->clear();
-    if(!inventory.available){m_animationSummary->setText(tr("Engine chưa cung cấp danh sách Animation cho slide này."));return;}
+    const bool samePart=m_animationInventoryPart==part;
+    m_animationInventoryPart=part;
+    if(!inventory.available){m_animationList->clear();m_animationSummary->setText(tr("Engine chưa cung cấp danh sách Animation cho slide này."));return;}
     if(inventory.effects.isEmpty()){
+        m_animationList->clear();
         m_animationSummary->setText(ppteffect::hasAnimation(info,part)?tr("Slide %1 · Có timing chưa phân loại").arg(part+1):tr("Slide %1 · Chưa có Animation").arg(part+1));return;
     }
+    // Avoid clearing the list on every canvas invalidation: preserve selection
+    // and scroll position when the inventory has not actually changed.
+    if(!samePart)m_animationList->clear();
     m_animationSummary->setText(tr("Slide %1 · %2 hiệu ứng%3").arg(part+1).arg(inventory.effects.size()).arg(inventory.truncated?tr(" (giới hạn hiển thị)"):QString()));
     int index=0;
     for(const auto& effect:inventory.effects){
@@ -1633,6 +1638,10 @@ void DocumentTab::refreshAnimationPane(){
         else if(label=="ooo-entrance-fade-in")label=tr("Mờ dần");
         else if(label=="ooo-entrance-fly-in")label=tr("Bay vào");
         else if(label=="ooo-entrance-zoom")label=tr("Phóng to");
+        else if(label=="ooo-exit-disappear")label=tr("Biến mất");
+        else if(label=="ooo-exit-fade-out")label=tr("Mờ dần rồi biến mất");
+        else if(label=="ooo-exit-fly-out")label=tr("Bay ra");
+        else if(label=="ooo-exit-zoom")label=tr("Thu nhỏ rồi biến mất");
         QString trigger=effect.trigger;
         if(trigger=="OnClick")trigger=tr("Khi nhấp");
         else if(trigger=="WithPrevious")trigger=tr("Cùng hiệu ứng trước");
@@ -1645,9 +1654,15 @@ void DocumentTab::refreshAnimationPane(){
             const auto duration=effect.durationMs<=1?tr("Tức thời"):tr("%1 giây").arg(effect.durationMs/1000.0,0,'f',2);
             details+=(details.isEmpty()?QString():QStringLiteral(" · "))+duration;
         }
-        auto* item=new QListWidgetItem(QStringLiteral("%1. %2\n%3").arg(++index).arg(label,details),m_animationList);
-        item->setToolTip(effect.preset+QStringLiteral(" · ")+effect.category);
+        const QString rowText=QStringLiteral("%1. %2\n%3").arg(index+1).arg(label,details);
+        const QString tooltip=effect.preset+QStringLiteral(" · ")+effect.category;
+        auto* item=m_animationList->item(index);
+        if(!item)item=new QListWidgetItem(m_animationList);
+        if(item->text()!=rowText)item->setText(rowText);
+        if(item->toolTip()!=tooltip)item->setToolTip(tooltip);
+        ++index;
     }
+    while(m_animationList->count()>index)delete m_animationList->takeItem(m_animationList->count()-1);
 }
 void DocumentTab::onEngineEvent(int type, const QString& payload) {
     m_view->handleEvent(type, payload);
