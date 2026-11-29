@@ -404,12 +404,13 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         m_slides->setFixedWidth(150);
         m_slides->setIconSize(QSize(128, 96));
         if (m_doc->kind()==DocKind::Presentation) {
-            m_slides->setFixedWidth(174);
+            m_slides->setFixedWidth(144);
             m_slides->setViewMode(QListView::IconMode);
             m_slides->setFlow(QListView::TopToBottom);
             m_slides->setWrapping(false);
             m_slides->setMovement(QListView::Static);
-            m_slides->setGridSize(QSize(148,132));
+            m_slides->setIconSize(QSize(108,80));
+            m_slides->setGridSize(QSize(124,108));
             m_slides->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
             m_slideRefresh=new QTimer(this);
             m_slideRefresh->setSingleShot(true);
@@ -436,7 +437,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         if(m_doc->kind()==DocKind::Presentation){
             auto* navigator=new QWidget(this);
             navigator->setObjectName(QStringLiteral("PptSlideNavigator"));
-            navigator->setFixedWidth(174);
+            navigator->setFixedWidth(144);
             auto* navLayout=new QVBoxLayout(navigator);
             navLayout->setContentsMargins(0,0,0,0);navLayout->setSpacing(4);
             auto* header=new QWidget(navigator);
@@ -472,7 +473,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 connect(m_pptDuplicateSlide,&QPushButton::clicked,this,[command]{command(QStringLiteral(".uno:DuplicatePage"));});
                 navLayout->addWidget(quick);
             }
-            m_slides->setFixedWidth(174);
+            m_slides->setFixedWidth(144);
             m_slides->setAccessibleName(tr("Danh sách slide"));
             navLayout->addWidget(m_slides,1);
             middle->addWidget(navigator);
@@ -480,7 +481,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             collapse->setObjectName(QStringLiteral("PptNavigatorToggle"));
             collapse->setAccessibleName(tr("Thu gọn hoặc mở danh sách slide"));
             collapse->setToolTip(tr("Thu gọn danh sách slide"));
-            collapse->setFixedSize(22,38);collapse->setCheckable(true);
+            collapse->setFixedSize(18,34);collapse->setCheckable(true);
             collapse->setFocusPolicy(Qt::NoFocus);
             middle->addWidget(collapse,0,Qt::AlignVCenter);
             // A single resize avoids many canvas layouts and tile requests.
@@ -494,7 +495,19 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 }
                 if(m_view)m_view->setFocus();
             });
-        }else middle->addWidget(m_slides);
+        }else{
+            middle->addWidget(m_slides);
+            auto* collapse=new QPushButton(QStringLiteral("‹"),this);
+            collapse->setObjectName(QStringLiteral("PdfNavigatorToggle"));
+            collapse->setFixedSize(18,34);collapse->setCheckable(true);
+            collapse->setAccessibleName(tr("Thu gọn hoặc mở danh sách trang"));
+            collapse->setToolTip(tr("Thu gọn danh sách trang"));
+            middle->addWidget(collapse,0,Qt::AlignVCenter);
+            connect(collapse,&QPushButton::toggled,this,[this,collapse](bool closed){
+                m_slides->setVisible(!closed);collapse->setText(closed?QStringLiteral("›"):QStringLiteral("‹"));
+                collapse->setToolTip(closed?tr("Mở danh sách trang"):tr("Thu gọn danh sách trang"));
+            });
+        }
         connect(m_slides, &QListWidget::currentRowChanged, this, [this](int row) {
             if (m_rebuildingParts || row < 0 || row == m_doc->currentPart()) return;
             // Do not render the old thumbnail synchronously on a slide click.
@@ -1033,7 +1046,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         pptRailActions->addStretch(1);
         middle->addWidget(pptRail);
         if(pptLibraryToggle){
-            pptLibraryToggle->setChecked(true);
+            // Start with an unobstructed slide. The rail remains discoverable.
             m_pptIntentRefresh=new QTimer(this);
             m_pptIntentRefresh->setSingleShot(true);m_pptIntentRefresh->setInterval(100);
             connect(m_pptIntentRefresh,&QTimer::timeout,this,[this]{
@@ -1060,6 +1073,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 if(!handle->isChecked()||!search->text().isEmpty())return;
                 if(category->currentIndex()!=group)category->setCurrentIndex(group);
             });
+            connect(pptLibraryToggle,&QPushButton::toggled,this,[this](bool open){if(open&&m_pptIntentRefresh)m_pptIntentRefresh->start();});
             connect(m_view,&TileView::canvasSelectionFinished,this,[this]{
                 if(m_pptIntentRefresh)m_pptIntentRefresh->start();
             });

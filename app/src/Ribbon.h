@@ -38,6 +38,7 @@ private:
 
     QTabBar* m_tabs;
     QStackedWidget* m_pages;
+    QToolButton* m_collapse=nullptr;
     QHash<QString, QPointer<QToolButton>> m_buttons;
     QPointer<QComboBox> m_fontBox,m_sizeBox;
     QStringList m_documentFonts;

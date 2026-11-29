@@ -43,8 +43,20 @@ Ribbon::Ribbon(QWidget* parent) : QWidget(parent) {
     m_tabs->setExpanding(false);
     m_pages = new QStackedWidget(this);
     m_pages->setFixedHeight(142);
-    v->addWidget(m_tabs);
-    v->addWidget(m_pages);
+    auto* tabRow=new QHBoxLayout;
+    tabRow->setContentsMargins(0,0,0,0);tabRow->setSpacing(4);
+    tabRow->addWidget(m_tabs,1);
+    m_collapse=new QToolButton(this);m_collapse->setObjectName(QStringLiteral("RibbonCollapse"));
+    m_collapse->setCheckable(true);m_collapse->setAutoRaise(true);m_collapse->setFixedSize(28,26);
+    m_collapse->setAccessibleName(tr("Thu gọn hoặc mở thanh công cụ"));
+    m_collapse->setArrowType(Qt::UpArrow);m_collapse->setToolTip(tr("Thu gọn thanh công cụ"));
+    tabRow->addWidget(m_collapse);v->addLayout(tabRow);v->addWidget(m_pages);
+    connect(m_collapse,&QToolButton::toggled,this,[this](bool collapsed){
+        m_pages->setVisible(!collapsed);
+        m_collapse->setArrowType(collapsed?Qt::DownArrow:Qt::UpArrow);
+        m_collapse->setToolTip(collapsed?tr("Mở thanh công cụ"):tr("Thu gọn thanh công cụ"));
+    });
+    connect(m_tabs,&QTabBar::tabBarClicked,this,[this](int index){if(index>=0&&m_collapse->isChecked())m_collapse->setChecked(false);});
     connect(m_tabs, &QTabBar::currentChanged, m_pages, &QStackedWidget::setCurrentIndex);
 }
 

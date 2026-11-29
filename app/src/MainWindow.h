@@ -17,6 +17,7 @@ class SidePanel;
 class TemplatesPage;
 class ToolboxPage;
 class QPushButton;
+class QTimer;
 namespace shell { class TopBar; class QuickPalette; }
 
 class MainWindow : public QMainWindow {
@@ -35,6 +36,7 @@ protected:
     void dropEvent(QDropEvent* e) override;
     void resizeEvent(QResizeEvent* e) override;
     void changeEvent(QEvent* e) override;
+    bool eventFilter(QObject* watched,QEvent* event) override;
 
 private:
     QWidget* buildSidebar();
@@ -71,6 +73,7 @@ private:
     void runCommand(const QString& id);   // lệnh của bảng Ctrl+K / liên kết nhanh
     void activateKind(const QString& kind); // thẻ trên cùng: Word/Excel/PowerPoint/PDF
     void applyCompact(bool compact);
+    void positionSidebar();
 
     QStackedWidget* m_stack;
     HomePage* m_home;
@@ -93,6 +96,10 @@ private:
     shell::TopBar* m_top = nullptr;
     shell::QuickPalette* m_palette = nullptr;
     QWidget* m_sideBar = nullptr;
+    QWidget* m_sidebarSlot = nullptr;
+    QPushButton* m_sidebarPin = nullptr;
+    QTimer* m_sidebarHide = nullptr;
+    bool m_sidebarPinned = false;
     QList<QPushButton*> m_navButtons;
     QList<QWidget*> m_navFullOnly;
     bool m_compact = false;

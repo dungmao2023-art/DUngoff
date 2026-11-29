@@ -154,7 +154,19 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     auto* h = new QHBoxLayout(central);
     h->setContentsMargins(0, 0, 0, 0);
     h->setSpacing(0);
-    h->addWidget(buildSidebar());
+    // Reserve only the icon rail in the layout. The expanded sidebar is a
+    // sibling overlay, so hover does not resize the tiled document viewport.
+    m_sidebarSlot=new QWidget(central);
+    m_sidebarSlot->setFixedWidth(72);
+    h->addWidget(m_sidebarSlot);
+    auto* sidebar=buildSidebar();sidebar->setParent(central);
+    central->installEventFilter(this);sidebar->installEventFilter(this);
+    m_sidebarHide=new QTimer(this);m_sidebarHide->setSingleShot(true);m_sidebarHide->setInterval(280);
+    connect(m_sidebarHide,&QTimer::timeout,this,[this]{
+        if(m_sidebarPinned||m_sideBar->underMouse())return;
+        if(QApplication::activePopupWidget()||QApplication::activeModalWidget()||QApplication::mouseButtons()!=Qt::NoButton){m_sidebarHide->start();return;}
+        applyCompact(true);
+    });
 
     auto* right = new QWidget(central);
     auto* rv = new QVBoxLayout(right);
@@ -244,6 +256,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     m_stack->addWidget(m_side);
 
     setCentralWidget(central);
+    applyCompact(true);
+    positionSidebar();
 
     // ---- Thanh trạng thái ----
     m_status = new QLabel(this);
@@ -311,6 +325,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         connect(a, &QAction::triggered, this, [this, id] { onAppAction(id); });
         addAction(a);
     };
+    auto* navPinAction=new QAction(this);
+    navPinAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+M")));
+    navPinAction->setShortcutContext(Qt::WindowShortcut);
+    connect(navPinAction,&QAction::triggered,this,[this]{if(m_sidebarPin)m_sidebarPin->toggle();});
+    addAction(navPinAction);
     addShortcut(QKeySequence(QStringLiteral("Ctrl+K")), QStringLiteral("palette"));
     addShortcut(QKeySequence::Open, QStringLiteral("open"));
     addShortcut(QKeySequence::Save, QStringLiteral("save"));
@@ -397,7 +416,24 @@ QWidget* MainWindow::buildSidebar() {
     hl->addWidget(names, 1);
     m_navFullOnly << names;
     v->addWidget(head);
-    v->addSpacing(8);
+    v->addSpacing(4);
+    m_sidebarPin=new QPushButton(side);
+    m_sidebarPin->setObjectName(QStringLiteral("SidebarPin"));
+    m_sidebarPin->setCheckable(true);m_sidebarPin->setFixedHeight(28);
+    m_sidebarPin->setIcon(shell::icon(shell::symbol(QStringLiteral("docs"),theme::kBlue,QColor("#E8F0FF"),22,devicePixelRatioF())));
+    m_sidebarPin->setIconSize(QSize(20,20));
+    m_sidebarPin->setAccessibleName(tr("Ghim hoặc tự thu gọn menu trái"));
+    m_sidebarPin->setToolTip(tr("Ghim menu trái (Ctrl+Shift+M)"));
+    connect(m_sidebarPin,&QPushButton::toggled,this,[this](bool on){
+        m_sidebarPinned=on;
+        if(m_sidebarHide)m_sidebarHide->stop();
+        m_sidebarSlot->setFixedWidth(on?241:72);
+        applyCompact(!on&&!m_sideBar->underMouse());
+        m_sidebarPin->setToolTip(on?tr("Bỏ ghim menu trái (Ctrl+Shift+M)"):tr("Ghim menu trái (Ctrl+Shift+M)"));
+        m_sidebarPin->setText(m_compact?QString():on?tr("Bỏ ghim menu"):tr("Ghim menu"));
+        positionSidebar();
+    });
+    v->addWidget(m_sidebarPin);v->addSpacing(6);
 
     // ---- Danh sách mục (cuộn được khi cửa sổ thấp) ----
     auto* scroll = new QScrollArea(side);
@@ -430,6 +466,7 @@ QWidget* MainWindow::buildSidebar() {
         b->setCursor(Qt::PointingHandCursor);
         b->setFocusPolicy(Qt::TabFocus);
         b->setProperty("fullText", text);
+        b->setAccessibleName(text);
         b->setToolTip(text);
         if (checkable) group->addButton(b);
         bv->addWidget(b);
@@ -524,18 +561,37 @@ QPushButton#FeedbackNav:focus { border:2px solid #B9D0FF; }
 }
 
 void MainWindow::applyCompact(bool compact) {
-    if (compact == m_compact) return;
+    if(!m_sideBar)return;
+    if (compact == m_compact) {positionSidebar();return;}
     m_compact = compact;
-    m_sideBar->setFixedWidth(compact ? 76 : 241);
+    m_sideBar->setFixedWidth(compact ? 72 : 241);
     m_sideBar->setProperty("compact", compact);
     for (QWidget* w : m_navFullOnly) w->setVisible(!compact);
     for (QPushButton* b : m_navButtons) {
         b->setText(compact ? QString() : b->property("fullText").toString());
         b->setIconSize(QSize(30, 30));
     }
-    m_top->setCompact(compact);
+    if(m_sidebarPin)m_sidebarPin->setText(compact?QString():m_sidebarPinned?tr("Bỏ ghim menu"):tr("Ghim menu"));
     m_sideBar->style()->unpolish(m_sideBar);
     m_sideBar->style()->polish(m_sideBar);
+    positionSidebar();
+}
+
+void MainWindow::positionSidebar(){
+    if(!m_sideBar||!m_sidebarSlot||!centralWidget())return;
+    m_sideBar->setGeometry(0,0,m_compact?72:241,centralWidget()->height());
+    m_sideBar->raise();
+}
+
+bool MainWindow::eventFilter(QObject* watched,QEvent* event){
+    if(watched==centralWidget()&&event->type()==QEvent::Resize)positionSidebar();
+    if(watched==m_sideBar&&m_sidebarHide&&!m_sidebarPinned){
+        if(event->type()==QEvent::Enter){
+            m_sidebarHide->stop();
+            if(QApplication::mouseButtons()==Qt::NoButton&&!QApplication::activePopupWidget()&&!QApplication::activeModalWidget())applyCompact(false);
+        }else if(event->type()==QEvent::Leave){m_sidebarHide->start();}
+    }
+    return QMainWindow::eventFilter(watched,event);
 }
 
 MainWindow::~MainWindow() {
@@ -619,7 +675,8 @@ void MainWindow::restoreFromFloat(DocKind kind) {
 
 void MainWindow::resizeEvent(QResizeEvent* e) {
     QMainWindow::resizeEvent(e);
-    applyCompact(width() < 840);
+    if(m_top)m_top->setCompact(width()<840);
+    positionSidebar();
 }
 
 void MainWindow::showPalette() {
