@@ -5,6 +5,7 @@
 #include <QHash>
 #include <QSet>
 #include <QVector>
+#include <QStringList>
 namespace slideshow {
 // The native PPTX timing tree is authoritative for initial simultaneous
 // entrance groups. Do not depend on names/offsets translated by Impress.
@@ -13,6 +14,9 @@ struct PptxEntrance {
     TransitionPlan plan;
     int delayMs=0;
     bool turnAndGrow=false;
+    int baseDelayMs=0;
+    QString effectNodeId;
+    QStringList durationNodeIds;
 };
 namespace native_timing {
 struct Node {
@@ -166,7 +170,7 @@ inline bool pptxAutomaticEntrances(const QByteArray& slide,QVector<PptxEntrance>
                !delay(*e,&extra)||base+extra>30000)return false;
             const auto* leaves=e->one("childTnLst");
             if(!leaves||plans.size()>=32)return false;
-            PptxEntrance plan;plan.delayMs=base+extra;
+            PptxEntrance plan;plan.delayMs=base+extra;plan.baseDelayMs=base;plan.effectNodeId=e->attr("id");
             bool set=false,filter=false;
             QHash<QString,int> channels;
             for(const auto& leaf:leaves->children){
@@ -177,6 +181,7 @@ inline bool pptxAutomaticEntrances(const QByteArray& slide,QVector<PptxEntrance>
                     if(set||duration!=1||property(leaf)!="style.visibility"||!value||value->attr("val")!="visible")return false;
                     set=true;
                 }else if(leaf.name=="animEffect"){
+                    plan.durationNodeIds.append(leaf.one("cBhvr")->one("cTn")->attr("id"));
                     if(filter||leaf.attr("transition")!="in"||duration<100)return false;
                     const auto kind=leaf.attr("filter");
                     if(kind=="fade")plan.plan={TransitionKind::Fade,duration,0,0};
@@ -187,6 +192,7 @@ inline bool pptxAutomaticEntrances(const QByteArray& slide,QVector<PptxEntrance>
                     else return false;
                     filter=true;
                 }else if(leaf.name=="anim"){
+                    plan.durationNodeIds.append(leaf.one("cBhvr")->one("cTn")->attr("id"));
                     QString property;
                     if(!growChannel(leaf,&property)||channels.contains(property))return false;
                     channels.insert(property,duration);
