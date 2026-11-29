@@ -754,6 +754,12 @@ Result patchDiagramXml(const QByteArray& xml,qint64 width,qint64 height,const pp
     QString text=QString::fromUtf8(xml);
     if(text.toUtf8()!=xml)return fail(QStringLiteral("Chỉ hỗ trợ XML UTF-8."));
     QXmlStreamReader xr(text);
+    // Some engines export a placeholder <p:timing/> even on an unused
+    // slide. Keep it byte-for-byte, but reject real or unrecognized timing.
+    const auto animation=scanAnimation(text);
+    if(!animation.error.isEmpty())return fail(animation.error);
+    if(animation.hasTiming&&!animation.emptyTiming)
+        return fail(QStringLiteral("Slide có Animation. Hãy chọn slide trống."));
     int depth=0,trees=0;qsizetype insertion=-1;unsigned maxId=0;
     bool validRoot=false,common=false;
     while(!xr.atEnd()){
@@ -764,7 +770,6 @@ Result patchDiagramXml(const QByteArray& xml,qint64 width,qint64 height,const pp
             const auto n=xr.name().toString(),ns=xr.namespaceUri().toString();
             if(depth==1)validRoot=ns==P&&n=="sld";
             if(depth==2&&ns==P&&n=="cSld")common=true;
-            if(depth==2&&n=="timing")return fail(QStringLiteral("Slide có Animation. Hãy chọn slide trống."));
             if(common&&depth==3&&ns==P&&n=="spTree")++trees;
             if(common&&trees==1&&depth==4&&(ns!=P||(n!="nvGrpSpPr"&&n!="grpSpPr")))
                 return fail(QStringLiteral("Slide đã có nội dung. Hãy tạo slide trống trước."));
@@ -836,35 +841,45 @@ Result patchDiagramXml(const QByteArray& xml,qint64 width,qint64 height,const pp
     if(verify.hasError()||shapes!=nodes.size()||connectors!=links.size())return fail(QStringLiteral("Không xác minh được sơ đồ đầu ra."));
     *output=text.toUtf8();return {true,{}};
 }
+static bool diagramPageSize(ft::ZipReader& z,qint64* width,qint64* height,QString* error){
+    QByteArray xml;
+    if(!read(z,"ppt/presentation.xml",&xml,error))return false;
+    QXmlStreamReader xr(xml);int count=0;
+    *width=*height=0;
+    while(!xr.atEnd()){
+        xr.readNext();
+        if(xr.isDTD()){if(error)*error=QStringLiteral("XML có DTD.");return false;}
+        if(xr.isStartElement()&&xr.namespaceUri()==P&&xr.name()==QLatin1String("sldSz")){
+            ++count;*width=xr.attributes().value("cx").toLongLong();*height=xr.attributes().value("cy").toLongLong();
+        }
+    }
+    if(xr.hasError()||count!=1||*width<914400||*height<914400||*width>100000000||*height>100000000){
+        if(error)*error=QStringLiteral("Không xác minh được kích thước slide.");return false;
+    }
+    return true;
+}
 QList<int> diagramEligibleSlides(const QString& source,QString* error){
     if(error)error->clear();
     QString why;const auto order=slideEntries(source,&why);
-    ft::ZipReader z;
-    if(order.isEmpty()||!z.open(source,&why)){if(error)*error=why;return {};}
+    ft::ZipReader z;qint64 width=0,height=0;
+    if(order.isEmpty()||!z.open(source,&why)||!diagramPageSize(z,&width,&height,&why)){
+        if(error)*error=why.isEmpty()?QStringLiteral("Không đọc được danh sách slide."):why;return {};
+    }
     pptdiagram::Options sample;sample.title=QStringLiteral("Preview");
     sample.items={QStringLiteral("A"),QStringLiteral("B")};
     QList<int> eligible;
     for(int i=0;i<order.size();++i){
         QByteArray xml,preview;
         if(!read(z,order.at(i),&xml,&why)){if(error)*error=why;return {};}
-        // Same fail-closed blank-slide validator used by the real write path.
-        if(patchDiagramXml(xml,12192000,6858000,sample,&preview).ok)eligible<<i+1;
+        if(patchDiagramXml(xml,width,height,sample,&preview).ok)eligible<<i+1;
     }
     return eligible;
 }
 Result createDiagramCopy(const QString& source,const QString& destination,int slide1,const pptdiagram::Options& options,const QByteArray& expectedSource){
     const auto expected=expectedSource.isEmpty()?sourceFingerprint(source):expectedSource;
     if(!unchanged(source,expected))return staleSource();
-    ft::ZipReader z;QString error;QByteArray xml;
-    if(!z.open(source,&error)||!read(z,"ppt/presentation.xml",&xml,&error))return fail(error);
-    QXmlStreamReader xr(xml);qint64 width=0,height=0;int count=0;
-    while(!xr.atEnd()){
-        xr.readNext();if(xr.isDTD())return fail(QStringLiteral("XML có DTD."));
-        if(xr.isStartElement()&&xr.namespaceUri()==P&&xr.name()==QLatin1String("sldSz")){
-            ++count;width=xr.attributes().value("cx").toLongLong();height=xr.attributes().value("cy").toLongLong();
-        }
-    }
-    if(xr.hasError()||count!=1)return fail(QStringLiteral("Không xác minh được kích thước slide."));
+    ft::ZipReader z;QString error;qint64 width=0,height=0;
+    if(!z.open(source,&error)||!diagramPageSize(z,&width,&height,&error))return fail(error);
     return createPatchedCopy(source,destination,slide1,[&](const QByteArray& old,QByteArray* out){return patchDiagramXml(old,width,height,options,out);},expected);
 }
 Result createMasterBackgroundCopy(const QString& source,const QString& destination,const QString& entry,const QString& rgb,const QByteArray& expectedSource) {

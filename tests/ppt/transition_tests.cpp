@@ -148,6 +148,15 @@ int main(int argc, char** argv) {
                 for(int j=i+1;j<nodes.size();++j)check(!nodes[i].rect.intersects(nodes[j].rect),"editorial layout no overlap");
             }
         }
+        QByteArray emptyTiming=blank;
+        emptyTiming.replace("</p:sld>","<p:timing><p:tnLst/><p:bldLst/></p:timing></p:sld>");
+        QByteArray preservedTiming;
+        check(patchDiagramXml(emptyTiming,9144000,6858000,diagram,&preservedTiming).ok&&
+              preservedTiming.contains("<p:timing><p:tnLst/><p:bldLst/></p:timing>"),
+              "blank slide with empty timing accepts design without changing timing");
+        QByteArray activeTiming=blank;
+        activeTiming.replace("</p:sld>","<p:timing><p:tnLst><p:par/></p:tnLst></p:timing></p:sld>");
+        check(!patchDiagramXml(activeTiming,12192000,6858000,diagram,&out).ok,"reject slide with nonempty timing");
         check(!patchDiagramXml(animXml,12192000,6858000,diagram,&out).ok,"reject occupied slide");
         diagram.items.clear();check(!patchDiagramXml(blank,12192000,6858000,diagram,&out).ok,"reject empty diagram");
     }
