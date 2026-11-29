@@ -85,6 +85,11 @@ inline bool nativeInspectorResize(const NativeGeometry& original,qint64 widthTwi
     auto changed=original;changed.w=widthTwips*635;changed.h=heightTwips*635;
     *out=changed;return true;
 }
+struct NativeGeometryEdit {NativeGeometry expected,replacement;};
+enum class NativeAlignment {Left,Center,Right,Top,Middle,Bottom};
+Result planNativeAlignment(const QList<NativeGeometry>& objects,NativeAlignment alignment,QList<NativeGeometryEdit>* edits);
+Result patchNativeGeometryBatch(const QByteArray& xml,const QList<NativeGeometryEdit>& edits,QByteArray* output);
+Result createNativeGeometryBatchCopy(const QString& source,const QString& destination,int slide1,const QList<NativeGeometryEdit>& edits,const QByteArray& expectedSource={});
 Result nativeGeometry(const QByteArray& xml,QList<NativeGeometry>* objects);
 // Pair two explicitly selected top-level objects by a unique PowerPoint
 // Morph name, preserving shape IDs and existing animation targets.
