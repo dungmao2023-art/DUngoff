@@ -809,6 +809,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $env:QT_QPA_PLATFORM = "offscreen"
           $env:DUNG_REQUIRE_NATIVE_ENTRANCE = "1"
+          $env:DUNG_PPT_UI_FIXTURE = "$PWD/smoke-ppt/ppt-ui-animated.pptx"
           $pb = Get-ChildItem build/out -Recurse -Filter dung-pptplaybacktest.exe | Select-Object -First 1
           if (-not $pb) { throw "Missing native playback test" }
           $test = Start-Process $pb.FullName -ArgumentList @("$PWD/build/lo/engine/program", "$PWD/smoke-ppt/ppt-playback-input.pptx") -PassThru -NoNewWindow -RedirectStandardOutput report/windows-ppt-playback.log -RedirectStandardError report/windows-ppt-playback.err.log
@@ -1002,7 +1003,7 @@ jobs:
           New-Item -ItemType Directory -Force report/ppt-workspace | Out-Null
           $env:DUNG_PPT_UI_ACCEPT_DIR = (Resolve-Path report/ppt-workspace).Path
           $env:QT_QPA_PLATFORM = "windows"
-          $fixture = (Resolve-Path smoke-ppt/ppt-playback-input.pptx).Path
+          $fixture = (Resolve-Path smoke-ppt/ppt-ui-animated.pptx).Path
           $p = Start-Process build/dist/DungOffice/DungOffice.exe -ArgumentList ('"' + $fixture + '"') -PassThru
           if (-not $p.WaitForExit(120000)) { Stop-Process $p -Force; throw "PPT workspace test timeout" }
           Get-Content report/ppt-workspace/ppt-workspace-check.log
