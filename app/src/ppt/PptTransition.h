@@ -85,6 +85,9 @@ Result createMorphPairCopy(const QString& source,const QString& destination,int 
 Result patchNativeGeometry(const QByteArray& xml,const NativeGeometry& expected,const NativeGeometry& replacement,QByteArray* output);
 Result createNativeGeometryCopy(const QString& source,const QString& destination,int slide1,const NativeGeometry& expected,const NativeGeometry& replacement,const QByteArray& expectedSource={});
 Result nativeTextRuns(const QByteArray& xml,QList<NativeTextRun>* runs);
+struct NativeTextEdit { int index=-1; NativeTextRun expected; QString replacement; };
+Result patchNativeTextBatch(const QByteArray& xml,const QList<NativeTextEdit>& edits,QByteArray* output);
+Result createNativeTextBatchCopy(const QString& source,const QString& destination,int slide1,const QList<NativeTextEdit>& edits,const QByteArray& expectedSource={});
 Result patchNativeTextRun(const QByteArray& xml,int index,const NativeTextRun& expected,const QString& replacement,QByteArray* output);
 Result createNativeTextCopy(const QString& source,const QString& destination,int slide1,int index,const NativeTextRun& expected,const QString& replacement,const QByteArray& expectedSource={});
 enum class AnimationTrigger { Click, WithPrevious, AfterPrevious };
