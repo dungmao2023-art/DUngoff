@@ -119,13 +119,13 @@ Result patchNativeAutomaticTimingBatch(const QByteArray& xml,const QList<NativeT
 Result createNativeAutomaticTimingBatchCopy(const QString& source,const QString& destination,int slide1,const QList<NativeTimingEdit>& edits,const QByteArray& expectedSource={});
 // Keys are 1-based slide positions in presentation order, not package names.
 Result createNativeAutomaticTimingDeckCopy(const QString& source,const QString& destination,const QMap<int,QList<NativeTimingEdit>>& edits,const QByteArray& expectedSource={});
-enum class AnimationTrigger { Click, WithPrevious, AfterPrevious };
+enum class AnimationTrigger { Click, WithPrevious, AfterPrevious, SlideStart };
 // Extra transition filters use standard PresentationML animEffect values.
 enum class AnimationFilter { None, Wipe, Blinds, Circle, Diamond, Dissolve, Wheel, Checkerboard, Split, FlyLeft, FlyRight, FlyTop, FlyBottom, Zoom };
 struct AnimationOptions { unsigned shapeId = 0; bool fade = false; int durationMs = 500; int delayMs = 0; AnimationTrigger trigger=AnimationTrigger::Click; bool exit = false; AnimationFilter filter=AnimationFilter::None; };
 inline bool timedEffect(const AnimationOptions& o){return o.fade||o.filter!=AnimationFilter::None;}
 struct AnimationTiming { int click=0, startMs=0, endMs=0; };
-// Deterministic per-click timeline. The first row must be click; no auto-start on slide entry yet.
+// Deterministic timeline: click groups or one verified automatic entrance group.
 Result planAnimation(const QList<AnimationOptions>& effects,QList<AnimationTiming>* timing);
 // Student-friendly presets: one click per object, one click for a cascade, or all together.
 enum class AnimationPreset { AppearClickEach, ClickEach, Cascade, Together };
