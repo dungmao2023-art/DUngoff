@@ -2,6 +2,7 @@
 #pragma once
 #include "DesignDocument.h"
 #include "DesignTemplates.h"
+#include <QApplication>
 #include <QWidget>
 #include <QGraphicsView>
 #include <QGraphicsScene>
