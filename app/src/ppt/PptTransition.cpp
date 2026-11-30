@@ -408,7 +408,10 @@ QList<Shape> slideShapes(const QString& source, int slide1, QString* error, bool
 }
 Result planAnimation(const QList<AnimationOptions>& effects,QList<AnimationTiming>* timing) {
     if(!timing || effects.isEmpty() || effects.size()>100)return fail(QStringLiteral("Chọn từ 1 đến 100 Animation."));
-    if(effects.first().trigger!=AnimationTrigger::Click)return fail(QStringLiteral("Dòng đầu phải bắt đầu khi nhấp chuột."));
+    const bool automatic=effects.first().trigger==AnimationTrigger::SlideStart;
+    if(!automatic&&effects.first().trigger!=AnimationTrigger::Click)
+        return fail(QStringLiteral("Dòng đầu phải bắt đầu khi nhấp chuột hoặc khi vào slide."));
+    if(automatic&&effects.size()>32)return fail(QStringLiteral("Nhóm tự chạy tối đa 32 hiệu ứng."));
     QList<AnimationTiming> plan;QHash<unsigned,AnimationTiming> entrances;QSet<unsigned> exits;
     for(const auto& o:effects){
         if(!o.shapeId || o.durationMs<100 || o.durationMs>10000 || o.delayMs<0 || o.delayMs>30000 ||
@@ -417,11 +420,18 @@ Result planAnimation(const QList<AnimationOptions>& effects,QList<AnimationTimin
             return fail(QStringLiteral("Thông số Animation không hợp lệ."));
         if(exits.contains(o.shapeId) || (!o.exit && entrances.contains(o.shapeId)))
             return fail(QStringLiteral("Mỗi đối tượng tối đa một hiệu ứng vào rồi một hiệu ứng ra; không thêm sau hiệu ứng ra."));
+        if(automatic&&(o.exit||(!o.fade&&o.filter!=AnimationFilter::Wipe)||
+           o.trigger!=(plan.isEmpty()?AnimationTrigger::SlideStart:AnimationTrigger::WithPrevious)))
+            return fail(QStringLiteral("Tự chạy khi vào slide: chỉ Fade hoặc Wipe vào; các dòng sau chọn Cùng hiệu ứng trước và đặt độ trễ."));
         AnimationTiming t;
-        if(o.trigger==AnimationTrigger::Click){t.click=plan.isEmpty()?1:plan.last().click+1;t.startMs=o.delayMs;}
+        if(o.trigger==AnimationTrigger::SlideStart){
+            if(!plan.isEmpty())return fail(QStringLiteral("Chỉ dòng đầu được bắt đầu khi vào slide."));
+            t.click=1;t.startMs=o.delayMs;
+        }else if(o.trigger==AnimationTrigger::Click){t.click=plan.isEmpty()?1:plan.last().click+1;t.startMs=o.delayMs;}
         else if(o.trigger==AnimationTrigger::WithPrevious){t.click=plan.last().click;t.startMs=plan.last().startMs+o.delayMs;}
         else if(o.trigger==AnimationTrigger::AfterPrevious){t.click=plan.last().click;t.startMs=plan.last().endMs+o.delayMs;}
         else return fail(QStringLiteral("Chế độ bắt đầu không hợp lệ."));
+        if(automatic&&t.startMs>30000)return fail(QStringLiteral("Độ trễ tự chạy tối đa 30 giây tính từ đầu slide."));
         t.endMs=t.startMs+(timedEffect(o)?o.durationMs+(o.exit?1:0):1);
         if(t.endMs>600000)return fail(QStringLiteral("Mỗi nhóm nhấp chuột tối đa 600 giây."));
         if(o.exit){
@@ -457,15 +467,17 @@ Result patchAnimationSequenceXml(const QByteArray& xml, const QList<AnimationOpt
     for(const auto& shape:scan.shapes)valid.insert(shape.id);
     QString sequence,children;
     int nextId=3,clickId=0;
+    const bool automatic=effects.first().trigger==AnimationTrigger::SlideStart;
     auto flush=[&]{
         if(children.isEmpty())return;
-        sequence+=QStringLiteral("<p:par><p:cTn id=\"%1\" fill=\"hold\"><p:stCondLst><p:cond delay=\"indefinite\"/></p:stCondLst><p:childTnLst>%2</p:childTnLst></p:cTn></p:par>").arg(clickId).arg(children);
+        const QString start=automatic?QStringLiteral("<p:cond evt=\"onBegin\" delay=\"0\"><p:tn val=\"2\"/></p:cond>"):QString();
+        sequence+=QStringLiteral("<p:par><p:cTn id=\"%1\" fill=\"hold\"><p:stCondLst><p:cond delay=\"indefinite\"/>%3</p:stCondLst><p:childTnLst>%2</p:childTnLst></p:cTn></p:par>").arg(clickId).arg(children,start);
         children.clear();
     };
     for(int index=0;index<effects.size();++index) {
         const auto& o=effects[index];
         if(!valid.contains(o.shapeId))return fail(QStringLiteral("Đối tượng không còn trên slide."));
-        if(o.trigger==AnimationTrigger::Click){flush();clickId=nextId++;}
+        if(o.trigger==AnimationTrigger::Click||o.trigger==AnimationTrigger::SlideStart){flush();clickId=nextId++;}
         const int groupId=nextId++,effectId=nextId++,visibilityId=nextId++;
         const QString target = QStringLiteral("<p:tgtEl><p:spTgt spid=\"%1\"/></p:tgtEl>").arg(o.shapeId);
         // Entrance becomes visible at its start; exit becomes hidden at its end.
@@ -518,7 +530,7 @@ Result patchAnimationSequenceXml(const QByteArray& xml, const QList<AnimationOpt
         // Each click anchors a set of parallel time containers. Relative delays
         // are resolved by the plan; effect leaf node types retain editable trigger semantics.
         const QString trigger=o.trigger==AnimationTrigger::Click?QStringLiteral("clickEffect"):
-            o.trigger==AnimationTrigger::WithPrevious?QStringLiteral("withEffect"):QStringLiteral("afterEffect");
+            (o.trigger==AnimationTrigger::WithPrevious||o.trigger==AnimationTrigger::SlideStart)?QStringLiteral("withEffect"):QStringLiteral("afterEffect");
         children+=QStringLiteral(
             "<p:par><p:cTn id=\"%1\" fill=\"hold\"><p:stCondLst><p:cond delay=\"%2\"/></p:stCondLst><p:childTnLst>"
             "<p:par><p:cTn id=\"%3\" presetID=\"%4\" presetClass=\"%5\" presetSubtype=\"%6\" fill=\"hold\" nodeType=\"%7\">"
@@ -614,7 +626,7 @@ Result readAnimationSequenceXml(const QByteArray& xml,QList<AnimationOptions>* e
                 o.exit=cls==QLatin1String("exit");
                 const auto trigger=attrs.value(QStringLiteral("nodeType"));
                 if(trigger==QLatin1String("clickEffect"))o.trigger=AnimationTrigger::Click;
-                else if(trigger==QLatin1String("withEffect"))o.trigger=AnimationTrigger::WithPrevious;
+                else if(trigger==QLatin1String("withEffect"))o.trigger=decoded.isEmpty()?AnimationTrigger::SlideStart:AnimationTrigger::WithPrevious;
                 else if(trigger==QLatin1String("afterEffect"))o.trigger=AnimationTrigger::AfterPrevious;
                 else return unsupported();
                 switch(preset){
@@ -657,7 +669,7 @@ Result readAnimationSequenceXml(const QByteArray& xml,QList<AnimationOptions>* e
         }else if(r.isEndElement()){
             if(leaf&&path.size()==leaf){
                 int baseline=0;
-                if(o.trigger!=AnimationTrigger::Click){
+                if(o.trigger!=AnimationTrigger::Click&&o.trigger!=AnimationTrigger::SlideStart){
                     if(planned.isEmpty())return unsupported();
                     baseline=o.trigger==AnimationTrigger::WithPrevious?planned.last().startMs:planned.last().endMs;
                 }
