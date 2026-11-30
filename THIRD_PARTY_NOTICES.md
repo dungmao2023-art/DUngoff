@@ -65,3 +65,8 @@
 ## Tesseract OCR offline (Windows)
 - Tesseract 5.5.1 (Apache-2.0), https://github.com/tesseract-ocr/tesseract; tessdata_fast 4.1.0 (Apache-2.0), https://github.com/tesseract-ocr/tessdata_fast.
 - Built separately with pinned vcpkg; dynamic DLL dependencies and their copyright/license notices in `tesseract/notices/`. See `docs/OCR_OFFLINE_RUNTIME.md` and the bundle manifest. Review all dependency license/source requirements before release.
+
+## miniz (OOXML ZIP raw DEFLATE)
+- Upstream: https://github.com/richgel999/miniz/tree/3.1.2, version 3.1.2, MIT license. Copyright Rich Geldreich, Tenacious Software LLC, RAD Game Tools and Valve Software (full upstream license: `third_party/miniz/LICENSE`).
+- Vendored upstream decoder and headers; only `miniz_tinfl.c` is compiled into the app and its tests. Generated static export header supplied locally. No network or additional DLL needed at runtime. Archive parsing, size limits and CRC verification remain in Dũng Office.
+- Include upstream license in distribution; sources remain available in this repository.
