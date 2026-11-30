@@ -494,6 +494,12 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 if(m_pptNotes||m_pptMaster||m_pendingThumbnails.isEmpty())return;
                 // Defer thumbnail work while typing or dragging; one slide per tick.
                 if(!isVisible()||!m_slides->isVisible())return; // resumed when navigator/tab becomes visible
+                // The editor remains visible behind a window-modal slideshow.
+                // Never render its thumbnails while the player needs the same
+                // engine and GUI thread for animation. Resume after dismissal.
+                if(QApplication::activeModalWidget()){
+                    m_slideRefresh->start(500);return;
+                }
                 if((m_view&&m_view->interactionActive())||!m_doc->inputIdleFor(400)) {
                     m_slideRefresh->start(400);
                     return;
@@ -2355,6 +2361,7 @@ void DocumentTab::refreshAnimationPane(){
         if(m_animationExit)m_animationExit->setEnabled(false);
         return;
     }
+    if(QApplication::activeModalWidget()){m_animationRefresh->start(500);return;}
     if(m_view->interactionActive()||!m_doc->inputIdleFor(200)){m_animationRefresh->start();return;}
     const int part=m_doc->currentPart();
     pptpane::Inspection inventory;
