@@ -31,6 +31,7 @@ class PoseScale final : public QQuickTransform {
 public:
     explicit PoseScale(QQuickItem* item):QQuickTransform(item){appendToItem(item);}
     void setFactors(qreal x,qreal y,QSizeF size){
+        if(m_x==x&&m_y==y&&m_size==size)return;
         m_x=x;m_y=y;m_size=size;update();
     }
     void applyTo(QMatrix4x4* matrix)const override{
@@ -385,58 +386,73 @@ private:
         v.clip->setPosition(QPointF());v.clip->setSize(v.size);v.surface->setPosition(QPointF());
         v.scale->setFactors(1,1,v.size);
     }
+    struct FramePose {
+        QPointF position;
+        qreal rotation=0,opacity=1,uniformScale=1;
+        QSizeF factors{1,1};
+        QRectF clip;
+        bool visible=true;
+    };
+    FramePose basePose(const Visual& v)const{
+        FramePose p;p.position=v.position;p.rotation=v.rotation;p.clip=QRectF(QPointF(),v.size);return p;
+    }
     void applyGroupFrame(int active,int elapsed){
-        // Replay the bounded group state from immutable base poses so a
-        // repeated entrance/exit across different clicks remains deterministic.
-        for(const auto& v:m_visuals)resetVisual(v);
-        QSet<unsigned> initialized;
+        // Evaluate into plain values first; only commit one final pose per
+        // animated item. Static objects never receive per-frame writes.
+        QHash<unsigned,FramePose> poses;
         for(const auto& group:m_groups)for(const auto& e:group.effects){
-            if(initialized.contains(e.shapeId))continue;
-            initialized.insert(e.shapeId);
-            if(!e.exit&&!e.emphasis)m_visuals.value(e.shapeId).root->setVisible(false);
+            if(poses.contains(e.shapeId))continue;
+            auto p=basePose(m_visuals.value(e.shapeId));
+            p.visible=e.exit||e.emphasis;
+            poses.insert(e.shapeId,p);
         }
-        QHash<unsigned,QSizeF> emphasisScale;
         for(int g=0;g<=active&&g<m_groups.size();++g){
             const auto& group=m_groups[g];
             const int ms=g<active?group.span:elapsed;
             for(const auto& e:group.effects){
                 if(ms<e.startMs)continue;
                 const auto v=m_visuals.value(e.shapeId);
+                auto& p=poses[e.shapeId];
                 if(e.emphasis){
                     qreal progress=qBound(qreal(0),qreal(ms-e.startMs)/qMax(1,e.durationMs),qreal(1));
-                    if(!e.hold&&progress>=1)progress=0;
+                    const bool removed=!e.hold&&progress>=1;
+                    if(removed)progress=0;
                     if(e.autoReverse)progress=1-qAbs(2*progress-1);
-                    if(e.motion){
-                        const auto delta=(!e.hold&&ms-e.startMs>=e.durationMs)?QPointF():sampleMotionPath(e.motionPath,m_page->size(),progress);
-                        v.root->setPosition(v.root->position()+delta);
-                    }
-                    v.root->setRotation(v.root->rotation()+e.rotationBy*progress);
-                    const auto previous=emphasisScale.value(e.shapeId,QSizeF(1,1));
-                    const QSizeF factor(previous.width()*(1+(e.scaleX-1)*progress),
-                                        previous.height()*(1+(e.scaleY-1)*progress));
-                    emphasisScale.insert(e.shapeId,factor);
-                    v.scale->setFactors(qMax(qreal(.0001),factor.width()),qMax(qreal(.0001),factor.height()),v.size);
+                    if(e.motion&&!removed)p.position+=sampleMotionPath(e.motionPath,m_page->size(),progress);
+                    p.rotation+=e.rotationBy*progress;
+                    p.factors.setWidth(qBound(qreal(.0001),p.factors.width()*(1+(e.scaleX-1)*progress),qreal(100)));
+                    p.factors.setHeight(qBound(qreal(.0001),p.factors.height()*(1+(e.scaleY-1)*progress),qreal(100)));
                     continue;
                 }
-                resetVisual(v);emphasisScale.remove(e.shapeId);
+                p=basePose(v);
                 const qreal t=qBound(qreal(0),qreal(ms-e.startMs)/qMax(1,e.durationMs),qreal(1));
                 const qreal f=e.exit?1-t:t;
-                v.root->setVisible(!e.exit||t<1);
-                v.root->setOpacity(e.kind==slideshow::TransitionKind::Fade?f:1);
+                p.visible=!e.exit||t<1;
+                p.opacity=e.kind==slideshow::TransitionKind::Fade?f:1;
                 if(e.kind==slideshow::TransitionKind::Fly){
                     const qreal dx=e.dx<0?-v.size.width()-v.position.x():e.dx>0?m_page->width()-v.position.x():0;
                     const qreal dy=e.dy<0?-v.size.height()-v.position.y():e.dy>0?m_page->height()-v.position.y():0;
-                    v.root->setPosition(v.position+QPointF(dx,dy)*(1-f));
+                    p.position=v.position+QPointF(dx,dy)*(1-f);
                 }
-                if(e.kind==slideshow::TransitionKind::Zoom)v.root->setScale(qMax(qreal(.0001),f));
-                if(e.turnAndGrow){v.root->setScale(qMax(qreal(.0001),f));v.root->setRotation(v.rotation+90*(1-f));}
+                if(e.kind==slideshow::TransitionKind::Zoom||e.turnAndGrow)p.uniformScale=qMax(qreal(.0001),f);
+                if(e.turnAndGrow)p.rotation=v.rotation+90*(1-f);
                 if(e.kind==slideshow::TransitionKind::Wipe){
-                    QRectF clip(QPointF(),v.size);
-                    if(e.dx){clip.setWidth(v.size.width()*f);if((e.dx>0)!=e.exit)clip.moveRight(v.size.width());}
-                    else{clip.setHeight(v.size.height()*f);if((e.dy>0)!=e.exit)clip.moveBottom(v.size.height());}
-                    v.clip->setPosition(clip.topLeft());v.clip->setSize(clip.size());v.surface->setPosition(-clip.topLeft());
+                    if(e.dx){p.clip.setWidth(v.size.width()*f);if((e.dx>0)!=e.exit)p.clip.moveRight(v.size.width());}
+                    else{p.clip.setHeight(v.size.height()*f);if((e.dy>0)!=e.exit)p.clip.moveBottom(v.size.height());}
                 }
             }
+        }
+        for(auto it=poses.cbegin();it!=poses.cend();++it){
+            const auto v=m_visuals.value(it.key());const auto& p=it.value();
+            if(v.root->position()!=p.position)v.root->setPosition(p.position);
+            if(v.root->rotation()!=p.rotation)v.root->setRotation(p.rotation);
+            if(v.root->opacity()!=p.opacity)v.root->setOpacity(p.opacity);
+            if(v.root->scale()!=p.uniformScale)v.root->setScale(p.uniformScale);
+            if(v.root->isVisible()!=p.visible)v.root->setVisible(p.visible);
+            if(v.clip->position()!=p.clip.topLeft())v.clip->setPosition(p.clip.topLeft());
+            if(v.clip->size()!=p.clip.size())v.clip->setSize(p.clip.size());
+            if(v.surface->position()!=-p.clip.topLeft())v.surface->setPosition(-p.clip.topLeft());
+            v.scale->setFactors(p.factors.width(),p.factors.height(),v.size);
         }
     }
     void startGroup(int index){
