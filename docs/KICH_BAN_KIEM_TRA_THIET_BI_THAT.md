@@ -128,6 +128,17 @@ Thư mục khôi phục (để kiểm tra khi cần): `%APPDATA%\DungOffice\Dung
 
 ---
 
+## M. Nghiệm thu PowerPoint — Trần Quốc Tuấn
+
+Dùng bản sao của PPTX gốc; không lưu đè. Ghi mã commit của bản thử.
+- M1. Mở bài 11 slide, đo thời gian đến khi canvas có thể thao tác; chọn qua lại slide, kéo hình, gõ chữ. Ghi vị trí đứng hình và thời gian chờ.
+- M2. Trình chiếu từ đầu, kiểm 10 Morph và 18 hiệu ứng vào (Fade, Wipe, Turn and Grow). Phân biệt Morph từng đối tượng với Fade toàn slide; ghi số slide lỗi và hiệu ứng thực tế.
+- M3. Dùng công cụ giữ Morph để sửa chữ, vị trí, kích thước, thay hoặc chèn ảnh PNG/JPEG. Lưu thành tệp mới, đóng, mở lại và phát.
+- M4. Tạo bài mới, nhân bản slide, ghép Morph, thêm Animation khi vào slide; lưu và mở lại để kiểm tra nội dung và hiệu ứng.
+- M5. Ghi cấu hình máy, DPI, thời gian chuyển cảnh lần đầu và lần phát lại. Nếu app chậm hoặc chỉ phát Fade, gửi số slide và video ngắn.
+
+Mỗi mục chỉ được đánh dấu đạt sau khi thao tác trên bản Windows thực tế.
+
 ## Gửi lỗi
 
 Gửi email tới **suvietdc@gmail.com** với tiêu đề `[Dũng Office] <mã mục, ví dụ A1> - <mô tả ngắn>` và nội dung:
