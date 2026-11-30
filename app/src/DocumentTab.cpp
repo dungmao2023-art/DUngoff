@@ -926,6 +926,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             {3,tr("Trình bày lần lượt"),tr("Chọn các đối tượng xuất hiện theo lượt"),"ppt.animationPresetClick","numbering","chu text tung y lan luot animation"},
             {5,tr("Animation cho hình"),tr("Chọn hiệu ứng vào hoặc ra"),"category:1","play","shape animation"},
             {4,tr("Animation cho ảnh"),tr("Chọn kiểu vào, ra hoặc trình bày lần lượt"),"category:1","play","image animation"},
+            {3,tr("Chèn hộp chữ giữ Morph"),tr("Thêm chữ chỉnh sửa được mà giữ hiệu ứng cũ"),"ppt.nativeInsertShape","edit","them chen chu text morph"},
+            {5,tr("Chèn chữ hoặc hình giữ Morph"),tr("Thêm hình chỉnh sửa được mà giữ hiệu ứng cũ"),"ppt.nativeInsertShape","shape","them chen hinh morph"},
             {5,tr("Chọn hình khối"),tr("Mở thư viện hình và kéo để vẽ"),"ppt.shapes","shape","shape hinh khoi"},
             {5,tr("Chữ nhật"),tr("Kéo chuột trên slide để vẽ"),"ppt.shape.0","shape","shape ve hinh"},
             {5,tr("Bo góc"),tr("Kéo chuột trên slide để vẽ"),"ppt.shape.1","shape","shape ve hinh"},
