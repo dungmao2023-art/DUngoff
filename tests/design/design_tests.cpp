@@ -295,5 +295,27 @@ int main(int argc,char** argv){
     if(applyType)applyType->click();app.processEvents();
     bool styleApplied=false;for(auto* raw:tv->scene()->items())if(auto* item=dynamic_cast<Item*>(raw))styleApplied=item->node.bold&&item->node.italic;
     check(styleApplied,"apply bold and italic via actual inspector");
+    QDir batchDir(dir.path());check(batchDir.mkdir("batch"),"create batch output directory");batchDir.cd("batch");
+    const auto batchSource=dir.filePath("batch-input.png");
+    QImage batchFixture(400,200,QImage::Format_ARGB32);batchFixture.fill(QColor(100,150,200,128));
+    check(batchFixture.save(batchSource),"create batch source image");
+    QFile batchOriginal(batchSource);batchOriginal.open(QIODevice::ReadOnly);const auto batchBytes=batchOriginal.readAll();batchOriginal.close();
+    BatchOptions batchOpt;batchOpt.format="png";batchOpt.limit=QSize(100,100);
+    const auto firstBatch=convertBatchPhoto(batchSource,batchDir,batchOpt);
+    check(firstBatch.error.isEmpty()&&firstBatch.size==QSize(100,50)&&QImage(firstBatch.output).size()==QSize(100,50),"batch preserves aspect ratio inside size limit");
+    const auto secondBatch=convertBatchPhoto(batchSource,batchDir,batchOpt);
+    check(secondBatch.error.isEmpty()&&secondBatch.output!=firstBatch.output&&QFileInfo::exists(firstBatch.output),"batch collision creates separate file");
+    batchOpt.limit=QSize(800,800);
+    const auto noUpscale=convertBatchPhoto(batchSource,batchDir,batchOpt);
+    check(noUpscale.error.isEmpty()&&noUpscale.size==QSize(400,200),"batch default does not upscale");
+    batchOpt.allowUpscale=true;batchOpt.settings.quarterTurns=1;batchOpt.settings.adjust.gray=true;
+    const auto transformed=convertBatchPhoto(batchSource,batchDir,batchOpt);
+    const QImage outputBatch(transformed.output);const auto color=outputBatch.pixelColor(0,0);
+    check(transformed.error.isEmpty()&&outputBatch.size()==QSize(400,800)&&color.red()==color.green()&&color.green()==color.blue()&&color.alpha()==128,"batch applies shared rotation and color settings");
+    const auto invalidBatch=convertBatchPhoto(dir.filePath("not-an-image.png"),batchDir,batchOpt);
+    check(!invalidBatch.error.isEmpty()&&invalidBatch.output.isEmpty(),"batch reports unreadable input");
+    batchOpt.limit=QSize(9000,9000);
+    check(!convertBatchPhoto(batchSource,batchDir,batchOpt).error.isEmpty(),"batch rejects excessive dimensions");
+    batchOriginal.open(QIODevice::ReadOnly);check(batchOriginal.readAll()==batchBytes,"batch leaves original bytes unchanged");
     return fail?1:0;
 }
