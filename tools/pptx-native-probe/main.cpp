@@ -6,6 +6,9 @@
 #include <QMouseEvent>
 #include "model/SceneMorph.h"
 #include "model/NativeTransition.h"
+#include "model/DeckAudit.h"
+#include <QJsonDocument>
+#include <cstdio>
 #include "SlideNavigation.h"
 #include <QMatrix4x4>
 #include <QQuickItem>
@@ -535,7 +538,15 @@ private:
 int main(int argc,char** argv){
     QGuiApplication app(argc,argv);
     const auto args=app.arguments();
-    if(args.size()<2){qCritical()<<"Usage: dung-pptnativeprobe file.pptx [zero-based slide] [--fullscreen]";return 2;}
+    if(args.size()<2){qCritical()<<"Usage: dung-pptnativeprobe file.pptx [zero-based slide] [--fullscreen|--audit]";return 2;}
+    if(args.contains("--audit")){
+        PresentationModel model;QString error;
+        if(!model.open(args[1],&error)){qCritical().noquote()<<error;return 1;}
+        const auto report=auditDeck(model);
+        const auto json=QJsonDocument(report).toJson(QJsonDocument::Indented);
+        if(std::fwrite(json.constData(),1,size_t(json.size()),stdout)!=size_t(json.size()))return 1;
+        return report.value("failedSlides").toInt()>0?1:0;
+    }
     bool ok=false;const int index=args.value(2).toInt(&ok);
     const bool qa=args.contains("--qa-morph");
     Preview window;
