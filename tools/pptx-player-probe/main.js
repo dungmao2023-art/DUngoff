@@ -5,7 +5,8 @@ let loaded=false, started=0, generation=0;
 const host=document.querySelector("#host");
 const setStatus=(message,error=false)=>{status.textContent=message;status.dataset.error=String(error);};
 const viewer=createPptxViewer(host,{
-  editable:false, showToolbar:true, showThumbnails:true,
+  editable:false, readOnly:true, autosave:false, googleFonts:false, allowExternalContent:false,
+  showToolbar:true, showThumbnails:true,
   onSlideChange:(index)=>{host.dataset.currentSlide=String(index);},
   onLoad:({slideCount})=>{host.dataset.slideCount=String(slideCount);loaded=true;present.disabled=false;setStatus(`Đã đọc ${slideCount} slide · ${Math.round(performance.now()-started)} ms. Chưa nghiệm thu Morph.`);},
   onError:(message)=>{loaded=false;present.disabled=true;setStatus(String(message),true);}
@@ -23,5 +24,5 @@ window.addEventListener("pagehide",()=>viewer.destroy(),{once:true});
 
 // Local smoke harness reads only counters, never document bytes or contents.
 if(new URLSearchParams(location.search).has("qa")){
-  window.dungProbe=Object.freeze({state:()=>({slideCount:viewer.getSlideCount(),slideIndex:viewer.getActiveSlideIndex(),mode:viewer.getMode()}),go:(index)=>viewer.goToSlide(index),next:()=>viewer.next(),prev:()=>viewer.prev(),exit:()=>viewer.exitPresentation()});
+  window.dungProbe=Object.freeze({state:()=>({slideCount:viewer.getSlideCount(),slideIndex:viewer.getCurrentSlide(),mode:viewer.getMode()}),go:(index)=>viewer.goToSlide(index),next:()=>viewer.next(),prev:()=>viewer.prev(),exit:()=>viewer.exitPresentation()});
 }
