@@ -266,5 +266,34 @@ int main(int argc,char** argv){
         bool restored=true;for(auto* raw:layerView->scene()->items())if(auto* i=dynamic_cast<Item*>(raw))restored=restored&&i->node.locked;
         check(restored,"undo restores locked state");
     }
+    Document typographyDoc;Node typed;typed.id=typographyDoc.nextId++;typed.kind="text";
+    typed.bounds={40,40,520,190};typed.text=QStringLiteral("Thiết kế tiếng Việt");typed.font=34;
+    typographyDoc.nodes.append(typed);
+    const auto plain=renderDocument(typographyDoc);
+    auto styledDoc=typographyDoc;auto& styled=styledDoc.nodes[0];
+    styled.fontFamily=QApplication::font().family();styled.bold=true;styled.italic=true;styled.underline=true;
+    styled.textAlign=0;styled.verticalAlign=0;styled.letterSpacing=3;styled.textShadow=true;
+    Document typeCopy;
+    check(decode(encode(styledDoc),&typeCopy)&&typeCopy.nodes[0].fontFamily==styled.fontFamily&&
+        typeCopy.nodes[0].bold&&typeCopy.nodes[0].italic&&typeCopy.nodes[0].underline&&typeCopy.nodes[0].textShadow&&
+        typeCopy.nodes[0].textAlign==0&&typeCopy.nodes[0].verticalAlign==0&&typeCopy.nodes[0].letterSpacing==3,"typography roundtrip");
+    check(!plain.isNull()&&renderDocument(styledDoc)!=plain,"styled text changes actual rendering");
+    auto invalidType=styledDoc;invalidType.nodes[0].letterSpacing=21;check(!valid(invalidType),"reject out of range text spacing");
+    DesignPage typePage;typePage.resize(1200,800);typePage.show();app.processEvents();
+    check(typePage.openDocument(typographyDoc,QString()),"open typography fixture");
+    auto* tv=typePage.findChild<QGraphicsView*>();
+    for(auto* raw:tv->scene()->items())if(auto* item=dynamic_cast<Item*>(raw))item->setSelected(true);
+    app.processEvents();
+    auto* fontFamily=typePage.findChild<QFontComboBox*>("DesignFontFamily");
+    check(fontFamily&&fontFamily->isVisible(),"font control visible for selected text");
+    QPushButton* applyType=nullptr;
+    for(auto* b:typePage.findChildren<QPushButton*>()){
+        if(b->text()==QStringLiteral("B")&&b->isCheckable())b->setChecked(true);
+        if(b->text()==QStringLiteral("I")&&b->isCheckable())b->setChecked(true);
+        if(b->text()==QStringLiteral("Áp dụng thuộc tính"))applyType=b;
+    }
+    if(applyType)applyType->click();app.processEvents();
+    bool styleApplied=false;for(auto* raw:tv->scene()->items())if(auto* item=dynamic_cast<Item*>(raw))styleApplied=item->node.bold&&item->node.italic;
+    check(styleApplied,"apply bold and italic via actual inspector");
     return fail?1:0;
 }
