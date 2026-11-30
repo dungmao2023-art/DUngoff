@@ -229,5 +229,16 @@ int main(int argc,char** argv){
     nodes=groupItems();check(!nodes[ga.id]->node.group&&!nodes[gb.id]->node.group,"ungroup preserves individual nodes");
     check(clickGroup(QString::fromUtf8("↶")),"undo ungroup");
     nodes=groupItems();check(nodes[ga.id]->node.group>0&&nodes[ga.id]->node.group==nodes[gb.id]->node.group,"undo restores group membership");
+    DesignPage snapPage;snapPage.resize(1100,700);snapPage.show();app.processEvents();
+    check(snapPage.openDocument(groupDoc,QString()),"open smart alignment fixture");
+    auto* snapView=dynamic_cast<Canvas*>(snapPage.findChild<QGraphicsView*>());
+    Item* moving=nullptr;for(auto* raw:snapView->scene()->items())if(auto* i=dynamic_cast<Item*>(raw);i&&i->node.id==ga.id)moving=i;
+    if(moving){
+        moving->setSelected(true);moving->setPos(102,123);moving->snapMoved(moving);
+        check(qAbs(moving->pos().y()-120)<.01&&!snapView->guides.isEmpty(),"smart snap matches nearby horizontal edge and draws guide");
+        for(auto* b:snapPage.findChildren<QCheckBox*>())if(b->text()==QStringLiteral("Căn thông minh"))b->setChecked(false);
+        moving->setPos(102,123);moving->snapMoved(moving);
+        check(moving->pos()==QPointF(102,123)&&snapView->guides.isEmpty(),"disabled snap preserves free movement");
+    }else check(false,"smart alignment fixture item exists");
     return fail?1:0;
 }
