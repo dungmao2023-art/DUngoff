@@ -36,13 +36,17 @@ jobs:
         run: |
           python -m pip install python-pptx pillow lxml
           python ../../tests/ppt/make_morph_stress_fixture.py synthetic.pptx --rich
+          python make_motion_fixture.py motion.pptx
       - name: Run browser acceptance smoke
         run: |
           npm run preview -- --port 4173 > preview.log 2>&1 &
           trap 'kill $! 2>/dev/null || true' EXIT
           for i in {1..30}; do curl -fsS http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
           curl -fsS http://127.0.0.1:4173/ >/dev/null
-          npm test -- synthetic.pptx 11
+          result=0
+          npm test -- synthetic.pptx 11 || result=1
+          npm run test:morph -- motion.pptx || result=1
+          exit "$result"
       - name: Record exact source commit
         if: always()
         run: echo "$GITHUB_SHA" > BUILD-COMMIT.txt
