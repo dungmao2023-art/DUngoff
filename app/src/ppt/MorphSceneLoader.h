@@ -128,6 +128,7 @@ inline bool loadMorphScene(dung::Document& doc,const QString& source,const QStri
     else batches.append(QSet<unsigned>{});
     scene.sprites.resize(objects.size());scene.visible.resize(objects.size());
     bool anyCompact=false;bool success=true;qint64 bytes=0;
+    QString stage=QStringLiteral("Tạo PPTX tạm");
     for(const auto& batch:batches){
     QTemporaryDir temp;
     QString scratchFile;MorphScratch scratch;bool compact=false;
@@ -140,14 +141,17 @@ inline bool loadMorphScene(dung::Document& doc,const QString& source,const QStri
         if(index<0)return false;
         scene.visible[index]=scratch.initiallyVisible[i];
     }
+    stage=QStringLiteral("Mở PPTX tạm bằng engine");
     const auto batchOk=doc.withScratchPresentation(dung::fromUtf8(scratchFile.toUtf8().toStdString()),[&](dung::Document& copy){
         // Only the selected slide is listed in the scratch presentation;
         // the engine need not import all other slides or their animation trees.
         // Preserve source slide identity through the original relationships.
+        stage=QStringLiteral("Số slide trong bản tạm không hợp lệ");
         if(copy.partCount()!=1)return false;
         constexpr int scratchPart=0;
         const auto metadata=morphSlideInfo(copy,scratchPart);
         const auto hash=metadata.value("hash").toString();
+        stage=QStringLiteral("Engine không trả đủ target Animation tạm (%1 đối tượng)").arg(scratch.shapeIds.size());
         QVector<ClickEntrance> targets;
         if(hash.isEmpty()||!findEntrancePlans(metadata.value("animations").toObject().value("root").toObject(),&targets,32)||
            targets.size()!=scratch.shapeIds.size())return false;
@@ -161,10 +165,12 @@ inline bool loadMorphScene(dung::Document& doc,const QString& source,const QStri
         const double scale=qMin(1280.0/scratch.canvasEmu.width(),1280.0/scratch.canvasEmu.height());
         const int sw=qBound(1,qRound(scratch.canvasEmu.width()*scale),1280);
         const int sh=qBound(1,qRound(scratch.canvasEmu.height()*scale),1280);
+        stage=QStringLiteral("Render lớp đối tượng tạm");
         dung::Document::SlideLayers layers;
         if(!copy.renderSlideLayers(scratchPart,hash.toStdString(),sw,sh,layers))return false;
         QSet<int> seen;
         for(const auto& layer:layers.layers){
+            stage=QStringLiteral("Lớp tạm không hợp lệ (đã đọc %1/%2)").arg(seen.size()).arg(scratch.shapeIds.size());
             const auto info=morphLayerInfo(layer);
             if(info.value("slideHash").toString()!=hash)return false;
             const auto group=info.value("group").toString(),type=info.value("type").toString();
@@ -185,15 +191,18 @@ inline bool loadMorphScene(dung::Document& doc,const QString& source,const QStri
                 scene.sprites[index]={empty,QRectF(0,0,1,1)};continue;
             }
             // Reject clipped scratch sprites instead of losing off-slide content.
-            if(pixels.left()==0||pixels.top()==0||pixels.right()==image.width()-1||pixels.bottom()==image.height()-1)return false;
+            if(pixels.left()==0||pixels.top()==0||pixels.right()==image.width()-1||pixels.bottom()==image.height()-1){
+                stage=QStringLiteral("Đối tượng %1 bị cắt ở biên canvas tạm").arg(scratch.shapeIds[i]);return false;
+            }
             const auto b=scratch.centered[i];
             const qreal ex=scratch.canvasEmu.width()/layers.width,ey=scratch.canvasEmu.height()/layers.height;
             const QRectF local((pixels.x()*ex-b.x())/b.width(),(pixels.y()*ey-b.y())/b.height(),
                                pixels.width()*ex/b.width(),pixels.height()*ey/b.height());
             bytes+=qint64(pixels.width())*pixels.height()*4;
-            if(bytes>64LL*1024*1024)return false;
+            if(bytes>64LL*1024*1024){stage=QStringLiteral("Vượt bộ nhớ bitmap Morph 64 MiB");return false;}
             scene.sprites[index]={image.copy(pixels),local};
         }
+        stage=QStringLiteral("Thiếu lớp tạm (%1/%2)").arg(seen.size()).arg(scratch.shapeIds.size());
         return seen.size()==scratch.shapeIds.size();
     });
     if(!batchOk){success=false;break;}
@@ -201,7 +210,7 @@ inline bool loadMorphScene(dung::Document& doc,const QString& source,const QStri
     if(!success||!scene.valid()){
         if(batches.size()>1)return loadMorphScene(doc,source,entry,part,page,objects,initial,width,height,result,error,knownHash,allowCompact,false);
         if(anyCompact)return loadMorphScene(doc,source,entry,part,page,objects,initial,width,height,result,error,knownHash,false,false);
-        if(error)*error=QStringLiteral("Engine chưa trả đủ bitmap Morph độc lập.");
+        if(error)*error=QStringLiteral("Không dựng được Morph: %1").arg(stage);
         return false;
     }
     // Compare isolated sprites with the independent original slide layers.
