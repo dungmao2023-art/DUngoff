@@ -112,5 +112,35 @@ int main(int argc,char** argv){
         for(auto* button:resizePage.findChildren<QPushButton*>())if(button->text()==QString::fromUtf8("↷")){button->click();break;}
         ri=itemOf();check(ri&&ri->node.bounds.width()>300,"redo committed resize");
     }else check(false,"resize fixture item exists");
+    Document photoDoc;Node photo;photo.id=photoDoc.nextId++;photo.kind="image";photo.bounds={100,100,200,100};
+    photo.image=QImage(4,2,QImage::Format_ARGB32);
+    for(int y=0;y<2;++y)for(int x=0;x<4;++x)photo.image.setPixelColor(x,y,x<2?QColor(255,0,0):QColor(0,0,255));
+    photo.crop=QRectF(.5,0,.5,1);photo.adjustments.gray=true;photo.adjustments.opacity=50;
+    photoDoc.nodes.append(photo);
+    const auto edited=adjustedPicture(photo);
+    const auto pixel=edited.pixelColor(0,0);
+    check(edited.size()==QSize(2,2)&&qAbs(pixel.red()-29)<=1&&pixel.red()==pixel.green()&&pixel.green()==pixel.blue()&&pixel.alpha()==128,"non-destructive crop grayscale and alpha actual pixels");
+    check(photo.image.pixelColor(0,0)==QColor(255,0,0)&&photo.image.pixelColor(3,0)==QColor(0,0,255),"source photo unchanged");
+    Document photoCopy;
+    check(decode(encode(photoDoc),&photoCopy)&&photoCopy.nodes.size()==1&&photoCopy.nodes[0].crop==photo.crop&&
+        photoCopy.nodes[0].adjustments.key()==photo.adjustments.key()&&photoCopy.nodes[0].image==photo.image,"photo source and editable adjustment roundtrip");
+    auto invalidPhoto=photoDoc;invalidPhoto.nodes[0].adjustments.opacity=101;
+    check(!valid(invalidPhoto),"reject out of range photo adjustments");
+    auto changedPhoto=photo;changedPhoto.adjustments.gray=false;changedPhoto.adjustments.opacity=100;
+    check(adjustedPicture(changedPhoto).pixelColor(0,0)==QColor(0,0,255),"cache separates image settings");
+    History photoHistory;photoHistory.reset(photoDoc);auto resetPhoto=photoDoc;resetPhoto.nodes[0].crop=QRectF(0,0,1,1);resetPhoto.nodes[0].adjustments={};
+    check(photoHistory.apply(resetPhoto)&&photoHistory.undo()&&photoHistory.document().nodes[0].crop==photo.crop&&
+        photoHistory.redo()&&photoHistory.document().nodes[0].adjustments.neutral(),"undo redo non-destructive image settings");
+    DesignPage photoPage;photoPage.resize(1100,700);photoPage.show();app.processEvents();
+    check(photoPage.openDocument(photoDoc,QString()),"open image editing fixture");
+    auto* pv=photoPage.findChild<QGraphicsView*>();
+    for(auto* raw:pv->scene()->items())if(auto* i=dynamic_cast<Item*>(raw))i->setSelected(true);
+    app.processEvents();
+    bool visiblePhotoTools=false,visibleFill=false;
+    for(auto* button:photoPage.findChildren<QPushButton*>()){
+        if(button->text()==QString::fromUtf8("Chỉnh ảnh…"))visiblePhotoTools=button->isVisible();
+        if(button->text()==QString::fromUtf8("Màu hình"))visibleFill=button->isVisible();
+    }
+    check(visiblePhotoTools&&!visibleFill,"contextual image tools hide irrelevant fill action");
     return fail?1:0;
 }
