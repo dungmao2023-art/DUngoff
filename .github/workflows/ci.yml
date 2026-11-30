@@ -390,7 +390,10 @@ jobs:
             [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
             if ($errors.Count) {
               $failed = $true
-              foreach ($err in $errors) { Write-Host "::error file=$($file.FullName),line=$($err.Extent.StartLineNumber)::$($err.Message)" }
+              foreach ($err in $errors) { 
+                Write-Host "$($file.FullName):$($err.Extent.StartLineNumber): $($err.Message)"
+                Write-Host "::error file=$($file.FullName),line=$($err.Extent.StartLineNumber)::$($err.Message)"
+              }
             }
           }
           if ($failed) { exit 1 }
@@ -988,7 +991,7 @@ jobs:
         run: |
           $dict = if ("${{ steps.dictvi.outcome }}" -eq "success") { "build/dict-vi-src" } else { "" }
           ./scripts/package-windows.ps1 -BuildDir build/out -EngineDir build/lo/engine -QtDir $env:QT_ROOT_DIR -QpdfDir build/qpdf -PdfiumDir build/pdfium -OcrDir build/ocr-runtime -OutDir build/dist -DictViDir $dict *>&1 | Tee-Object report/windows-package.log
-      - name: Verify native PPTX packaged renderer
+      - name: Verify native PPTX packaged renderer (same main commit)
         shell: pwsh
         env:
           QT_QUICK_BACKEND: software
