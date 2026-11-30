@@ -10,7 +10,7 @@ permissions:
   statuses: write
 concurrency:
   group: native-pptx-renderer
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   native-qa:
     runs-on: ubuntu-24.04
@@ -63,3 +63,54 @@ jobs:
               description: 'Native Qt Quick compile and rendered Morph QA',
               target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
             });
+
+  windows-portable:
+    needs: native-qa
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+          cache: true
+      - name: Build the independent native renderer
+        shell: pwsh
+        run: |
+          cmake -S . -B native-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_BUILD_APP=OFF -DDUNG_BUILD_TESTS=OFF -DDUNG_BUILD_PPT_NATIVE_PROBE=ON
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build native-build --target dung-pptnativeprobe --parallel 2
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory -Force ppt-native | Out-Null
+          Copy-Item native-build/dung-pptnativeprobe.exe ppt-native/
+          windeployqt --release --no-translations ppt-native/dung-pptnativeprobe.exe
+          if ($LASTEXITCODE) { exit 1 }
+          $env:GITHUB_SHA | Set-Content -Encoding ASCII ppt-native/BUILD-COMMIT.txt
+          Copy-Item LICENSE ppt-native/LICENSE
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify Windows renderer motion
+        shell: pwsh
+        env:
+          QT_QUICK_BACKEND: software
+        run: |
+          python -m pip install python-pptx lxml pillow
+          if ($LASTEXITCODE) { exit 1 }
+          python tools/pptx-player-probe/make_motion_fixture.py native-motion.pptx --creation-id
+          if ($LASTEXITCODE) { exit 1 }
+          $fixture = (Resolve-Path native-motion.pptx).Path
+          $hash = (Get-FileHash $fixture).Hash
+          & ppt-native/dung-pptnativeprobe.exe $fixture --qa-morph
+          if ($LASTEXITCODE) { exit 1 }
+          if ((Get-FileHash $fixture).Hash -ne $hash) { throw 'Source changed' }
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: DungOffice-ppt-native-Windows-QA
+          path: ppt-native/
+          if-no-files-found: error
