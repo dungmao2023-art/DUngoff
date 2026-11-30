@@ -2,6 +2,7 @@
 #include "PptTransition.h"
 #include "model/PresentationModel.h"
 #include "model/SceneModel.h"
+#include "model/TimingModel.h"
 #include "SlideNavigation.h"
 #include "SimpleEntrance.h"
 #include "MorphGeometry.h"
@@ -24,6 +25,19 @@ int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     int errors = 0;
     auto check = [&](bool ok, const char* msg) { std::cout << (ok ? "PASS " : "FAIL ") << msg << '\n'; if (!ok) ++errors; };
+    // Inventory remains independent of LibreOffice preset names and preserves
+    // timing conditions and motion paths even before they are executable.
+    const QByteArray timingXml=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:timing><p:tnLst><p:par><p:cTn id="2" presetClass="entr" presetID="31" nodeType="withEffect"><p:stCondLst><p:cond delay="125"/></p:stCondLst><p:childTnLst><p:animEffect transition="in" filter="wipe(left)"><p:cBhvr><p:cTn id="3" dur="700"/><p:tgtEl><p:spTgt spid="42"/></p:tgtEl></p:cBhvr></p:animEffect><p:animMotion path="M 0 0 L 1 1 E"><p:cBhvr><p:cTn id="4" dur="900"/><p:tgtEl><p:spTgt spid="42"/></p:tgtEl></p:cBhvr></p:animMotion></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing></p:sld>)XML";
+    dung::pptmodel::TimingTree timingTree;
+    const bool parsedTiming=dung::pptmodel::readTimingTree(timingXml,&timingTree);
+    check(parsedTiming&&timingTree.present&&timingTree.effects.size()==1&&
+          timingTree.effects[0].nodeType=="withEffect"&&timingTree.effects[0].behaviours.size()==2&&
+          timingTree.effects[0].behaviours[0].shapeId==42&&timingTree.effects[0].behaviours[0].duration=="700"&&
+          timingTree.effects[0].behaviours[0].filter=="wipe(left)"&&
+          timingTree.effects[0].behaviours[1].path=="M 0 0 L 1 1 E",
+          "Native timing tree preserves independent behaviour channels and shape targets");
+    check(!dung::pptmodel::readTimingTree(QByteArray("<!DOCTYPE sld><sld/>"),&timingTree),
+          "Native timing parser rejects DTD");
     check(slideshow::visibleSlideIndices({true,false,true,false,true})==QVector<int>({0,2,4})&&
           slideshow::visibleSlideIndices({false,false}).isEmpty(),"slide chooser excludes hidden slides");
     const QByteArray pictureXml=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:cSld><p:spTree><p:pic><p:nvPicPr><p:cNvPr id="42" name="Picture"/></p:nvPicPr><p:blipFill><a:blip r:embed="rId9"/></p:blipFill></p:pic></p:spTree></p:cSld></p:sld>)XML";
