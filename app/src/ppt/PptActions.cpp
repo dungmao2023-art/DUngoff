@@ -513,11 +513,18 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
     bool useOfflinePlayer=id==QLatin1String("ppt.experimentalPlayer");
     bool useNativeQuick=false;
 #ifdef Q_OS_WIN
+    // The explicit player action should prefer the packaged native renderer.
+    // Keep the optional browser player available when native is absent.
+    if(useOfflinePlayer&&QFileInfo(QCoreApplication::applicationDirPath()+"/ppt-native/dung-pptnativeprobe.exe").isFile()){
+        useNativeQuick=true;useOfflinePlayer=false;
+    }
+#endif
+#ifdef Q_OS_WIN
     // Keep the established Qt path available. Offer the separately installed
     // offline candidate from ordinary presentation commands only when the
     // original package is current and there is no monitor choice to lose.
     const bool normalShow=id==QLatin1String("ppt.show")||id==QLatin1String("ppt.showHere");
-    if(!useOfflinePlayer&&normalShow&&d&&!tab->pptMasterMode()&&!tab->pptNotesMode()&&
+    if(!useOfflinePlayer&&!useNativeQuick&&normalShow&&d&&!tab->pptMasterMode()&&!tab->pptNotesMode()&&
        !d->isNew()&&QGuiApplication::screens().size()==1){
         d->waitInputIdle();
         const QString source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
@@ -567,6 +574,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         const QString exe=root+(useNativeQuick?"/dung-pptnativeprobe.exe":"/DungPptPlayer.exe");
         if(!QFileInfo(exe).isFile()||(!useNativeQuick&&!QFileInfo(root+"/web/index.html").isFile())){
             QMessageBox::information(tab,QObject::tr("Player thử nghiệm"),
+                useNativeQuick?QObject::tr("Thiếu bộ phát OOXML trong thư mục ppt-native. Hãy Repair hoặc cài lại Dũng Office."):
                 QObject::tr("Chưa có player riêng. Giải nén bộ DungPptPlayer-Windows-QA vào thư mục ppt-player cạnh DungOffice.exe."));
             return true;
         }
