@@ -64,6 +64,20 @@ if(DUNG_BUILD_APP)
   add_subdirectory(app)
 endif()
 
+# Independent native PPTX preview; opt-in so the existing installer and
+# Qt Widgets-only build do not acquire a Qt Quick runtime dependency.
+option(DUNG_BUILD_PPT_NATIVE_PROBE "Build native OOXML Qt Quick preview" OFF)
+if(DUNG_BUILD_PPT_NATIVE_PROBE)
+  find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Quick)
+  add_executable(dung-pptnativeprobe
+    tools/pptx-native-probe/main.cpp
+    app/src/ppt/PptTransition.cpp
+    app/src/word/PageMargins.cpp
+    app/src/tools/filetools/ZipLite.cpp)
+  target_include_directories(dung-pptnativeprobe PRIVATE app/src/ppt)
+  target_link_libraries(dung-pptnativeprobe PRIVATE Qt6::Core Qt6::Gui Qt6::Quick dung-miniz)
+endif()
+
 # Công cụ Word (nguồn thêm vào dung-smoketest và DungOffice)
 include(app/src/word/word.cmake)
 
