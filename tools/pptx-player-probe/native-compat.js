@@ -7,6 +7,7 @@ const children=(el,ns,name)=>Array.from(el?.children??[]).filter(x=>x.namespaceU
 const child=(el,ns,name)=>children(el,ns,name)[0];
 const descendants=(el,ns,name)=>Array.from(el?.getElementsByTagNameNS(ns,name)??[]);
 const limit=8*1024*1024;
+const yieldUI=()=>new Promise(resolve=>setTimeout(resolve,0));
 function bounded(entry){
  return new Promise((resolve,reject)=>{
   const chunks=[];let size=0;
@@ -53,11 +54,14 @@ function shapes(doc){
 }
 export async function prepareNativePlayback(file){
  if(file.size>128*1024*1024)throw new Error("PPTX exceeds compatibility limit");
+ const started=performance.now();
  const zip=await JSZip.loadAsync(await file.arrayBuffer());
+ const zipMs=Math.round(performance.now()-started);
  const entries=Object.values(zip.files).filter(e=>!e.dir&&/^ppt\/slides\/slide\d+\.xml$/.test(e.name));
  if(entries.length>1000)throw new Error("Too many slides");
- const docs=[],byId=new Map();let total=0;
- const stats={slides:entries.length,morphs:0,entrances:0,automaticGroups:0,identityNames:0};
+ const docs=[],byId=new Map();let total=0,lastYield=performance.now();
+ const stats={slides:entries.length,morphs:0,entrances:0,automaticGroups:0,identityNames:0,zipMs,scanMs:0,repackMs:0};
+ const scanStart=performance.now();
  for(const entry of entries){
   const bytes=await bounded(entry);total+=bytes.length;if(total>64*1024*1024)throw new Error("Slide XML total exceeds limit");
   const doc=new DOMParser().parseFromString(new TextDecoder().decode(bytes),"application/xml");
@@ -66,22 +70,31 @@ export async function prepareNativePlayback(file){
   stats.entrances+=descendants(doc,P,"cTn").filter(c=>c.getAttribute("presetClass")==="entr").length;
   const automatic=normalizeAutomatic(doc);stats.automaticGroups+=automatic;
   const item={entry,doc,changed:automatic>0};docs.push(item);
-  const all=shapes(doc),counts=new Map();
+  if(performance.now()-lastYield>=16){await yieldUI();lastYield=performance.now();}
+ }
+ // Decks without Morph need no identity index or object-name scanning.
+ if(stats.morphs)for(const item of docs){
+  const all=shapes(item.doc),counts=new Map();
+  item.names=new Set(descendants(item.doc,P,"cNvPr").map(p=>p.getAttribute("name")));
   for(const s of all)counts.set(s.guid,(counts.get(s.guid)??0)+1);
   for(const s of all){
    const group=byId.get(s.guid)??[];group.push({...s,item,unique:counts.get(s.guid)===1});byId.set(s.guid,group);
   }
+  if(performance.now()-lastYield>=16){await yieldUI();lastYield=performance.now();}
  }
  // Only unambiguous repeated identities of the same kind, preset geometry and
  // text. Never override explicit !! names or force changed-text/group morphs.
  for(const [guid,group] of byId){
   if(group.length<2||group.some(s=>!s.unique||s.name.startsWith("!!")||s.signature!==group[0].signature))continue;
   const name="!!DungMorph-"+guid;
-  if(group.some(s=>descendants(s.item.doc,P,"cNvPr").some(p=>p.getAttribute("name")===name)))continue;
-  for(const s of group){s.prop.setAttribute("name",name);s.item.changed=true;stats.identityNames++;}
+  if(group.some(s=>s.item.names.has(name)))continue;
+  for(const s of group){s.prop.setAttribute("name",name);s.item.changed=true;s.item.names.add(name);stats.identityNames++;}
  }
+ stats.scanMs=Math.round(performance.now()-scanStart);
  if(!docs.some(d=>d.changed))return {file,stats};
+ const repackStart=performance.now();
  for(const d of docs)if(d.changed)zip.file(d.entry.name,new XMLSerializer().serializeToString(d.doc));
  const blob=await zip.generateAsync({type:"blob",compression:"DEFLATE",compressionOptions:{level:1}});
+ stats.repackMs=Math.round(performance.now()-repackStart);
  return {file:new File([blob],file.name,{type:file.type}),stats};
 }
