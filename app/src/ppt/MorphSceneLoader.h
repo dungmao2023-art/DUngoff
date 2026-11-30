@@ -25,11 +25,18 @@ inline QImage morphLayerImage(const dung::Document::SlideLayers& layers,const du
 }
 inline QRect morphAlphaBounds(const QImage& image){
     int l=image.width(),r=-1,t=image.height(),b=-1;
+    // Native layer buffers are four-byte premultiplied pixels. Only the
+    // first and last occupied pixel of a row can change its bounding box.
+    // This avoids visiting the entire interior of a large opaque picture.
+    if(image.depth()!=32||image.isNull())return {};
     for(int y=0;y<image.height();++y){
         const auto* pixels=image.constScanLine(y);
-        for(int x=0;x<image.width();++x)if(pixels[x*4+3]){
-            l=qMin(l,x);r=qMax(r,x);t=qMin(t,y);b=qMax(b,y);
-        }
+        int first=0;
+        while(first<image.width()&&!pixels[first*4+3])++first;
+        if(first==image.width())continue;
+        int last=image.width()-1;
+        while(last>first&&!pixels[last*4+3])--last;
+        l=qMin(l,first);r=qMax(r,last);t=qMin(t,y);b=y;
     }
     return r<l?QRect():QRect(QPoint(l,t),QPoint(r,b));
 }
