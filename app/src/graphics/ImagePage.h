@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: MPL-2.0
+#pragma once
+#include "ImagePixels.h"
+#include <QWidget>
+#include <QImageReader>
+#include <QImageWriter>
+#include <QSaveFile>
+#include <QFileInfo>
+#include <QDir>
+#include <QTransform>
+#include <QPainter>
+#include <QVBoxLayout>
+#include <QHBoxLayout>
+#include <QFormLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QFileDialog>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QPixmap>
+#include <QMessageBox>
+#include <QScrollArea>
+#include <QSignalBlocker>
+#include <QTimer>
+#include <QResizeEvent>
+#include <QVector>
+#include <functional>
+
+namespace dung::graphics {
+struct PhotoSettings {
+    Adjustments adjust;
+    int left=0,top=0,right=0,bottom=0,quarterTurns=0;
+    bool valid()const{
+        return adjust.valid()&&left>=0&&top>=0&&right>=0&&bottom>=0&&
+            left<=99&&right<=99&&top<=99&&bottom<=99&&left+right<100&&top+bottom<100&&quarterTurns>=0&&quarterTurns<4;
+    }
+    QString key()const{return adjust.key()+QStringLiteral(":%1:%2:%3:%4:%5").arg(left).arg(top).arg(right).arg(bottom).arg(quarterTurns);}
+};
+inline QImage processPhoto(const QImage& source,const PhotoSettings& s){
+    if(source.isNull()||!s.valid()||qint64(source.width())*source.height()>40000000)return {};
+    const QRectF crop(source.width()*s.left/100.,source.height()*s.top/100.,
+        source.width()*(100-s.left-s.right)/100.,source.height()*(100-s.top-s.bottom)/100.);
+    const QRect rect=crop.toAlignedRect().intersected(source.rect());
+    if(rect.isEmpty())return {};
+    auto result=adjustImage(rect==source.rect()?source:source.copy(rect),s.adjust);
+    if(s.quarterTurns){QTransform transform;transform.rotate(s.quarterTurns*90);result=result.transformed(transform);}
+    return result;
+}
+inline QImage readPhoto(const QString& path){
+    QFileInfo file(path);if(!file.isFile()||file.size()>128LL*1024*1024)return {};
+    QImageReader reader(path);reader.setAutoTransform(true);
+    const auto s=reader.size();if(s.isEmpty()||qint64(s.width())*s.height()>40000000)return {};
+    auto image=reader.read();
+    if(image.isNull()||qint64(image.width())*image.height()>40000000)return {};
+    return image;
+}
+inline bool exportPhoto(const QImage& source,const PhotoSettings& settings,const QSize& size,
+                        const QString& path,const QByteArray& format,int quality){
+    if(size.isEmpty()||size.width()>8192||size.height()>8192||qint64(size.width())*size.height()>40000000||
+       (format!="png"&&format!="jpeg"&&format!="webp")||quality<0||quality>100)return false;
+    if(!QImageWriter::supportedImageFormats().contains(format))return false;
+    auto result=processPhoto(source,settings);
+    if(result.isNull())return false;
+    if(result.size()!=size)result=result.scaled(size,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
+    if(result.isNull())return false;
+    if(format=="jpeg"&&result.hasAlphaChannel()){
+        QImage flattened(result.size(),QImage::Format_RGB32);if(flattened.isNull())return false;
+        flattened.fill(Qt::white);QPainter painter(&flattened);painter.drawImage(0,0,result);painter.end();result=std::move(flattened);
+    }
+    QSaveFile file(path);file.setDirectWriteFallback(false);if(!file.open(QIODevice::WriteOnly))return false;
+    QImageWriter writer(&file,format);
+    if(format!="png")writer.setQuality(quality);
+    return writer.write(result)&&file.commit();
+}
+class ImagePage final:public QWidget {
+public:
+    explicit ImagePage(QWidget* parent=nullptr):QWidget(parent){
+        setObjectName("DungImagePage");
+        auto* root=new QVBoxLayout(this);root->setContentsMargins(14,12,14,12);root->setSpacing(8);
+        auto* header=new QHBoxLayout;auto* title=new QLabel(tr("Dũng Image"),this);title->setStyleSheet("font-size:21px;font-weight:700;");
+        header->addWidget(title);header->addStretch();status=new QLabel(this);status->setTextFormat(Qt::PlainText);header->addWidget(status);root->addLayout(header);
+        auto button=[this](QBoxLayout* layout,const QString& label,std::function<void()> action){
+            auto* b=new QPushButton(label,this);b->setMinimumHeight(32);layout->addWidget(b);
+            connect(b,&QPushButton::clicked,this,[action=std::move(action)]{action();});return b;
+        };
+        auto* bar=new QHBoxLayout;
+        button(bar,tr("Mở ảnh"),[this]{const auto path=QFileDialog::getOpenFileName(this,tr("Mở ảnh"),{},tr("Ảnh (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"));if(!path.isEmpty())openFile(path);});
+        undoBtn=button(bar,tr("Hoàn tác"),[this]{undo();});redoBtn=button(bar,tr("Làm lại"),[this]{redo();});
+        resetBtn=button(bar,tr("Khôi phục"),[this]{apply(PhotoSettings{});});
+        original=new QCheckBox(tr("Xem ảnh gốc"),this);bar->addWidget(original);bar->addStretch();
+        exportBtn=button(bar,tr("Xuất ảnh"),[this]{exportDialog();});root->addLayout(bar);
+        auto* body=new QHBoxLayout;root->addLayout(body,1);
+        preview=new QLabel(tr("Mở ảnh để bắt đầu chỉnh sửa"),this);preview->setObjectName("ImagePreview");
+        preview->setAlignment(Qt::AlignCenter);preview->setMinimumSize(180,160);preview->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
+        preview->setStyleSheet("background:#E4E9F0;border:1px solid #CED7E4;border-radius:8px;");body->addWidget(preview,1);
+        auto* controls=new QWidget(this);auto* form=new QFormLayout(controls);form->setContentsMargins(10,10,10,10);
+        auto spin=[&](const QString& label,int lo,int hi,int value){
+            auto* s=new QSpinBox(controls);s->setRange(lo,hi);s->setValue(value);s->setSuffix("%");form->addRow(label,s);return s;
+        };
+        brightness=spin(tr("Độ sáng"),-100,100,0);contrast=spin(tr("Tương phản"),-100,100,0);
+        saturation=spin(tr("Bão hòa"),-100,100,0);opacity=spin(tr("Độ đậm"),0,100,100);
+        left=spin(tr("Cắt trái"),0,99,0);top=spin(tr("Cắt trên"),0,99,0);right=spin(tr("Cắt phải"),0,99,0);bottom=spin(tr("Cắt dưới"),0,99,0);
+        gray=new QCheckBox(tr("Đen trắng"),controls);flipH=new QCheckBox(tr("Lật ngang"),controls);flipV=new QCheckBox(tr("Lật dọc"),controls);
+        form->addRow(gray);form->addRow(flipH);form->addRow(flipV);
+        rotation=new QComboBox(controls);rotation->addItems({"0°","90°","180°","270°"});form->addRow(tr("Xoay ảnh"),rotation);
+        applyBtn=new QPushButton(tr("Áp dụng chỉnh sửa"),controls);form->addRow(applyBtn);
+        auto* note=new QLabel(tr("Ảnh gốc không bị thay đổi. Xuất sang một tệp mới khi hoàn tất."),controls);note->setWordWrap(true);form->addRow(note);
+        panel=new QScrollArea(this);panel->setWidgetResizable(true);panel->setWidget(controls);panel->setFixedWidth(268);body->addWidget(panel);
+        timer=new QTimer(this);timer->setSingleShot(true);timer->setInterval(60);
+        connect(timer,&QTimer::timeout,this,[this]{refreshPreview();});
+        auto schedule=[this]{if(!syncing)timer->start();};
+        for(auto* s:{brightness,contrast,saturation,opacity,left,top,right,bottom})connect(s,qOverload<int>(&QSpinBox::valueChanged),this,schedule);
+        for(auto* b:{gray,flipH,flipV,original})connect(b,&QCheckBox::toggled,this,schedule);
+        connect(rotation,&QComboBox::currentIndexChanged,this,schedule);
+        connect(applyBtn,&QPushButton::clicked,this,[this]{apply(draft());});
+        refresh();
+    }
+    bool openFile(const QString& path){
+        const auto loaded=readPhoto(path);
+        if(loaded.isNull()){QMessageBox::warning(this,tr("Mở ảnh"),tr("Ảnh không hợp lệ hoặc vượt giới hạn 40 triệu pixel."));return false;}
+        if(!confirmDiscard())return false;
+        source=loaded;sourcePath=path;small=source.scaled(QSize(1000,1000),Qt::KeepAspectRatio,Qt::SmoothTransformation);
+        current={};past.clear();future.clear();exported=current.key();sync();refresh();return true;
+    }
+    bool confirmDiscard(){
+        if(source.isNull()||(draft().key()==exported&&current.key()==exported))return true;
+        const auto result=QMessageBox::warning(this,tr("Ảnh chưa xuất"),tr("Bạn có muốn bỏ thay đổi chưa xuất thành tệp ảnh mới?"),QMessageBox::Discard|QMessageBox::Cancel,QMessageBox::Cancel);
+        return result==QMessageBox::Discard;
+    }
+    bool apply(PhotoSettings s){
+        if(source.isNull()||!s.valid())return false;
+        if(s.key()!=current.key()){past.append(current);if(past.size()>64)past.removeFirst();future.clear();current=s;}
+        sync();refresh();return true;
+    }
+    bool undo(){if(past.isEmpty())return false;future.append(current);current=past.takeLast();sync();refresh();return true;}
+    bool redo(){if(future.isEmpty())return false;past.append(current);current=future.takeLast();sync();refresh();return true;}
+    PhotoSettings settings()const{return current;}
+    bool exportTo(const QString& path,const QSize& size,const QByteArray& format,int quality=90){
+        if(source.isNull()||path.isEmpty())return false;
+        const QFileInfo input(sourcePath),output(path);
+        const auto inputPath=input.canonicalFilePath(),outputPath=output.canonicalFilePath();
+        // Explicitly protect original file, including symlink aliases.
+        if(!inputPath.isEmpty()&&(!outputPath.isEmpty()&&inputPath==outputPath))return false;
+#ifdef Q_OS_WIN
+        if(input.absoluteFilePath().compare(output.absoluteFilePath(),Qt::CaseInsensitive)==0)return false;
+#else
+        if(input.absoluteFilePath()==output.absoluteFilePath())return false;
+#endif
+        const auto s=draft();if(!s.valid()||!exportPhoto(source,s,size,path,format,quality))return false;
+        apply(s);exported=current.key();refresh();return true;
+    }
+protected:
+    void resizeEvent(QResizeEvent* event)override{QWidget::resizeEvent(event);if(timer)timer->start();}
+private:
+    PhotoSettings draft()const{
+        PhotoSettings s;
+        s.adjust={brightness->value(),contrast->value(),saturation->value(),opacity->value(),gray->isChecked(),flipH->isChecked(),flipV->isChecked()};
+        s.left=left->value();s.top=top->value();s.right=right->value();s.bottom=bottom->value();s.quarterTurns=rotation->currentIndex();return s;
+    }
+    void sync(){
+        syncing=true;brightness->setValue(current.adjust.brightness);contrast->setValue(current.adjust.contrast);
+        saturation->setValue(current.adjust.saturation);opacity->setValue(current.adjust.opacity);
+        left->setValue(current.left);top->setValue(current.top);right->setValue(current.right);bottom->setValue(current.bottom);
+        gray->setChecked(current.adjust.gray);flipH->setChecked(current.adjust.flipH);flipV->setChecked(current.adjust.flipV);rotation->setCurrentIndex(current.quarterTurns);syncing=false;
+    }
+    void refresh(){
+        const bool ready=!source.isNull();panel->setEnabled(ready);exportBtn->setEnabled(ready);
+        undoBtn->setEnabled(!past.isEmpty());redoBtn->setEnabled(!future.isEmpty());resetBtn->setEnabled(ready);original->setEnabled(ready);
+        refreshPreview();
+    }
+    void refreshPreview(){
+        if(source.isNull()){status->setText(tr("Chưa có ảnh"));return;}
+        const auto s=draft();applyBtn->setEnabled(s.valid());exportBtn->setEnabled(s.valid());
+        status->setText(tr("%1 × %2 px · %3").arg(source.width()).arg(source.height()).arg(s.key()==exported?tr("Ảnh nguồn được giữ nguyên"):tr("Chưa xuất")));
+        if(!s.valid()){preview->setText(tr("Vùng cắt không hợp lệ"));return;}
+        const auto image=original->isChecked()?small:processPhoto(small,s);
+        preview->setPixmap(QPixmap::fromImage(image.scaled(preview->size()-QSize(16,16),Qt::KeepAspectRatio,Qt::SmoothTransformation)));
+    }
+    void exportDialog(){
+        const auto s=draft();if(source.isNull()||!s.valid())return;
+        const QRectF crop(source.width()*s.left/100.,source.height()*s.top/100.,source.width()*(100-s.left-s.right)/100.,source.height()*(100-s.top-s.bottom)/100.);
+        QSize size=crop.toAlignedRect().intersected(source.rect()).size();if(s.quarterTurns%2)size.transpose();
+        QDialog dialog(this);dialog.setWindowTitle(tr("Xuất ảnh"));auto* form=new QFormLayout(&dialog);
+        auto* format=new QComboBox(&dialog);for(const auto& f:QList<QByteArray>{"png","jpeg","webp"})if(QImageWriter::supportedImageFormats().contains(f))format->addItem(QString::fromLatin1(f).toUpper(),f);
+        form->addRow(tr("Định dạng"),format);
+        auto* width=new QSpinBox(&dialog);auto* height=new QSpinBox(&dialog);width->setRange(1,8192);height->setRange(1,8192);width->setValue(size.width());height->setValue(size.height());
+        form->addRow(tr("Chiều rộng px"),width);form->addRow(tr("Chiều cao px"),height);
+        auto* ratio=new QCheckBox(tr("Giữ tỷ lệ"),&dialog);ratio->setChecked(true);form->addRow(ratio);
+        connect(width,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&](int v){if(ratio->isChecked()){QSignalBlocker block(height);height->setValue(qRound(v*double(size.height())/size.width()));}});
+        connect(height,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&](int v){if(ratio->isChecked()){QSignalBlocker block(width);width->setValue(qRound(v*double(size.width())/size.height()));}});
+        auto* quality=new QSpinBox(&dialog);quality->setRange(1,100);quality->setValue(90);form->addRow(tr("Chất lượng JPG/WebP"),quality);
+        auto* info=new QLabel(tr("JPG không hỗ trợ trong suốt; vùng trong suốt sẽ thành màu trắng."),&dialog);info->setWordWrap(true);form->addRow(info);
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);form->addRow(buttons);
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        if(dialog.exec()!=QDialog::Accepted)return;
+        const auto f=format->currentData().toByteArray();const auto suffix=f=="jpeg"?QString("jpg"):QString::fromLatin1(f);
+        auto path=QFileDialog::getSaveFileName(this,tr("Lưu ảnh mới"),QFileInfo(sourcePath).absolutePath()+"/"+QFileInfo(sourcePath).completeBaseName()+"-edited."+suffix,
+             tr("Ảnh (*.%1)").arg(suffix));
+        if(path.isEmpty())return;if(!path.endsWith("."+suffix,Qt::CaseInsensitive))path+="."+suffix;
+        if(!exportTo(path,QSize(width->value(),height->value()),f,quality->value()))QMessageBox::warning(this,tr("Xuất ảnh"),tr("Không xuất được ảnh. Chọn tệp khác ảnh gốc và kiểm tra kích thước."));
+    }
+    QImage source,small;QString sourcePath,exported;PhotoSettings current;QVector<PhotoSettings> past,future;
+    bool syncing=false;QTimer* timer=nullptr;QLabel* preview=nullptr,*status=nullptr;
+    QScrollArea* panel=nullptr;QPushButton* undoBtn=nullptr,*redoBtn=nullptr,*resetBtn=nullptr,*exportBtn=nullptr,*applyBtn=nullptr;
+    QSpinBox* brightness=nullptr,*contrast=nullptr,*saturation=nullptr,*opacity=nullptr,*left=nullptr,*top=nullptr,*right=nullptr,*bottom=nullptr;
+    QCheckBox* gray=nullptr,*flipH=nullptr,*flipV=nullptr,*original=nullptr;QComboBox* rotation=nullptr;
+};
+}
