@@ -179,7 +179,7 @@ Ok ($missing.Count -eq 0) "[full] đủ mọi tệp ứng dụng (thiếu $($mis
 $missing | Select-Object -First 10 | ForEach-Object { Say "    thiếu: $_" }
 foreach ($pat in "engine\program\*.dll", "qpdf\*") { Ok ($inst | Where-Object { $_ -like $pat.ToLower() }) "[full] có $pat" }
 Ok ($inst | Where-Object { $_ -match '^qt6core\.dll$' }) "[full] có Qt6Core.dll"
-foreach ($relative in "qt6printsupport.dll","qt6pdf.dll","platforms\qwindows.dll","qpdf\qpdf.exe","build-info.json") {
+foreach ($relative in "qt6printsupport.dll","qt6pdf.dll","platforms\qwindows.dll","qpdf\qpdf.exe","build-info.json","ppt-native\dung-pptnativeprobe.exe","ppt-native\Qt6Quick.dll","ppt-native\platforms\qwindows.dll","ppt-native\BUILD-COMMIT.txt") {
   Ok ($inst -contains $relative) "[full] có thành phần Basic $relative"
 }
 try {
@@ -188,6 +188,12 @@ try {
   $installedHash = (Get-FileHash -LiteralPath (Join-Path $dir1 "DungOffice.exe") -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
   Ok ($buildInfo.schema -eq 1 -and $buildInfo.checkout_sha -eq $sourceInfo.checkout_sha) "[full] manifest khớp bản đóng gói"
   Ok ($installedHash -eq $buildInfo.application_sha256 -and $installedHash -eq $sourceInfo.application_sha256) "[full] SHA256 ứng dụng đã cài khớp manifest"
+  $nativeRelative = "ppt-native\dung-pptnativeprobe.exe"
+  $nativeHash = (Get-FileHash -LiteralPath (Join-Path $dir1 $nativeRelative)).Hash
+  $nativeExpected = (Get-FileHash -LiteralPath (Join-Path $DistApp $nativeRelative)).Hash
+  Ok ($nativeHash -eq $nativeExpected) "[full] Native PPTX executable installed byte-for-byte"
+  $nativeCommit = (Get-Content -LiteralPath (Join-Path $dir1 "ppt-native\BUILD-COMMIT.txt") -Raw).Trim()
+  Ok ($nativeCommit -eq $buildInfo.checkout_sha) "[full] Native PPTX and Office are built from the same commit"
   if ($env:GITHUB_ACTIONS -eq "true") {
     Ok ($buildInfo.checkout_sha -eq $env:GITHUB_SHA -and $buildInfo.run_id -eq $env:GITHUB_RUN_ID) "[full] bản cài đúng commit và lượt CI"
   }
