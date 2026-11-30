@@ -7,6 +7,8 @@ on:
     paths-ignore:
       - "tools/pptx-player-probe/**"
       - ".github/workflows/pptx-player-probe.yml"
+      - ".github/workflows/office-component-qa.yml"
+      - "tools/ooxml-validate/**"
   pull_request:
   workflow_dispatch:
     inputs:
