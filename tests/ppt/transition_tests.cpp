@@ -299,6 +299,19 @@ int main(int argc, char** argv) {
         check(painted&&frame.pixelColor(5,30)==QColor(128,0,128),
               "Budgeted Morph still blends moving objects instead of dropping the transition");
     }
+    // A fully off-screen sprite need not blend, but its padded or rotated
+    // extent can enter the visible area before the geometry rectangle does.
+    {
+        const QSizeF page(100,60);const QRectF viewport(0,0,100,60),local(0,0,1,1);
+        const slideshow::MorphPose outside{QRectF(-50,10,20,20),0,1};
+        const slideshow::MorphPose inside{QRectF(10,10,20,20),0,1};
+        const slideshow::MorphPose rotated{QRectF(-25,20,20,60),90,1};
+        check(!slideshow::morphSpriteOnPage(local,outside,page,viewport)&&
+              slideshow::morphSpriteOnPage(local,inside,page,viewport)&&
+              slideshow::morphSpriteOnPage(QRectF(0,0,3,1),outside,page,viewport)&&
+              slideshow::morphSpriteOnPage(local,rotated,page,viewport),
+              "Morph excludes off-screen textures without clipping rotated objects or overflow");
+    }
     const auto prepared=slideshow::prepareMorphPaint(sceneA,sceneB,movingPairs);
     const auto independent=slideshow::composeMorphScene(sceneB,false);
     check(!independent.isNull()&&independent.pixelColor(70,30)==QColor(Qt::red)&&
