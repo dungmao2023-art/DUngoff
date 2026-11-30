@@ -55,7 +55,7 @@ const viewer=createPptxViewer(host,{
   editable:false, readOnly:true, autosave:false, googleFonts:false, allowExternalContent:false,
   showToolbar:true, showThumbnails:true,
   onSlideChange:(index)=>{host.dataset.currentSlide=String(index);},
-  onLoad:({slideCount})=>{host.dataset.slideCount=String(slideCount);loaded=true;present.disabled=false;fromStart.disabled=false;queueMicrotask(updateEffectCount);setStatus(`Đã đọc ${slideCount} slide · ${Math.round(performance.now()-started)} ms. Chưa nghiệm thu Morph.`);},
+  onLoad:({slideCount})=>{host.dataset.slideCount=String(slideCount);loaded=true;},
   onError:(message)=>{loaded=false;present.disabled=true;fromStart.disabled=true;setStatus(String(message),true);}
 });
 async function openFile(file,initialSlide=0){
@@ -80,8 +80,12 @@ async function openFile(file,initialSlide=0){
     }
     if(request!==generation)return;
     await viewer.loadFile(playbackFile);
-    if(request===generation&&loaded&&initialSlide>0)viewer.goToSlide(Math.min(initialSlide,viewer.getSlideCount()-1));
-  }catch(err){if(request===generation)setStatus(String(err),true);}
+    if(request!==generation||!loaded)return;
+    if(initialSlide>0)viewer.goToSlide(Math.min(initialSlide,viewer.getSlideCount()-1));
+    updateEffectCount();
+    present.disabled=false;fromStart.disabled=false;
+    setStatus(`Đã đọc ${viewer.getSlideCount()} slide · ${Math.round(performance.now()-started)} ms. Chưa nghiệm thu Morph.`);
+  }catch(err){if(request===generation){loaded=false;present.disabled=true;fromStart.disabled=true;setStatus(String(err),true);}}
   finally{if(request===generation)fileInput.disabled=false;}
 }
 fileInput.addEventListener("change",()=>openFile(fileInput.files?.[0]));
