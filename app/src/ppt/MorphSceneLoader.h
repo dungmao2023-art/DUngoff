@@ -107,18 +107,40 @@ inline bool morphOriginalFrames(dung::Document& doc,int part,int width,int heigh
 }
 inline bool loadMorphScene(dung::Document& doc,const QString& source,const QString& entry,int part,
                            const QSizeF& page,const QVector<MorphObject>& objects,bool initial,
-                           int width,int height,MorphScene* result,QString* error,const QString& knownHash={},bool allowCompact=true){
+                           int width,int height,MorphScene* result,QString* error,const QString& knownHash={},bool allowCompact=true,bool allowBatches=true){
     if(!result||!doc.importSnapshotCurrent()||objects.isEmpty()||width<1||height<1)return false;
     MorphScene scene;scene.pageEmu=page;scene.objects=objects;
     if(!morphOriginalFrames(doc,part,width,height,&scene,knownHash)){
         if(error)*error=QStringLiteral("Không lấy được nền slide gốc.");
         return false;
     }
+    // A single oversized off-slide image must not force every small label
+    // and connector to render at a fraction of its native resolution.
+    QSet<unsigned> regular,oversized;
+    QHash<unsigned,int> objectIndex;
+    for(int i=0;i<objects.size();++i){
+        const auto& o=objects[i];objectIndex.insert(o.shapeId,i);
+        if(o.bounds.width()>page.width()*1.5||o.bounds.height()>page.height()*1.5)oversized.insert(o.shapeId);
+        else regular.insert(o.shapeId);
+    }
+    QVector<QSet<unsigned>> batches;
+    if(allowBatches&&!regular.isEmpty()&&!oversized.isEmpty())batches={regular,oversized};
+    else batches.append(QSet<unsigned>{});
+    scene.sprites.resize(objects.size());scene.visible.resize(objects.size());
+    bool anyCompact=false;bool success=true;qint64 bytes=0;
+    for(const auto& batch:batches){
     QTemporaryDir temp;
     QString scratchFile;MorphScratch scratch;bool compact=false;
-    if(!createMorphScratchCopy(source,entry,part,page,objects,temp,&scratchFile,&scratch,error,allowCompact,&compact))return false;
-    scene.sprites.resize(objects.size());scene.visible=scratch.initiallyVisible;
-    const auto success=doc.withScratchPresentation(dung::fromUtf8(scratchFile.toUtf8().toStdString()),[&](dung::Document& copy){
+    if(!createMorphScratchCopy(source,entry,part,page,objects,temp,&scratchFile,&scratch,error,allowCompact,&compact,batch)){
+        success=false;break;
+    }
+    anyCompact=anyCompact||compact;
+    for(int i=0;i<scratch.shapeIds.size();++i){
+        const int index=objectIndex.value(scratch.shapeIds[i],-1);
+        if(index<0)return false;
+        scene.visible[index]=scratch.initiallyVisible[i];
+    }
+    const auto batchOk=doc.withScratchPresentation(dung::fromUtf8(scratchFile.toUtf8().toStdString()),[&](dung::Document& copy){
         // Only the selected slide is listed in the scratch presentation;
         // the engine need not import all other slides or their animation trees.
         // Preserve source slide identity through the original relationships.
@@ -128,7 +150,7 @@ inline bool loadMorphScene(dung::Document& doc,const QString& source,const QStri
         const auto hash=metadata.value("hash").toString();
         QVector<ClickEntrance> targets;
         if(hash.isEmpty()||!findEntrancePlans(metadata.value("animations").toObject().value("root").toObject(),&targets,32)||
-           targets.size()!=objects.size())return false;
+           targets.size()!=scratch.shapeIds.size())return false;
         // The scratch main sequence is generated in original shape order.
         // Native effect target hashes identify isolated bitmaps unambiguously.
         QHash<QString,int> targetIndex;
@@ -142,7 +164,6 @@ inline bool loadMorphScene(dung::Document& doc,const QString& source,const QStri
         dung::Document::SlideLayers layers;
         if(!copy.renderSlideLayers(scratchPart,hash.toStdString(),sw,sh,layers))return false;
         QSet<int> seen;
-        qint64 bytes=0;
         for(const auto& layer:layers.layers){
             const auto info=morphLayerInfo(layer);
             if(info.value("slideHash").toString()!=hash)return false;
@@ -153,13 +174,15 @@ inline bool loadMorphScene(dung::Document& doc,const QString& source,const QStri
             const int i=targetIndex.value(content.value("hash").toString(),-1);
             if(i<0||seen.contains(i)||!content.value("initVisible").isBool()||content.value("initVisible").toBool())return false;
             seen.insert(i);
+            const int index=objectIndex.value(scratch.shapeIds[i],-1);
+            if(index<0)return false;
             const auto image=morphLayerImage(layers,layer);
             if(image.isNull())return false;
             const auto pixels=morphAlphaBounds(image);
             if(pixels.isEmpty()){
                 // A deliberately empty shape is safe to keep transparent.
                 QImage empty(1,1,QImage::Format_ARGB32_Premultiplied);empty.fill(Qt::transparent);
-                scene.sprites[i]={empty,QRectF(0,0,1,1)};continue;
+                scene.sprites[index]={empty,QRectF(0,0,1,1)};continue;
             }
             // Reject clipped scratch sprites instead of losing off-slide content.
             if(pixels.left()==0||pixels.top()==0||pixels.right()==image.width()-1||pixels.bottom()==image.height()-1)return false;
@@ -169,12 +192,15 @@ inline bool loadMorphScene(dung::Document& doc,const QString& source,const QStri
                                pixels.width()*ex/b.width(),pixels.height()*ey/b.height());
             bytes+=qint64(pixels.width())*pixels.height()*4;
             if(bytes>64LL*1024*1024)return false;
-            scene.sprites[i]={image.copy(pixels),local};
+            scene.sprites[index]={image.copy(pixels),local};
         }
-        return seen.size()==objects.size()&&scene.valid();
+        return seen.size()==scratch.shapeIds.size();
     });
-    if(!success){
-        if(compact)return loadMorphScene(doc,source,entry,part,page,objects,initial,width,height,result,error,knownHash,false);
+    if(!batchOk){success=false;break;}
+    }
+    if(!success||!scene.valid()){
+        if(batches.size()>1)return loadMorphScene(doc,source,entry,part,page,objects,initial,width,height,result,error,knownHash,allowCompact,false);
+        if(anyCompact)return loadMorphScene(doc,source,entry,part,page,objects,initial,width,height,result,error,knownHash,false,false);
         if(error)*error=QStringLiteral("Engine chưa trả đủ bitmap Morph độc lập.");
         return false;
     }
@@ -182,7 +208,8 @@ inline bool loadMorphScene(dung::Document& doc,const QString& source,const QStri
     // This also detects misordered scratch shape targets or lost text styling.
     if(!morphFrameMatches(composeMorphScene(scene,true),scene.nativeInitial)||
        !morphFrameMatches(composeMorphScene(scene,false),scene.nativeFinal)){
-        if(compact)return loadMorphScene(doc,source,entry,part,page,objects,initial,width,height,result,error,knownHash,false);
+        if(batches.size()>1)return loadMorphScene(doc,source,entry,part,page,objects,initial,width,height,result,error,knownHash,allowCompact,false);
+        if(anyCompact)return loadMorphScene(doc,source,entry,part,page,objects,initial,width,height,result,error,knownHash,false,false);
         if(error)*error=QStringLiteral("Bitmap đối tượng không khớp hình ảnh của slide gốc.");
         return false;
     }
