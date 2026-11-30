@@ -207,7 +207,7 @@ inline bool morphScratchSubset(ft::ZipReader& zip,const QString& selected,QHash<
 }
 inline bool createMorphScratchCopy(const QString& source,const QString& slideEntry,int part,const QSizeF& page,
                                    const QVector<MorphObject>& objects,const QTemporaryDir& temp,
-                                   QString* destination,MorphScratch* scratch,QString* error,bool allowCompact=true,bool* usedCompact=nullptr){
+                                   QString* destination,MorphScratch* scratch,QString* error,bool allowCompact=true,bool* usedCompact=nullptr,const QSet<unsigned>& selected={}){
     if(usedCompact)*usedCompact=false;
     if(!destination||!scratch||!temp.isValid()||objects.isEmpty()||part<0)return false;
     destination->clear();
@@ -219,7 +219,7 @@ inline bool createMorphScratchCopy(const QString& source,const QString& slideEnt
     if(!s||!p||!zip.read(*s,&slide,error,32LL*1024*1024)||
        !zip.read(*p,&presentation,error,4LL*1024*1024))return false;
     MorphScratch plan;
-    if(!morphScratchSlide(slide,objects,page,&plan)||
+    if(!morphScratchSlide(slide,objects,page,&plan,selected)||
        !morphScratchPresentation(presentation,plan.canvasEmu,&newPresentation,part)){
         if(error)*error=QStringLiteral("Không thể cô lập đối tượng Morph an toàn.");
         return false;
