@@ -1099,8 +1099,20 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             const int visible=compact&&!moreTasks->isChecked()?4:int(ordered.size());
             const auto next=ordered.mid(0,visible);
             if(*displayed!=next){
-                for(auto* card:*displayed){grid->removeWidget(card->parentWidget());card->parentWidget()->hide();}
-                for(int i=0;i<next.size();++i){auto* wrapper=next[i]->parentWidget();grid->addWidget(wrapper,i,0);wrapper->show();}
+                // Preserve cards that remain in the same row. Search and
+                // expanding recommendations should not hide/reparent the
+                // entire visible list, which also disrupts keyboard focus.
+                for(int i=0;i<displayed->size();++i){
+                    auto* card=displayed->at(i);
+                    if(i<next.size()&&next.at(i)==card)continue;
+                    grid->removeWidget(card->parentWidget());
+                    if(!next.contains(card))card->parentWidget()->hide();
+                }
+                for(int i=0;i<next.size();++i){
+                    if(i<displayed->size()&&displayed->at(i)==next.at(i))continue;
+                    auto* wrapper=next[i]->parentWidget();
+                    grid->addWidget(wrapper,i,0);wrapper->show();
+                }
                 *displayed=next;
             }
             moreTasks->setVisible(compact);
