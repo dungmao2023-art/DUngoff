@@ -10,6 +10,9 @@
 #include <QSortFilterProxyModel>
 #include <QElapsedTimer>
 #include <QPainter>
+#include <QPdfWriter>
+#include <QPageLayout>
+#include <QPageSize>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -68,16 +71,23 @@ public:
         std::stable_sort(groups.begin(),groups.end(),[&](const Group& a,const Group& b){return std::abs(value(a))>std::abs(value(b));});
         if(groups.size()>10)groups.resize(10);update();
     }
+    void paintChart(QPainter& p,const QRectF& target)const{
+        if(target.isEmpty())return;
+        p.save();p.translate(target.topLeft());p.scale(target.width()/500.,target.height()/280.);
+        drawChart(p,500,280);p.restore();
+    }
 protected:
-    void paintEvent(QPaintEvent*)override{
-        QPainter p(this);p.setRenderHint(QPainter::Antialiasing);p.fillRect(rect(),QColor("#F8FAFC"));
-        p.setPen(QColor("#24344C"));QFont f=font();f.setBold(true);p.setFont(f);
+    void paintEvent(QPaintEvent*)override{QPainter p(this);drawChart(p,width(),height());}
+private:
+    void drawChart(QPainter& p,int w,int h)const{
+        p.setRenderHint(QPainter::Antialiasing);p.fillRect(QRect(0,0,w,h),QColor("#F8FAFC"));
+        p.setPen(QColor("#24344C"));QFont f=font();f.setPixelSize(12);f.setBold(true);p.setFont(f);
         const QStringList names{QStringLiteral("Số dòng"),QStringLiteral("Tổng"),QStringLiteral("Trung bình"),QStringLiteral("Nhỏ nhất"),QStringLiteral("Lớn nhất")};
-        p.drawText(QRect(14,8,width()-28,26),Qt::AlignLeft|Qt::AlignVCenter,p.fontMetrics().elidedText(names.value(mode)+QStringLiteral(" · Top 10 (trị tuyệt đối)"),Qt::ElideRight,qMax(1,width()-28)));
-        p.setFont(font());
-        if(groups.isEmpty()){p.drawText(rect(),Qt::AlignCenter,QStringLiteral("Chưa có dữ liệu biểu đồ"));return;}
-        const int labelWidth=qMin(150,width()/3),valueWidth=qMin(96,width()/4);
-        const QRectF plot(labelWidth+12,40,qMax(1,width()-labelWidth-valueWidth-32),qMax(1,height()-50));
+        p.drawText(QRect(14,8,w-28,26),Qt::AlignLeft|Qt::AlignVCenter,p.fontMetrics().elidedText(names.value(mode)+QStringLiteral(" · Top 10 (trị tuyệt đối)"),Qt::ElideRight,qMax(1,w-28)));
+        f.setBold(false);p.setFont(f);
+        if(groups.isEmpty()){p.drawText(QRect(0,0,w,h),Qt::AlignCenter,QStringLiteral("Chưa có dữ liệu biểu đồ"));return;}
+        const int labelWidth=qMin(150,w/3),valueWidth=qMin(96,w/4);
+        const QRectF plot(labelWidth+12,40,qMax(1,w-labelWidth-valueWidth-32),qMax(1,h-50));
         double low=0,high=0;for(const auto& g:groups){low=qMin(low,value(g));high=qMax(high,value(g));}
         if(low==high)high=1;
         // Normalize first to avoid overflow when positive and negative values are large.
@@ -157,6 +167,7 @@ public:
         root->addWidget(table,1);
         auto* footer=new QHBoxLayout;auto* info=new QLabel(QStringLiteral("Chỉ đọc dữ liệu nguồn · Không chạy công thức trong CSV"),this);footer->addWidget(info);footer->addStretch();
         chartExport=new QPushButton(QStringLiteral("Xuất dashboard PNG"),this);footer->addWidget(chartExport);
+        pdfExport=new QPushButton(QStringLiteral("Xuất PDF"),this);footer->addWidget(pdfExport);
         exportBtn=new QPushButton(QStringLiteral("Xuất bảng tổng hợp CSV"),this);footer->addWidget(exportBtn);root->addLayout(footer);
         timer=new QTimer(this);timer->setSingleShot(true);timer->setInterval(180);
         connect(timer,&QTimer::timeout,this,[this]{refresh();});
@@ -180,6 +191,11 @@ public:
             auto path=QFileDialog::getSaveFileName(this,QStringLiteral("Xuất biểu đồ"),{},QStringLiteral("PNG (*.png)"));if(path.isEmpty())return;
             if(!path.endsWith(".png",Qt::CaseInsensitive))path+=".png";
             if(!exportChart(path))QMessageBox::warning(this,QStringLiteral("Xuất biểu đồ"),QStringLiteral("Không ghi được ảnh biểu đồ."));
+        });
+        connect(pdfExport,&QPushButton::clicked,this,[this]{
+            auto path=QFileDialog::getSaveFileName(this,QStringLiteral("Xuất báo cáo"),{},QStringLiteral("PDF (*.pdf)"));
+            if(path.isEmpty())return;if(!path.endsWith(".pdf",Qt::CaseInsensitive))path+=".pdf";
+            if(!exportReport(path))QMessageBox::warning(this,QStringLiteral("Xuất PDF"),QStringLiteral("Không xuất được báo cáo hoặc đường dẫn trùng tệp nguồn."));
         });
         connect(exportBtn,&QPushButton::clicked,this,[this]{
             timer->stop();refresh();
@@ -259,6 +275,68 @@ public:
            (!QFileInfo(sourcePath).canonicalFilePath().isEmpty()&&QFileInfo(sourcePath).canonicalFilePath()==QFileInfo(path).canonicalFilePath())))return false;
         QSaveFile f(path);f.setDirectWriteFallback(false);return f.open(QIODevice::WriteOnly)&&dashboard->grab().save(&f,"PNG")&&f.commit();
     }
+    bool exportReport(const QString& path){
+        timer->stop();refresh();
+        if(path.isEmpty()||!model->summary.ok)return false;
+        const QFileInfo dest(path),input(sourcePath);
+        if(!sourcePath.isEmpty()&&(input.absoluteFilePath().compare(dest.absoluteFilePath(),Qt::CaseInsensitive)==0||
+           (!input.canonicalFilePath().isEmpty()&&input.canonicalFilePath()==dest.canonicalFilePath())))return false;
+        QSaveFile file(path);file.setDirectWriteFallback(false);if(!file.open(QIODevice::WriteOnly))return false;
+        {
+            QPdfWriter pdf(&file);pdf.setTitle(QStringLiteral("Dũng Data — Báo cáo phân tích"));pdf.setCreator(QStringLiteral("Dũng Office"));pdf.setResolution(96);
+            if(!pdf.setPageLayout(QPageLayout(QPageSize(QPageSize::A4),QPageLayout::Landscape,QMarginsF(10,10,10,10))))return false;
+            QPainter p(&pdf);if(!p.isActive())return false;
+            const int w=pdf.width(),h=pdf.height();int pageNo=1,y=0;
+            const QLocale vi(QLocale::Vietnamese);
+            const auto& summary=model->summary;
+            auto line=[&](const QString& text,int size,int height,bool bold=false){
+                QFont f=font();f.setPixelSize(size);f.setBold(bold);p.setFont(f);p.setPen(QColor("#24344C"));
+                p.drawText(QRect(0,y,w,height),Qt::AlignVCenter,p.fontMetrics().elidedText(text.simplified(),Qt::ElideRight,w-2));y+=height;
+            };
+            auto footer=[&]{
+                QFont f=font();f.setPixelSize(11);p.setFont(f);p.setPen(QColor("#64748B"));
+                p.drawLine(0,h-24,w,h-24);p.drawText(QRect(0,h-22,w,20),Qt::AlignVCenter|Qt::AlignRight,QStringLiteral("Dũng Data · Trang %1").arg(pageNo));
+            };
+            auto header=[&](bool first){
+                y=0;line(first?QStringLiteral("BÁO CÁO PHÂN TÍCH DỮ LIỆU"):QStringLiteral("BẢNG TỔNG HỢP · TIẾP THEO"),22,32,true);
+                line(QStringLiteral("Nguồn: %1").arg(fileLabel->text()),13,22);
+                line(QStringLiteral("Nhóm: %1 · Chỉ tiêu: %2").arg(group->currentText(),number->currentText()),13,20);
+                line(QStringLiteral("Bộ lọc: %1").arg(filter->text().trimmed().isEmpty()?QStringLiteral("Tất cả"):filter->text()),12,20);
+                y+=6;
+            };
+            header(true);
+            line(QStringLiteral("%1 dòng · %2 nhóm · %3 · Bỏ qua %4 ô").arg(summary.rows).arg(summary.groups.size()).arg(sumLabel->text()).arg(summary.skipped),15,30,true);
+            if(rawXlsx)line(QStringLiteral("XLSX: dùng giá trị lưu trong ô, không tính lại công thức hoặc định dạng ngày/tiền tệ."),11,18);
+            if(summary.skipped)line(QStringLiteral("Ô không phải số, rỗng hoặc mơ hồ không được tính vào chỉ tiêu số."),11,18);
+            const int chartHeight=240;
+            if(dualChart->isChecked()){
+                chart->paintChart(p,QRectF(0,y,(w-12)/2.,chartHeight));secondChart->paintChart(p,QRectF((w+12)/2.,y,(w-12)/2.,chartHeight));
+            }else chart->paintChart(p,QRectF(0,y,w,chartHeight));
+            y+=chartHeight+12;
+            const double fractions[]={.24,.095,.095,.145,.145,.14,.14};
+            const int rowHeight=23;
+            auto row=[&](const QStringList& cells,bool headings,int index){
+                p.fillRect(QRect(0,y,w,rowHeight),headings?QColor("#315B79"):index%2?QColor("#F1F5F9"):QColor("#FFFFFF"));
+                QFont f=font();f.setPixelSize(12);f.setBold(headings);p.setFont(f);p.setPen(headings?Qt::white:QColor("#24344C"));
+                double x=0;for(int i=0;i<7;++i){
+                    const int left=qRound(x*w),right=qRound((x+fractions[i])*w);x+=fractions[i];
+                    const auto text=p.fontMetrics().elidedText(cells.value(i).simplified(),Qt::ElideRight,qMax(1,right-left-12));
+                    p.drawText(QRect(left+6,y,right-left-12,rowHeight),Qt::AlignVCenter|(i==0?Qt::AlignLeft:Qt::AlignRight),text);
+                }y+=rowHeight;
+            };
+            QStringList headings;for(int i=0;i<7;++i)headings.append(model->headerData(i,Qt::Horizontal,Qt::DisplayRole).toString());
+            row(headings,true,0);
+            // Include every filtered group; PDF labels may be shortened to fit,
+            // CSV remains the full precision and full label export.
+            for(int i=0;i<model->rowCount();++i){
+                if(y+rowHeight>h-35){footer();if(!pdf.newPage()){p.end();return false;}++pageNo;header(false);row(headings,true,0);}
+                QStringList values;for(int col=0;col<7;++col)values.append(model->data(model->index(i,col),Qt::DisplayRole).toString());
+                row(values,false,i);
+            }
+            footer();if(!p.end())return false;
+        }
+        return file.commit();
+    }
     bool saveConfiguration(const QString& path){
         if(data.headers.isEmpty()||path.isEmpty()||filter->text().size()>4096)return false;
         if(!sourcePath.isEmpty()&&(QFileInfo(sourcePath).absoluteFilePath().compare(QFileInfo(path).absoluteFilePath(),Qt::CaseInsensitive)==0||
@@ -311,7 +389,7 @@ private:
         const int m=metric->currentIndex();chart->setSummary(s,num<0||m==1?0:m==0?1:m);
         secondChart->setSummary(s,num<0?0:secondMetric->currentIndex());
         secondChart->setVisible(dualChart->isChecked());secondMetric->setEnabled(dualChart->isChecked()&&num>=0);
-        chartExport->setEnabled(s.ok&&!s.groups.isEmpty());exportBtn->setEnabled(s.ok);
+        chartExport->setEnabled(s.ok&&!s.groups.isEmpty());exportBtn->setEnabled(s.ok);pdfExport->setEnabled(s.ok);
     }
     bool rawXlsx=false;
     quint64 dataRevision=0,lastRevision=~quint64(0),aggregationRuns=0;
@@ -320,7 +398,7 @@ private:
     QWidget* dashboard=nullptr;QCheckBox* dualChart=nullptr;QComboBox* secondMetric=nullptr;
     QComboBox* delimiter=nullptr,*group=nullptr,*number=nullptr,*locale=nullptr,*metric=nullptr;
     QLineEdit* filter=nullptr;QTimer* timer=nullptr;QLabel* fileLabel=nullptr,*rowsLabel=nullptr,*groupsLabel=nullptr,*sumLabel=nullptr,*skippedLabel=nullptr,*warning=nullptr;
-    QPushButton* exportBtn=nullptr,*excelBtn=nullptr,*chartExport=nullptr;
+    QPushButton* exportBtn=nullptr,*excelBtn=nullptr,*chartExport=nullptr,*pdfExport=nullptr;
     std::function<QString()> excelSelection;
 };
 }
