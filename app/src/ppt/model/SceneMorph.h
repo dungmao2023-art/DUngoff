@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: MPL-2.0
+#pragma once
+#include "SceneModel.h"
+#include "../MorphGeometry.h"
+
+namespace dung::pptmodel {
+// Use the existing conservative identity matching and pose math, but
+// never call the scratch-package or LibreOffice bitmap renderer.
+inline QVector<slideshow::MorphObject> morphSceneObjects(const SlideScene& scene){
+    QVector<slideshow::MorphObject> objects;
+    for(const auto& n:scene.nodes){
+        if(n.hidden||!n.hasTransform||n.bounds.isEmpty())continue;
+        if(n.kind!="sp"&&n.kind!="pic")continue;
+        slideshow::MorphObject o;
+        o.kind=n.kind;o.name=n.name;o.creationId=n.creationId;o.shapeId=n.id;
+        o.bounds=n.bounds;o.rotation=n.rotation;o.flipH=n.flipH;o.flipV=n.flipV;
+        // Media part names refer to the same immutable package, not local rIds.
+        o.mediaKey=n.mediaPart;o.text=n.text.simplified();
+        objects.append(std::move(o));
+    }
+    return objects;
+}
+inline bool sameMorphAppearance(const SceneNode& a,const SceneNode& b){
+    // Identical rendered content needs only one texture. Changed content
+    // is handled by crossfading the two independently transformed nodes.
+    return a.kind==b.kind&&a.geometry==b.geometry&&a.mediaPart==b.mediaPart&&
+           a.text==b.text&&a.fontFamily==b.fontFamily&&a.fontPt==b.fontPt&&
+           a.bold==b.bold&&a.fill==b.fill&&a.stroke==b.stroke&&a.textColor==b.textColor&&
+           a.flipH==b.flipH&&a.flipV==b.flipV&&a.alignment==b.alignment&&a.anchor==b.anchor&&
+           a.insetLeft==b.insetLeft&&a.insetRight==b.insetRight&&a.insetTop==b.insetTop&&a.insetBottom==b.insetBottom&&
+           (a.text.isEmpty()||a.bounds.size()==b.bounds.size());
+}
+}
