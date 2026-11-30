@@ -25,6 +25,9 @@ struct Node {
     QRectF bounds{0,0,200,100};
     QColor fill="#DDE8FA",stroke="#315B98",ink="#17294D";
     qreal rotation=0;
+    bool gradient=false,shapeShadow=false;
+    QColor fillEnd="#FFFFFF",shadowColor=QColor(0,0,0,70);
+    int gradientAngle=90,strokeWidth=2,cornerRadius=8,shadowOffset=6,strokeStyle=0; // solid/dash/dot
     int font=28;
     QString fontFamily;
     bool bold=false,italic=false,underline=false,textShadow=false;
@@ -56,6 +59,8 @@ inline bool valid(const Document& d){
     for(const auto& n:d.nodes){
         if(n.id<=0||n.id>=d.nextId||ids.contains(n.id)||n.text.size()>16000||
            !n.fill.isValid()||!n.stroke.isValid()||!n.ink.isValid()||n.font<6||n.font>256||
+           !n.fillEnd.isValid()||!n.shadowColor.isValid()||n.gradientAngle<0||n.gradientAngle>360||n.strokeWidth<0||n.strokeWidth>40||
+           n.cornerRadius<0||n.cornerRadius>100||n.shadowOffset<0||n.shadowOffset>40||n.strokeStyle<0||n.strokeStyle>2||
            n.fontFamily.size()>256||n.textAlign<0||n.textAlign>2||n.verticalAlign<0||n.verticalAlign>2||n.letterSpacing<0||n.letterSpacing>20||
            !std::isfinite(n.rotation)||qAbs(n.rotation)>36000||
            (n.kind!="rect"&&n.kind!="ellipse"&&n.kind!="text"&&n.kind!="image"&&n.kind!="arrow"&&n.kind!="diamond"))return false;
@@ -98,7 +103,9 @@ inline QByteArray encode(const Document& d){
           {"w",n.bounds.width()},{"h",n.bounds.height()},{"rotation",n.rotation},{"font",n.font},
           {"fill",n.fill.name(QColor::HexArgb)},{"stroke",n.stroke.name(QColor::HexArgb)},{"ink",n.ink.name(QColor::HexArgb)},
           {"fontFamily",n.fontFamily},{"bold",n.bold},{"italic",n.italic},{"underline",n.underline},{"textShadow",n.textShadow},
-          {"textAlign",n.textAlign},{"verticalAlign",n.verticalAlign},{"letterSpacing",n.letterSpacing}};
+          {"textAlign",n.textAlign},{"verticalAlign",n.verticalAlign},{"letterSpacing",n.letterSpacing},
+          {"gradient",n.gradient},{"shapeShadow",n.shapeShadow},{"fillEnd",n.fillEnd.name(QColor::HexArgb)},{"shadowColor",n.shadowColor.name(QColor::HexArgb)},
+          {"gradientAngle",n.gradientAngle},{"strokeWidth",n.strokeWidth},{"cornerRadius",n.cornerRadius},{"shadowOffset",n.shadowOffset},{"strokeStyle",n.strokeStyle}};
         if(!n.image.isNull()){
             QByteArray bytes;QBuffer buffer(&bytes);buffer.open(QIODevice::WriteOnly);
             if(!n.image.save(&buffer,"PNG"))return {};
@@ -112,7 +119,7 @@ inline QByteArray encode(const Document& d){
     }
     QJsonArray edges;
     for(const auto& e:d.links)edges.append(QJsonObject{{"from",e.from},{"to",e.to},{"color",e.color.name(QColor::HexArgb)},{"route",e.route}});
-    const auto result=QJsonDocument(QJsonObject{{"format","dung-design"},{"version",7},{"width",d.page.width()},
+    const auto result=QJsonDocument(QJsonObject{{"format","dung-design"},{"version",8},{"width",d.page.width()},
       {"height",d.page.height()},{"background",d.background.name(QColor::HexArgb)},{"diagram",d.diagram},
       {"nextId",d.nextId},{"nodes",list},{"links",edges}}).toJson(QJsonDocument::Compact);
     return result.size()<=96LL*1024*1024?result:QByteArray();
@@ -123,7 +130,7 @@ inline bool decode(const QByteArray& bytes,Document* out){
     if(error.error!=QJsonParseError::NoError||!json.isObject())return false;
     const auto o=json.object();
     const int version=o.value("version").toInt();
-    if(o.value("format").toString()!="dung-design"||(version<1||version>7)||!o.value("nodes").isArray())return false;
+    if(o.value("format").toString()!="dung-design"||(version<1||version>8)||!o.value("nodes").isArray())return false;
     if(version>=2&&!o.value("links").isArray())return false;
     Document d;d.page={o.value("width").toInt(),o.value("height").toInt()};
     d.background=QColor(o.value("background").toString());d.diagram=o.value("diagram").toBool();d.nextId=o.value("nextId").toInt();
@@ -146,6 +153,14 @@ inline bool decode(const QByteArray& bytes,Document* out){
             n.fontFamily=v.value("fontFamily").toString();n.bold=v.value("bold").toBool();
             n.italic=v.value("italic").toBool();n.underline=v.value("underline").toBool();n.textShadow=v.value("textShadow").toBool();
             n.textAlign=v.value("textAlign").toInt(-1);n.verticalAlign=v.value("verticalAlign").toInt(-1);n.letterSpacing=v.value("letterSpacing").toInt(-1);
+        }
+        if(version>=8){
+            for(const auto* key:{"gradient","shapeShadow"})if(!v.value(key).isBool())return false;
+            for(const auto* key:{"gradientAngle","strokeWidth","cornerRadius","shadowOffset","strokeStyle"})if(!v.value(key).isDouble())return false;
+            n.gradient=v.value("gradient").toBool();n.shapeShadow=v.value("shapeShadow").toBool();
+            n.fillEnd=QColor(v.value("fillEnd").toString());n.shadowColor=QColor(v.value("shadowColor").toString());
+            n.gradientAngle=v.value("gradientAngle").toInt(-1);n.strokeWidth=v.value("strokeWidth").toInt(-1);
+            n.cornerRadius=v.value("cornerRadius").toInt(-1);n.shadowOffset=v.value("shadowOffset").toInt(-1);n.strokeStyle=v.value("strokeStyle").toInt(-1);
         }
         n.fill=QColor(v.value("fill").toString());n.stroke=QColor(v.value("stroke").toString());n.ink=QColor(v.value("ink").toString());
         if(n.kind=="image"){
