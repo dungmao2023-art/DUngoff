@@ -7,10 +7,8 @@
 #include <QSaveFile>
 #include <QFileInfo>
 #include <QFile>
-#include <QProgressDialog>
+#include <QProgressBar>
 #include <QThread>
-#include <QEventLoop>
-#include <QPointer>
 #include <atomic>
 #include <memory>
 #include <QDir>
@@ -250,22 +248,35 @@ private:
         options.resize=resize->isChecked();options.allowUpscale=upscale->isChecked();options.quality=quality->value();
         if(useCurrent->isChecked())options.settings=draft();
         // Work in a single worker, one full-size image at a time. Cancel between files.
-        QProgressDialog progress(tr("Đang xử lý ảnh…"),tr("Dừng"),0,int(paths.size()),this);
-        progress.setWindowModality(Qt::ApplicationModal);progress.setMinimumDuration(0);progress.setAutoClose(false);progress.setAutoReset(false);
+        // Keep the modal window visible after a stop request until the worker finishes.
+        // This prevents another batch or closing the editor while a file is being written.
+        struct BatchProgress final:QDialog {
+            using QDialog::QDialog;
+            std::function<void()> requestStop;
+            void reject()override{if(requestStop)requestStop();}
+        };
+        BatchProgress progress(this);progress.setWindowTitle(tr("Xử lý hàng loạt"));
+        progress.setWindowModality(Qt::ApplicationModal);progress.setMinimumWidth(360);
+        auto* progressLayout=new QVBoxLayout(&progress);
+        auto* progressText=new QLabel(tr("Đang xử lý ảnh…"),&progress);progressLayout->addWidget(progressText);
+        auto* progressBar=new QProgressBar(&progress);progressBar->setRange(0,int(paths.size()));progressBar->setValue(0);progressLayout->addWidget(progressBar);
+        auto* stopButton=new QPushButton(tr("Dừng sau ảnh hiện tại"),&progress);progressLayout->addWidget(stopButton);
         auto cancelled=std::make_shared<std::atomic_bool>(false);
         auto results=std::make_shared<QVector<BatchResult>>();
-        QPointer<QProgressDialog> monitor(&progress);
-        auto* worker=QThread::create([paths,target,options,cancelled,results,monitor]{
+        progress.requestStop=[&]{cancelled->store(true);stopButton->setEnabled(false);progressText->setText(tr("Đang hoàn tất ảnh hiện tại trước khi dừng…"));};
+        connect(stopButton,&QPushButton::clicked,&progress,[&]{progress.requestStop();});
+        auto* worker=QThread::create([paths,target,options,cancelled,results,progressBar]{
             for(const auto& path:paths){
                 if(cancelled->load())break;
                 results->append(convertBatchPhoto(path,QDir(target),options));
                 const int count=int(results->size());
-                if(monitor)QMetaObject::invokeMethod(monitor.data(),[monitor,count]{if(monitor)monitor->setValue(count);},Qt::QueuedConnection);
+                // The progress dialog outlives the worker; widget updates are queued.
+                QMetaObject::invokeMethod(progressBar,[progressBar,count]{progressBar->setValue(count);},Qt::QueuedConnection);
             }
         });
-        connect(&progress,&QProgressDialog::canceled,this,[cancelled]{cancelled->store(true);});
-        QEventLoop loop;connect(worker,&QThread::finished,&loop,&QEventLoop::quit);
-        progress.show();worker->start();loop.exec();worker->wait();delete worker;progress.hide();
+        connect(worker,&QThread::finished,&progress,&QDialog::accept,Qt::QueuedConnection);
+        QTimer::singleShot(0,&progress,[worker]{worker->start();});
+        progress.exec();cancelled->store(true);worker->wait();delete worker;
         int ok=0;QStringList errors;
         for(const auto& result:*results)if(result.error.isEmpty())++ok;else if(errors.size()<12)errors.append(QFileInfo(result.source).fileName()+": "+result.error);
         QMessageBox::information(this,tr("Kết quả xử lý ảnh"),tr("Thành công %1/%2 ảnh. Lỗi %3. Chưa xử lý %4.\n%5")
