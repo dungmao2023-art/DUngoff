@@ -233,6 +233,8 @@ public:
         auto* footer=new QHBoxLayout;auto* info=new QLabel(QStringLiteral("Chỉ đọc dữ liệu nguồn · Không chạy công thức trong CSV"),this);footer->addWidget(info);footer->addStretch();
         chartExport=new QPushButton(QStringLiteral("Xuất dashboard PNG"),this);footer->addWidget(chartExport);
         pdfExport=new QPushButton(QStringLiteral("Xuất PDF"),this);footer->addWidget(pdfExport);
+        sendOffice=new QPushButton(QStringLiteral("Sang Office"),this);sendOffice->setObjectName("DataSendOffice");sendOffice->setToolTip(QStringLiteral("Chèn biểu đồ hiện tại vào tài liệu Office"));footer->addWidget(sendOffice);
+        connect(sendOffice,&QPushButton::clicked,this,[this]{if(officeImageTarget)officeImageTarget(renderForOffice());});
         exportBtn=new QPushButton(QStringLiteral("Xuất bảng tổng hợp CSV"),this);footer->addWidget(exportBtn);root->addLayout(footer);
         timer=new QTimer(this);timer->setSingleShot(true);timer->setInterval(180);
         connect(timer,&QTimer::timeout,this,[this]{refresh();});
@@ -334,6 +336,17 @@ public:
         }
         return f.commit();
     }
+    QImage renderForOffice(){
+        timer->stop();refresh();
+        if(!model->summary.ok||model->summary.groups.isEmpty())return {};
+        QImage output(1600,dualChart->isChecked()?500:896,QImage::Format_ARGB32_Premultiplied);
+        if(output.isNull())return {};
+        output.fill(Qt::white);QPainter p(&output);
+        if(dualChart->isChecked()){chart->paintChart(p,QRectF(0,0,792,500));secondChart->paintChart(p,QRectF(808,0,792,500));}
+        else chart->paintChart(p,QRectF(0,0,1600,896));
+        p.end();return output;
+    }
+    void setOfficeImageTarget(std::function<void(const QImage&)> target){officeImageTarget=std::move(target);refresh();}
     bool exportChart(const QString& path){
         timer->stop();refresh();if(!model->summary.ok||model->summary.groups.isEmpty()||path.isEmpty())return false;
         if(!sourcePath.isEmpty()&&(QFileInfo(sourcePath).absoluteFilePath().compare(QFileInfo(path).absoluteFilePath(),Qt::CaseInsensitive)==0||
@@ -457,7 +470,7 @@ private:
         secondChart->setSummary(s,num<0?0:secondMetric->currentIndex(),secondaryType->currentIndex());
         secondaryType->setEnabled(dualChart->isChecked());
         secondChart->setVisible(dualChart->isChecked());secondMetric->setEnabled(dualChart->isChecked()&&num>=0);
-        chartExport->setEnabled(s.ok&&!s.groups.isEmpty());exportBtn->setEnabled(s.ok);pdfExport->setEnabled(s.ok);
+        chartExport->setEnabled(s.ok&&!s.groups.isEmpty());exportBtn->setEnabled(s.ok);pdfExport->setEnabled(s.ok);sendOffice->setEnabled(s.ok&&!s.groups.isEmpty()&&bool(officeImageTarget));
     }
     bool rawXlsx=false;
     quint64 dataRevision=0,lastRevision=~quint64(0),aggregationRuns=0;
@@ -468,5 +481,6 @@ private:
     QLineEdit* filter=nullptr;QTimer* timer=nullptr;QLabel* fileLabel=nullptr,*rowsLabel=nullptr,*groupsLabel=nullptr,*sumLabel=nullptr,*skippedLabel=nullptr,*warning=nullptr;
     QPushButton* exportBtn=nullptr,*excelBtn=nullptr,*chartExport=nullptr,*pdfExport=nullptr;
     std::function<QString()> excelSelection;
+    std::function<void(const QImage&)> officeImageTarget;QPushButton* sendOffice=nullptr;
 };
 }
