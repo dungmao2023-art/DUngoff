@@ -1050,7 +1050,10 @@ int main(int argc,char** argv){
             candidate->setClientView(512,512,7680,7680,0,0,7680,7680);
             candidate->waitInputIdle(350,4000);
             const int original=candidate->currentPart();
+            const bool testOriginalLayers=file==revised;
+            if(testOriginalLayers)qputenv("DUNG_PPT_TEST_ORIGINAL_LAYERS","1");
             auto* automaticShow=new SlideShow(candidate.get(),0,nullptr,false);
+            qunsetenv("DUNG_PPT_TEST_ORIGINAL_LAYERS");
             QPointer<SlideShow> safeAuto(automaticShow);
             const auto initial=automaticShow->grab().toImage();
             if(automaticShow->property("nativePptxEntranceCount").toInt()!=2){
@@ -1058,12 +1061,20 @@ int main(int argc,char** argv){
                 delete automaticShow;std::_Exit(1);
             }
             pump(450);const auto middleAuto=automaticShow->grab().toImage();
+            key(automaticShow,Qt::Key_F3);
+            const auto pausedFrame=automaticShow->grab().toImage();
+            pump(250);
+            const bool paused=pausedFrame==automaticShow->grab().toImage()&&
+                !automaticShow->property("nativePptxEntranceCompleted").toBool();
+            key(automaticShow,Qt::Key_F3);
             pump(1500);const auto finalAuto=automaticShow->grab().toImage();
-            const bool passed=safeAuto&&initial!=middleAuto&&middleAuto!=finalAuto&&
+            const bool passed=safeAuto&&paused&&initial!=middleAuto&&middleAuto!=finalAuto&&
+                (!testOriginalLayers||automaticShow->property("nativeEntranceRetainedBytes").toLongLong()>0)&&
                 automaticShow->property("nativePptxEntranceCompleted").toBool()&&
                 bluePixels(finalAuto)>bluePixels(initial)+500&&redPixels(finalAuto)>redPixels(initial)+500&&
                 candidate->currentPart()==original&&!candidate->modified();
-            std::cout<<(passed?"PASS":"FAIL")<<" authored and reopened automatic Fade/Turn and Grow intermediate frames"<<std::endl;
+            std::cout<<(passed?"PASS":"FAIL")<<" authored and reopened automatic Fade/Turn and Grow intermediate frames; "
+                <<"original-layer="<<testOriginalLayers<<" paused="<<paused<<std::endl;
             delete automaticShow;
             if(!passed)std::_Exit(1);
         }
