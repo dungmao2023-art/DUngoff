@@ -526,18 +526,24 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         const QString quickRoot=QCoreApplication::applicationDirPath()+"/ppt-native";
         const bool browserReady=QFileInfo(root+"/DungPptPlayer.exe").isFile()&&QFileInfo(root+"/web/index.html").isFile();
         const bool quickReady=QFileInfo(quickRoot+"/dung-pptnativeprobe.exe").isFile();
+        QString quickVersion=QObject::tr("không rõ bản");
+        QFile quickBuild(quickRoot+"/BUILD-COMMIT.txt");
+        if(quickBuild.open(QIODevice::ReadOnly)&&quickBuild.size()<=128){
+            const auto hash=QString::fromLatin1(quickBuild.readAll()).trimmed();
+            if(QRegularExpression("^[0-9a-f]{40}$").match(hash).hasMatch())quickVersion=hash.left(8);
+        }
         if(d->importSnapshotCurrent()&&source.endsWith(".pptx",Qt::CaseInsensitive)&&
            info.isFile()&&info.size()>0&&info.size()<=128LL*1024*1024&&
            (browserReady||quickReady)){
             const QPointer<DocumentTab> owner(tab);
             QMessageBox choice(QMessageBox::Question,QObject::tr("Bộ phát trình chiếu"),
-                QObject::tr("Chọn bộ phát cho lần trình chiếu này. Engine OOXML mới và player trình duyệt là bản thử nghiệm; bộ phát hiện tại vẫn là mặc định."),
+                QObject::tr("Ưu tiên Engine OOXML mới để thử Morph và Animation. Bộ phát Qt cũ vẫn có thể chọn khi cần tương thích."),
                 QMessageBox::NoButton,tab);
             QPushButton* offline=browserReady?choice.addButton(QObject::tr("Player Morph offline"),QMessageBox::AcceptRole):nullptr;
-            QPushButton* quick=quickReady?choice.addButton(QObject::tr("Engine OOXML mới (QA)"),QMessageBox::AcceptRole):nullptr;
-            auto* native=choice.addButton(QObject::tr("Bộ phát Qt"),QMessageBox::RejectRole);
+            QPushButton* quick=quickReady?choice.addButton(QObject::tr("OOXML mới · %1 (QA)").arg(quickVersion),QMessageBox::AcceptRole):nullptr;
+            auto* native=choice.addButton(QObject::tr("Qt cũ (tương thích)"),QMessageBox::RejectRole);
             auto* cancel=choice.addButton(QMessageBox::Cancel);
-            choice.setDefaultButton(native);
+            choice.setDefaultButton(quick?quick:native);
             choice.setEscapeButton(cancel);
             choice.exec();
             if(!owner||owner->document()!=d||!choice.clickedButton()||choice.clickedButton()==cancel)return true;
@@ -588,7 +594,8 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         else process->setArguments({"--document",copy,"--slide",QString::number(startPart)});
         // The snapshot is retained by the connections, not the editor tab.
         // Delete the process after exit; its destruction releases the copy.
-        QObject::connect(process,&QProcess::finished,process,[process,handoff](int,QProcess::ExitStatus){
+        QObject::connect(process,&QProcess::finished,process,[process,owner,handoff](int code,QProcess::ExitStatus status){
+            if(owner&&(status==QProcess::CrashExit||code!=0))QMessageBox::warning(owner,QObject::tr("Lỗi bộ phát trình chiếu"),QObject::tr("Bộ phát riêng kết thúc bất thường (mã %1). Bạn có thể thử bộ phát tương thích; tài liệu gốc không bị thay đổi.").arg(code));
             process->deleteLater();
         });
         QObject::connect(process,&QProcess::errorOccurred,process,[process,owner,handoff](QProcess::ProcessError error){
