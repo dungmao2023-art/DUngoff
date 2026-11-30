@@ -3,7 +3,7 @@
 Chưa phải bộ phát chính của Dũng Office. Không thay Engine V2, không kích hoạt CI Windows từ probe này.
 
 Ứng viên: https://github.com/ChristopherVR/ooxml (viewers/pptx/packages/vanilla).
-Manifest upstream ghi version 4.5.0, Apache-2.0. Chưa xác minh bản npm 4.5.0 đã phát hành; nếu npm không tìm thấy phiên bản thì dừng, kiểm tra release và ghim phiên bản thực tế. Không tự động lấy package khác tên.
+Ghim npm 4.3.0 (bản phát hành đã được kiểm tra trên trang npm), Apache-2.0. Không tự động thay package. Workflow probe độc lập, không build bộ cài Office.
 Tài liệu: https://christophervr.github.io/ooxml/pptx/vanilla/getting-started
 Morph: https://christophervr.github.io/ooxml/pptx/user/presenting
 
@@ -20,4 +20,4 @@ Tiêu chí:
 - Kiểm tra đối tượng thực sự di chuyển/xoay/đổi kích thước, không đếm crossfade là Morph.
 - Kiểm thử điều khiển chuột: trước/sau, chọn slide, laser, bút, xóa, màn đen/trắng, thoát; đo độ trễ và khung hình trên file thật.
 - Nếu đạt, tích hợp player cục bộ trong Dũng Office qua WebView2/Qt phù hợp, chỉ chuyển bản sao PPTX hiện hành, giữ trình soạn thảo Engine V2. Không đưa thư viện vào bộ cài trước khi nghiệm thu và rà soát license.
-- Bản thử nghiệm hiện chưa chạy npm, chưa kiểm tra tương thích file thật; không xem là đã hoàn thành tích hợp.
+- Smoke test kiểm tra mở file, số slide, điều hướng và fullscreen; không tính thành công smoke test là Morph đã đạt. Chạy `npm test -- <đường dẫn pptx>` khi server preview đang chạy ở 127.0.0.1:4173. File thật chỉ thử cục bộ, không upload CI.
