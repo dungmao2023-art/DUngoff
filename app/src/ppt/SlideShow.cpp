@@ -108,7 +108,8 @@ SlideShow::SlideShow(dung::Document* doc, int startPart, QWidget* parent, bool f
     m_transitionTimer.setTimerType(Qt::PreciseTimer);
     m_transitionTimer.setInterval(16);
     connect(&m_transitionTimer,&QTimer::timeout,this,[this]{
-        if(m_transitionClock.elapsed()>=m_transitionPlan.durationMs){
+        if(m_effectPauseAt>=0)return;
+        if(effectElapsed()>=m_transitionPlan.durationMs){
             if(m_morphPlayback){
                 setProperty("nativeMorphCompleted",m_morphPaintedFrames>0&&!m_morphPaintFailed);
                 setProperty("nativeMorphPaintedFrames",m_morphPaintedFrames);
@@ -193,6 +194,8 @@ void SlideShow::buildPresenterControls(){
     action(tr("Chọn slide (G)"),Qt::Key_G);action(tr("Slide đầu"),Qt::Key_Home);action(tr("Slide cuối"),Qt::Key_End);
     m_presenterMenu->addSeparator();
     auto* pause=action(tr("Tạm dừng tự chuyển (T)"),Qt::Key_T);
+    auto* effectPause=action(tr("Dừng / tiếp tục hiệu ứng (F3)"),Qt::Key_F3);
+    effectPause->setCheckable(true);
     auto* laser=action(tr("Bút laser (L)"),Qt::Key_L);
     auto* pen=action(tr("Bút vẽ (I)"),Qt::Key_I);
     action(tr("Hoàn tác nét vẽ (U)"),Qt::Key_U);action(tr("Xóa nét vẽ (E)"),Qt::Key_E);
@@ -209,6 +212,7 @@ void SlideShow::buildPresenterControls(){
     action(tr("Trợ giúp (F1)"),Qt::Key_F1);action(tr("Thoát (Esc)"),Qt::Key_Escape);
     connect(m_presenterMenu,&QMenu::aboutToShow,this,[=]{
         pause->setChecked(m_paused);laser->setChecked(m_laserMode);pen->setChecked(m_inkMode);
+        effectPause->setEnabled(m_transitionTimer.isActive());effectPause->setChecked(m_effectPauseAt>=0);
         black->setChecked(m_blank==1);white->setChecked(m_blank==2);
         // Do not change slide or finish a running effect while the menu is open.
         m_advance.stop();
@@ -270,7 +274,7 @@ bool SlideShow::hasPendingEffects() const {
            m_entranceStep+1<m_entranceFrames.size();
 }
 int SlideShow::advanceDelay() const {
-    if(m_transitionTimer.isActive()||m_help||m_inkMode)return 0;
+    if(m_transitionTimer.isActive()||m_help||m_inkMode||(m_presenterMenu&&m_presenterMenu->isVisible()))return 0;
     if(!m_automaticPlans.isEmpty()&&hasPendingEffects()&&m_entranceStep==0&&
        !m_paused&&!m_blank&&m_digits.isEmpty()&&!m_img.isNull())return 1;
     if(m_intervalMs==0&&m_doc->importSnapshotCurrent()&&!m_paused&&!m_blank&&m_digits.isEmpty()&&!m_img.isNull()&&
@@ -318,7 +322,7 @@ void SlideShow::go(int delta) {
                 for(const auto& e:m_automaticPlans)span=qMax(span,e.delayMs+qMax(1,e.plan.durationMs));
                 m_automaticPlayback=true;
                 m_transitionPlan={slideshow::TransitionKind::Fade,span,0,0};
-                m_transitionClock.start();m_transitionTimer.start();
+                startEffectClock();
             }else if(delta>0&&next-1<m_entrancePlans.size()){
                 const auto plan=m_entrancePlans[next-1];
                 if(plan.kind!=slideshow::TransitionKind::Cut){
@@ -327,7 +331,7 @@ void SlideShow::go(int delta) {
                         // Avoid a full-frame pixel scan on each Fly/Zoom click.
                         if(!m_motionLayers.isEmpty()){
                             m_transitionFrom=previous;m_transitionPlan=plan;
-                            m_transitionClock.start();m_transitionTimer.start();
+                            startEffectClock();
                         }
                     }else{
                         const QRect bounds=slideshow::changedBounds(previous,m_img);
@@ -336,7 +340,7 @@ void SlideShow::go(int delta) {
                             m_entranceTransitionOld=previous.copy(bounds);
                             m_entranceTransitionNew=m_img.copy(bounds);
                             m_transitionFrom=previous;m_transitionPlan=plan;
-                            m_transitionClock.start();m_transitionTimer.start();
+                            startEffectClock();
                         }
                     }
                 }
@@ -368,7 +372,27 @@ void SlideShow::go(int delta) {
     update();
     restartAdvance();
 }
+qint64 SlideShow::effectElapsed() const {
+    const auto raw=m_effectPauseAt>=0?m_effectPauseAt:m_transitionClock.elapsed();
+    return qMax<qint64>(0,raw-m_effectPausedTotal);
+}
+void SlideShow::startEffectClock(){
+    m_effectPauseAt=-1;m_effectPausedTotal=0;
+    m_transitionClock.start();m_transitionTimer.start();
+}
+void SlideShow::toggleEffectPause(){
+    if(!m_transitionTimer.isActive())return;
+    if(m_effectPauseAt<0){
+        m_effectPauseAt=m_transitionClock.elapsed();m_advance.stop();
+        tracePlayback("effect-paused");
+    }else{
+        m_effectPausedTotal+=m_transitionClock.elapsed()-m_effectPauseAt;
+        m_effectPauseAt=-1;tracePlayback("effect-resumed");
+    }
+    update();
+}
 void SlideShow::stopTransition(){
+    m_effectPauseAt=-1;m_effectPausedTotal=0;
     m_transitionTimer.stop();m_transitionFrom={};m_transitionPlan={};m_automaticPlayback=false;
     m_morphPlayback=false;m_morphFrom={};m_morphTo={};m_morphPaintPlan={};
     setProperty("nativeMorphActive",false);
@@ -490,7 +514,7 @@ bool SlideShow::prepareMorph(int previousPart,const QImage& previous){
     tracePlayback("morph-start",QStringLiteral("pairs=%1 duration=%2").arg(pairs.size()).arg(m_nativeMorphMs[m_part]));
     if(!isFullScreen())setWindowTitle(tr("Xem trước · Slide %1/%2 · Morph %3 ms").arg(m_part+1).arg(m_count).arg(m_nativeMorphMs[m_part]));
     m_transitionPlan={slideshow::TransitionKind::Fade,m_nativeMorphMs[m_part],0,0};
-    m_transitionClock.start();m_transitionTimer.start();
+    startEffectClock();
     std::cerr<<"Morph ready slide "<<m_part+1<<" pairs="<<pairs.size()<<std::endl;
     return true;
 }
@@ -507,7 +531,7 @@ void SlideShow::startTransition(const QImage& previous,int previousPart){
     if(m_signature==slideshow::SignatureStyle::Native&&m_part>=0&&m_part<m_nativeMorphMs.size()&&m_nativeMorphMs[m_part]>0)
         m_transitionPlan={slideshow::TransitionKind::Fade,m_nativeMorphMs[m_part],0,0};
     if(m_transitionPlan.kind==slideshow::TransitionKind::Cut)return;
-    m_transitionFrom=previous;m_transitionClock.start();m_transitionTimer.start();
+    m_transitionFrom=previous;startEffectClock();
 }
 
 void SlideShow::render() {
@@ -992,7 +1016,7 @@ void SlideShow::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::SmoothPixmapTransform);
     const QRectF slideRect=slideBounds();
     if(m_transitionTimer.isActive()){
-        const qreal progress=qreal(m_transitionClock.elapsed())/m_transitionPlan.durationMs;
+        const qreal progress=qreal(effectElapsed())/m_transitionPlan.durationMs;
         if(m_morphPlayback){
             if(slideshow::paintMorph(p,slideRect,m_morphFrom,m_morphTo,m_morphPaintPlan,progress)){
                 if(progress>0&&progress<1)++m_morphPaintedFrames;
@@ -1002,7 +1026,7 @@ void SlideShow::paintEvent(QPaintEvent*) {
                 p.drawImage(slideRect,m_img);
             }
         }else if(m_automaticPlayback&&!m_automaticPlans.isEmpty()){
-            paintAutomaticEntrance(p,slideRect,int(m_transitionClock.elapsed()));
+            paintAutomaticEntrance(p,slideRect,int(effectElapsed()));
         }else if(slideshow::isObjectMotion(m_transitionPlan)&&!m_motionLayers.isEmpty()){
             paintObjectMotion(p,slideRect,progress);
         }else if(!m_entranceTransitionBounds.isEmpty()){
@@ -1037,6 +1061,7 @@ void SlideShow::resizeEvent(QResizeEvent*) {
 }
 
 void SlideShow::keyPressEvent(QKeyEvent* e) {
+    if(e->key()==Qt::Key_F3&&!e->isAutoRepeat()){toggleEffectPause();e->accept();return;}
     if(e->key()==Qt::Key_F2&&!e->isAutoRepeat()&&m_presenterControls){showPresenterControls(true);m_presenterControls->showMenu();e->accept();return;}
     if(m_help){
         if(!e->isAutoRepeat()&&(e->key()==Qt::Key_F1||e->key()==Qt::Key_Escape))toggleHelp();
