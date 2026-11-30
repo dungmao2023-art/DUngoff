@@ -40,6 +40,52 @@
 namespace {
 // -1 is an inspected slide without a native advance time; -2 means unread.
 constexpr int kUnreadNativeTiming=-2;
+// The OOXML decoder already verified automatic timing, delays, direction and
+// keyframes. When Impress translates a supported effect to different timing
+// wrappers, map the original sequence to engine layer hashes by exact effect
+// order and visibility target. Never approximate an unknown effect.
+bool resolveNativeAutomaticTargets(const QJsonObject& root,const QVector<slideshow::PptxEntrance>& native,
+                                    QVector<slideshow::AutomaticEntrance>* out){
+    if(!out||native.isEmpty()||native.size()>32)return false;
+    QVector<slideshow::AutomaticEntrance> result;QSet<QString> targets;
+    int visited=0,mainCount=0;
+    auto walk=[&](auto&& self,const QJsonObject& node,int depth)->bool{
+        if(depth>24||++visited>512)return false;
+        const auto type=node.value("nodeType").toString(),preset=node.value("presetId").toString();
+        if(type=="InteractiveSequence")return false;
+        if(type=="MainSequence"){if(++mainCount!=1||node.value("children").toArray().size()!=1)return false;}
+        if(!preset.isEmpty()||node.contains("presetClass")){
+            if(node.value("presetClass").toString()!="Entrance"||result.size()>=native.size())return false;
+            const auto& expected=native[result.size()];
+            const QString wanted=expected.turnAndGrow?"ooo-entrance-turn-and-grow":
+                expected.plan.kind==slideshow::TransitionKind::Fade?"ooo-entrance-fade-in":
+                expected.plan.kind==slideshow::TransitionKind::Wipe?"ooo-entrance-wipe":QString();
+            if(wanted.isEmpty()||preset!=wanted)return false;
+            QString target;int sets=0;
+            for(const auto& child:node.value("children").toArray()){
+                const auto leaf=child.toObject();
+                const auto id=leaf.value("targetElement").toString();
+                if(id.isEmpty()||(!target.isEmpty()&&id!=target))return false;
+                target=id;
+                if(leaf.value("nodeName").toString()=="Set"){
+                    if(++sets!=1||leaf.value("attributeName").toString()!="Visibility"||leaf.value("to").toString()!="visible")return false;
+                }
+            }
+            if(sets!=1||target.isEmpty()||targets.contains(target))return false;
+            targets.insert(target);
+            result.append({target,expected.plan,expected.delayMs,expected.turnAndGrow});
+            return true;
+        }
+        const auto kind=node.value("nodeName").toString();
+        if(kind!="Par"&&kind!="Seq")return false;
+        const auto children=node.value("children").toArray();
+        if(children.isEmpty())return false;
+        for(const auto& child:children)if(!child.isObject()||!self(self,child.toObject(),depth+1))return false;
+        return true;
+    };
+    if(!walk(walk,root,0)||mainCount!=1||result.size()!=native.size())return false;
+    *out=std::move(result);return true;
+}
 }
 
 SlideShow::SlideShow(dung::Document* doc, int startPart, QWidget* parent, bool fullscreen, QScreen* targetScreen, int intervalMs, slideshow::SignatureStyle signature)
@@ -67,7 +113,7 @@ SlideShow::SlideShow(dung::Document* doc, int startPart, QWidget* parent, bool f
                 setProperty("nativeMorphCompleted",m_morphPaintedFrames>0&&!m_morphPaintFailed);
                 setProperty("nativeMorphPaintedFrames",m_morphPaintedFrames);
             }
-            if(m_automaticPlayback&&m_pptxEntranceScene.valid())
+            if(m_automaticPlayback&&property("nativePptxEntranceCount").toInt()>0)
                 setProperty("nativePptxEntranceCompleted",true);
             stopTransition();restartAdvance();
         }
@@ -627,7 +673,9 @@ bool SlideShow::prepareEntrance(){
     const auto root=slide.value("animations").toObject().value("root").toObject();
     QVector<slideshow::ClickEntrance> entrancePlans;
     QVector<slideshow::AutomaticEntrance> autoPlans;
-    const bool automatic=slideshow::findAutomaticEntrances(root,&autoPlans);
+    bool automatic=slideshow::findAutomaticEntrances(root,&autoPlans);
+    if(!automatic&&m_part>=0&&m_part<m_nativeEntrances.size())
+        automatic=resolveNativeAutomaticTargets(root,m_nativeEntrances[m_part],&autoPlans);
     if(automatic){
         for(const auto& e:autoPlans)entrancePlans.append(slideshow::ClickEntrance{e.target,e.plan});
     }else if(!slideshow::findEntrancePlans(root,&entrancePlans)){
@@ -748,7 +796,16 @@ bool SlideShow::prepareEntrance(){
     if(!background||animatedTargets.size()!=targets.size())return false;
     for(int step=1;step<frames.size();++step)if(frames[step]==frames[step-1])return false;
     if(needMotion&&!motionMemoryOk)return false;
-    if(automatic)m_automaticPlans=std::move(autoPlans);
+    if(automatic){
+        m_automaticPlans=std::move(autoPlans);
+        // This path uses original layers, so animation can still play even
+        // when full off-slide sprite reconstruction fails for Morph.
+        if(m_part>=0&&m_part<m_nativeEntrances.size()&&!m_nativeEntrances[m_part].isEmpty()){
+            setProperty("nativePptxEntranceCount",int(m_automaticPlans.size()));
+            setProperty("nativePptxEntranceFailure",QString());
+            tracePlayback("automatic-original-layers",QString::number(m_automaticPlans.size()));
+        }
+    }
     else for(const auto& entry:entrancePlans)m_entrancePlans.append(entry.plan);
     m_motionLayers=std::move(retained);
     m_entranceFrames=std::move(frames);m_entranceStep=0;m_entrancePart=m_part;
