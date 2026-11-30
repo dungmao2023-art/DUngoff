@@ -528,8 +528,38 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
                 QObject::tr("Chưa có player riêng. Giải nén bộ DungPptPlayer-Windows-QA vào thư mục ppt-player cạnh DungOffice.exe."));
             return true;
         }
-        if(!QProcess::startDetached(exe,{"--document",source,"--slide",QString::number(d->currentPart())},root))
-            QMessageBox::warning(tab,QObject::tr("Player thử nghiệm"),QObject::tr("Không khởi động được player riêng."));
+        // The editor's working copy belongs to the tab and may disappear
+        // before the child process opens it. Give the child an independent
+        // immutable snapshot, held until it exits (including start failure).
+        const auto bytes=QFileInfo(source).size();
+        if(bytes<=0||bytes>128LL*1024*1024){
+            QMessageBox::information(tab,QObject::tr("Player thử nghiệm"),
+                QObject::tr("Player thử nghiệm hỗ trợ PPTX tối đa 128 MiB."));return true;
+        }
+        const auto handoff=std::make_shared<QTemporaryDir>();
+        const QString copy=handoff->filePath("presentation.pptx");
+        if(!handoff->isValid()||!QFile::copy(source,copy)||
+           QFileInfo(copy).size()!=bytes||!d->importSnapshotCurrent()){
+            QMessageBox::warning(tab,QObject::tr("Player thử nghiệm"),
+                QObject::tr("Không tạo được bản trình chiếu độc lập. Tệp gốc chưa bị thay đổi."));return true;
+        }
+        auto* process=new QProcess(qApp);
+        const QPointer<DocumentTab> owner(tab);
+        process->setWorkingDirectory(root);
+        process->setProgram(exe);
+        process->setArguments({"--document",copy,"--slide",QString::number(d->currentPart())});
+        // The snapshot is retained by the connections, not the editor tab.
+        // Delete the process after exit; its destruction releases the copy.
+        QObject::connect(process,&QProcess::finished,process,[process,handoff](int,QProcess::ExitStatus){
+            process->deleteLater();
+        });
+        QObject::connect(process,&QProcess::errorOccurred,process,[process,owner,handoff](QProcess::ProcessError error){
+            if(error!=QProcess::FailedToStart)return;
+            if(owner)QMessageBox::warning(owner,QObject::tr("Player thử nghiệm"),
+                QObject::tr("Không khởi động được player riêng."));
+            process->deleteLater();
+        });
+        process->start();
 #else
         QMessageBox::information(tab,QObject::tr("Player thử nghiệm"),QObject::tr("Bản launcher thử nghiệm hiện dành cho Windows."));
 #endif
