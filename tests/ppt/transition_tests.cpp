@@ -116,6 +116,26 @@ int main(int argc, char** argv) {
           dung::pptmodel::compileAnimationGroups(scheduleTree,&groups)&&groups.size()==1&&
           groups[0].effects.size()==1&&groups[0].effects[0].motion&&groups[0].span==600,
           "Native motion path is scheduled as a click effect");
+    // Numeric and formula zero keyframes must produce the same native Zoom.
+    auto zoomLeaf=[](const QByteArray& property,bool exit,bool numeric){
+        const QByteArray zero=numeric?QByteArray("<p:fltVal val=\"0\"/>"):QByteArray("<p:strVal val=\"0\"/>");
+        const QByteArray original="<p:strVal val=\"#"+property+"\"/>";
+        return QByteArray("<p:anim calcmode=\"lin\" valueType=\"num\"><p:cBhvr><p:cTn dur=\"600\"/><p:tgtEl><p:spTgt spid=\"42\"/></p:tgtEl><p:attrNameLst><p:attrName>")+property+
+            "</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm=\"0\"><p:val>"+(exit?original:zero)+
+            "</p:val></p:tav><p:tav tm=\"100000\"><p:val>"+(exit?zero:original)+"</p:val></p:tav></p:tavLst></p:anim>";
+    };
+    auto disappear=appear;
+    disappear.replace("val=\"visible\"","val=\"hidden\"");
+    disappear.replace("<p:cTn dur=\"1\"/>","<p:cTn dur=\"1\"><p:stCondLst><p:cond delay=\"600\"/></p:stCondLst></p:cTn>");
+    for(bool exit:{false,true})for(bool numeric:{false,true}){
+        const auto zoomXml=scheduleHead+groupXml(false,wrapEffect("clickEffect",exit?"exit":"entr",0,
+            (exit?disappear:appear)+zoomLeaf("ppt_w",exit,numeric)+zoomLeaf("ppt_h",exit,numeric)))+scheduleTail;
+        check(dung::pptmodel::readTimingTree(zoomXml,&scheduleTree)&&
+              dung::pptmodel::compileAnimationGroups(scheduleTree,&groups)&&groups.size()==1&&
+              groups[0].effects.size()==1&&groups[0].effects[0].kind==slideshow::TransitionKind::Zoom&&
+              groups[0].effects[0].exit==exit&&groups[0].span==600,
+              "Native Zoom supports numeric/formula zero and entrance/exit keyframes");
+    }
     auto badSchedule=scheduleXml;badSchedule.replace("5400000","not-a-number");
     check(dung::pptmodel::readTimingTree(badSchedule,&scheduleTree)&&!dung::pptmodel::compileAnimationGroups(scheduleTree,&groups),
           "Native schedule rejects invalid rotation instead of silently substituting Fade");
