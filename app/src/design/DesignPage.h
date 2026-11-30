@@ -19,6 +19,7 @@
 #include <QTransform>
 #include <QLineF>
 #include <algorithm>
+#include <limits>
 #include <QPainter>
 #include <QPainterPath>
 #include <QLinearGradient>
@@ -153,13 +154,69 @@ inline QPainterPath linkPath(const Node& from,const Node& to,int route=0){
     p.moveTo(b-unit*size+normal*size*.5);p.lineTo(b);p.lineTo(b-unit*size-normal*size*.5);
     return p;
 }
+struct RouteObstacle {int id;QRectF rect;};
+inline RouteObstacle routeObstacle(const Node& n){
+    QTransform t;t.translate(n.bounds.center().x(),n.bounds.center().y());t.rotate(n.rotation);
+    const QRectF box(-n.bounds.width()/2,-n.bounds.height()/2,n.bounds.width(),n.bounds.height());
+    const qreal padding=12+n.strokeWidth/2.;
+    return {n.id,t.mapRect(box).adjusted(-padding,-padding,padding,padding)};
+}
+inline QPainterPath routedLink(const Node& from,const Node& to,int route,const QVector<RouteObstacle>& obstacles,const QRectF& page){
+    if(route!=1)return linkPath(from,to,route);
+    const auto ac=from.bounds.center(),bc=to.bounds.center();
+    const bool horizontal=qAbs(bc.x()-ac.x())>=qAbs(bc.y()-ac.y());
+    const QPointF axis=horizontal?QPointF(bc.x()>=ac.x()?1:-1,0):QPointF(0,bc.y()>=ac.y()?1:-1);
+    const auto a=linkAnchor(from,ac+axis*100),b=linkAnchor(to,bc-axis*100);
+    const qreal middle=horizontal?(a.x()+b.x())/2:(a.y()+b.y())/2;
+    const QVector<QPointF> ordinary{a,horizontal?QPointF(middle,a.y()):QPointF(a.x(),middle),horizontal?QPointF(middle,b.y()):QPointF(b.x(),middle),b};
+    auto clear=[&](const QVector<QPointF>& points){
+        for(int i=1;i<points.size();++i){
+            const auto x=points[i-1],y=points[i];if(QLineF(x,y).length()<.01)continue;
+            for(const auto& ob:obstacles){
+                if(ob.id==from.id||ob.id==to.id)continue;
+                const auto& r=ob.rect;
+                if(qAbs(x.x()-y.x())<.01){
+                    if(x.x()>r.left()&&x.x()<r.right()&&qMax(x.y(),y.y())>r.top()&&qMin(x.y(),y.y())<r.bottom())return false;
+                }else if(qAbs(x.y()-y.y())<.01){
+                    if(x.y()>r.top()&&x.y()<r.bottom()&&qMax(x.x(),y.x())>r.left()&&qMin(x.x(),y.x())<r.right())return false;
+                }else return false;
+            }
+        }
+        return true;
+    };
+    if(clear(ordinary))return linkPath(from,to,route);
+    // Try four outside corridors and choose the shortest collision-free path.
+    // Bounded work: four candidates, three orthogonal segments each.
+    QRectF envelope=routeObstacle(from).rect.united(routeObstacle(to).rect);
+    const auto region=envelope.adjusted(-24,-24,24,24);
+    for(const auto& ob:obstacles)if(ob.rect.intersects(region))envelope=envelope.united(ob.rect);
+    QVector<QPointF> best;double bestLength=std::numeric_limits<double>::infinity();
+    auto consider=[&](bool vertical,qreal corridor){
+        const QPointF p=vertical?linkAnchor(from,QPointF(corridor,ac.y())):linkAnchor(from,QPointF(ac.x(),corridor));
+        const QPointF q=vertical?linkAnchor(to,QPointF(corridor,bc.y())):linkAnchor(to,QPointF(bc.x(),corridor));
+        QVector<QPointF> points{p,vertical?QPointF(corridor,p.y()):QPointF(p.x(),corridor),vertical?QPointF(corridor,q.y()):QPointF(q.x(),corridor),q};
+        if(!clear(points))return;double length=0;
+        for(int i=0;i<points.size();++i){if(!page.contains(points[i]))return;if(i)length+=QLineF(points[i-1],points[i]).length();}
+        if(length<bestLength){bestLength=length;best=std::move(points);}
+    };
+    consider(true,envelope.left()-4);consider(true,envelope.right()+4);
+    consider(false,envelope.top()-4);consider(false,envelope.bottom()+4);
+    if(best.isEmpty())return linkPath(from,to,route); // overlapping or dense layouts
+    QPainterPath path(best.first());QPointF tail=best.first();
+    for(int i=1;i<best.size();++i)if(QLineF(best[i-1],best[i]).length()>.01){tail=best[i-1];path.lineTo(best[i]);}
+    const auto end=best.last();const QLineF last(tail,end);
+    if(last.length()>.01){const QPointF unit=(end-tail)/last.length(),normal(-unit.y(),unit.x());const qreal size=qMin(qreal(14),last.length()/3);
+        path.moveTo(end-unit*size+normal*size*.5);path.lineTo(end);path.lineTo(end-unit*size-normal*size*.5);}
+    return path;
+}
 inline void paintDocument(QPainter& p,const Document& d){
     p.fillRect(QRectF(QPointF(0,0),QSizeF(d.page)),d.background);
     p.setClipRect(QRectF(QPointF(0,0),QSizeF(d.page)));
+    QVector<RouteObstacle> obstacles;for(const auto& n:d.nodes)if(!n.hidden)obstacles.append(routeObstacle(n));
     for(const auto& e:d.links){
         const Node* a=nullptr;const Node* b=nullptr;
         for(const auto& n:d.nodes){if(n.id==e.from)a=&n;if(n.id==e.to)b=&n;}
-        if(a&&b&&!a->hidden&&!b->hidden){p.setRenderHint(QPainter::Antialiasing);p.setPen(QPen(e.color,3,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));p.setBrush(Qt::NoBrush);p.drawPath(linkPath(*a,*b,e.route));}
+        if(a&&b&&!a->hidden&&!b->hidden){p.setRenderHint(QPainter::Antialiasing);p.setPen(QPen(e.color,3,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));p.setBrush(Qt::NoBrush);p.drawPath(routedLink(*a,*b,e.route,obstacles,QRectF(QPointF(0,0),QSizeF(d.page))));}
     }
     for(const auto& n:d.nodes){
         p.save();p.translate(n.bounds.topLeft());p.translate(n.bounds.width()/2,n.bounds.height()/2);
@@ -495,7 +552,7 @@ private:
                 n->bounds=QRectF(i->pos(),i->node.bounds.size());changed=true;
             }
         }
-        if(changed){if(!history.apply(std::move(d)))rebuild();else{updateStatus();refreshInspector();}}
+        if(changed){if(!history.apply(std::move(d)))rebuild();else{refreshLinks();updateStatus();refreshInspector();}}
     }
     void refreshInspector(){
         const auto ids=selectedIds();const auto id=selectedId();const auto& d=history.document();
@@ -788,13 +845,15 @@ private:
     }
     void refreshLinks(int nodeId=0){
         const auto& links=history.document().links;
+        QVector<RouteObstacle> obstacles;
+        if(!nodeId)for(const auto& n:history.document().nodes)if(!n.hidden)obstacles.append(routeObstacle(n));
         auto update=[&](qsizetype i){
             if(i<0||i>=links.size()||i>=edgeItems.size())return;
             const auto& e=links[i];const auto* a=items.value(e.from);const auto* b=items.value(e.to);
             if(!a||!b)return;
             edgeItems[i]->setVisible(!a->node.hidden&&!b->node.hidden);
             Node from=a->node,to=b->node;from.bounds.moveTopLeft(a->pos());to.bounds.moveTopLeft(b->pos());
-            edgeItems[i]->setPath(linkPath(from,to,e.route));
+            edgeItems[i]->setPath(nodeId?linkPath(from,to,e.route):routedLink(from,to,e.route,obstacles,scene->sceneRect()));
         };
         if(nodeId){const auto it=incidentEdges.constFind(nodeId);if(it!=incidentEdges.constEnd())for(auto i:it.value())update(i);}
         else for(qsizetype i=0;i<links.size();++i)update(i);
