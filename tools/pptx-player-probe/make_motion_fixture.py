@@ -43,7 +43,7 @@ with TemporaryDirectory() as td:
                     ext=ET.SubElement(ext_list,"{"+A+"}ext",uri="{FF2B5EF4-FFF2-40B4-BE49-F238E27FC236}")
                     ET.SubElement(ext,"{"+A16+"}creationId",nsmap={"a16":A16},id="{00B10100-0000-4000-8000-000000000001}")
                 data=ET.tostring(root,encoding="UTF-8",xml_declaration=True,standalone=True)
-            if entry.filename=="ppt/slides/slide2.xml":
+            if entry.filename=="ppt/slides/slide2.xml" and "--no-morph" not in sys.argv[2:]:
                 root=ET.fromstring(data)
                 ac=ET.SubElement(root,"{"+MC+"}AlternateContent",nsmap={"mc":MC,"p14":P14,"p159":P159})
                 choice=ET.SubElement(ac,"{"+MC+"}Choice",Requires="p159")
