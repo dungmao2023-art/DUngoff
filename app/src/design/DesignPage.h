@@ -27,6 +27,9 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QTextEdit>
+#include <QFontComboBox>
+#include <QComboBox>
+#include <QFont>
 #include <QSpinBox>
 #include <QDoubleSpinBox>
 #include <QColorDialog>
@@ -82,8 +85,17 @@ inline void paintNode(QPainter* p,const Node& n){
             <<QPointF(w,h*.5)<<QPointF(w*.78,h*.85)<<QPointF(w*.78,h*.58)<<QPointF(0,h*.58);
         p->setPen(Qt::NoPen);p->setBrush(n.stroke);p->drawPolygon(poly);return;
     }else if(n.kind!="text")p->drawRoundedRect(r,8,8);
-    QFont f=p->font();f.setPixelSize(n.font);p->setFont(f);p->setPen(n.ink);
-    p->drawText(r.adjusted(10,6,-10,-6),Qt::AlignCenter|Qt::TextWordWrap,n.text);
+    if(n.text.isEmpty())return;
+    QFont f=p->font();if(!n.fontFamily.isEmpty())f.setFamily(n.fontFamily);
+    f.setPixelSize(n.font);f.setBold(n.bold);f.setItalic(n.italic);f.setUnderline(n.underline);
+    f.setLetterSpacing(QFont::AbsoluteSpacing,n.letterSpacing);p->setFont(f);
+    const int flags=(n.textAlign==0?Qt::AlignLeft:n.textAlign==2?Qt::AlignRight:Qt::AlignHCenter)|
+        (n.verticalAlign==0?Qt::AlignTop:n.verticalAlign==2?Qt::AlignBottom:Qt::AlignVCenter)|Qt::TextWordWrap;
+    const QRectF area=r.adjusted(10,6,-10,-6);
+    if(area.isEmpty())return;
+    p->save();p->setClipRect(r,Qt::IntersectClip);
+    if(n.textShadow){p->setPen(QColor(0,0,0,110));const qreal offset=qMax(qreal(1),n.font/16.);p->drawText(area.translated(offset,offset),flags,n.text);}
+    p->setPen(n.ink);p->drawText(area,flags,n.text);p->restore();
 }
 // Return the intersection with the rotated rectangular node boundary.
 inline QPointF linkAnchor(const Node& n,const QPointF& target){
@@ -286,6 +298,18 @@ public:
         properties=new QWidget(inspector);auto* form=new QFormLayout(properties);form->setContentsMargins(0,0,0,0);
         text=new QTextEdit(properties);text->setMaximumHeight(80);text->setAcceptRichText(false);form->addRow(tr("Nội dung"),text);
         font=new QSpinBox(properties);font->setRange(6,256);form->addRow(tr("Cỡ chữ"),font);
+        typography=new QWidget(properties);auto* tf=new QFormLayout(typography);tf->setContentsMargins(0,0,0,0);
+        family=new QFontComboBox(typography);family->setObjectName("DesignFontFamily");tf->addRow(tr("Font"),family);
+        auto* styles=new QWidget(typography);auto* styleRow=new QHBoxLayout(styles);styleRow->setContentsMargins(0,0,0,0);styleRow->setSpacing(3);
+        auto toggle=[&](const QString& label,const QString& tooltip){auto* b=new QPushButton(label,styles);b->setCheckable(true);b->setToolTip(tooltip);b->setMinimumWidth(28);styleRow->addWidget(b);return b;};
+        boldBtn=toggle("B",tr("In đậm"));italicBtn=toggle("I",tr("In nghiêng"));underlineBtn=toggle("U",tr("Gạch chân"));
+        boldBtn->setStyleSheet("font-weight:700");italicBtn->setStyleSheet("font-style:italic");underlineBtn->setStyleSheet("text-decoration:underline");
+        tf->addRow(styles);
+        horizontalAlign=new QComboBox(typography);horizontalAlign->addItems({tr("Trái"),tr("Giữa"),tr("Phải")});tf->addRow(tr("Căn ngang"),horizontalAlign);
+        verticalAlign=new QComboBox(typography);verticalAlign->addItems({tr("Trên"),tr("Giữa"),tr("Dưới")});tf->addRow(tr("Căn dọc"),verticalAlign);
+        letterSpacing=new QSpinBox(typography);letterSpacing->setRange(0,20);letterSpacing->setSuffix(" px");tf->addRow(tr("Giãn chữ"),letterSpacing);
+        shadowCheck=new QCheckBox(tr("Đổ bóng chữ"),typography);tf->addRow(shadowCheck);
+        form->addRow(typography);
         auto spin=[&](const QString& label,qreal min,qreal max){
             auto* s=new QDoubleSpinBox(properties);s->setRange(min,max);s->setDecimals(1);form->addRow(label,s);return s;
         };
@@ -429,6 +453,11 @@ private:
         for(const auto& n:d.nodes)if(n.id==id){
             const bool picture=n.kind=="image",hasText=!picture&&n.kind!="arrow";
             text->setPlainText(n.text);text->setEnabled(hasText);font->setEnabled(hasText);font->setValue(n.font);
+            typography->setVisible(hasText);family->setCurrentFont(n.fontFamily.isEmpty()?QApplication::font():QFont(n.fontFamily));
+            originalFamily=n.fontFamily;displayedFamily=family->currentFont().family();
+            boldBtn->setChecked(n.bold);italicBtn->setChecked(n.italic);underlineBtn->setChecked(n.underline);
+            horizontalAlign->setCurrentIndex(n.textAlign);verticalAlign->setCurrentIndex(n.verticalAlign);
+            letterSpacing->setValue(n.letterSpacing);shadowCheck->setChecked(n.textShadow);
             imageEdit->setVisible(picture);fillEdit->setVisible(!picture&&n.kind!="text"&&n.kind!="arrow");
             strokeEdit->setVisible(!picture&&n.kind!="text");inkEdit->setVisible(hasText);
             x->setValue(n.bounds.x());y->setValue(n.bounds.y());w->setValue(n.bounds.width());h->setValue(n.bounds.height());rotation->setValue(n.rotation);break;
@@ -436,7 +465,14 @@ private:
     }
     void applyProperties(){
         auto d=history.document();const int id=selectedId();auto* n=find(d,id);if(!n)return;
-        n->text=text->toPlainText();n->font=font->value();n->bounds={x->value(),y->value(),w->value(),h->value()};n->rotation=rotation->value();apply(std::move(d),id);
+        n->text=text->toPlainText();n->font=font->value();
+        if(n->kind!="image"&&n->kind!="arrow"){
+            const auto current=family->currentFont().family();n->fontFamily=current==displayedFamily?originalFamily:current;
+            n->bold=boldBtn->isChecked();n->italic=italicBtn->isChecked();n->underline=underlineBtn->isChecked();
+            n->textAlign=horizontalAlign->currentIndex();n->verticalAlign=verticalAlign->currentIndex();
+            n->letterSpacing=letterSpacing->value();n->textShadow=shadowCheck->isChecked();
+        }
+        n->bounds={x->value(),y->value(),w->value(),h->value()};n->rotation=rotation->value();apply(std::move(d),id);
     }
     void add(const QString& kind,QImage image={}){
         auto d=history.document();Node n;n.id=d.nextId++;n.kind=kind;n.image=std::move(image);
@@ -686,7 +722,10 @@ private:
     QHash<int,QVector<qsizetype>> incidentEdges;
     QCheckBox* snapCheck=nullptr;
     QListWidget* layers=nullptr;QPushButton* lockBtn=nullptr;
-    QTextEdit* text=nullptr;QSpinBox* font=nullptr;
+    QTextEdit* text=nullptr;QSpinBox* font=nullptr,*letterSpacing=nullptr;
+    QWidget* typography=nullptr;QFontComboBox* family=nullptr;QString originalFamily,displayedFamily;
+    QPushButton* boldBtn=nullptr,*italicBtn=nullptr,*underlineBtn=nullptr;
+    QComboBox* horizontalAlign=nullptr,*verticalAlign=nullptr;QCheckBox* shadowCheck=nullptr;
     QDoubleSpinBox* x=nullptr,*y=nullptr,*w=nullptr,*h=nullptr,*rotation=nullptr;
 };
 }
