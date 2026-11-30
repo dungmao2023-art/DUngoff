@@ -52,7 +52,17 @@ public:
                 font.setPixelSize(qBound(1,qRound(pt*12700*m_emuScale),512));
                 font.setBold(m_node.bold);p->setFont(font);
                 p->setPen(m_node.textColor.isValid()?m_node.textColor:QColor(Qt::black));
-                p->drawText(rect.adjusted(4,2,-4,-2),Qt::AlignLeft|Qt::AlignVCenter|Qt::TextWordWrap,m_node.text);
+                int flags=Qt::TextWordWrap;
+                if(m_node.alignment=="ctr")flags|=Qt::AlignHCenter;
+                else if(m_node.alignment=="r")flags|=Qt::AlignRight;
+                else if(m_node.alignment=="just")flags|=Qt::AlignJustify;
+                else flags|=Qt::AlignLeft;
+                if(m_node.anchor=="ctr")flags|=Qt::AlignVCenter;
+                else if(m_node.anchor=="b")flags|=Qt::AlignBottom;
+                else flags|=Qt::AlignTop;
+                const auto textRect=rect.adjusted(m_node.insetLeft*m_emuScale,m_node.insetTop*m_emuScale,
+                    -m_node.insetRight*m_emuScale,-m_node.insetBottom*m_emuScale);
+                if(!textRect.isEmpty())p->drawText(textRect,flags,m_node.text);
             }
         }
         p->restore();
