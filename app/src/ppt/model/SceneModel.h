@@ -2,6 +2,7 @@
 #pragma once
 #include "PresentationModel.h"
 #include "ThemeModel.h"
+#include "PictureEffects.h"
 #include "PlaceholderModel.h"
 #include <QColor>
 #include <QRectF>
@@ -27,6 +28,7 @@ struct SceneNode {
     QString kind,name,text,geometry,mediaPart,fontFamily,creationId;
     QRectF bounds,groupChildBounds;
     QRectF imageCrop{0,0,1,1};
+    QVector<PictureEffect> pictureEffects;
     QVector<SceneNode> children;
     QVector<SceneTextRun> textRuns;
     qreal rotation=0;
@@ -197,8 +199,13 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
                     node.imageCrop=QRectF(l,t,1-l-right,1-t-b);
                 else warn("Picture crop requires unsupported outsets or invalid rectangle");
             }
-            if(node.kind=="pic"&&ns==a&&name==QStringLiteral("blip")&&node.mediaPart.isEmpty())
+            if(node.kind=="pic"&&ns==a&&name==QStringLiteral("blip")&&depth==obj+2){
                 node.mediaPart=media.value(at.value(rel,"embed").toString());
+                bool unsupported=false;
+                node.pictureEffects=readPictureEffects(r,theme,&unsupported);
+                if(unsupported)warn("Unsupported picture effect");
+                --depth;continue;
+            }
             if(node.kind=="sp"&&ns==a&&name==QStringLiteral("bodyPr")&&depth==obj+2){
                 if(at.hasAttribute("anchor"))node.anchor=at.value("anchor").toString();
                 auto inset=[&](const QString& key,qreal& value){qreal v=0;if(at.hasAttribute(key)&&num(at,key,&v)&&v>=0)value=v;};
