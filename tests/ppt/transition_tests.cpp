@@ -765,6 +765,16 @@ int main(int argc, char** argv) {
           automaticRecreated==automaticCreated,"edit and round-trip authored automatic timing without loss");
     check(!patchAnimationSequenceXml(twoShapes,{autoFirst,second},&out).ok,
           "reject mixed click and automatic groups until supported");
+    auto autoGrow=autoWipe;autoGrow.filter=AnimationFilter::TurnAndGrow;
+    QByteArray growCreated,growRecreated;
+    check(patchAnimationSequenceXml(twoShapes,{autoFirst,autoGrow},&growCreated).ok&&
+          slideshow::pptxAutomaticEntrances(growCreated,&automaticNative)&&automaticNative.size()==2&&
+          automaticNative[1].turnAndGrow&&automaticNative[1].delayMs==350&&
+          automaticNative[1].plan.durationMs==500,"author native Turn and Grow with all three motion channels");
+    check(readAnimationSequenceXml(growCreated,&automaticDecoded).ok&&automaticDecoded.size()==2&&
+          automaticDecoded[1].filter==AnimationFilter::TurnAndGrow&&
+          patchAnimationSequenceXml(twoShapes,automaticDecoded,&growRecreated).ok&&growCreated==growRecreated,
+          "edit and round-trip native Turn and Grow without replacing with Fade");
     auto unsupportedAuto=autoWipe;unsupportedAuto.filter=AnimationFilter::Zoom;
     check(!patchAnimationSequenceXml(twoShapes,{autoFirst,unsupportedAuto},&out).ok,
           "reject unsupported automatic effect rather than replace with Fade");
