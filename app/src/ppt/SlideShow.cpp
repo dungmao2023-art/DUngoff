@@ -241,6 +241,8 @@ bool SlideShow::hidden(int part) {
 void SlideShow::readNativeTiming(){
     m_morphMediaDigest.clear();m_morphMediaPreviews.clear();
     m_morphReplayCache.clear();m_morphReplayHits=0;
+    m_staticFrameCache.clear();m_staticFrameHits=0;
+    setProperty("nativeStaticFrameHits",0);
     m_morphSceneFailures.clear();m_slideMetadata.clear();
     // The show holds an immutable, modal snapshot. Parse engine metadata once,
     // not repeatedly for each animation, transition and scratch import.
@@ -624,11 +626,32 @@ void SlideShow::render() {
         m_img=m_entranceFrames[m_entranceStep];
         return;
     }
+    // Static fallback only: never substitute a cached bitmap for an
+    // entrance or Morph scene. Require the immutable import snapshot.
+    const bool cacheable=m_doc->importSnapshotCurrent();
+    const auto frameKey=QStringLiteral("%1:%2:%3").arg(m_part).arg(pw).arg(ph);
+    if(cacheable){
+        if(const auto* cached=m_staticFrameCache.object(frameKey)){
+            m_img=*cached;
+            setProperty("nativeStaticFrameHits",++m_staticFrameHits);
+            setProperty("nativeStaticRenderMs",0);
+            return;
+        }
+    }else m_staticFrameCache.clear();
+    QElapsedTimer raster;raster.start();
     m_img = QImage(pw, ph, QImage::Format_ARGB32_Premultiplied);
     if(m_img.isNull())return;
     m_img.fill(Qt::white);
-    if(!m_doc->paintPartTile(m_img.bits(), m_part, pw, ph, 0, 0, int(m_w), int(m_h)))
+    if(!m_doc->paintPartTile(m_img.bits(), m_part, pw, ph, 0, 0, int(m_w), int(m_h))){
         m_img=QImage(); // Stop autoplay; paintEvent shows a render-unavailable message.
+        return;
+    }
+    setProperty("nativeStaticRenderMs",raster.elapsed());
+    if(cacheable&&m_doc->importSnapshotCurrent()){
+        const auto cost=qMax<qint64>(1,(m_img.sizeInBytes()+1023)/1024);
+        if(cost<=m_staticFrameCache.maxCost())
+            m_staticFrameCache.insert(frameKey,new QImage(m_img),qsizetype(cost));
+    }
 }
 void SlideShow::resetEntrance(){
     m_entranceFrames.clear();m_entrancePlans.clear();m_automaticPlans.clear();m_motionLayers.clear();m_entranceStep=0;m_entrancePart=-1;
