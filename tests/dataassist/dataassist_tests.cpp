@@ -55,6 +55,14 @@ int main(int argc, char **argv)
     QString out = tmp.path();
     if (!qEnvironmentVariable("DUNG_DA_OUT").isEmpty()) { out = qEnvironmentVariable("DUNG_DA_OUT"); QDir().mkpath(out); }
 
+    {
+        auto contains=[](const auto& matches,const QString& name){for(const auto* f:matches)if(f->name==name)return true;return false;};
+        CHECK(contains(search("vlookp"),"VLOOKUP"),"Tôi muốn: suggest VLOOKUP after a typo");
+        CHECK(contains(search("SUMIFZ"),"SUMIFS"),"Tôi muốn: suggest SUMIFS after a typo");
+        const auto exact=search("SUM");
+        CHECK(!exact.isEmpty()&&exact.first()->name=="SUM","Exact formula remains first");
+        CHECK(search("zzzzzzzzzzzzzzzzzz").isEmpty(),"No unrelated fuzzy suggestions");
+    }
     // ---------------- Danh mục hàm ----------------
     CHECK(catalog().size() >= 45, "Danh mục có từ 45 hàm: " + QString::number(catalog().size()));
     QSet<QString> seen; bool dup = false, allHave = true;
