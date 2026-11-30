@@ -1,0 +1,63 @@
+name: Native PPTX renderer QA
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/pptx-native-probe.yml'
+permissions:
+  contents: read
+  statuses: write
+concurrency:
+  group: native-pptx-renderer
+  cancel-in-progress: true
+jobs:
+  native-qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install independent Qt Quick build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qt6-base-dev qt6-declarative-dev ninja-build xvfb xauth libgl1-mesa-dri
+      - name: Build native renderer and regression suite only
+        run: |
+          cmake -S . -B native-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_BUILD_APP=ON -DDUNG_BUILD_TESTS=OFF -DDUNG_BUILD_PPT_NATIVE_PROBE=ON
+          cmake --build native-build --target dung-pptnativeprobe dung-ppttransitiontest --parallel 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Create synthetic reference slides
+        run: |
+          python -m pip install python-pptx lxml pillow
+          python tools/pptx-player-probe/make_motion_fixture.py native-motion.pptx
+          python tools/pptx-player-probe/make_motion_fixture.py native-creation.pptx --creation-id
+      - name: Verify model and rendered Morph geometry
+        env:
+          QT_QUICK_BACKEND: software
+        run: |
+          set -o pipefail
+          sha256sum native-motion.pptx native-creation.pptx > native-before.sha256
+          xvfb-run -a native-build/app/dung-ppttransitiontest native-motion.pptx 2>&1 | tee native-model.log
+          xvfb-run -a native-build/dung-pptnativeprobe native-motion.pptx --qa-morph 2>&1 | tee native-morph.log
+          xvfb-run -a native-build/dung-pptnativeprobe native-creation.pptx --qa-morph 2>&1 | tee native-creation.log
+          sha256sum -c native-before.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-pptx-qa-logs
+          path: native-*.log
+          if-no-files-found: warn
+      - name: Publish commit result
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.repos.createCommitStatus({
+              ...context.repo, sha: context.sha,
+              state: '${{ job.status }}' === 'success' ? 'success' : 'failure',
+              context: 'dungoffice/native-pptx',
+              description: 'Native Qt Quick compile and rendered Morph QA',
+              target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
+            });
