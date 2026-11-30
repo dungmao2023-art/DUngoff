@@ -4,6 +4,8 @@
 #include "DesignTemplates.h"
 #include "DiagramLayout.h"
 #include <QApplication>
+#include <QScreen>
+#include <QTextOption>
 #include <QWidget>
 #include <QGraphicsView>
 #include <QGraphicsScene>
@@ -254,6 +256,7 @@ public:
     using QGraphicsView::QGraphicsView;
     std::function<void()> committed;
     std::function<void()> expandGroups;
+    std::function<void(int)> editText;
     QVector<QLineF> guides;
     void clearGuides(){if(!guides.isEmpty()){guides.clear();viewport()->update();}}
     void drawForeground(QPainter* p,const QRectF&)override{
@@ -271,6 +274,13 @@ protected:
             const bool deselect=wasSelected&&e->modifiers().testFlag(Qt::ControlModifier)&&!clicked->isSelected();
             for(auto* raw:scene()->items())if(auto* item=dynamic_cast<Item*>(raw);item&&item->node.group==group)item->setSelected(!deselect);
         }
+    }
+    void mouseDoubleClickEvent(QMouseEvent* e)override{
+        auto* item=dynamic_cast<Item*>(itemAt(e->pos()));
+        if(e->button()==Qt::LeftButton&&item&&!item->node.locked&&!item->node.group&&item->node.kind!="image"&&item->node.kind!="arrow"&&editText){
+            const int id=item->node.id;clearGuides();e->accept();editText(id);return;
+        }
+        QGraphicsView::mouseDoubleClickEvent(e);
     }
     void mouseReleaseEvent(QMouseEvent* e)override{
         QGraphicsView::mouseReleaseEvent(e);clearGuides();if(expandGroups)expandGroups();if(committed)committed();
@@ -328,7 +338,8 @@ public:
         view->setDragMode(QGraphicsView::RubberBandDrag);view->setViewportUpdateMode(QGraphicsView::MinimalViewportUpdate);
         view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);view->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         view->committed=[this]{commitMovement();};
-        view->expandGroups=[this]{expandGroupSelection();};body->addWidget(view,1);
+        view->expandGroups=[this]{expandGroupSelection();};
+        view->editText=[this](int id){editCanvasText(id);};body->addWidget(view,1);
         auto* inspector=new QWidget(this);inspector->setMinimumWidth(190);inspector->setMaximumWidth(235);
         auto* panel=new QVBoxLayout(inspector);panel->setContentsMargins(5,0,5,0);
         selection=new QLabel(tr("Chọn đối tượng"),inspector);selection->setWordWrap(true);panel->addWidget(selection);
@@ -389,6 +400,7 @@ public:
         // Don't steal text editor Undo or Delete while typing into the inspector.
         shortcut(QKeySequence::Undo,[this]{if(view->hasFocus())undo();else if(text->hasFocus())text->undo();});
         shortcut(QKeySequence::Redo,[this]{if(view->hasFocus())redo();else if(text->hasFocus())text->redo();});
+        shortcut(QKeySequence(Qt::Key_F2),[this]{if(view->hasFocus())editCanvasText(selectedId());});
         rebuild();
     }
     bool confirmDiscard(){
@@ -504,6 +516,44 @@ private:
             strokeEdit->setVisible(!picture&&n.kind!="text");inkEdit->setVisible(hasText);
             x->setValue(n.bounds.x());y->setValue(n.bounds.y());w->setValue(n.bounds.width());h->setValue(n.bounds.height());rotation->setValue(n.rotation);break;
         }
+    }
+    void editCanvasText(int id){
+        commitMovement();
+        auto d=history.document();auto* n=find(d,id);auto* item=items.value(id);
+        if(!n||!item||n->locked||n->group||n->kind=="image"||n->kind=="arrow")return;
+        // An anchored modal editor avoids losing text when switching workspaces.
+        // Use the existing model and renderer, not a second editable scene graph.
+        QDialog dialog(this,Qt::Dialog|Qt::FramelessWindowHint);
+        dialog.setObjectName("DesignCanvasTextDialog");dialog.setWindowTitle(tr("Sửa chữ"));
+        auto* root=new QVBoxLayout(&dialog);root->setContentsMargins(10,10,10,10);
+        dialog.setStyleSheet("QDialog#DesignCanvasTextDialog{background:palette(window);border:1px solid #2563EB;border-radius:6px;}");
+        auto* hint=new QLabel(tr("Sửa nội dung · Ctrl+Enter để áp dụng · Esc để hủy"),&dialog);hint->setWordWrap(true);root->addWidget(hint);
+        auto* editor=new QTextEdit(&dialog);editor->setObjectName("DesignCanvasTextEditor");editor->setAcceptRichText(false);editor->setPlainText(n->text);
+        QFont f=editor->font();if(!n->fontFamily.isEmpty())f.setFamily(n->fontFamily);
+        f.setPixelSize(qBound(13,qRound(n->font*qAbs(view->transform().m11())),48));f.setBold(n->bold);f.setItalic(n->italic);f.setUnderline(n->underline);
+        editor->setFont(f);editor->setAlignment(n->textAlign==0?Qt::AlignLeft:n->textAlign==2?Qt::AlignRight:Qt::AlignHCenter);
+        root->addWidget(editor,1);
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);root->addWidget(buttons);
+        auto* ok=buttons->button(QDialogButtonBox::Ok);
+        auto update=[&]{ok->setEnabled(editor->toPlainText().size()<=16000);};
+        connect(editor,&QTextEdit::textChanged,&dialog,update);update();
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,[&]{if(ok->isEnabled())dialog.accept();});
+        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        auto* enter=new QShortcut(QKeySequence(Qt::CTRL|Qt::Key_Return),&dialog);connect(enter,&QShortcut::activated,&dialog,[&]{if(ok->isEnabled())dialog.accept();});
+        const auto bounds=view->mapFromScene(item->mapRectToScene(QRectF(0,0,n->bounds.width(),n->bounds.height()))).boundingRect();
+        const auto anchor=view->viewport()->mapToGlobal(bounds.topLeft());
+        auto* screen=QGuiApplication::screenAt(anchor);if(!screen)screen=QGuiApplication::primaryScreen();
+        if(screen){
+            const QRect available=screen->availableGeometry();
+            const int width=qMin(available.width(),qBound(300,bounds.width(),680));
+            const int height=qMin(available.height(),qBound(170,bounds.height()+86,460));
+            dialog.resize(width,height);
+            dialog.move(qBound(available.left(),anchor.x(),available.right()-width+1),qBound(available.top(),anchor.y(),available.bottom()-height+1));
+        }else dialog.resize(360,220);
+        editor->selectAll();editor->setFocus();
+        if(dialog.exec()!=QDialog::Accepted)return;
+        const auto content=editor->toPlainText();if(content==n->text||content.size()>16000)return;
+        n->text=content;apply(std::move(d),id);view->setFocus();
     }
     void applyProperties(){
         auto d=history.document();const int id=selectedId();auto* n=find(d,id);if(!n)return;
