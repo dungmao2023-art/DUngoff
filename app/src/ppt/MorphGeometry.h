@@ -17,7 +17,7 @@ struct MorphMediaPreview {
     QImage thumbnail; // 64x64 premultiplied RGBA, normalized for comparison
 };
 struct MorphObject {
-    QString kind,creationId,name,text,mediaKey;
+    QString kind,creationId,name,text,mediaKey,originalMediaKey;
     QRectF bounds;
     qreal rotation=0;
     bool flipH=false,flipV=false;
@@ -92,6 +92,13 @@ inline bool morphObjects(const QByteArray& xml,QVector<MorphObject>* result,
                 }
             }
             if(ns==a&&name==QLatin1String("t"))textDepth=depth;
+            // Office picture adjustments can re-encode a different PNG while
+            // retaining the same immutable JPEG XR original in imgLayer.
+            if(current.kind==QLatin1String("pic")&&
+               ns==QLatin1String("http://schemas.microsoft.com/office/drawing/2010/main")&&name==QLatin1String("imgLayer")){
+                const auto key=mediaKeys.value(attr.value(rel,QStringLiteral("embed")).toString());
+                if(!key.isEmpty())current.originalMediaKey=key;
+            }
             if(ns==a&&name==QLatin1String("blip")&&current.kind==QLatin1String("pic")){
                 const auto id=attr.value(rel,QStringLiteral("embed")).toString();
                 current.mediaKey=mediaKeys.value(id);
@@ -130,17 +137,25 @@ inline bool nearMorphMedia(const MorphMediaPreview& a,const MorphMediaPreview& b
     const double ar=double(a.sourceSize.width())/a.sourceSize.height(),
                  br=double(b.sourceSize.width())/b.sourceSize.height();
     if(qAbs(ar/br-1.0)>.015)return false;
-    int severe=0,total=0,nonempty=0;
+    int severe=0,total=0,nonempty=0,transparent=0,alphaTotal=0,alphaSevere=0;
     for(int y=0;y<64;++y){
         const auto* x=a.thumbnail.constScanLine(y);const auto* z=b.thumbnail.constScanLine(y);
         for(int i=0;i<64;++i){
             const int offset=4*i;
             if(qMax(x[offset+3],z[offset+3])>16)++nonempty;
+            else ++transparent;
+            const int alpha=qAbs(int(x[offset+3])-int(z[offset+3]));
+            alphaTotal+=alpha;if(alpha>8)++alphaSevere;
             int d=0;for(int k=0;k<4;++k)d=qMax(d,qAbs(int(x[offset+k])-int(z[offset+k])));
             total+=d;if(d>32)++severe;
         }
     }
-    return nonempty>=128&&total<=4096*2&&severe<=40;
+    if(nonempty<128)return false;
+    if(total<=4096*2&&severe<=40)return true;
+    // Two versions of the same cutout may have slightly different brightness
+    // or compression. Require an almost exact, nontrivial transparent mask
+    // and close colors; never use this relaxation for opaque rectangles.
+    return transparent>=256&&alphaTotal<=4096&&alphaSevere<=12&&total<=4096*6&&severe<=160;
 }
 // Explicit !! names override automatic matching. Every key must be unique
 // on BOTH slides. Ordinary names and transient shape IDs are never enough.
@@ -164,6 +179,7 @@ inline QVector<MorphPair> matchMorphObjects(const QVector<MorphObject>& from,con
     match([](const MorphObject& o){return o.name.startsWith("!!")?o.name:QString();});
     match([](const MorphObject& o){return o.creationId;});
     match([](const MorphObject& o){return o.mediaKey.isEmpty()?QString():o.kind+":"+o.mediaKey;});
+    match([](const MorphObject& o){return o.originalMediaKey.isEmpty()?QString():o.kind+":"+o.originalMediaKey;});
     match([](const MorphObject& o){return o.text.isEmpty()?QString():o.kind+":"+o.text;});
     // Last resort: exactly one reciprocal candidate among unmatched pictures.
     // Never override a stable ID or an explicit !! name.
