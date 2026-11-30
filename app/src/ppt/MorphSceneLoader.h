@@ -107,10 +107,17 @@ inline bool morphOriginalFrames(dung::Document& doc,int part,int width,int heigh
 }
 inline bool loadMorphScene(dung::Document& doc,const QString& source,const QString& entry,int part,
                            const QSizeF& page,const QVector<MorphObject>& objects,bool initial,
-                           int width,int height,MorphScene* result,QString* error,const QString& knownHash={},bool allowCompact=true,bool allowBatches=true){
+                           int width,int height,MorphScene* result,QString* error,const QString& knownHash={},bool allowCompact=true,bool allowBatches=true,const MorphScene* originalFrames=nullptr){
     if(!result||!doc.importSnapshotCurrent()||objects.isEmpty()||width<1||height<1)return false;
     MorphScene scene;scene.pageEmu=page;scene.objects=objects;
-    if(!morphOriginalFrames(doc,part,width,height,&scene,knownHash)){
+    // Scratch retries change only the disposable isolation package. The
+    // immutable original reference images are independent of that package;
+    // reuse their shared pixels rather than render the original again.
+    if(originalFrames){
+        scene.background=originalFrames->background;
+        scene.nativeInitial=originalFrames->nativeInitial;
+        scene.nativeFinal=originalFrames->nativeFinal;
+    }else if(!morphOriginalFrames(doc,part,width,height,&scene,knownHash)){
         if(error)*error=QStringLiteral("Không lấy được nền slide gốc.");
         return false;
     }
@@ -208,8 +215,8 @@ inline bool loadMorphScene(dung::Document& doc,const QString& source,const QStri
     if(!batchOk){success=false;break;}
     }
     if(!success||!scene.valid()){
-        if(batches.size()>1)return loadMorphScene(doc,source,entry,part,page,objects,initial,width,height,result,error,knownHash,allowCompact,false);
-        if(anyCompact)return loadMorphScene(doc,source,entry,part,page,objects,initial,width,height,result,error,knownHash,false,false);
+        if(batches.size()>1)return loadMorphScene(doc,source,entry,part,page,objects,initial,width,height,result,error,knownHash,allowCompact,false,&scene);
+        if(anyCompact)return loadMorphScene(doc,source,entry,part,page,objects,initial,width,height,result,error,knownHash,false,false,&scene);
         if(error)*error=QStringLiteral("Không dựng được Morph: %1").arg(stage);
         return false;
     }
@@ -217,8 +224,8 @@ inline bool loadMorphScene(dung::Document& doc,const QString& source,const QStri
     // This also detects misordered scratch shape targets or lost text styling.
     if(!morphFrameMatches(composeMorphScene(scene,true),scene.nativeInitial)||
        !morphFrameMatches(composeMorphScene(scene,false),scene.nativeFinal)){
-        if(batches.size()>1)return loadMorphScene(doc,source,entry,part,page,objects,initial,width,height,result,error,knownHash,allowCompact,false);
-        if(anyCompact)return loadMorphScene(doc,source,entry,part,page,objects,initial,width,height,result,error,knownHash,false,false);
+        if(batches.size()>1)return loadMorphScene(doc,source,entry,part,page,objects,initial,width,height,result,error,knownHash,allowCompact,false,&scene);
+        if(anyCompact)return loadMorphScene(doc,source,entry,part,page,objects,initial,width,height,result,error,knownHash,false,false,&scene);
         if(error)*error=QStringLiteral("Bitmap đối tượng không khớp hình ảnh của slide gốc.");
         return false;
     }
