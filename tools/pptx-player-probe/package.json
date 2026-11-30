@@ -7,7 +7,8 @@
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --strictPort",
     "test": "node smoke.mjs",
-    "test:morph": "node morph-smoke.mjs"
+    "test:morph": "node morph-smoke.mjs",
+    "test:entrance": "node entrance-smoke.mjs"
   },
   "engines": {
     "node": ">=22.12.0"
