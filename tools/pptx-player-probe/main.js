@@ -23,5 +23,5 @@ window.addEventListener("pagehide",()=>viewer.destroy(),{once:true});
 
 // Local smoke harness reads only counters, never document bytes or contents.
 if(new URLSearchParams(location.search).has("qa")){
-  window.dungProbe=Object.freeze({state:()=>({slideCount:viewer.getSlideCount(),slideIndex:viewer.getCurrentSlide(),mode:viewer.getMode()}),go:(index)=>viewer.goToSlide(index),next:()=>viewer.next(),prev:()=>viewer.prev(),exit:()=>viewer.exitPresentation()});
+  window.dungProbe=Object.freeze({state:()=>({slideCount:viewer.getSlideCount(),slideIndex:viewer.getActiveSlideIndex(),mode:viewer.getMode()}),go:(index)=>viewer.goToSlide(index),next:()=>viewer.next(),prev:()=>viewer.prev(),exit:()=>viewer.exitPresentation()});
 }
