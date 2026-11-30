@@ -20,7 +20,8 @@
 namespace dung::design {
 struct Node {
     int id=0,group=0;
-    bool locked=false;
+    bool locked=false,hidden=false;
+    QString layerName;
     QString kind="rect",text;
     QRectF bounds{0,0,200,100};
     QColor fill="#DDE8FA",stroke="#315B98",ink="#17294D";
@@ -56,9 +57,9 @@ struct Document {
 inline bool valid(const Document& d){
     if(d.page.width()<100||d.page.height()<100||d.page.width()>4096||d.page.height()>4096||
        !d.background.isValid()||d.nodes.size()>256||d.links.size()>512||d.nextId<1||d.nextId>=1000000000)return false;
-    QSet<int> ids;QHash<int,int> groups;QHash<int,bool> groupLocks;qint64 pixels=0;
+    QSet<int> ids;QHash<int,int> groups;QHash<int,bool> groupLocks,groupVisibility;qint64 pixels=0;
     for(const auto& n:d.nodes){
-        if(n.id<=0||n.id>=d.nextId||ids.contains(n.id)||n.text.size()>16000||
+        if(n.id<=0||n.id>=d.nextId||ids.contains(n.id)||n.text.size()>16000||n.layerName.size()>128||
            !n.fill.isValid()||!n.stroke.isValid()||!n.ink.isValid()||n.font<6||n.font>256||
            n.opacity<0||n.opacity>100||!n.fillEnd.isValid()||!n.shadowColor.isValid()||n.gradientAngle<0||n.gradientAngle>360||n.strokeWidth<0||n.strokeWidth>40||
            n.cornerRadius<0||n.cornerRadius>100||n.shadowOffset<0||n.shadowOffset>40||n.strokeStyle<0||n.strokeStyle>2||
@@ -76,7 +77,7 @@ inline bool valid(const Document& d){
             if(pixels>16000000)return false;
         }else if(!n.image.isNull())return false;
         if(n.group<0||n.group>=d.nextId)return false;
-        if(n.group){++groups[n.group];if(groupLocks.contains(n.group)&&groupLocks.value(n.group)!=n.locked)return false;groupLocks.insert(n.group,n.locked);}
+        if(n.group){++groups[n.group];if(groupLocks.contains(n.group)&&groupLocks.value(n.group)!=n.locked)return false;groupLocks.insert(n.group,n.locked);if(groupVisibility.contains(n.group)&&groupVisibility.value(n.group)!=n.hidden)return false;groupVisibility.insert(n.group,n.hidden);}
         ids.insert(n.id);
     }
     for(auto it=groups.constBegin();it!=groups.constEnd();++it)if(it.value()<2||ids.contains(it.key()))return false;
@@ -100,7 +101,7 @@ inline QByteArray encode(const Document& d){
     if(!valid(d))return {};
     QJsonArray list;
     for(const auto& n:d.nodes){
-        QJsonObject o{{"id",n.id},{"group",n.group},{"locked",n.locked},{"kind",n.kind},{"text",n.text},{"x",n.bounds.x()},{"y",n.bounds.y()},
+        QJsonObject o{{"id",n.id},{"group",n.group},{"locked",n.locked},{"hidden",n.hidden},{"layerName",n.layerName},{"kind",n.kind},{"text",n.text},{"x",n.bounds.x()},{"y",n.bounds.y()},
           {"w",n.bounds.width()},{"h",n.bounds.height()},{"rotation",n.rotation},{"font",n.font},{"opacity",n.opacity},
           {"fill",n.fill.name(QColor::HexArgb)},{"stroke",n.stroke.name(QColor::HexArgb)},{"ink",n.ink.name(QColor::HexArgb)},
           {"fontFamily",n.fontFamily},{"bold",n.bold},{"italic",n.italic},{"underline",n.underline},{"textShadow",n.textShadow},
@@ -120,7 +121,7 @@ inline QByteArray encode(const Document& d){
     }
     QJsonArray edges;
     for(const auto& e:d.links)edges.append(QJsonObject{{"from",e.from},{"to",e.to},{"color",e.color.name(QColor::HexArgb)},{"route",e.route}});
-    const auto result=QJsonDocument(QJsonObject{{"format","dung-design"},{"version",9},{"width",d.page.width()},
+    const auto result=QJsonDocument(QJsonObject{{"format","dung-design"},{"version",10},{"width",d.page.width()},
       {"height",d.page.height()},{"background",d.background.name(QColor::HexArgb)},{"diagram",d.diagram},
       {"nextId",d.nextId},{"nodes",list},{"links",edges}}).toJson(QJsonDocument::Compact);
     return result.size()<=96LL*1024*1024?result:QByteArray();
@@ -131,7 +132,7 @@ inline bool decode(const QByteArray& bytes,Document* out){
     if(error.error!=QJsonParseError::NoError||!json.isObject())return false;
     const auto o=json.object();
     const int version=o.value("version").toInt();
-    if(o.value("format").toString()!="dung-design"||(version<1||version>9)||!o.value("nodes").isArray())return false;
+    if(o.value("format").toString()!="dung-design"||(version<1||version>10)||!o.value("nodes").isArray())return false;
     if(version>=2&&!o.value("links").isArray())return false;
     Document d;d.page={o.value("width").toInt(),o.value("height").toInt()};
     d.background=QColor(o.value("background").toString());d.diagram=o.value("diagram").toBool();d.nextId=o.value("nextId").toInt();
@@ -144,6 +145,7 @@ inline bool decode(const QByteArray& bytes,Document* out){
         Node n;n.id=v.value("id").toInt();
         if(version>=4){if(!v.value("group").isDouble())return false;n.group=v.value("group").toInt(-1);}
         if(version>=5){if(!v.value("locked").isBool())return false;n.locked=v.value("locked").toBool();}
+        if(version>=10){if(!v.value("hidden").isBool()||!v.value("layerName").isString())return false;n.hidden=v.value("hidden").toBool();n.layerName=v.value("layerName").toString();}
         n.kind=v.value("kind").toString();n.text=v.value("text").toString();
         n.bounds={v.value("x").toDouble(),v.value("y").toDouble(),v.value("w").toDouble(),v.value("h").toDouble()};
         n.rotation=v.value("rotation").toDouble();n.font=v.value("font").toInt();
