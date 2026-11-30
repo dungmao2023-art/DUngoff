@@ -1654,6 +1654,9 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 auto* rw=findChild<QDoubleSpinBox*>(QStringLiteral("PptIntentWidth"));
                 auto* rh=findChild<QDoubleSpinBox*>(QStringLiteral("PptIntentHeight"));
                 if(!host||!handle||!follow||!category||!search||!status||!geometry||!resizeBox||!rw||!rh)return;
+                // Hidden inspectors need no geometry, feature-loss or layout work.
+                // The handle's toggled signal schedules a fresh update on reopen.
+                if(host->isHidden()||!handle->isChecked())return;
                 // No engine query or focus steal is needed to apply cached context.
                 const int group=m_pptIntentGroup;
                 status->setText(group>=0&&group<category->count()?tr("Đang chọn: %1").arg(category->itemText(group)):
