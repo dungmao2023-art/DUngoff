@@ -2,6 +2,10 @@
 // Native OOXML scene preview. No LibreOfficeKit, browser or network.
 #include "model/SceneModel.h"
 #include "model/TimingModel.h"
+#include "model/SceneMorph.h"
+#include "SlideNavigation.h"
+#include <QMatrix4x4>
+#include <QQuickItem>
 #include "PptxAutomaticPlayback.h"
 #include <QElapsedTimer>
 #include <QGuiApplication>
@@ -20,6 +24,20 @@
 using namespace dung::pptmodel;
 namespace {
 constexpr qreal kWidth=1280;
+class PoseScale final : public QQuickTransform {
+public:
+    explicit PoseScale(QQuickItem* item):QQuickTransform(item){appendToItem(item);}
+    void setFactors(qreal x,qreal y,QSizeF size){
+        m_x=x;m_y=y;m_size=size;update();
+    }
+    void applyTo(QMatrix4x4* matrix)const override{
+        matrix->translate(m_size.width()/2,m_size.height()/2);
+        matrix->scale(m_x,m_y,1);
+        matrix->translate(-m_size.width()/2,-m_size.height()/2);
+    }
+private:
+    qreal m_x=1,m_y=1;QSizeF m_size;
+};
 class Surface final : public QQuickPaintedItem {
 public:
     explicit Surface(const QColor& color,QQuickItem* parent):QQuickPaintedItem(parent),m_background(color){}
@@ -84,6 +102,8 @@ public:
         m_page=new QQuickItem(contentItem());m_page->setClip(true);
         m_animationTimer.setInterval(16);m_animationTimer.setTimerType(Qt::PreciseTimer);
         connect(&m_animationTimer,&QTimer::timeout,this,[this]{tickAnimations();});
+        m_morphTimer.setInterval(16);m_morphTimer.setTimerType(Qt::PreciseTimer);
+        connect(&m_morphTimer,&QTimer::timeout,this,[this]{tickMorph();});
     }
     bool open(const QString& path,int initial){
         QString error;
@@ -95,9 +115,18 @@ public:
         if(!readScene(m_model,index,&scene,&error)){qWarning().noquote()<<error;return false;}
         // Construct only after parsing succeeds, preserving the previous page
         // on failure. Each shape is an independent retained scene item.
-        m_animationTimer.stop();m_visuals.clear();m_entrances.clear();m_span=0;
+        finishMorph(false);
+        m_animationTimer.stop();applyAnimationFrame(m_span);
+        QByteArray incomingXml;
+        const int morphMs=(isVisible()&&index==m_index+1&&m_model.slideXml(index,&incomingXml))
+            ?slideshow::nativeSlideTiming(incomingXml).morphMs:-1;
         const auto children=m_page->childItems();
-        for(auto* child:children)delete child;
+        if(morphMs>0&&!m_visuals.isEmpty()){
+            m_oldChildren=children;m_oldVisuals=m_visuals;m_oldScene=m_currentScene;
+            for(auto* child:m_oldChildren)if(child->z()<0)child->setZ(-2);
+        }else for(auto* child:children)delete child;
+        m_visuals.clear();m_entrances.clear();m_span=0;
+        m_currentScene=scene;
         m_index=index;const qreal s=kWidth/scene.pageEmu.width();
         m_page->setSize(QSizeF(kWidth,scene.pageEmu.height()*s));
         auto* background=new Surface(scene.background,m_page);
@@ -132,9 +161,10 @@ public:
             root->setPosition(b.topLeft());root->setSize(b.size());
             root->setTransformOrigin(QQuickItem::Center);root->setRotation(node.rotation);root->setZ(visible++);
             auto* clip=new QQuickItem(root);clip->setSize(b.size());clip->setClip(true);
+            auto* poseScale=new PoseScale(clip);
             auto* item=new Surface(node,std::move(image),s,clip);
             item->setSize(b.size());item->setTextureSize(tex);
-            m_visuals.insert(node.id,{root,clip,item,b.size(),node.rotation});
+            m_visuals.insert(node.id,{root,clip,item,poseScale,b.size(),b.topLeft(),node.rotation});
         }
         QByteArray xml;TimingTree timing;
         if(m_model.slideXml(index,&xml)&&readTimingTree(xml,&timing,&error)){
@@ -151,10 +181,13 @@ public:
         setTitle(QStringLiteral("Dũng Office - Native PPTX preview | %1/%2 | %3 cảnh báo | %4 bỏ qua")
             .arg(index+1).arg(m_model.slideCount()).arg(scene.warnings.size()).arg(omitted));
         qInfo().noquote()<<title()<<scene.warnings.join("; ");
+        if(morphMs>0&&!m_oldChildren.isEmpty()&&startMorph(morphMs,background))return true;
+        finishMorph(false);
         if(isVisible())playAnimations();else applyAnimationFrame(0);
         return true;
     }
     void playAnimations(){
+        if(m_morphTimer.isActive())return;
         m_animationTimer.stop();if(m_entrances.isEmpty())return;
         applyAnimationFrame(0);m_animationClock.start();m_animationTimer.start();
     }
@@ -175,7 +208,69 @@ protected:
         event->accept();
     }
 private:
-    struct Visual {QQuickItem* root;QQuickItem* clip;Surface* surface;QSizeF size;qreal rotation;};
+    struct Visual {QQuickItem* root=nullptr;QQuickItem* clip=nullptr;Surface* surface=nullptr;PoseScale* scale=nullptr;QSizeF size;QPointF position;qreal rotation=0;};
+    struct MovingPair {slideshow::MorphObject from,to;bool identical=false;};
+    bool startMorph(int duration,QQuickItem* background){
+        const auto from=morphSceneObjects(m_oldScene),to=morphSceneObjects(m_currentScene);
+        const auto pairs=slideshow::matchMorphObjects(from,to);
+        m_moving.clear();
+        for(const auto& pair:pairs){
+            if(pair.from<0||pair.to<0)continue;
+            const auto& a=from[pair.from];const auto& b=to[pair.to];
+            if(!m_oldVisuals.contains(a.shapeId)||!m_visuals.contains(b.shapeId))continue;
+            bool identical=false;
+            for(const auto& old:m_oldScene.nodes)if(old.id==a.shapeId)
+                for(const auto& next:m_currentScene.nodes)if(next.id==b.shapeId)
+                    identical=sameMorphAppearance(old,next);
+            m_moving.append({a,b,identical});
+        }
+        if(m_moving.isEmpty()){
+            qWarning()<<"Native Morph unsupported: no unique visible object pairs; cut, not Fade";
+            return false;
+        }
+        m_morphBackground=background;m_morphDuration=qBound(1,duration,10000);
+        applyMorphFrame(0);m_morphClock.start();m_morphTimer.start();
+        qInfo()<<"Native Morph pairs"<<m_moving.size()<<"duration"<<m_morphDuration;
+        return true;
+    }
+    void applyPose(const Visual& visual,const slideshow::MorphPose& pose,qreal opacity){
+        const qreal s=kWidth/m_currentScene.pageEmu.width();
+        const QSizeF size(pose.bounds.width()*s,pose.bounds.height()*s);
+        visual.root->setPosition(pose.bounds.center()*s-QPointF(visual.size.width()/2,visual.size.height()/2));
+        visual.root->setRotation(pose.rotation);
+        visual.root->setVisible(opacity>0);
+        visual.root->setOpacity(opacity);
+        visual.scale->setFactors(size.width()/visual.size.width(),size.height()/visual.size.height(),visual.size);
+    }
+    void applyMorphFrame(qreal progress){
+        for(const auto& visual:m_oldVisuals){visual.root->setVisible(progress<1);visual.root->setOpacity(1-progress);}
+        for(const auto& visual:m_visuals){visual.root->setVisible(progress>0);visual.root->setOpacity(progress);}
+        if(m_morphBackground)m_morphBackground->setOpacity(progress);
+        for(const auto& pair:m_moving){
+            const auto pose=slideshow::morphPose(&pair.from,&pair.to,progress);
+            const auto a=m_oldVisuals.value(pair.from.shapeId),b=m_visuals.value(pair.to.shapeId);
+            applyPose(a,pose,pair.identical?0:1-progress);
+            applyPose(b,pose,pair.identical?1:progress);
+        }
+    }
+    void finishMorph(bool startEntrance){
+        m_morphTimer.stop();
+        if(m_oldChildren.isEmpty())return;
+        if(m_morphBackground)m_morphBackground->setOpacity(1);
+        for(const auto& visual:m_visuals){
+            visual.root->setPosition(visual.position);visual.root->setRotation(visual.rotation);
+            visual.root->setOpacity(1);visual.root->setVisible(true);
+            visual.scale->setFactors(1,1,visual.size);
+        }
+        for(auto* child:m_oldChildren)delete child;
+        m_oldChildren.clear();m_oldVisuals.clear();m_moving.clear();m_morphBackground=nullptr;
+        if(startEntrance)playAnimations();
+    }
+    void tickMorph(){
+        const qreal t=qBound(qreal(0),qreal(m_morphClock.elapsed())/m_morphDuration,qreal(1));
+        applyMorphFrame(slideshow::smoothStep(t));
+        if(t>=1)finishMorph(true);
+    }
     void applyAnimationFrame(int elapsed){
         for(const auto& plan:m_entrances){
             const auto v=m_visuals.value(plan.shapeId);
@@ -205,6 +300,12 @@ private:
         m_page->setTransformOrigin(QQuickItem::TopLeft);m_page->setScale(scale);
         m_page->setPosition(QPointF((width()-m_page->width()*scale)/2,(height()-m_page->height()*scale)/2));
     }
+    SlideScene m_currentScene,m_oldScene;
+    QList<QQuickItem*> m_oldChildren;
+    QHash<unsigned,Visual> m_oldVisuals;
+    QVector<MovingPair> m_moving;
+    QTimer m_morphTimer;QElapsedTimer m_morphClock;
+    QQuickItem* m_morphBackground=nullptr;int m_morphDuration=0;
     QHash<unsigned,Visual> m_visuals;
     QVector<slideshow::PptxEntrance> m_entrances;
     QElapsedTimer m_animationClock;
