@@ -2,6 +2,8 @@
 #include "../../app/src/design/DesignPage.h"
 #include "../../app/src/graphics/ImagePage.h"
 #include <QApplication>
+#include <QEventLoop>
+#include "../../app/src/shell/IdleWarmup.h"
 #include <QTemporaryDir>
 #include <QDebug>
 using namespace dung::design;
@@ -168,5 +170,15 @@ int main(int argc,char** argv){
     }
     check(!imagePage.exportTo(dir.filePath("huge.png"),QSize(8192,8192),"png"),"reject excessive image allocation");
     check(!imagePage.grab().isNull(),"standalone image workspace rendered");
+    // Event-loop driven test: a busy UI must never create hidden workspaces.
+    bool ready=false;int warmed=0;
+    shell::IdleWarmup warmer(&app,[&]{return ready;},[&]{return ++warmed==3;},35,25);
+    auto pump=[](int ms){QEventLoop loop;QTimer::singleShot(ms,&loop,&QEventLoop::quit);loop.exec();};
+    pump(100);check(warmed==0,"warmup waits while workspace is busy");
+    ready=true;
+    QEvent input(QEvent::MouseMove);QApplication::sendEvent(&page,&input);
+    pump(10);check(warmed==0,"warmup defers after user input");
+    pump(250);check(warmed==3&&warmer.finished(),"warmup completes one step per idle slice");
+    pump(100);check(warmed==3,"warmup timer stops after completing all work");
     return fail?1:0;
 }
