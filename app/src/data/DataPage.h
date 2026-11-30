@@ -10,6 +10,7 @@
 #include <QSortFilterProxyModel>
 #include <QElapsedTimer>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPdfWriter>
 #include <QPageLayout>
 #include <QPageSize>
@@ -66,10 +67,31 @@ public:
 class Bars final:public QWidget {
 public:
     explicit Bars(QWidget* p=nullptr):QWidget(p){setMinimumHeight(180);setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Expanding);}
-    void setSummary(const Summary& s,int metric){groups=s.groups;mode=metric;
+    void setSummary(const Summary& s,int metric,int type=0){
+        groups=s.groups;mode=metric;kind=type;pieError.clear();slices.clear();
         if(mode!=0)groups.erase(std::remove_if(groups.begin(),groups.end(),[](const Group& g){return g.numeric==0;}),groups.end());
-        std::stable_sort(groups.begin(),groups.end(),[&](const Group& a,const Group& b){return std::abs(value(a))>std::abs(value(b));});
-        if(groups.size()>10)groups.resize(10);update();
+        if(kind==1){
+            if(mode>1)pieError=QStringLiteral("Biểu đồ tròn chỉ dùng cho tổng hoặc số dòng.");
+            double maximum=0;
+            for(const auto& g:groups){if(value(g)<0)pieError=QStringLiteral("Biểu đồ tròn không dùng cho giá trị âm.");maximum=qMax(maximum,value(g));}
+            if(maximum<=0&&pieError.isEmpty())pieError=QStringLiteral("Không có tổng dương để tính tỷ trọng.");
+            if(pieError.isEmpty()){
+                std::stable_sort(groups.begin(),groups.end(),[&](const Group& a,const Group& b){return value(a)>value(b);});
+                double total=0;for(const auto& g:groups)total+=value(g)/maximum;
+                double other=0;for(qsizetype i=0;i<groups.size();++i){
+                    const double weight=(value(groups[i])/maximum)/total;if(weight<=0)continue;
+                    if(i<9)slices.append({groups[i].label,weight});else other+=weight;
+                }
+                if(other>0)slices.append({QStringLiteral("Nhóm còn lại"),other});
+            }
+        }else if(kind==2){
+            // Source group order, not ranked order or inferred time sequence.
+            if(groups.size()>12)groups.resize(12);
+        }else{
+            std::stable_sort(groups.begin(),groups.end(),[&](const Group& a,const Group& b){return std::abs(value(a))>std::abs(value(b));});
+            if(groups.size()>10)groups.resize(10);
+        }
+        setProperty("chartKind",kind);setProperty("pieError",pieError);setProperty("pieSlices",slices.size());update();
     }
     void paintChart(QPainter& p,const QRectF& target)const{
         if(target.isEmpty())return;
@@ -83,9 +105,11 @@ private:
         p.setRenderHint(QPainter::Antialiasing);p.fillRect(QRect(0,0,w,h),QColor("#F8FAFC"));
         p.setPen(QColor("#24344C"));QFont f=font();f.setPixelSize(12);f.setBold(true);p.setFont(f);
         const QStringList names{QStringLiteral("Số dòng"),QStringLiteral("Tổng"),QStringLiteral("Trung bình"),QStringLiteral("Nhỏ nhất"),QStringLiteral("Lớn nhất")};
-        p.drawText(QRect(14,8,w-28,26),Qt::AlignLeft|Qt::AlignVCenter,p.fontMetrics().elidedText(names.value(mode)+QStringLiteral(" · Top 10 (trị tuyệt đối)"),Qt::ElideRight,qMax(1,w-28)));
+        p.drawText(QRect(14,8,w-28,26),Qt::AlignLeft|Qt::AlignVCenter,p.fontMetrics().elidedText(names.value(mode)+(kind==1?QStringLiteral(" · Tỷ trọng toàn bộ"):kind==2?QStringLiteral(" · 12 nhóm đầu theo thứ tự nguồn"):QStringLiteral(" · Top 10 (trị tuyệt đối)")),Qt::ElideRight,qMax(1,w-28)));
         f.setBold(false);p.setFont(f);
         if(groups.isEmpty()){p.drawText(QRect(0,0,w,h),Qt::AlignCenter,QStringLiteral("Chưa có dữ liệu biểu đồ"));return;}
+        if(kind==1){drawPie(p,w,h);return;}
+        if(kind==2){drawLine(p,w,h);return;}
         const int labelWidth=qMin(150,w/3),valueWidth=qMin(96,w/4);
         const QRectF plot(labelWidth+12,40,qMax(1,w-labelWidth-valueWidth-32),qMax(1,h-50));
         double low=0,high=0;for(const auto& g:groups){low=qMin(low,value(g));high=qMax(high,value(g));}
@@ -106,9 +130,45 @@ private:
             p.drawText(QRectF(plot.right()+6,y,valueWidth,step),Qt::AlignVCenter|Qt::AlignRight,QLocale(QLocale::Vietnamese).toString(value(g),'g',8));
         }
     }
+    void drawPie(QPainter& p,int w,int h)const{
+        if(!pieError.isEmpty()){p.drawText(QRect(12,40,w-24,h-50),Qt::AlignCenter|Qt::TextWordWrap,pieError);return;}
+        const QColor colors[]={QColor("#287C92"),QColor("#315B98"),QColor("#D09A39"),QColor("#8D6BA8"),QColor("#4C9A72"),QColor("#B86042"),QColor("#739DBA"),QColor("#A3A344"),QColor("#A97191"),QColor("#8993A4")};
+        const int diameter=qMax(1,qMin(w/2-14,h-48));
+        const QRectF circle(8,40+(h-48-diameter)/2.,diameter,diameter);
+        int start=90*16,used=0;
+        const int x=w/2+4;const qreal step=qMax(qreal(1),(h-44.)/qMax(1,int(slices.size())));
+        for(int i=0;i<slices.size();++i){
+            const auto& s=slices[i];const int span=i==slices.size()-1?5760-used:qBound(0,qRound(s.second*5760),5760-used);
+            p.setPen(Qt::NoPen);p.setBrush(colors[i]);p.drawPie(circle,start,-span);start-=span;used+=span;
+            const qreal y=38+i*step;p.fillRect(QRectF(x,y+step/2-4,8,8),colors[i]);p.setPen(QColor("#24344C"));
+            const QString pct=QLocale(QLocale::Vietnamese).toString(s.second*100,'f',1)+"%";
+            const int labelWidth=qMax(1,w-x-62);
+            p.drawText(QRectF(x+12,y,labelWidth,step),Qt::AlignVCenter,p.fontMetrics().elidedText(s.first,Qt::ElideRight,labelWidth));
+            p.drawText(QRectF(w-48,y,44,step),Qt::AlignVCenter|Qt::AlignRight,pct);
+        }
+    }
+    void drawLine(QPainter& p,int w,int h)const{
+        const QRectF plot(46,46,qMax(1,w-62),qMax(1,h-95));
+        double low=0,high=0;for(const auto& g:groups){low=qMin(low,value(g));high=qMax(high,value(g));}
+        if(low==high)high=1;
+        const double scale=qMax(std::abs(low),std::abs(high)),lo=low/scale,hi=high/scale;
+        auto yy=[&](double v){return plot.bottom()-plot.height()*(v/scale-lo)/(hi-lo);};
+        p.setPen(QColor("#B8C5D6"));p.drawLine(QPointF(plot.left(),yy(0)),QPointF(plot.right(),yy(0)));
+        p.setPen(QColor("#64748B"));const auto locale=QLocale(QLocale::Vietnamese);
+        p.drawText(QRectF(0,plot.top()-7,43,16),Qt::AlignRight|Qt::AlignVCenter,locale.toString(high,'g',4));
+        p.drawText(QRectF(0,plot.bottom()-7,43,16),Qt::AlignRight|Qt::AlignVCenter,locale.toString(low,'g',4));
+        QPainterPath line;QVector<QPointF> points;
+        const qreal step=plot.width()/qMax(1,int(groups.size()));
+        for(int i=0;i<groups.size();++i){const QPointF point(plot.left()+step*(i+.5),yy(value(groups[i])));points.append(point);if(i==0)line.moveTo(point);else line.lineTo(point);}
+        p.setPen(QPen(QColor("#287C92"),2));p.setBrush(Qt::NoBrush);p.drawPath(line);
+        for(int i=0;i<points.size();++i){
+            const auto point=points[i];p.setPen(Qt::NoPen);p.setBrush(QColor("#287C92"));p.drawEllipse(point,3,3);
+            p.setPen(QColor("#24344C"));p.drawText(QRectF(point.x()-step/2,plot.bottom()+5,step,25),Qt::AlignHCenter|Qt::AlignTop,p.fontMetrics().elidedText(groups[i].label,Qt::ElideRight,qMax(1,int(step)-3)));
+        }
+    }
 private:
     double value(const Group& g)const{switch(mode){case 0:return g.rows;case 2:return g.numeric?g.sum/g.numeric:0;case 3:return g.min;case 4:return g.max;default:return g.sum;}}
-    QVector<Group> groups;int mode=0;
+    QVector<Group> groups;int mode=0,kind=0;QString pieError;QVector<QPair<QString,double>> slices;
 };
 class DataPage final:public QWidget {
 public:
@@ -139,6 +199,11 @@ public:
         dualChart=new QCheckBox(QStringLiteral("Hai biểu đồ"),this);dualChart->setChecked(true);dashboardTools->addWidget(dualChart);
         secondMetric=new QComboBox(this);secondMetric->setObjectName("DataSecondMetric");
         secondMetric->addItems({QStringLiteral("Biểu đồ 2: Số dòng"),QStringLiteral("Tổng"),QStringLiteral("Trung bình"),QStringLiteral("Nhỏ nhất"),QStringLiteral("Lớn nhất")});dashboardTools->addWidget(secondMetric);
+        primaryType=new QComboBox(this);primaryType->setObjectName("DataPrimaryType");
+        secondaryType=new QComboBox(this);secondaryType->setObjectName("DataSecondaryType");
+        for(auto* type:{primaryType,secondaryType})type->addItems({QStringLiteral("Cột"),QStringLiteral("Tròn"),QStringLiteral("Đường")});
+        dashboardTools->addWidget(new QLabel(QStringLiteral("Biểu đồ 1"),this));dashboardTools->addWidget(primaryType);
+        dashboardTools->addWidget(new QLabel(QStringLiteral("Biểu đồ 2"),this));dashboardTools->addWidget(secondaryType);
         dashboardTools->addStretch();
         auto* saveConfig=new QPushButton(QStringLiteral("Lưu cấu hình"),this);dashboardTools->addWidget(saveConfig);
         auto* loadConfig=new QPushButton(QStringLiteral("Mở cấu hình"),this);dashboardTools->addWidget(loadConfig);
@@ -172,7 +237,7 @@ public:
         timer=new QTimer(this);timer->setSingleShot(true);timer->setInterval(180);
         connect(timer,&QTimer::timeout,this,[this]{refresh();});
         connect(filter,&QLineEdit::textChanged,this,[this]{timer->start();});
-        for(auto* combo:{group,number,locale,metric,secondMetric})connect(combo,&QComboBox::currentIndexChanged,this,[this]{refresh();});
+        for(auto* combo:{group,number,locale,metric,secondMetric,primaryType,secondaryType})connect(combo,&QComboBox::currentIndexChanged,this,[this]{refresh();});
         connect(dualChart,&QCheckBox::toggled,this,[this]{refresh();});
         connect(open,&QPushButton::clicked,this,[this]{
             const auto path=QFileDialog::getOpenFileName(this,QStringLiteral("Mở dữ liệu"),{},QStringLiteral("Bảng dữ liệu (*.xlsx *.csv *.tsv *.txt)"));if(!path.isEmpty())openFile(path);
@@ -342,9 +407,9 @@ public:
         if(!sourcePath.isEmpty()&&(QFileInfo(sourcePath).absoluteFilePath().compare(QFileInfo(path).absoluteFilePath(),Qt::CaseInsensitive)==0||
             (!QFileInfo(sourcePath).canonicalFilePath().isEmpty()&&QFileInfo(sourcePath).canonicalFilePath()==QFileInfo(path).canonicalFilePath())))return false;
         QJsonArray headers;for(const auto& h:data.headers)headers.append(h);
-        const auto bytes=QJsonDocument(QJsonObject{{"format","dung-data"},{"version",1},{"headers",headers},
+        const auto bytes=QJsonDocument(QJsonObject{{"format","dung-data"},{"version",2},{"headers",headers},
             {"group",group->currentIndex()},{"number",number->currentIndex()},{"locale",locale->currentIndex()},
-            {"metric",metric->currentIndex()},{"secondMetric",secondMetric->currentIndex()},{"dual",dualChart->isChecked()},{"filter",filter->text()}}).toJson(QJsonDocument::Compact);
+            {"metric",metric->currentIndex()},{"secondMetric",secondMetric->currentIndex()},{"dual",dualChart->isChecked()},{"filter",filter->text()},{"primaryType",primaryType->currentIndex()},{"secondaryType",secondaryType->currentIndex()}}).toJson(QJsonDocument::Compact);
         if(bytes.size()>1024*1024)return false;
         QSaveFile f(path);f.setDirectWriteFallback(false);return f.open(QIODevice::WriteOnly)&&f.write(bytes)==bytes.size()&&f.commit();
     }
@@ -352,15 +417,17 @@ public:
         QFile f(path);if(data.headers.isEmpty()||!f.open(QIODevice::ReadOnly)||f.size()>1024*1024)return false;
         QJsonParseError error;const auto json=QJsonDocument::fromJson(f.readAll(),&error);
         if(error.error!=QJsonParseError::NoError||!json.isObject())return false;
-        const auto o=json.object();if(o.value("format").toString()!="dung-data"||o.value("version").toInt()!=1||!o.value("headers").isArray())return false;
+        const auto o=json.object();const int version=o.value("version").toInt();if(o.value("format").toString()!="dung-data"||(version!=1&&version!=2)||!o.value("headers").isArray())return false;
         const auto headers=o.value("headers").toArray();if(headers.size()!=data.headers.size())return false;
         for(qsizetype i=0;i<headers.size();++i)if(!headers[i].isString()||headers[i].toString()!=data.headers[i])return false;
         auto index=[&](const char* key,QComboBox* box){const int n=o.value(key).toInt(-1);return n>=0&&n<box->count()?n:-1;};
         const int g=index("group",group),n=index("number",number),l=index("locale",locale),m=index("metric",metric),s=index("secondMetric",secondMetric);
-        if(g<0||n<0||l<0||m<0||s<0||!o.value("dual").isBool()||!o.value("filter").isString()||o.value("filter").toString().size()>4096)return false;
+        const int pt=version==1?0:index("primaryType",primaryType),st=version==1?0:index("secondaryType",secondaryType);
+        if(pt<0||st<0||g<0||n<0||l<0||m<0||s<0||!o.value("dual").isBool()||!o.value("filter").isString()||o.value("filter").toString().size()>4096)return false;
         timer->stop();
-        {QSignalBlocker a(group),b(number),c(locale),d(metric),e(secondMetric),v(dualChart),q(filter);
+        {QSignalBlocker a(group),b(number),c(locale),d(metric),e(secondMetric),v(dualChart),q(filter),p(primaryType),r(secondaryType);
             group->setCurrentIndex(g);number->setCurrentIndex(n);locale->setCurrentIndex(l);metric->setCurrentIndex(m);
+            primaryType->setCurrentIndex(pt);secondaryType->setCurrentIndex(st);
             secondMetric->setCurrentIndex(s);dualChart->setChecked(o.value("dual").toBool());filter->setText(o.value("filter").toString());
         }
         refresh();return true;
@@ -386,8 +453,9 @@ private:
             s.skipped?QStringLiteral("Bỏ qua %1 ô trống, không phải số hoặc số mơ hồ. Chọn đúng kiểu số Việt/Anh và kiểm tra dữ liệu.").arg(s.skipped):QString();
         if(rawXlsx)message+=QStringLiteral(" · XLSX: đọc giá trị lưu trong ô, không áp dụng định dạng ngày/tiền tệ hoặc tính công thức. Số mơ hồ vẫn bị bỏ qua.");
         warning->setText(message);
-        const int m=metric->currentIndex();chart->setSummary(s,num<0||m==1?0:m==0?1:m);
-        secondChart->setSummary(s,num<0?0:secondMetric->currentIndex());
+        const int m=metric->currentIndex();chart->setSummary(s,num<0||m==1?0:m==0?1:m,primaryType->currentIndex());
+        secondChart->setSummary(s,num<0?0:secondMetric->currentIndex(),secondaryType->currentIndex());
+        secondaryType->setEnabled(dualChart->isChecked());
         secondChart->setVisible(dualChart->isChecked());secondMetric->setEnabled(dualChart->isChecked()&&num>=0);
         chartExport->setEnabled(s.ok&&!s.groups.isEmpty());exportBtn->setEnabled(s.ok);pdfExport->setEnabled(s.ok);
     }
@@ -395,7 +463,7 @@ private:
     quint64 dataRevision=0,lastRevision=~quint64(0),aggregationRuns=0;
     int lastGroup=-2,lastNumber=-2;bool lastVi=true;QString lastQuery;
     Table data;QString sourcePath;GroupModel* model=nullptr;Bars* chart=nullptr,*secondChart=nullptr;
-    QWidget* dashboard=nullptr;QCheckBox* dualChart=nullptr;QComboBox* secondMetric=nullptr;
+    QWidget* dashboard=nullptr;QCheckBox* dualChart=nullptr;QComboBox* secondMetric=nullptr,*primaryType=nullptr,*secondaryType=nullptr;
     QComboBox* delimiter=nullptr,*group=nullptr,*number=nullptr,*locale=nullptr,*metric=nullptr;
     QLineEdit* filter=nullptr;QTimer* timer=nullptr;QLabel* fileLabel=nullptr,*rowsLabel=nullptr,*groupsLabel=nullptr,*sumLabel=nullptr,*skippedLabel=nullptr,*warning=nullptr;
     QPushButton* exportBtn=nullptr,*excelBtn=nullptr,*chartExport=nullptr,*pdfExport=nullptr;
