@@ -99,6 +99,12 @@ Result planNativeAlignment(const QList<NativeGeometry>& objects,NativeAlignment 
 Result patchNativeGeometryBatch(const QByteArray& xml,const QList<NativeGeometryEdit>& edits,QByteArray* output);
 Result createNativeGeometryBatchCopy(const QString& source,const QString& destination,int slide1,const QList<NativeGeometryEdit>& edits,const QByteArray& expectedSource={});
 Result nativeGeometry(const QByteArray& xml,QList<NativeGeometry>* objects);
+// Resolve only a top-level picture's embedded raster relationship. Replacing
+// the media part changes every use of that part, but no slide XML or timing.
+Result nativePictureRelationship(const QByteArray& xml,unsigned shapeId,QString* relationship);
+Result nativePictureMedia(const QString& source,int slide1,unsigned shapeId,QString* media);
+Result createNativePictureCopy(const QString& source,const QString& destination,int slide1,unsigned shapeId,
+                               const QString& expectedMedia,const QByteArray& replacement,const QByteArray& expectedSource={});
 // Pair two explicitly selected top-level objects by a unique PowerPoint
 // Morph name, preserving shape IDs and existing animation targets.
 Result patchMorphObjectName(const QByteArray& xml,const NativeGeometry& expected,const QString& name,QByteArray* output);
