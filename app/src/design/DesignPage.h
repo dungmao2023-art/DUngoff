@@ -203,9 +203,22 @@ class Canvas final:public QGraphicsView {
 public:
     using QGraphicsView::QGraphicsView;
     std::function<void()> committed;
+    std::function<void()> expandGroups;
     void fitPage(){if(scene()&&!scene()->sceneRect().isEmpty())fitInView(scene()->sceneRect().adjusted(-24,-24,24,24),Qt::KeepAspectRatio);}
 protected:
-    void mouseReleaseEvent(QMouseEvent* e)override{QGraphicsView::mouseReleaseEvent(e);if(committed)committed();}
+    void mousePressEvent(QMouseEvent* e)override{
+        auto* clicked=dynamic_cast<Item*>(itemAt(e->pos()));
+        const int group=clicked?clicked->node.group:0;
+        const bool wasSelected=clicked&&clicked->isSelected();
+        QGraphicsView::mousePressEvent(e);
+        if(e->button()==Qt::LeftButton&&group&&scene()){
+            const bool deselect=wasSelected&&e->modifiers().testFlag(Qt::ControlModifier)&&!clicked->isSelected();
+            for(auto* raw:scene()->items())if(auto* item=dynamic_cast<Item*>(raw);item&&item->node.group==group)item->setSelected(!deselect);
+        }
+    }
+    void mouseReleaseEvent(QMouseEvent* e)override{
+        QGraphicsView::mouseReleaseEvent(e);if(expandGroups)expandGroups();if(committed)committed();
+    }
     void resizeEvent(QResizeEvent* e)override{QGraphicsView::resizeEvent(e);fitPage();}
 };
 
@@ -254,7 +267,8 @@ public:
         view->setRenderHints(QPainter::Antialiasing|QPainter::SmoothPixmapTransform);
         view->setDragMode(QGraphicsView::RubberBandDrag);view->setViewportUpdateMode(QGraphicsView::MinimalViewportUpdate);
         view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);view->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        view->committed=[this]{commitMovement();};body->addWidget(view,1);
+        view->committed=[this]{commitMovement();};
+        view->expandGroups=[this]{expandGroupSelection();};body->addWidget(view,1);
         auto* inspector=new QWidget(this);inspector->setMinimumWidth(190);inspector->setMaximumWidth(235);
         auto* panel=new QVBoxLayout(inspector);panel->setContentsMargins(5,0,5,0);
         selection=new QLabel(tr("Chọn đối tượng"),inspector);selection->setWordWrap(true);panel->addWidget(selection);
@@ -274,12 +288,14 @@ public:
         button(edit,tr("Nhân bản"),[this]{duplicate();});button(edit,tr("Xóa đối tượng"),[this]{removeSelected();});
         panel->addWidget(editTools);
         multiTools=new QWidget(inspector);auto* multi=new QVBoxLayout(multiTools);multi->setContentsMargins(0,0,0,0);
-        button(multi,tr("Căn trái"),[this]{alignSelected(false,false);});
-        button(multi,tr("Căn trên"),[this]{alignSelected(true,false);});
-        button(multi,tr("Căn giữa ngang"),[this]{alignSelected(false,true);});
-        button(multi,tr("Căn giữa dọc"),[this]{alignSelected(true,true);});
+        alignLeft=button(multi,tr("Căn trái"),[this]{alignSelected(false,false);});
+        alignTop=button(multi,tr("Căn trên"),[this]{alignSelected(true,false);});
+        alignH=button(multi,tr("Căn giữa ngang"),[this]{alignSelected(false,true);});
+        alignV=button(multi,tr("Căn giữa dọc"),[this]{alignSelected(true,true);});
         distributeH=button(multi,tr("Phân bố đều ngang"),[this]{distributeSelected(false);});
         distributeV=button(multi,tr("Phân bố đều dọc"),[this]{distributeSelected(true);});
+        groupBtn=button(multi,tr("Nhóm đối tượng"),[this]{groupSelected();});
+        ungroupBtn=button(multi,tr("Bỏ nhóm"),[this]{ungroupSelected();});
         button(multi,tr("Xóa các đối tượng"),[this]{removeSelected();});
         panel->addWidget(multiTools);panel->addStretch();
         auto* scroll=new QScrollArea(this);scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);scroll->setWidget(inspector);scroll->setFixedWidth(240);body->addWidget(scroll);
@@ -376,10 +392,14 @@ private:
     }
     void refreshInspector(){
         const auto ids=selectedIds();const auto id=selectedId();const auto& d=history.document();
+        bool grouped=false;for(const auto& n:d.nodes)if(ids.contains(n.id)&&n.group){grouped=true;break;}
         properties->setVisible(id!=0);editTools->setVisible(id!=0);multiTools->setVisible(ids.size()>1);
         linkButton->setVisible(d.diagram);unlinkButton->setVisible(d.diagram);
         linkButton->setEnabled(ids.size()==2);unlinkButton->setEnabled(ids.size()==2);
-        distributeH->setEnabled(ids.size()>=3);distributeV->setEnabled(ids.size()>=3);
+        distributeH->setEnabled(ids.size()>=3&&!grouped);distributeV->setEnabled(ids.size()>=3&&!grouped);
+        for(auto* b:{alignLeft,alignTop,alignH,alignV})b->setEnabled(!grouped);
+        groupBtn->setEnabled(ids.size()>=2&&!grouped);ungroupBtn->setEnabled(grouped);
+        if(grouped){linkButton->setEnabled(false);unlinkButton->setEnabled(false);}
         selection->setText(ids.isEmpty()?tr("Chọn đối tượng để chỉnh sửa"):ids.size()>1?tr("Đang chọn %1 đối tượng · kéo để di chuyển").arg(ids.size()):tr("Thuộc tính đối tượng"));
         if(!id)return;
         for(const auto& n:d.nodes)if(n.id==id){
@@ -471,12 +491,27 @@ private:
             int dest=i+(up?1:-1);if(dest>=0&&dest<d.nodes.size()){d.nodes.move(i,dest);apply(std::move(d),id);}return;
         }
     }
+    void expandGroupSelection(){
+        QSet<int> groups;for(auto* raw:scene->selectedItems())if(auto* i=dynamic_cast<Item*>(raw);i&&i->node.group)groups.insert(i->node.group);
+        for(auto* i:items)if(groups.contains(i->node.group))i->setSelected(true);
+    }
+    void groupSelected(){
+        commitMovement();const auto ids=selectedIds();if(ids.size()<2)return;
+        auto d=history.document();for(const auto& n:d.nodes)if(ids.contains(n.id)&&n.group)return;
+        const int group=d.nextId++;for(auto& n:d.nodes)if(ids.contains(n.id))n.group=group;
+        apply(std::move(d));for(int id:ids)if(auto* i=items.value(id))i->setSelected(true);
+    }
+    void ungroupSelected(){
+        commitMovement();expandGroupSelection();const auto ids=selectedIds();auto d=history.document();bool changed=false;
+        for(auto& n:d.nodes)if(ids.contains(n.id)&&n.group){n.group=0;changed=true;}
+        if(changed){apply(std::move(d));for(int id:ids)if(auto* i=items.value(id))i->setSelected(true);}
+    }
     void duplicate(){
-        auto d=history.document();auto* n=find(d,selectedId());if(!n)return;Node copy=*n;copy.id=d.nextId++;copy.bounds.translate(20,20);
+        auto d=history.document();auto* n=find(d,selectedId());if(!n)return;Node copy=*n;copy.id=d.nextId++;copy.group=0;copy.bounds.translate(20,20);
         d.nodes.append(copy);apply(std::move(d),copy.id);
     }
     void removeSelected(){
-        commitMovement();
+        commitMovement();expandGroupSelection();
         auto d=history.document();const auto ids=selectedIds();if(ids.isEmpty())return;
         for(int i=int(d.nodes.size())-1;i>=0;--i)if(ids.contains(d.nodes[i].id))d.nodes.removeAt(i);
         for(int i=int(d.links.size())-1;i>=0;--i)if(ids.contains(d.links[i].from)||ids.contains(d.links[i].to))d.links.removeAt(i);
@@ -575,6 +610,7 @@ private:
     QPushButton* undoButton=nullptr,*redoButton=nullptr;
     QWidget* properties=nullptr,*editTools=nullptr,*multiTools=nullptr;
     QPushButton* linkButton=nullptr,*unlinkButton=nullptr,*distributeH=nullptr,*distributeV=nullptr;
+    QPushButton* groupBtn=nullptr,*ungroupBtn=nullptr,*alignLeft=nullptr,*alignTop=nullptr,*alignH=nullptr,*alignV=nullptr;
     QPushButton* imageEdit=nullptr,*fillEdit=nullptr,*strokeEdit=nullptr,*inkEdit=nullptr;
     QHash<int,Item*> items;QVector<QGraphicsPathItem*> edgeItems;
     QHash<int,QVector<qsizetype>> incidentEdges;
