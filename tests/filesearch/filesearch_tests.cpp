@@ -191,6 +191,20 @@ static void testInflate()
         int st = 99;
         const QByteArray part = inflateRaw(z.mid(6, z.size() - 10), 5000, &st);
         check(st == 1 && part.size() == 5000 && text.startsWith(part), "inflate: cắt đúng trần bộ nhớ, trả status=1");
+        const auto raw=z.mid(6,z.size()-10);
+        for(qint64 cap:{32767LL,32768LL,32769LL,65536LL}){
+            int code=99;
+            const auto prefix=inflateRaw(raw,cap,&code);
+            check(code==1&&prefix.size()==cap&&text.startsWith(prefix),"inflate: giới hạn quanh biên bộ đệm 32 KiB");
+        }
+        int exact=99;
+        check(inflateRaw(raw,text.size(),&exact)==text&&exact==0,"inflate: đúng kích thước toàn bộ");
+        int extra=99;
+        check(inflateRaw(raw+QByteArray("x"),text.size()+1,&extra).isEmpty()&&extra<0,"inflate: từ chối dữ liệu dư sau luồng");
+        int empty=99;
+        check(inflateRaw(QByteArray::fromHex("0300"),0,&empty).isEmpty()&&empty==0,"inflate: luồng rỗng hợp lệ");
+        int negative=99;
+        check(inflateRaw(raw,-1,&negative).isEmpty()&&negative<0,"inflate: từ chối giới hạn âm");
         QByteArray bad = z.mid(6, z.size() - 10);
         bad = bad.left(bad.size() / 2);
         int st2 = 0;
