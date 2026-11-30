@@ -21,7 +21,7 @@ namespace dung::graphics { class ImagePage; }
 namespace dung::data { class DataPage; }
 class QPushButton;
 class QTimer;
-namespace shell { class TopBar; class QuickPalette; }
+namespace shell { class TopBar; class QuickPalette; class IdleWarmup; }
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -69,6 +69,8 @@ private:
     void showDesign(bool diagram);
     void showImage();
     void showData();
+    QWidget* ensureCreativePage(int index);
+    void startCreativeWarmup();
     void onCurrentTabChanged();
     void selectDocumentTab(int index);
     void onAppAction(const QString& id);
@@ -102,6 +104,7 @@ private:
     dung::design::DesignPage* m_diagram=nullptr;
     dung::graphics::ImagePage* m_image=nullptr;
     dung::data::DataPage* m_data=nullptr;
+    shell::IdleWarmup* m_creativeWarmup=nullptr;
     QLabel* m_zoomLabel;
     QSlider* m_zoom;
     shell::TopBar* m_top = nullptr;
