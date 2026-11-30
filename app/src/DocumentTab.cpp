@@ -2193,13 +2193,16 @@ void DocumentTab::showEvent(QShowEvent* event) {
                file.size()<=0||file.size()>64LL*1024*1024)return;
             const auto key=QByteArray("native:")+source.toUtf8()+':'+QByteArray::number(file.size())+':'+
                 QByteArray::number(file.lastModified().toMSecsSinceEpoch())+':'+QByteArray::number(part);
-            if(key==m_animationInventoryKey||key==m_animationPane->property("warmNativeKey").toByteArray())return;
+            if(key==m_animationInventoryKey||key==m_animationPane->property("warmNativeKey").toByteArray()||
+               key==m_animationPane->property("nativeTimingMiss").toByteArray())return;
             QString error;ft::ZipReader zip;QByteArray xml;
             QElapsedTimer timer;timer.start();
             const auto entries=ppttransition::slideEntries(source,&error);
             if(part>=entries.size()||!zip.open(source,&error))return;
             const auto* entry=zip.find(entries[part]);
-            if(!entry||!zip.read(*entry,&xml,&error,4LL*1024*1024))return;
+            if(!entry||!zip.read(*entry,&xml,&error,4LL*1024*1024)||xml.isEmpty())return;
+            // Do not keep both old and new slide XML in the inspector cache.
+            m_animationPane->setProperty("warmNativeXml",QByteArray());
             m_animationPane->setProperty("warmNativeKey",key);
             m_animationPane->setProperty("warmNativeXml",xml);
             m_animationPane->setProperty("warmNativeMs",timer.elapsed());
