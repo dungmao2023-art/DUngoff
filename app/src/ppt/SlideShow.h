@@ -15,6 +15,7 @@
 #include "SimpleEntrance.h"
 #include "MorphRenderer.h"
 #include "PptxAutomaticPlayback.h"
+#include "../tools/filetools/ZipLite.h"
 
 class QScreen;
 
@@ -59,6 +60,7 @@ private:
     QVector<int> m_nativeMorphMs;
     QString m_morphSource;
     QStringList m_morphEntries;
+    ft::ZipReader m_nativePackage; // immutable package index for this show
     QVector<QVector<slideshow::MorphObject>> m_morphObjects;
     QHash<QString,QString> m_morphMediaDigest;
     QHash<QString,slideshow::MorphMediaPreview> m_morphMediaPreviews;
