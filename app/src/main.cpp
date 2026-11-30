@@ -78,7 +78,10 @@ int main(int argc, char* argv[]) {
         w.show();
         QObject::connect(&single, &SingleInstance::filesReceived, &w, &MainWindow::openFiles);
         QObject::connect(&single, &SingleInstance::raiseRequested, &w, [&w] {
+            // A previous instance may be hidden behind the floating menu.
+            // raise()/activateWindow() alone do not show a hidden window.
             if (w.isMinimized()) w.showNormal();
+            else if (!w.isVisible()) w.show();
             w.raise();
             w.activateWindow();
         });
