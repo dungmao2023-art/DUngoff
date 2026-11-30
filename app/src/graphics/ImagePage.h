@@ -42,14 +42,16 @@
 namespace dung::graphics {
 struct Watermark {
     QString text;
+    QImage logo;
     QColor color=Qt::white;
     int opacity=65,scale=5,position=8; // percent of short edge; 3x3 anchor grid
-    bool valid()const{return text.size()<=160&&!text.contains('\n')&&!text.contains('\r')&&color.isValid()&&opacity>=0&&opacity<=100&&scale>=1&&scale<=30&&position>=0&&position<=8;}
-    QString key()const{return QStringLiteral("%1:%2:%3:%4:%5:").arg(color.name(QColor::HexArgb)).arg(opacity).arg(scale).arg(position).arg(text.size())+text;}
+    bool valid()const{return (logo.isNull()||(logo.width()<=1024&&logo.height()<=1024))&&text.size()<=160&&!text.contains('\n')&&!text.contains('\r')&&color.isValid()&&opacity>=0&&opacity<=100&&scale>=1&&scale<=30&&position>=0&&position<=8;}
+    QString key()const{return QStringLiteral("%1:%2:%3:%4:%5:").arg(color.name(QColor::HexArgb)).arg(opacity).arg(scale).arg(position).arg(text.size())+text+":"+QString::number(logo.cacheKey());}
+    bool empty()const{return text.isEmpty()&&logo.isNull();}
 };
 inline bool applyWatermark(QImage& image,const Watermark& mark){
     if(image.isNull()||!mark.valid())return false;
-    if(mark.text.isEmpty()||mark.opacity==0||mark.color.alpha()==0)return true;
+    if(mark.empty()||mark.opacity==0||(mark.logo.isNull()&&mark.color.alpha()==0))return true;
     if(image.format()!=QImage::Format_ARGB32_Premultiplied)image=image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
     if(image.isNull())return false;
     const int edge=qMin(image.width(),image.height());
@@ -57,6 +59,15 @@ inline bool applyWatermark(QImage& image,const Watermark& mark){
     const QRectF area=QRectF(image.rect()).adjusted(margin,margin,-margin,-margin);
     if(area.width()<1||area.height()<1)return true;
     QPainter painter(&image);painter.setRenderHint(QPainter::TextAntialiasing);
+    if(!mark.logo.isNull()){
+        const qreal side=qMax(qreal(1),edge*mark.scale/100.);
+        QSizeF size(mark.logo.size());size.scale(QSizeF(side,side),Qt::KeepAspectRatio);
+        size.scale(QSizeF(qMin(size.width(),area.width()),qMin(size.height(),area.height())),Qt::KeepAspectRatio);
+        const int column=mark.position%3,row=mark.position/3;
+        const QPointF origin(area.left()+(area.width()-size.width())*column/2.,area.top()+(area.height()-size.height())*row/2.);
+        painter.setOpacity(mark.opacity/100.);painter.setRenderHint(QPainter::SmoothPixmapTransform);painter.drawImage(QRectF(origin,size),mark.logo);
+        return true;
+    }
     QFont font=painter.font();font.setBold(true);font.setPixelSize(qMax(1,qRound(edge*mark.scale/100.)));
     QFontMetricsF metrics(font);
     const qreal fit=qMin(area.width()/qMax(qreal(1),metrics.horizontalAdvance(mark.text)),area.height()/qMax(qreal(1),metrics.height()));
@@ -314,25 +325,41 @@ private:
         preview->setPixmap(QPixmap::fromImage(image.scaled(preview->size()-QSize(16,16),Qt::KeepAspectRatio,Qt::SmoothTransformation)));
     }
     bool editWatermark(Watermark& mark,const QImage& sample){
-        QDialog dialog(this);dialog.setWindowTitle(tr("Watermark chữ"));dialog.resize(520,460);
+        QDialog dialog(this);dialog.setWindowTitle(tr("Watermark chữ hoặc logo"));dialog.resize(540,500);
         auto* root=new QVBoxLayout(&dialog);
         auto* preview=new QLabel(&dialog);preview->setAlignment(Qt::AlignCenter);preview->setMinimumHeight(160);root->addWidget(preview);
         auto* form=new QFormLayout;root->addLayout(form);
         Watermark candidate=mark;
         auto* text=new QLineEdit(mark.text,&dialog);text->setMaxLength(160);form->addRow(tr("Nội dung"),text);
+        auto* logoRow=new QWidget(&dialog);auto* logoLayout=new QHBoxLayout(logoRow);logoLayout->setContentsMargins(0,0,0,0);
+        auto* chooseLogo=new QPushButton(tr("Chọn logo PNG"),logoRow);auto* clearLogo=new QPushButton(tr("Bỏ logo"),logoRow);
+        logoLayout->addWidget(chooseLogo);logoLayout->addWidget(clearLogo);form->addRow(tr("Logo"),logoRow);
         auto* position=new QComboBox(&dialog);position->addItems({tr("Trên trái"),tr("Trên giữa"),tr("Trên phải"),tr("Giữa trái"),tr("Chính giữa"),tr("Giữa phải"),tr("Dưới trái"),tr("Dưới giữa"),tr("Dưới phải")});position->setCurrentIndex(mark.position);form->addRow(tr("Vị trí"),position);
         auto* opacity=new QSpinBox(&dialog);opacity->setRange(0,100);opacity->setValue(mark.opacity);opacity->setSuffix("%");form->addRow(tr("Độ đậm"),opacity);
-        auto* scale=new QSpinBox(&dialog);scale->setRange(1,30);scale->setValue(mark.scale);scale->setSuffix("%");form->addRow(tr("Cỡ chữ theo ảnh"),scale);
+        auto* scale=new QSpinBox(&dialog);scale->setRange(1,30);scale->setValue(mark.scale);scale->setSuffix("%");form->addRow(tr("Cỡ theo cạnh ngắn"),scale);
         auto* color=new QPushButton(candidate.color.name(QColor::HexArgb),&dialog);form->addRow(tr("Màu chữ"),color);
         const QImage base=sample.scaled(QSize(460,200),Qt::KeepAspectRatio,Qt::SmoothTransformation);
         auto update=[&]{candidate.text=text->text();candidate.position=position->currentIndex();candidate.opacity=opacity->value();candidate.scale=scale->value();
+            const bool hasLogo=!candidate.logo.isNull();text->setEnabled(!hasLogo);color->setEnabled(!hasLogo);clearLogo->setEnabled(hasLogo);
+            chooseLogo->setText(hasLogo?tr("Đổi logo PNG"):tr("Chọn logo PNG"));
             auto img=base.copy();if(applyWatermark(img,candidate))preview->setPixmap(QPixmap::fromImage(img));
         };
+        connect(chooseLogo,&QPushButton::clicked,&dialog,[&]{
+            const auto path=QFileDialog::getOpenFileName(&dialog,tr("Chọn logo"),{},tr("PNG (*.png)"));if(path.isEmpty())return;
+            const QFileInfo info(path);QImageReader reader(path,"png");const auto size=reader.size();
+            if(info.size()>16LL*1024*1024||size.isEmpty()||qint64(size.width())*size.height()>16000000){
+                QMessageBox::warning(&dialog,tr("Logo"),tr("Logo không hợp lệ hoặc quá lớn."));return;
+            }
+            if(size.width()>1024||size.height()>1024)reader.setScaledSize(size.scaled(QSize(1024,1024),Qt::KeepAspectRatio));
+            auto image=reader.read();if(image.isNull()||image.width()>1024||image.height()>1024){QMessageBox::warning(&dialog,tr("Logo"),tr("Không đọc được logo PNG."));return;}
+            candidate.logo=image.convertToFormat(QImage::Format_ARGB32_Premultiplied);update();
+        });
+        connect(clearLogo,&QPushButton::clicked,&dialog,[&]{candidate.logo=QImage();update();});
         connect(text,&QLineEdit::textChanged,&dialog,[&]{update();});
         connect(position,&QComboBox::currentIndexChanged,&dialog,[&]{update();});
         for(auto* s:{opacity,scale})connect(s,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&]{update();});
         connect(color,&QPushButton::clicked,&dialog,[&]{auto c=QColorDialog::getColor(candidate.color,&dialog,tr("Màu watermark"),QColorDialog::ShowAlphaChannel);if(c.isValid()){candidate.color=c;color->setText(c.name(QColor::HexArgb));update();}});
-        auto* note=new QLabel(tr("Để trống nội dung để bỏ watermark. Dấu được vẽ sau crop, xoay và resize."),&dialog);note->setWordWrap(true);root->addWidget(note);
+        auto* note=new QLabel(tr("Logo thay thế chữ, giữ alpha PNG. Bỏ logo và để trống chữ để tắt watermark. Dấu được vẽ sau crop, xoay và resize."),&dialog);note->setWordWrap(true);root->addWidget(note);
         auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);root->addWidget(buttons);
         connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         update();if(dialog.exec()!=QDialog::Accepted||!candidate.valid())return false;
@@ -379,7 +406,7 @@ private:
         useCurrent->setEnabled(!source.isNull()&&draft().valid());form->addRow(useCurrent);
         Watermark batchMark;
         auto* markButton=new QPushButton(tr("Watermark hàng loạt…"),&dialog);form->addRow(markButton);
-        connect(markButton,&QPushButton::clicked,&dialog,[&]{QImage sample(640,360,QImage::Format_RGB32);sample.fill(QColor("#64748B"));if(editWatermark(batchMark,sample))markButton->setText(batchMark.text.isEmpty()?tr("Watermark hàng loạt…"):tr("Watermark đã chọn"));});
+        connect(markButton,&QPushButton::clicked,&dialog,[&]{QImage sample(640,360,QImage::Format_RGB32);sample.fill(QColor("#64748B"));if(editWatermark(batchMark,sample))markButton->setText(batchMark.empty()?tr("Watermark hàng loạt…"):tr("Watermark đã chọn"));});
         auto* note=new QLabel(tr("Không ghi đè ảnh cũ. Ảnh động chỉ lấy khung hình đầu; JPG có nền trắng."),&dialog);note->setWordWrap(true);form->addRow(note);
         auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);form->addRow(buttons);
         connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
@@ -388,7 +415,7 @@ private:
         BatchOptions options;options.format=format->currentData().toByteArray();options.limit={width->value(),height->value()};
         options.resize=resize->isChecked();options.allowUpscale=upscale->isChecked();options.quality=quality->value();
         if(useCurrent->isChecked())options.settings=draft();
-        if(!batchMark.text.isEmpty())options.settings.watermark=batchMark;
+        if(!batchMark.empty())options.settings.watermark=batchMark;
         // Work in a single worker, one full-size image at a time. Cancel between files.
         // Keep the modal window visible after a stop request until the worker finishes.
         // This prevents another batch or closing the editor while a file is being written.
