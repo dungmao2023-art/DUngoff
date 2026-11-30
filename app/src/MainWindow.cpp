@@ -1201,13 +1201,13 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         bool onlyMorphRisk=candidate&&!candidate->featureLoss().empty();
         if(candidate)for(const auto& risk:candidate->featureLoss())if(risk.id!="pptx-morph")onlyMorphRisk=false;
         if(!candidate||candidate->readOnly()||(!candidate->featureLoss().empty()&&!onlyMorphRisk)||
-           candidate->partCount()!=tab->document()->partCount()||!candidate->canSaveImportedPptx()){
+           candidate->partCount()!=tab->document()->partCount()+(expectation==2?1:0)||!candidate->canSaveImportedPptx()){
             fail(error.isEmpty()?tr("Engine không mở hoặc không bảo toàn được bản làm việc."):error);return;
         }
         candidate->waitInputIdle();
         const auto info=QByteArray::fromStdString(candidate->presentationInfo());
         if(ppteffect::slide(info,part).isEmpty()||
-           (expectation>0&&!ppteffect::hasAnimation(info,part))||
+           (expectation==1&&!ppteffect::hasAnimation(info,part))||
            (expectation<0&&ppteffect::hasAnimation(info,part))){
             fail(tr("Engine không xác nhận được Animation hoặc slide."));return;
         }
