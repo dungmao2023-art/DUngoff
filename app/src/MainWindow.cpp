@@ -866,6 +866,18 @@ QWidget* MainWindow::ensureCreativePage(int index){
         if(!m_data){
             m_data=new dung::data::DataPage(m_stack);
             m_data->setOfficeImageTarget([this](const QImage& image){insertCreativeImage(image);});
+            m_data->setOfficeTableTarget([this](const QString& html){
+                if(html.isEmpty()||html.size()>8*1024*1024)return;
+                if(QMessageBox::question(this,tr("Bảng tổng hợp → Excel"),tr("Tạo bảng tính mới từ dữ liệu đang lọc? Không ghi đè tài liệu đang mở."))!=QMessageBox::Yes)return;
+                const int before=m_tabs->count();
+                newDoc(DocKind::Spreadsheet);
+                auto* tab=current();
+                if(m_tabs->count()!=before+1||!tab||tab->kind()!=DocKind::Spreadsheet||tab->readOnly())return;
+                const QByteArray bytes=html.toUtf8();
+                if(!tab->document()->paste("text/html",std::string(bytes.constData(),size_t(bytes.size()))))
+                    QMessageBox::warning(this,tr("Bảng tổng hợp → Excel"),tr("Engine chưa xác nhận nhập bảng. Dữ liệu nguồn vẫn được giữ; hãy dùng xuất CSV nếu cần."));
+                tab->focusEditor();refreshStatus();
+            });
             m_data->setExcelSelection([this]{
                 auto* tab=current();
                 if(!tab||tab->kind()!=dung::DocKind::Spreadsheet)return QString();
