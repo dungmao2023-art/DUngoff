@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 #include "ThemeModel.h"
+#include "../../graphics/ImagePixels.h"
 #include <QImage>
 #include <QColor>
 #include <QVector>
@@ -100,7 +101,7 @@ inline QImage applyPictureEffects(QImage source,const QVector<PictureEffect>& ef
                 if(e.kind==PictureEffect::Alpha){alpha=(alpha*e.amount+50000)/100000;continue;}
                 // DrawingML grayscale weights; duotone uses luminance as
                 // interpolation parameter between the two authored colors.
-                const int lum=qBound(0,(299*r+587*g+114*b+500)/1000,255);
+                const int lum=dung::graphics::luminance(r,g,b);
                 if(e.kind==PictureEffect::Gray){r=g=b=lum;continue;}
                 auto blend=[&](int low,int high){return (low*(255-lum)+high*lum+127)/255;};
                 r=blend(e.dark.red(),e.light.red());g=blend(e.dark.green(),e.light.green());b=blend(e.dark.blue(),e.light.blue());
