@@ -80,6 +80,116 @@ inline QHash<QString,QString> morphMediaKeys(ft::ZipReader& zip,const QString& s
     }
     return r.hasError()?QHash<QString,QString>{}:result;
 }
+// Keep the relationship closure of a one-slide scratch presentation. The
+// source archive remains untouched; unknown URI encodings fall back to the
+// full package. Preserve themes, layouts, masters, notes and shared media.
+inline bool morphScratchSubset(ft::ZipReader& zip,const QString& selected,QHash<QString,QByteArray>* changes,QSet<QString>* keep){
+    if(!changes||!keep)return false;
+    const QString pr=QStringLiteral("http://schemas.openxmlformats.org/package/2006/relationships");
+    const QString slideType=QStringLiteral("http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide");
+    const QString pres=QStringLiteral("ppt/presentation.xml"),ct=QStringLiteral("[Content_Types].xml");
+    QSet<QString> visited;QStringList queue{QString()};
+    QHash<QString,QByteArray> edits=*changes;
+    QSet<QString> retained{ct};
+    QString error;
+    for(qsizetype index=0;index<queue.size();++index){
+        if(queue.size()>12000)return false;
+        const QString owner=queue[index];
+        if(visited.contains(owner))continue;
+        visited.insert(owner);
+        if(!owner.isEmpty()){
+            if(!zip.find(owner))return false;
+            retained.insert(owner);
+        }
+        const QFileInfo info(owner);
+        const QString rel=owner.isEmpty()?QStringLiteral("_rels/.rels"):
+            (info.path()==QLatin1String(".")?QString():info.path()+"/")+QStringLiteral("_rels/")+info.fileName()+QStringLiteral(".rels");
+        const auto* part=zip.find(rel);
+        if(!part){if(owner.isEmpty()||owner==pres)return false;continue;}
+        retained.insert(rel);
+        QByteArray xml;if(!zip.read(*part,&xml,&error,4LL*1024*1024))return false;
+        QXmlStreamReader reader(xml);QByteArray rewritten;QXmlStreamWriter writer(&rewritten);
+        int depth=0,selectedCount=0;bool root=false;QSet<QString> ids;
+        while(!reader.atEnd()){
+            reader.readNext();if(reader.isDTD())return false;
+            if(reader.isStartElement()){
+                ++depth;
+                if(depth==1){
+                    root=reader.namespaceUri()==pr&&reader.name()==QLatin1String("Relationships");
+                    if(!root)return false;
+                    if(owner==pres){writer.writeStartDocument();writer.writeStartElement("Relationships");writer.writeDefaultNamespace(pr);}
+                    continue;
+                }
+                if(depth!=2||reader.namespaceUri()!=pr||reader.name()!=QLatin1String("Relationship"))return false;
+                const auto attrs=reader.attributes();
+                const auto id=attrs.value("Id").toString(),raw=attrs.value("Target").toString(),type=attrs.value("Type").toString();
+                const auto mode=attrs.value("TargetMode").toString();
+                if(id.isEmpty()||raw.isEmpty()||type.isEmpty()||ids.contains(id))return false;
+                ids.insert(id);
+                bool retain=true;
+                if(mode!="External"){
+                    if(!mode.isEmpty()&&mode!="Internal")return false;
+                    if(raw.contains('%')||raw.contains('#')||raw.contains('?')||raw.contains(':')||raw.contains(QLatin1Char('\\')))return false;
+                    const auto base=owner.isEmpty()||info.path()=="."?QString():info.path()+"/";
+                    const auto target=QDir::cleanPath(raw.startsWith('/')?raw.mid(1):base+raw);
+                    if(target.isEmpty()||target.startsWith("../")||target==".."||!zip.find(target))return false;
+                    if(owner==pres&&type==slideType){
+                        retain=target==selected;if(retain)++selectedCount;
+                    }
+                    if(retain&&!visited.contains(target))queue.append(target);
+                }else if(owner==pres&&type==slideType)return false;
+                if(owner==pres&&retain){
+                    writer.writeEmptyElement("Relationship");
+                    for(const auto& attr:attrs){
+                        if(!attr.namespaceUri().isEmpty())return false;
+                        writer.writeAttribute(attr.name().toString(),attr.value().toString());
+                    }
+                }
+            }else if(reader.isEndElement())--depth;
+        }
+        if(reader.hasError()||!root)return false;
+        if(owner==pres){
+            writer.writeEndElement();writer.writeEndDocument();
+            if(writer.hasError()||selectedCount!=1)return false;
+            edits.insert(rel,rewritten);
+        }
+    }
+    if(!retained.contains(pres)||!retained.contains(selected))return false;
+    for(auto it=edits.cbegin();it!=edits.cend();++it)if(!retained.contains(it.key()))return false;
+    const auto* types=zip.find(ct);QByteArray xml;
+    if(!types||!zip.read(*types,&xml,&error,4LL*1024*1024))return false;
+    const QString ns=QStringLiteral("http://schemas.openxmlformats.org/package/2006/content-types");
+    QXmlStreamReader reader(xml);QByteArray rewritten;QXmlStreamWriter writer(&rewritten);
+    int depth=0;bool root=false;
+    while(!reader.atEnd()){
+        reader.readNext();if(reader.isDTD())return false;
+        if(reader.isStartElement()){
+            ++depth;
+            if(depth==1){
+                root=reader.namespaceUri()==ns&&reader.name()==QLatin1String("Types");
+                if(!root)return false;
+                writer.writeStartDocument();writer.writeStartElement("Types");writer.writeDefaultNamespace(ns);
+            }else{
+                if(depth!=2||reader.namespaceUri()!=ns)return false;
+                const auto attrs=reader.attributes();
+                if(reader.name()==QLatin1String("Override")){
+                    const auto name=attrs.value("PartName").toString();
+                    if(!name.startsWith('/')||name.contains('%'))return false;
+                    if(!retained.contains(name.mid(1)))continue;
+                }else if(reader.name()!=QLatin1String("Default"))return false;
+                writer.writeEmptyElement(reader.name().toString());
+                for(const auto& attr:attrs){
+                    if(!attr.namespaceUri().isEmpty())return false;
+                    writer.writeAttribute(attr.name().toString(),attr.value().toString());
+                }
+            }
+        }else if(reader.isEndElement())--depth;
+    }
+    writer.writeEndElement();writer.writeEndDocument();
+    if(reader.hasError()||writer.hasError()||!root)return false;
+    edits.insert(ct,rewritten);
+    *changes=std::move(edits);*keep=std::move(retained);return true;
+}
 inline bool createMorphScratchCopy(const QString& source,const QString& slideEntry,int part,const QSizeF& page,
                                    const QVector<MorphObject>& objects,const QTemporaryDir& temp,
                                    QString* destination,MorphScratch* scratch,QString* error){
@@ -100,8 +210,16 @@ inline bool createMorphScratchCopy(const QString& source,const QString& slideEnt
     }
     const auto output=temp.filePath(QStringLiteral("sprites.pptx"));
     if(QFile::exists(output)||slideEntry==QLatin1String("ppt/presentation.xml"))return false;
-    if(!dung::word::replaceZipEntries(source,output,
-        {{slideEntry,plan.slideXml},{QStringLiteral("ppt/presentation.xml"),newPresentation}},error))return false;
+    const QHash<QString,QByteArray> fullChanges{{slideEntry,plan.slideXml},{QStringLiteral("ppt/presentation.xml"),newPresentation}};
+    auto changes=fullChanges;QSet<QString> keep;
+    bool compact=false;
+    if(morphScratchSubset(zip,slideEntry,&changes,&keep)&&keep.size()<zip.entries().size()){
+        compact=dung::word::subsetZipEntries(source,output,changes,keep,error);
+    }
+    if(!compact){
+        if(QFile::exists(output))QFile::remove(output);
+        if(!dung::word::replaceZipEntries(source,output,fullChanges,error))return false;
+    }
     ft::ZipReader verify;
     if(!verify.open(output,error)){QFile::remove(output);return false;}
     const auto* vs=verify.find(slideEntry);
