@@ -4,6 +4,8 @@
 #include "DesignTemplates.h"
 #include "DiagramLayout.h"
 #include <QApplication>
+#include <QClipboard>
+#include <QMimeData>
 #include <QScreen>
 #include <QTextOption>
 #include <QWidget>
@@ -384,6 +386,7 @@ public:
         button(insert,tr("Hình thoi"),[this]{add("diamond");});
         button(insert,tr("Mũi tên"),[this]{add("arrow");});
         button(insert,tr("Hình ảnh"),[this]{insertImage();});
+        auto* pasteImage=button(insert,tr("Dán ảnh"),[this]{if(!pasteClipboardImage())QMessageBox::information(this,tr("Dán ảnh"),tr("Clipboard chưa có ảnh hợp lệ hoặc thiết kế đã đạt giới hạn."));});pasteImage->setObjectName("DesignPasteImage");
         linkButton=button(insert,tr("Nối hai khối"),[this]{connectSelected();});
         unlinkButton=button(insert,tr("Bỏ đường nối"),[this]{disconnectSelected();});
         routeStyle=new QComboBox(this);routeStyle->addItems({tr("Nối thẳng"),tr("Gấp khúc"),tr("Đường cong")});routeStyle->setCurrentIndex(1);insert->addWidget(routeStyle);
@@ -469,6 +472,7 @@ public:
         // Don't steal text editor Undo or Delete while typing into the inspector.
         shortcut(QKeySequence::Undo,[this]{if(view->hasFocus())undo();else if(text->hasFocus())text->undo();});
         shortcut(QKeySequence::Redo,[this]{if(view->hasFocus())redo();else if(text->hasFocus())text->redo();});
+        shortcut(QKeySequence::Paste,[this]{if(view->hasFocus())pasteClipboardImage();else if(text->hasFocus())text->paste();});
         shortcut(QKeySequence(Qt::Key_F2),[this]{if(view->hasFocus())editCanvasText(selectedId());});
         rebuild();
     }
@@ -508,6 +512,17 @@ public:
         if(!path.endsWith(".dungdesign",Qt::CaseInsensitive))path+=".dungdesign";
         if(!save(history.document(),path)){QMessageBox::warning(this,tr("Lưu thiết kế"),tr("Không ghi được tệp. Bản cũ vẫn được giữ."));return false;}
         filePath=path;history.markSaved();updateStatus();return true;
+    }
+    bool pasteClipboardImage(){
+        const auto* mime=QApplication::clipboard()->mimeData();if(!mime||!mime->hasImage())return false;
+        QImage image=QApplication::clipboard()->image();
+        if(image.isNull()||qint64(image.width())*image.height()>40000000)return false;
+        if(image.width()>2048||image.height()>2048)image=image.scaled(QSize(2048,2048),Qt::KeepAspectRatio,Qt::SmoothTransformation);
+        if(image.isNull())return false;
+        commitMovement();auto d=history.document();Node n;n.id=d.nextId++;n.kind="image";n.image=std::move(image);
+        const QSize size=n.image.size().scaled(QSize(480,360),Qt::KeepAspectRatio);
+        n.bounds=QRectF(QPointF(d.page.width()*.35,d.page.height()*.30),QSizeF(qMax(4,size.width()),qMax(4,size.height())));
+        d.nodes.append(n);if(!valid(d))return false;apply(std::move(d),n.id);return true;
     }
     QImage renderForOffice(){commitMovement();return renderDocument(history.document());}
     void setOfficeImageTarget(std::function<void(const QImage&)> target){officeImageTarget=std::move(target);if(auto* b=findChild<QPushButton*>("DesignSendOffice"))b->setEnabled(bool(officeImageTarget));}
