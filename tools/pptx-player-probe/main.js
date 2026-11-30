@@ -1,18 +1,27 @@
 import {createPptxViewer} from "pptx-vanilla-viewer";
+import "pptx-vanilla-viewer/styles.css";
 const fileInput=document.querySelector("#file"), status=document.querySelector("#status"), present=document.querySelector("#present");
 let loaded=false, started=0, generation=0;
+const host=document.querySelector("#host");
 const setStatus=(message,error=false)=>{status.textContent=message;status.dataset.error=String(error);};
-const viewer=createPptxViewer(document.querySelector("#host"),{
+const viewer=createPptxViewer(host,{
   editable:false, showToolbar:true, showThumbnails:true,
-  onLoad:({slideCount})=>{loaded=true;present.disabled=false;setStatus(`Đã đọc ${slideCount} slide · ${Math.round(performance.now()-started)} ms. Chưa nghiệm thu Morph.`);},
+  onSlideChange:(index)=>{host.dataset.currentSlide=String(index);},
+  onLoad:({slideCount})=>{host.dataset.slideCount=String(slideCount);loaded=true;present.disabled=false;setStatus(`Đã đọc ${slideCount} slide · ${Math.round(performance.now()-started)} ms. Chưa nghiệm thu Morph.`);},
   onError:(message)=>{loaded=false;present.disabled=true;setStatus(String(message),true);}
 });
 fileInput.addEventListener("change",async()=>{
   const file=fileInput.files?.[0];if(!file)return;
   const request=++generation;loaded=false;present.disabled=true;fileInput.disabled=true;started=performance.now();
+  host.dataset.slideCount="0";
   setStatus("Đang đọc PPTX từ bộ nhớ cục bộ…");
   try{await viewer.loadFile(file);}catch(err){if(request===generation)setStatus(String(err),true);}
   finally{if(request===generation)fileInput.disabled=false;}
 });
 present.addEventListener("click",async()=>{if(!loaded)return;try{await viewer.enterPresentation();}catch(err){setStatus(String(err),true);}});
 window.addEventListener("pagehide",()=>viewer.destroy(),{once:true});
+
+// Local smoke harness reads only counters, never document bytes or contents.
+if(new URLSearchParams(location.search).has("qa")){
+  window.dungProbe=Object.freeze({state:()=>({slideCount:viewer.getSlideCount(),slideIndex:viewer.getCurrentSlide(),mode:viewer.getMode()}),go:(index)=>viewer.goToSlide(index),next:()=>viewer.next(),prev:()=>viewer.prev(),exit:()=>viewer.exitPresentation()});
+}
