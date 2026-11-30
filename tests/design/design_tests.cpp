@@ -432,5 +432,28 @@ int main(int argc,char** argv){
     check(sendEdit(true)&&findEditItem()->node.text==QStringLiteral("Nội dung mới\nDòng thứ hai")&&findEditItem()->node.bold&&findEditItem()->node.bounds==editNode.bounds,"double click edit commits multiline text without changing typography or geometry");
     for(auto* b:canvasEditPage.findChildren<QPushButton*>())if(b->text()==QStringLiteral("↶")&&b->isEnabled()){b->click();break;}
     check(findEditItem()->node.text==editNode.text,"undo canvas text edit restores original text");
+    QImage logoFixture(40,20,QImage::Format_ARGB32_Premultiplied);logoFixture.fill(Qt::transparent);
+    {QPainter p(&logoFixture);p.fillRect(QRect(10,0,20,20),Qt::red);}
+    PhotoSettings logoSettings;logoSettings.watermark.logo=logoFixture;logoSettings.watermark.scale=20;
+    logoSettings.watermark.position=4;logoSettings.watermark.opacity=50;
+    QImage logoBase(400,200,QImage::Format_RGB32);logoBase.fill(Qt::black);
+    const auto logoOutput=processPhoto(logoBase,logoSettings);
+    check(!logoOutput.isNull()&&logoOutput.pixelColor(200,100).red()>110&&logoOutput.pixelColor(200,100).red()<145&&logoOutput.pixelColor(182,100)==QColor(Qt::black),"logo watermark respects alpha and opacity");
+    const auto logoKey=logoSettings.key();auto otherLogo=logoSettings;otherLogo.watermark.logo.fill(Qt::green);
+    check(otherLogo.key()!=logoKey&&logoSettings.watermark.logo.pixelColor(20,10)==QColor(Qt::red),"watermark history identity and shared original logo");
+    auto excessiveLogo=logoSettings;excessiveLogo.watermark.logo=QImage(1025,10,QImage::Format_RGB32);
+    check(!excessiveLogo.valid(),"reject oversized watermark logo");
+    const auto logoPath=dir.filePath("logo-marked.png");
+    check(exportPhoto(logoBase,logoSettings,QSize(200,100),logoPath,"png",90)&&QImage(logoPath).pixelColor(100,50).red()>110,"logo positioned relative to final output");
+    BatchOptions logoBatch;logoBatch.format="png";logoBatch.limit=QSize(200,100);logoBatch.settings=logoSettings;
+    const auto logoBatchResult=convertBatchPhoto(batchMarkSource,batchDir,logoBatch);
+    check(logoBatchResult.error.isEmpty()&&QImage(logoBatchResult.output).pixelColor(100,50).red()>110,"batch logo watermark");
+    Document opacityDoc;opacityDoc.page=QSize(320,240);
+    Node alphaNode;alphaNode.id=opacityDoc.nextId++;alphaNode.bounds=QRectF(40,30,200,120);alphaNode.fill=Qt::red;alphaNode.strokeWidth=0;alphaNode.opacity=50;opacityDoc.nodes.append(alphaNode);
+    const auto alphaImage=renderDocument(opacityDoc);const auto alphaPixel=alphaImage.pixelColor(100,80);
+    check(alphaPixel.red()==255&&alphaPixel.green()>110&&alphaPixel.green()<145,"object opacity blends with page");
+    Document alphaCopy;check(decode(encode(opacityDoc),&alphaCopy)&&alphaCopy.nodes[0].opacity==50,"object opacity persisted");
+    auto hidden=opacityDoc;hidden.nodes[0].opacity=0;check(renderDocument(hidden).pixelColor(100,80)==hidden.background,"zero opacity hides painted object");
+    auto invalidAlpha=opacityDoc;invalidAlpha.nodes[0].opacity=101;check(!valid(invalidAlpha),"reject invalid object opacity");
     return fail?1:0;
 }
