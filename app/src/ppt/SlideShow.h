@@ -103,6 +103,9 @@ private:
     qint64 effectElapsed() const;
     void startEffectClock();
     void toggleEffectPause();
+    void syncEffectHold();
+    void replaySlide();
+    bool m_effectUserPaused=false,m_menuOpen=false,m_pickerOpen=false;
     slideshow::TransitionPlan m_transitionPlan;
     QRect m_entranceTransitionBounds;
     QImage m_entranceTransitionOld,m_entranceTransitionNew;
