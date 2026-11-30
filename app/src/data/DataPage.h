@@ -21,6 +21,7 @@
 #include <QFileInfo>
 #include <QFontMetrics>
 #include <algorithm>
+#include <functional>
 namespace dung::data {
 class GroupModel final:public QAbstractTableModel {
 public:
@@ -91,7 +92,8 @@ public:
         auto* top=new QHBoxLayout;
         auto* open=new QPushButton(QStringLiteral("Mở CSV / TSV"),this);top->addWidget(open);
         delimiter=new QComboBox(this);delimiter->addItem(QStringLiteral("Dấu phẩy (,)"),",");delimiter->addItem(QStringLiteral("Chấm phẩy (;)"),";");delimiter->addItem("Tab","\t");top->addWidget(delimiter);
-        auto* sample=new QPushButton(QStringLiteral("Dữ liệu mẫu"),this);top->addWidget(sample);top->addStretch();
+        auto* sample=new QPushButton(QStringLiteral("Dữ liệu mẫu"),this);top->addWidget(sample);
+        excelBtn=new QPushButton(QStringLiteral("Vùng Excel đang chọn"),this);excelBtn->hide();top->addWidget(excelBtn);top->addStretch();
         fileLabel=new QLabel(QStringLiteral("Chưa mở dữ liệu"),this);fileLabel->setTextFormat(Qt::PlainText);top->addWidget(fileLabel);root->addLayout(top);
         auto* filters=new QHBoxLayout;
         filters->addWidget(new QLabel(QStringLiteral("Nhóm theo"),this));group=new QComboBox(this);filters->addWidget(group,1);
@@ -123,13 +125,21 @@ public:
             Table t;QString why;
             if(parseCsv(QStringLiteral("Kênh;Tháng;Doanh thu\nOnline;1;15000000\nCửa hàng;1;9000000\nOnline;2;18000000\nCửa hàng;2;11000000\nĐối tác;2;7000000\n"),';',&t,&why))setTable(std::move(t),QStringLiteral("Dữ liệu mẫu"));
         });
+        connect(excelBtn,&QPushButton::clicked,this,[this]{
+            if(!excelSelection)return;
+            const auto text=excelSelection();Table t;QString why;
+            if(!parseCsv(text,QLatin1Char('\t'),&t,&why)){QMessageBox::warning(this,QStringLiteral("Nhập vùng Excel"),why);return;}
+            setTable(std::move(t),QStringLiteral("Vùng Excel · Dòng đầu là tiêu đề"));
+        });
         connect(exportBtn,&QPushButton::clicked,this,[this]{
+            timer->stop();refresh();
             auto path=QFileDialog::getSaveFileName(this,QStringLiteral("Xuất bảng tổng hợp"),{},QStringLiteral("CSV (*.csv)"));if(path.isEmpty())return;
             if(!path.endsWith(".csv",Qt::CaseInsensitive))path+=".csv";
             if(!exportSummary(path))QMessageBox::warning(this,QStringLiteral("Xuất CSV"),QStringLiteral("Không ghi được bảng tổng hợp hoặc đường dẫn trùng dữ liệu nguồn."));
         });
         refresh();
     }
+    void setExcelSelection(std::function<QString()> fn){excelSelection=std::move(fn);excelBtn->setVisible(bool(excelSelection));}
     bool openFile(const QString& path){
         Table t;QString why;const auto sep=path.endsWith(".tsv",Qt::CaseInsensitive)?QChar('\t'):delimiter->currentData().toString().at(0);
         if(!readCsv(path,sep,&t,&why)){QMessageBox::warning(this,QStringLiteral("Mở dữ liệu"),why);return false;}
@@ -147,7 +157,8 @@ public:
         }
         refresh();
     }
-    bool exportSummary(const QString& path)const{
+    bool exportSummary(const QString& path){
+        timer->stop();refresh();
         if(!model->summary.ok||path.isEmpty())return false;
         if(!sourcePath.isEmpty()){
             QFileInfo source(sourcePath),dest(path);
@@ -185,6 +196,7 @@ private:
     Table data;QString sourcePath;GroupModel* model=nullptr;Bars* chart=nullptr;
     QComboBox* delimiter=nullptr,*group=nullptr,*number=nullptr,*locale=nullptr;
     QLineEdit* filter=nullptr;QTimer* timer=nullptr;QLabel* fileLabel=nullptr,*rowsLabel=nullptr,*groupsLabel=nullptr,*sumLabel=nullptr,*skippedLabel=nullptr,*warning=nullptr;
-    QPushButton* exportBtn=nullptr;
+    QPushButton* exportBtn=nullptr,*excelBtn=nullptr;
+    std::function<QString()> excelSelection;
 };
 }
