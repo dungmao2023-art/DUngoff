@@ -25,6 +25,11 @@ int main(int argc,char** argv){
     check(page.summary().ok&&page.summary().sum==250,"actual dashboard default grouping");
     auto* table=page.findChild<QTableView*>();
     check(table&&table->model()->rowCount()==2&&table->model()->columnCount()==7,"virtualized grouped view");
+    const auto aggregationBefore=page.property("aggregationRuns").toULongLong();
+    for(auto* combo:page.findChildren<QComboBox*>())if(combo->itemText(0)==QStringLiteral("Biểu đồ: Tổng"))combo->setCurrentIndex(2);
+    check(page.property("aggregationRuns").toULongLong()==aggregationBefore,"chart metric changes reuse aggregation");
+    if(table){table->sortByColumn(3,Qt::DescendingOrder);app.processEvents();}
+    check(table&&table->model()->index(0,3).data(Qt::UserRole).toDouble()==300,"sort grouped table by numeric total");
     auto* filter=page.findChild<QLineEdit*>();if(filter)filter->setText("Online");
     QTemporaryDir dir;const auto result=dir.filePath("summary.csv");
     check(page.exportSummary(result)&&page.summary().rows==2,"export flushes pending filter");
