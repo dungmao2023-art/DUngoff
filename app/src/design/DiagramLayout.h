@@ -11,7 +11,7 @@ namespace dung::design {
 inline bool layoutDiagram(Document& doc,QString* error=nullptr){
     auto fail=[&](const QString& why){if(error)*error=why;return false;};
     if(!doc.diagram||!valid(doc)||doc.nodes.isEmpty())return fail(QStringLiteral("Cần một sơ đồ hợp lệ."));
-    for(const auto& n:doc.nodes)if(n.locked||n.group)return fail(QStringLiteral("Hãy mở khóa và bỏ nhóm trước khi tự bố trí."));
+    for(const auto& n:doc.nodes)if(n.locked||n.group||n.hidden)return fail(QStringLiteral("Hãy hiện các layer, mở khóa và bỏ nhóm trước khi tự bố trí."));
     Document next=doc;
     QHash<int,int> index;const int count=int(next.nodes.size());
     QVector<int> indegree(count,0),rank(count,0);
