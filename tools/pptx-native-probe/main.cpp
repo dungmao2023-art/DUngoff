@@ -198,6 +198,34 @@ public:
         if(isVisible())playAnimations();else if(!m_groups.isEmpty())applyGroupFrame(-1,0);else applyAnimationFrame(0);
         return true;
     }
+    // Deterministic rendered-frame acceptance for the public synthetic deck:
+    // a cyan square moves horizontally across the slide. A global Fade
+    // produces two stationary squares and fails the bounding-box check.
+    bool runMorphQa(){
+        if(m_model.slideCount()!=2||m_index!=0||!showSlide(1)||!m_morphTimer.isActive()||m_moving.isEmpty())return false;
+        m_morphTimer.stop();
+        struct Pixels {int count=0,left=0,right=0;};
+        auto frame=[&](qreal t){
+            applyMorphFrame(t);
+            const QImage image=grabWindow();
+            Pixels result;result.left=image.width();
+            for(int y=0;y<image.height();++y)for(int x=0;x<image.width();++x){
+                const auto c=image.pixelColor(x,y);
+                if(c.red()<55&&c.green()>140&&c.blue()>155&&c.green()<220&&c.blue()<235){
+                    ++result.count;result.left=qMin(result.left,x);result.right=qMax(result.right,x);
+                }
+            }
+            return result;
+        };
+        const auto a=frame(0),b=frame(.5),c=frame(1);
+        const qreal centerA=(a.left+a.right)/2.,centerB=(b.left+b.right)/2.,centerC=(c.left+c.right)/2.;
+        const int widthA=a.right-a.left+1,widthB=b.right-b.left+1,widthC=c.right-c.left+1;
+        const bool ok=a.count>100&&b.count>100&&c.count>100&&centerC-centerA>widthA*2&&
+            qAbs(centerB-(centerA+centerC)/2)<qMax(3.,widthA*.08)&&
+            qAbs(widthB-widthA)<qMax(3.,widthA*.12)&&qAbs(widthC-widthA)<qMax(3.,widthA*.12);
+        qInfo()<<"MORPH_QA"<<ok<<"centers"<<centerA<<centerB<<centerC<<"widths"<<widthA<<widthB<<widthC;
+        finishMorph(false);return ok;
+    }
     void playAnimations(){
         if(m_morphTimer.isActive())return;
         m_animationTimer.stop();
@@ -473,7 +501,11 @@ int main(int argc,char** argv){
     const auto args=app.arguments();
     if(args.size()<2){qCritical()<<"Usage: dung-pptnativeprobe file.pptx [zero-based slide]";return 2;}
     bool ok=false;const int index=args.value(2).toInt(&ok);
+    const bool qa=args.contains("--qa-morph");
     Preview window;
     if(!window.open(args[1],ok?index:0))return 1;
-    window.show();QTimer::singleShot(0,&window,[&window]{window.playAnimations();});return app.exec();
+    window.show();
+    if(qa)QTimer::singleShot(400,&window,[&]{app.exit(window.runMorphQa()?0:1);});
+    else QTimer::singleShot(0,&window,[&window]{window.playAnimations();});
+    return app.exec();
 }
