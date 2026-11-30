@@ -415,14 +415,16 @@ Result planAnimation(const QList<AnimationOptions>& effects,QList<AnimationTimin
     QList<AnimationTiming> plan;QHash<unsigned,AnimationTiming> entrances;QSet<unsigned> exits;
     for(const auto& o:effects){
         if(!o.shapeId || o.durationMs<100 || o.durationMs>10000 || o.delayMs<0 || o.delayMs>30000 ||
-           int(o.filter)<int(AnimationFilter::None)||int(o.filter)>int(AnimationFilter::Zoom)||
+           int(o.filter)<int(AnimationFilter::None)||int(o.filter)>int(AnimationFilter::TurnAndGrow)||
            (o.fade&&o.filter!=AnimationFilter::None))
             return fail(QStringLiteral("Thông số Animation không hợp lệ."));
         if(exits.contains(o.shapeId) || (!o.exit && entrances.contains(o.shapeId)))
             return fail(QStringLiteral("Mỗi đối tượng tối đa một hiệu ứng vào rồi một hiệu ứng ra; không thêm sau hiệu ứng ra."));
-        if(automatic&&(o.exit||(!o.fade&&o.filter!=AnimationFilter::Wipe)||
+        if(o.filter==AnimationFilter::TurnAndGrow&&!automatic)
+            return fail(QStringLiteral("Xoay và phóng to cần nhóm tự chạy khi vào slide."));
+        if(automatic&&(o.exit||(!o.fade&&o.filter!=AnimationFilter::Wipe&&o.filter!=AnimationFilter::TurnAndGrow)||
            o.trigger!=(plan.isEmpty()?AnimationTrigger::SlideStart:AnimationTrigger::WithPrevious)))
-            return fail(QStringLiteral("Tự chạy khi vào slide: chỉ Fade hoặc Wipe vào; các dòng sau chọn Cùng hiệu ứng trước và đặt độ trễ."));
+            return fail(QStringLiteral("Tự chạy khi vào slide: chỉ Fade, Wipe hoặc Xoay và phóng to vào; các dòng sau chọn Cùng hiệu ứng trước và đặt độ trễ."));
         AnimationTiming t;
         if(o.trigger==AnimationTrigger::SlideStart){
             if(!plan.isEmpty())return fail(QStringLiteral("Chỉ dòng đầu được bắt đầu khi vào slide."));
@@ -503,6 +505,7 @@ Result patchAnimationSequenceXml(const QByteArray& xml, const QList<AnimationOpt
         case AnimationFilter::FlyTop:presetId=2;presetSubtype=1;break;
         case AnimationFilter::FlyBottom:presetId=2;presetSubtype=4;break;
         case AnimationFilter::Zoom:presetId=23;presetSubtype=o.exit?32:16;break;
+        case AnimationFilter::TurnAndGrow:presetId=31;filter=QStringLiteral("fade");break;
         }
         // Numeric animation keyframes for native PPTX position and size.
         auto animate=[&](const QString& property,QString from,QString to){
@@ -522,6 +525,20 @@ Result patchAnimationSequenceXml(const QByteArray& xml, const QList<AnimationOpt
             behavior+=animate(QStringLiteral("ppt_w"),QStringLiteral("0"),QStringLiteral("#ppt_w"));
             behavior+=animate(QStringLiteral("ppt_h"),QStringLiteral("0"),QStringLiteral("#ppt_h"));
         }else if (timedEffect(o)) {
+            if(o.filter==AnimationFilter::TurnAndGrow){
+                // Use the same native preset 31 channels as the imported
+                // reference: zero size -> native size, 90 degrees -> zero,
+                // plus fade. Numeric keyframes are not string formulas.
+                auto grow=[&](const QString& prop,const QString& from,const QString& to,bool formula){
+                    const int id=nextId++;
+                    const auto tag=formula?QStringLiteral("strVal"):QStringLiteral("fltVal");
+                    return QStringLiteral("<p:anim calcmode=\"lin\" valueType=\"num\"><p:cBhvr><p:cTn id=\"%1\" dur=\"%2\" fill=\"hold\"/>%3<p:attrNameLst><p:attrName>%4</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm=\"0\"><p:val><p:fltVal val=\"%5\"/></p:val></p:tav><p:tav tm=\"100000\"><p:val><p:%6 val=\"%7\"/></p:val></p:tav></p:tavLst></p:anim>")
+                        .arg(id).arg(o.durationMs).arg(target,prop,from,tag,to);
+                };
+                behavior+=grow(QStringLiteral("ppt_w"),QStringLiteral("0"),QStringLiteral("#ppt_w"),true);
+                behavior+=grow(QStringLiteral("ppt_h"),QStringLiteral("0"),QStringLiteral("#ppt_h"),true);
+                behavior+=grow(QStringLiteral("style.rotation"),QStringLiteral("90"),QStringLiteral("0"),false);
+            }
             const int filterId=nextId++;
             const QString direction=o.exit?QStringLiteral("out"):QStringLiteral("in");
             behavior+=QStringLiteral("<p:animEffect transition=\"%1\" filter=\"%2\"><p:cBhvr><p:cTn id=\"%3\" dur=\"%4\"/>%5</p:cBhvr></p:animEffect>")
@@ -641,6 +658,7 @@ Result readAnimationSequenceXml(const QByteArray& xml,QList<AnimationOptions>* e
                 case 5:o.filter=AnimationFilter::Checkerboard;break;
                 case 16:o.filter=AnimationFilter::Split;break;
                 case 23:o.filter=AnimationFilter::Zoom;break;
+                case 31:o.filter=AnimationFilter::TurnAndGrow;break;
                 case 2:{
                     const auto subtype=attrs.value(QStringLiteral("presetSubtype"));
                     if(subtype==QLatin1String("8"))o.filter=AnimationFilter::FlyLeft;
