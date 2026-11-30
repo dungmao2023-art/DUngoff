@@ -192,7 +192,8 @@ inline bool morphScratchSubset(ft::ZipReader& zip,const QString& selected,QHash<
 }
 inline bool createMorphScratchCopy(const QString& source,const QString& slideEntry,int part,const QSizeF& page,
                                    const QVector<MorphObject>& objects,const QTemporaryDir& temp,
-                                   QString* destination,MorphScratch* scratch,QString* error){
+                                   QString* destination,MorphScratch* scratch,QString* error,bool allowCompact=true,bool* usedCompact=nullptr){
+    if(usedCompact)*usedCompact=false;
     if(!destination||!scratch||!temp.isValid()||objects.isEmpty()||part<0)return false;
     destination->clear();
     ft::ZipReader zip;
@@ -213,7 +214,7 @@ inline bool createMorphScratchCopy(const QString& source,const QString& slideEnt
     const QHash<QString,QByteArray> fullChanges{{slideEntry,plan.slideXml},{QStringLiteral("ppt/presentation.xml"),newPresentation}};
     auto changes=fullChanges;QSet<QString> keep;
     bool compact=false;
-    if(morphScratchSubset(zip,slideEntry,&changes,&keep)&&keep.size()<zip.entries().size()){
+    if(allowCompact&&morphScratchSubset(zip,slideEntry,&changes,&keep)&&keep.size()<zip.entries().size()){
         compact=dung::word::subsetZipEntries(source,output,changes,keep,error);
     }
     if(!compact){
@@ -230,6 +231,7 @@ inline bool createMorphScratchCopy(const QString& source,const QString& slideEnt
        checkSlide!=plan.slideXml||checkPresentation!=newPresentation){
         QFile::remove(output);return false;
     }
+    if(usedCompact)*usedCompact=compact;
     *scratch=std::move(plan);*destination=output;return true;
 }
 }
