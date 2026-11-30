@@ -150,15 +150,19 @@ inline MorphSprite blendMorphTextures(const MorphTexturePair& pair,qreal t){
     const QImage destination=pair.destination.image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
     if(source.isNull()||destination.isNull()||source.size()!=destination.size())return {};
     const unsigned b=unsigned(qBound(0,qRound(t*256),256)),a=256-b;
-    auto channel=[a,b](unsigned x,unsigned y){return (x*a+y*b+128)>>8;};
+    // Two independent 16-bit lanes per multiply. Each weighted sum is
+    // <= 255*256+128, so no carry can cross lanes. Preserve exactly the
+    // previous rounding for every premultiplied R/G/B/A channel.
+    constexpr quint32 lanes=0x00ff00ffu,rounding=0x00800080u;
     for(int y=0;y<blend.height();++y){
         const auto* from=reinterpret_cast<const QRgb*>(source.constScanLine(y));
         const auto* to=reinterpret_cast<const QRgb*>(destination.constScanLine(y));
         auto* out=reinterpret_cast<QRgb*>(blend.scanLine(y));
         for(int x=0;x<blend.width();++x){
-            const QRgb u=from[x],v=to[x];
-            out[x]=u==v?u:qRgba(channel(qRed(u),qRed(v)),channel(qGreen(u),qGreen(v)),
-                                channel(qBlue(u),qBlue(v)),channel(qAlpha(u),qAlpha(v)));
+            const quint32 u=from[x],v=to[x];
+            const quint32 rb=(((u&lanes)*a+(v&lanes)*b+rounding)>>8)&lanes;
+            const quint32 ag=(( ((u>>8)&lanes)*a+((v>>8)&lanes)*b+rounding)>>8)&lanes;
+            out[x]=rb|(ag<<8);
         }
     }
     return {blend,pair.source.localRect};
