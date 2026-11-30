@@ -189,7 +189,7 @@ bool paintGroupChildren(QPainter& painter,const PresentationModel& model,const S
             QImage image;
             if(!child.mediaPart.isEmpty()){
                 const QSize target(qBound(1,qCeil(b.width()),2048),qBound(1,qCeil(b.height()),2048));
-                image=decodeSceneImage(model,child.mediaPart,pictureDecodeSize(child,target));
+                image=applyPictureEffects(decodeSceneImage(model,child.mediaPart,pictureDecodeSize(child,target)),child.pictureEffects);
             }
             drawNode(&painter,child,image,s,QRectF(QPointF(),b.size()));
         }
@@ -285,10 +285,10 @@ public:
             if(node.kind=="grpSp")image=renderGroupTexture(m_model,node,tex,s);
             else if(!node.mediaPart.isEmpty()){
                 const auto decodeSize=pictureDecodeSize(node,tex);
-                const QString key=node.mediaPart+":"+QString::number(decodeSize.width())+"x"+QString::number(decodeSize.height());
+                const QString key=node.mediaPart+":"+QString::number(decodeSize.width())+"x"+QString::number(decodeSize.height())+pictureEffectsKey(node.pictureEffects);
                 if(const auto* cached=m_media.object(key))image=*cached;
                 else{
-                    image=decodeSceneImage(m_model,node.mediaPart,decodeSize);
+                    image=applyPictureEffects(decodeSceneImage(m_model,node.mediaPart,decodeSize),node.pictureEffects);
                     if(!image.isNull()){
                         const auto kib=qMax<qint64>(1,(image.sizeInBytes()+1023)/1024);
                         if(kib<=m_media.maxCost())m_media.insert(key,new QImage(image),qsizetype(kib));
