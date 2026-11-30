@@ -542,6 +542,12 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         if(d->importSnapshotCurrent()&&source.endsWith(".pptx",Qt::CaseInsensitive)&&
            info.isFile()&&info.size()>0&&info.size()<=128LL*1024*1024&&
            (browserReady||quickReady)){
+            // Remember only for this application session. If the chosen
+            // executable is no longer available, offer the selection again.
+            const auto preference=qApp->property("pptSessionPlayer").toString();
+            if(preference=="ooxml"&&quickReady)useNativeQuick=true;
+            else if(preference=="offline"&&browserReady)useOfflinePlayer=true;
+            else if(preference!="compatible"){
             const QPointer<DocumentTab> owner(tab);
             QMessageBox choice(QMessageBox::Question,QObject::tr("Bộ phát trình chiếu"),
                 QObject::tr("Ưu tiên Engine OOXML mới để thử Morph và Animation. Bộ phát Qt cũ vẫn có thể chọn khi cần tương thích."),
@@ -552,10 +558,15 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
             auto* cancel=choice.addButton(QMessageBox::Cancel);
             choice.setDefaultButton(quick?quick:native);
             choice.setEscapeButton(cancel);
+            auto* remember=new QCheckBox(QObject::tr("Ghi nhớ lựa chọn trong phiên làm việc này"),&choice);
+            choice.setCheckBox(remember);
             choice.exec();
             if(!owner||owner->document()!=d||!choice.clickedButton()||choice.clickedButton()==cancel)return true;
             useOfflinePlayer=offline&&choice.clickedButton()==offline;
             useNativeQuick=quick&&choice.clickedButton()==quick;
+            if(remember->isChecked())qApp->setProperty("pptSessionPlayer",
+                useNativeQuick?QStringLiteral("ooxml"):useOfflinePlayer?QStringLiteral("offline"):QStringLiteral("compatible"));
+            }
         }
     }
 #endif
@@ -603,6 +614,8 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         // The snapshot is retained by the connections, not the editor tab.
         // Delete the process after exit; its destruction releases the copy.
         const auto offerFallback=[owner,d,startPart](const QString& reason){
+            // Do not repeatedly launch a failing remembered player.
+            qApp->setProperty("pptSessionPlayer",QVariant());
             if(!owner||owner->document()!=d)return;
             if(QMessageBox::question(owner,QObject::tr("Lỗi bộ phát trình chiếu"),
                 reason+QObject::tr("\nMở ngay bằng bộ phát tương thích? Tài liệu gốc không bị thay đổi."),
