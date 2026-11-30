@@ -66,5 +66,21 @@ int main(int argc,char** argv){
         }
     }
 
+    for(bool mode:{false,true})for(const auto& info:templates(mode)){
+        const auto doc=makeTemplate(info.id);
+        Document copy;
+        check(valid(doc)&&doc.diagram==mode&&!doc.nodes.isEmpty(),"template has valid editable objects");
+        check(decode(encode(doc),&copy)&&copy.nodes.size()==doc.nodes.size()&&copy.links==doc.links,"template roundtrip retains editable nodes and links");
+        const auto preview=renderDocument(doc,doc.page.scaled(QSize(320,200),Qt::KeepAspectRatio));
+        bool nonBackground=false;
+        for(int y=0;y<preview.height()&&!nonBackground;++y)
+            for(int x=0;x<preview.width();++x)if(preview.pixelColor(x,y)!=doc.background){nonBackground=true;break;}
+        check(!preview.isNull()&&nonBackground,"template produces real preview pixels");
+    }
+    DesignPage fresh;fresh.resize(1100,700);fresh.show();app.processEvents();
+    check(fresh.useTemplate("banner"),"apply editable banner template to clean workspace");
+    auto* canvas=fresh.findChild<QGraphicsView*>();
+    check(canvas&&canvas->scene()->items().size()==makeTemplate("banner").nodes.size()+1,"template actual canvas items");
+    check(!fresh.useTemplate("flow"),"reject template from wrong workspace");
     return fail?1:0;
 }
