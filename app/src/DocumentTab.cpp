@@ -1123,19 +1123,30 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 QObject::tr("%1 phương án · Chọn để thiết lập").arg(visible));
         };
         auto resetMore=[moreTasks]{QSignalBlocker block(moreTasks);moreTasks->setChecked(false);};
-        connect(search,&QLineEdit::textChanged,this,[this,category,refill,resetMore](const QString& value){
+        connect(search,&QLineEdit::textChanged,this,[this,category,follow,refill,resetMore](const QString& value){
             resetMore();
             // A search spans every category. Suppress the redundant refill from
             // currentIndexChanged; a cleared search resumes cached selection.
-            if(!value.trimmed().isEmpty()){
+            {
                 QSignalBlocker block(category);
-                category->setCurrentIndex(0);
+                if(!value.trimmed().isEmpty()){
+                    if(!category->property("intentSearching").toBool())
+                        category->setProperty("intentBeforeSearch",category->currentIndex());
+                    category->setProperty("intentSearching",true);
+                    category->setCurrentIndex(0);
+                }else if(category->property("intentSearching").toBool()){
+                    const int previous=category->property("intentBeforeSearch").toInt();
+                    category->setProperty("intentSearching",false);
+                    const int target=follow->isChecked()?(m_pptIntentGroup<0?7:m_pptIntentGroup):previous;
+                    if(target>=0&&target<category->count())category->setCurrentIndex(target);
+                }
             }
             refill();
             if(m_pptIntentRefresh)m_pptIntentRefresh->start();
         });
         connect(category,&QComboBox::currentIndexChanged,this,[this,refill,resetMore](int){resetMore();refill();if(m_pptIntentRefresh)m_pptIntentRefresh->start();});
-        connect(category,qOverload<int>(&QComboBox::activated),this,[this,follow,search,refill,resetMore](int){
+        connect(category,qOverload<int>(&QComboBox::activated),this,[this,category,follow,search,refill,resetMore](int){
+            category->setProperty("intentSearching",false);
             follow->setChecked(false);
             // Selecting a group explicitly exits global search, rather than
             // silently filtering the chosen group by the previous query.
@@ -1148,8 +1159,9 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             if(m_pptIntentRefresh)m_pptIntentRefresh->start();
         });
         connect(moreTasks,&QPushButton::toggled,this,[refill](bool){refill();});
-        connect(follow,&QCheckBox::toggled,this,[this,search,refill,resetMore](bool on){
+        connect(follow,&QCheckBox::toggled,this,[this,category,search,refill,resetMore](bool on){
             if(!on)return;
+            category->setProperty("intentSearching",false);
             if(!search->text().isEmpty()){
                 QSignalBlocker block(search);
                 search->clear();
