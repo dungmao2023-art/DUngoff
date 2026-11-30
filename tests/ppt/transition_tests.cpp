@@ -5,6 +5,7 @@
 #include "model/TimingModel.h"
 #include "model/AnimationSchedule.h"
 #include "model/SceneMorph.h"
+#include "model/NativeTransition.h"
 #include "SlideNavigation.h"
 #include "SimpleEntrance.h"
 #include "MorphGeometry.h"
@@ -28,6 +29,20 @@ int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     int errors = 0;
     auto check = [&](bool ok, const char* msg) { std::cout << (ok ? "PASS " : "FAIL ") << msg << '\n'; if (!ok) ++errors; };
+    const QByteArray slidePush=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main"><p:transition p14:dur="750"><p:push dir="l"/></p:transition></p:sld>)XML";
+    const auto directPush=dung::pptmodel::readNativeTransition(slidePush);
+    check(directPush.present&&directPush.supported&&directPush.plan.kind==slideshow::TransitionKind::Push&&
+          directPush.plan.dx==1&&directPush.plan.dy==0&&directPush.plan.durationMs==750,
+          "Native slide transition decodes push direction and exact duration");
+    const QByteArray slideFallback=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:unknown"><mc:AlternateContent><mc:Choice Requires="x"><p:transition><x:unknown/></p:transition></mc:Choice><mc:Fallback><p:transition spd="fast"><p:wipe dir="d"/></p:transition></mc:Fallback></mc:AlternateContent></p:sld>)XML";
+    const auto declaredFallback=dung::pptmodel::readNativeTransition(slideFallback);
+    check(declaredFallback.present&&declaredFallback.supported&&declaredFallback.plan.kind==slideshow::TransitionKind::Wipe&&
+          declaredFallback.plan.dy==-1&&declaredFallback.plan.durationMs==250,
+          "Native slide transition reads declared compatibility fallback");
+    auto unsupportedTransition=slidePush;unsupportedTransition.replace("p:push","p:wheel");
+    const auto unsupportedPlan=dung::pptmodel::readNativeTransition(unsupportedTransition);
+    check(unsupportedPlan.present&&!unsupportedPlan.supported,
+          "Native unknown transition remains unsupported instead of becoming Fade");
     dung::pptmodel::SlideScene nativeFrom,nativeTo;
     dung::pptmodel::SceneNode nativeA,nativeB;
     nativeA.id=10;nativeA.kind="pic";nativeA.creationId="{A}";nativeA.hasTransform=true;
