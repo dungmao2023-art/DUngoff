@@ -61,6 +61,22 @@ public:
         p->save();
         p->translate(rect.center());p->scale(m_node.flipH?-1:1,m_node.flipV?-1:1);p->translate(-rect.center());
         if(!m_image.isNull())p->drawImage(rect,m_image);
+        else if(m_node.kind=="cxnSp"&&m_node.connectorSupported&&
+                (m_node.geometry=="line"||m_node.geometry=="bentConnector3")){
+            if(m_node.stroke.isValid()){
+                const qreal stroke=qMax(qreal(.5),m_node.strokeEmu*m_emuScale);
+                p->setPen(QPen(m_node.stroke,stroke,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+                QPointF start=rect.topLeft(),end=rect.bottomRight();
+                if(rect.width()<=stroke+0.01)start.setX(rect.center().x()),end.setX(rect.center().x());
+                if(rect.height()<=stroke+0.01)start.setY(rect.center().y()),end.setY(rect.center().y());
+                QPainterPath line;line.moveTo(start);
+                if(m_node.geometry=="bentConnector3"){
+                    const qreal x=start.x()+(end.x()-start.x())*m_node.connectorBend;
+                    line.lineTo(x,start.y());line.lineTo(x,end.y());
+                }
+                line.lineTo(end);p->drawPath(line);
+            }
+        }
         else if(m_node.kind=="pic"||m_node.kind=="grpSp"||m_node.kind=="graphicFrame"||
                 m_node.kind=="cxnSp"||(m_node.geometry!="rect"&&m_node.geometry!="ellipse"&&
                 m_node.geometry!="roundRect"&& !m_node.geometry.isEmpty())){
