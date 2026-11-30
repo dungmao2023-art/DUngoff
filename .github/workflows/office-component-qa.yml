@@ -113,7 +113,7 @@ jobs:
         run: |
           cmake -S . -B design-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_BUILD_APP=OFF -DDUNG_BUILD_TESTS=OFF -DDUNG_BUILD_DESIGN_TESTS=ON
           cmake --build design-build --target dung-designtest dung-datatest --parallel 2
-      - name: Verify creative workspaces, canvas text editing and image watermark
+      - name: Verify creative workspaces, paginated Data PDF and canvas text
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
