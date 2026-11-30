@@ -18,6 +18,7 @@ class TemplatesPage;
 class ToolboxPage;
 namespace dung::design { class DesignPage; }
 namespace dung::graphics { class ImagePage; }
+namespace dung::data { class DataPage; }
 class QPushButton;
 class QTimer;
 namespace shell { class TopBar; class QuickPalette; }
@@ -67,6 +68,7 @@ private:
     void showToolbox();
     void showDesign(bool diagram);
     void showImage();
+    void showData();
     void onCurrentTabChanged();
     void selectDocumentTab(int index);
     void onAppAction(const QString& id);
@@ -99,6 +101,7 @@ private:
     dung::design::DesignPage* m_design=nullptr;
     dung::design::DesignPage* m_diagram=nullptr;
     dung::graphics::ImagePage* m_image=nullptr;
+    dung::data::DataPage* m_data=nullptr;
     QLabel* m_zoomLabel;
     QSlider* m_zoom;
     shell::TopBar* m_top = nullptr;
