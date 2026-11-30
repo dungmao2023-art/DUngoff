@@ -251,9 +251,16 @@ inline bool paintMorph(QPainter& p,const QRectF& viewport,const MorphScene& from
     const qreal t=raw*raw*(3-2*raw);
     p.save();p.setClipRect(viewport,Qt::IntersectClip);
     p.setRenderHint(QPainter::SmoothPixmapTransform,true);
-    p.drawImage(viewport,from.background);
-    if(t>0&&!plan.sameBackground){
-        p.save();p.setOpacity(t);p.drawImage(viewport,to.background);p.restore();
+    // Use the same backing as composeMorphScene. At the destination
+    // endpoint, transparent pixels must not reveal the preceding slide.
+    p.fillRect(viewport,Qt::white);
+    if(t>=1){
+        p.drawImage(viewport,to.background);
+    }else{
+        p.drawImage(viewport,from.background);
+        if(t>0&&!plan.sameBackground){
+            p.save();p.setOpacity(t);p.drawImage(viewport,to.background);p.restore();
+        }
     }
     for(const auto& pair:(t<.5?plan.sourceOrder:plan.destinationOrder)){
         const bool a=pair.from>=0&&from.visible[pair.from];
