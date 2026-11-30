@@ -22,7 +22,8 @@ inline QRect graphicBounds(const QString& payload){
 inline QStringList recommendedCommands(int group,bool nativeMorph=false) {
     if(nativeMorph){
         if(group==3)return {"ppt.nativeTextEdit","ppt.nativeTextBatchEdit","ppt.nativeTextStyle","category:1"};
-        if(group==4||group==5)return {"ppt.nativeGeometryEdit","ppt.alignObjects","ppt.layerUp","ppt.layerDown"};
+        if(group==4)return {"ppt.nativePictureReplace","ppt.nativeGeometryEdit","ppt.alignObjects","ppt.layerUp"};
+        if(group==5)return {"ppt.nativeGeometryEdit","ppt.alignObjects","ppt.layerUp","ppt.layerDown"};
         if(group==1)return {"animation","ppt.preview","ppt.compatibility"};
         if(group==2)return {"ppt.previewMorph","ppt.transitionEffect.11","ppt.morphPair","ppt.compatibility"};
     }
