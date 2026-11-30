@@ -1093,6 +1093,21 @@ void Document::typeText(const std::u16string& text) {
 void Document::command(const std::string& cmd, const std::string& args, bool notify) {
     if (m_readOnly && !isReadOnlySafeCommand(cmd)) return;
     m_lastInputMs = steadyMs();
+    // Some Impress versions do not emit ModifiedStatus=true for every
+    // geometry/master mutation. Never use the original imported package as
+    // the saved document after dispatching a known editing command.
+    // Navigation, selection and presentation commands keep the fast path.
+    if(m_kind==DocKind::Presentation && (
+        cmd==".uno:Forward" || cmd==".uno:Backward" ||
+        cmd==".uno:BringToFront" || cmd==".uno:SendToBack" ||
+        cmd==".uno:ObjectAlignLeft" || cmd==".uno:AlignCenter" ||
+        cmd==".uno:ObjectAlignRight" || cmd==".uno:AlignUp" ||
+        cmd==".uno:AlignMiddle" || cmd==".uno:AlignDown" ||
+        cmd==".uno:TransformDialog" || cmd==".uno:FormatGroup" ||
+        cmd==".uno:FormatUngroup" || cmd==".uno:AssignLayout" ||
+        cmd==".uno:InsertGraphic" || cmd==".uno:Undo" || cmd==".uno:Redo")){
+        m_importSnapshotStale = true;
+    }
     onEngine([&] { m_doc->postUnoCommand(cmd.c_str(), args.empty() ? nullptr : args.c_str(), notify); });
     emitSynthetic();
 }
