@@ -54,7 +54,8 @@ public:
 class Bars final:public QWidget {
 public:
     explicit Bars(QWidget* p=nullptr):QWidget(p){setMinimumHeight(180);}
-    void setSummary(const Summary& s,bool count){groups=s.groups;counts=count;
+    void setSummary(const Summary& s,int metric){groups=s.groups;mode=metric;
+        if(mode!=0)groups.erase(std::remove_if(groups.begin(),groups.end(),[](const Group& g){return g.numeric==0;}),groups.end());
         std::stable_sort(groups.begin(),groups.end(),[&](const Group& a,const Group& b){return std::abs(value(a))>std::abs(value(b));});
         if(groups.size()>10)groups.resize(10);update();
     }
@@ -82,8 +83,8 @@ protected:
         }
     }
 private:
-    double value(const Group& g)const{return counts?g.rows:g.sum;}
-    QVector<Group> groups;bool counts=true;
+    double value(const Group& g)const{switch(mode){case 0:return g.rows;case 2:return g.numeric?g.sum/g.numeric:0;case 3:return g.min;case 4:return g.max;default:return g.sum;}}
+    QVector<Group> groups;int mode=0;
 };
 class DataPage final:public QWidget {
 public:
@@ -101,6 +102,7 @@ public:
         filters->addWidget(new QLabel(QStringLiteral("Nhóm theo"),this));group=new QComboBox(this);filters->addWidget(group,1);
         filters->addWidget(new QLabel(QStringLiteral("Chỉ tiêu"),this));number=new QComboBox(this);filters->addWidget(number,1);
         locale=new QComboBox(this);locale->addItem(QStringLiteral("Số kiểu Việt"));locale->addItem(QStringLiteral("Số kiểu Anh"));filters->addWidget(locale);
+        metric=new QComboBox(this);metric->addItems({QStringLiteral("Biểu đồ: Tổng"),QStringLiteral("Số dòng"),QStringLiteral("Trung bình"),QStringLiteral("Nhỏ nhất"),QStringLiteral("Lớn nhất")});filters->addWidget(metric);
         filter=new QLineEdit(this);filter->setPlaceholderText(QStringLiteral("Lọc theo nội dung"));filters->addWidget(filter,1);root->addLayout(filters);
         auto* stats=new QHBoxLayout;
         for(auto** label:{&rowsLabel,&groupsLabel,&sumLabel,&skippedLabel}){
@@ -115,11 +117,12 @@ public:
         table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);table->horizontalHeader()->setStretchLastSection(true);
         root->addWidget(table,1);
         auto* footer=new QHBoxLayout;auto* info=new QLabel(QStringLiteral("Chỉ đọc dữ liệu nguồn · Không chạy công thức trong CSV"),this);footer->addWidget(info);footer->addStretch();
+        chartExport=new QPushButton(QStringLiteral("Xuất biểu đồ PNG"),this);footer->addWidget(chartExport);
         exportBtn=new QPushButton(QStringLiteral("Xuất bảng tổng hợp CSV"),this);footer->addWidget(exportBtn);root->addLayout(footer);
         timer=new QTimer(this);timer->setSingleShot(true);timer->setInterval(180);
         connect(timer,&QTimer::timeout,this,[this]{refresh();});
         connect(filter,&QLineEdit::textChanged,this,[this]{timer->start();});
-        for(auto* combo:{group,number,locale})connect(combo,&QComboBox::currentIndexChanged,this,[this]{refresh();});
+        for(auto* combo:{group,number,locale,metric})connect(combo,&QComboBox::currentIndexChanged,this,[this]{refresh();});
         connect(open,&QPushButton::clicked,this,[this]{
             const auto path=QFileDialog::getOpenFileName(this,QStringLiteral("Mở dữ liệu"),{},QStringLiteral("Bảng dữ liệu (*.xlsx *.csv *.tsv *.txt)"));if(!path.isEmpty())openFile(path);
         });
@@ -132,6 +135,11 @@ public:
             const auto text=excelSelection();Table t;QString why;
             if(!parseCsv(text,QLatin1Char('\t'),&t,&why)){QMessageBox::warning(this,QStringLiteral("Nhập vùng Excel"),why);return;}
             setTable(std::move(t),QStringLiteral("Vùng Excel · Dòng đầu là tiêu đề"));
+        });
+        connect(chartExport,&QPushButton::clicked,this,[this]{
+            auto path=QFileDialog::getSaveFileName(this,QStringLiteral("Xuất biểu đồ"),{},QStringLiteral("PNG (*.png)"));if(path.isEmpty())return;
+            if(!path.endsWith(".png",Qt::CaseInsensitive))path+=".png";
+            if(!exportChart(path))QMessageBox::warning(this,QStringLiteral("Xuất biểu đồ"),QStringLiteral("Không ghi được ảnh biểu đồ."));
         });
         connect(exportBtn,&QPushButton::clicked,this,[this]{
             timer->stop();refresh();
@@ -205,6 +213,12 @@ public:
         }
         return f.commit();
     }
+    bool exportChart(const QString& path){
+        timer->stop();refresh();if(!model->summary.ok||model->summary.groups.isEmpty()||path.isEmpty())return false;
+        if(!sourcePath.isEmpty()&&(QFileInfo(sourcePath).absoluteFilePath().compare(QFileInfo(path).absoluteFilePath(),Qt::CaseInsensitive)==0||
+           (!QFileInfo(sourcePath).canonicalFilePath().isEmpty()&&QFileInfo(sourcePath).canonicalFilePath()==QFileInfo(path).canonicalFilePath())))return false;
+        QSaveFile f(path);f.setDirectWriteFallback(false);return f.open(QIODevice::WriteOnly)&&chart->grab().save(&f,"PNG")&&f.commit();
+    }
     const Summary& summary()const{return model->summary;}
 private:
     void refresh(){
@@ -218,13 +232,13 @@ private:
             s.skipped?QStringLiteral("Bỏ qua %1 ô trống, không phải số hoặc số mơ hồ. Chọn đúng kiểu số Việt/Anh và kiểm tra dữ liệu.").arg(s.skipped):QString();
         if(rawXlsx)message+=QStringLiteral(" · XLSX: đọc giá trị lưu trong ô, không áp dụng định dạng ngày/tiền tệ hoặc tính công thức. Số mơ hồ vẫn bị bỏ qua.");
         warning->setText(message);
-        chart->setSummary(s,num<0);exportBtn->setEnabled(s.ok);model->setSummary(std::move(s));
+        const int m=metric->currentIndex();chart->setSummary(s,num<0||m==1?0:m==0?1:m);chartExport->setEnabled(s.ok&&!s.groups.isEmpty());exportBtn->setEnabled(s.ok);model->setSummary(std::move(s));
     }
     bool rawXlsx=false;
     Table data;QString sourcePath;GroupModel* model=nullptr;Bars* chart=nullptr;
-    QComboBox* delimiter=nullptr,*group=nullptr,*number=nullptr,*locale=nullptr;
+    QComboBox* delimiter=nullptr,*group=nullptr,*number=nullptr,*locale=nullptr,*metric=nullptr;
     QLineEdit* filter=nullptr;QTimer* timer=nullptr;QLabel* fileLabel=nullptr,*rowsLabel=nullptr,*groupsLabel=nullptr,*sumLabel=nullptr,*skippedLabel=nullptr,*warning=nullptr;
-    QPushButton* exportBtn=nullptr,*excelBtn=nullptr;
+    QPushButton* exportBtn=nullptr,*excelBtn=nullptr,*chartExport=nullptr;
     std::function<QString()> excelSelection;
 };
 }
