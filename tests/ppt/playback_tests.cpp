@@ -1068,6 +1068,41 @@ int main(int argc,char** argv){
             if(!passed)std::_Exit(1);
         }
     }
+    // Author a new two-slide Morph deck using the same native duplication,
+    // geometry and transition functions exposed in the desktop editor.
+    const auto cloned=temp.filePath("author-clone.pptx");
+    const auto moved=temp.filePath("author-move.pptx");
+    const auto authoredMorph=temp.filePath("author-morph.pptx");
+    const auto sourceHash=ppttransition::sourceFingerprint(args[2]);
+    const auto clonedResult=ppttransition::createDuplicateSlideCopy(args[2],cloned,1,sourceHash);
+    if(!clonedResult.ok){std::cerr<<"FAIL duplicate: "<<clonedResult.error.toStdString()<<std::endl;std::_Exit(1);}
+    const auto parts=ppttransition::slideEntries(cloned,&error);
+    ft::ZipReader cloneZip;QByteArray sourceSlide,duplicateSlide;
+    if(parts.size()!=2||!cloneZip.open(cloned,&error))std::_Exit(1);
+    const auto* firstEntry=cloneZip.find(parts[0]);const auto* secondEntry=cloneZip.find(parts[1]);
+    if(!firstEntry||!secondEntry||!cloneZip.read(*firstEntry,&sourceSlide,&error)||
+       !cloneZip.read(*secondEntry,&duplicateSlide,&error)||sourceSlide!=duplicateSlide||
+       ppttransition::sourceFingerprint(args[2])!=sourceHash)std::_Exit(1);
+    QList<ppttransition::NativeGeometry> geometry;
+    if(!ppttransition::nativeGeometry(duplicateSlide,&geometry).ok||geometry.isEmpty())std::_Exit(1);
+    auto changedGeometry=geometry.first();changedGeometry.y+=914400;
+    if(!ppttransition::createNativeGeometryCopy(cloned,moved,2,geometry.first(),changedGeometry).ok)std::_Exit(1);
+    ppttransition::Options morphOptions;morphOptions.effect=ppttransition::Effect::Morph;morphOptions.morphDurationMs=1500;
+    if(!ppttransition::createMorphPairCopy(moved,authoredMorph,1,geometry.first(),changedGeometry,morphOptions).ok)std::_Exit(1);
+    auto createdDeck=engine->open(pathOf(authoredMorph),&err);
+    if(!createdDeck||createdDeck->partCount()!=2||!createdDeck->activateView())std::_Exit(1);
+    createdDeck->setClientView(512,512,7680,7680,0,0,7680,7680);
+    createdDeck->waitInputIdle(350,4000);
+    auto* createdShow=new SlideShow(createdDeck.get(),0,nullptr,false);
+    const auto authorInitial=createdShow->grab().toImage();
+    const bool previewStarted=createdShow->previewIncomingTransition(1);
+    const bool nativeStarted=createdShow->property("nativeMorphActive").toBool();
+    pump(550);const auto authorMiddle=createdShow->grab().toImage();
+    pump(1200);const auto authorFinal=createdShow->grab().toImage();
+    const bool createdOk=previewStarted&&nativeStarted&&createdShow->property("nativeMorphCompleted").toBool()&&
+        authorInitial!=authorMiddle&&authorMiddle!=authorFinal&&createdShow->property("nativeMorphPaintedFrames").toInt()>0;
+    std::cout<<(createdOk?"PASS":"FAIL")<<" author duplicate slide, edit geometry, pair and play native Morph"<<std::endl;
+    delete createdShow;if(!createdOk)std::_Exit(1);
     // Exercise real exported OOXML motion with native layer metadata, not just
     // the synthetic renderer. A static fallback on a one-slide fixture closes
     // on next, so it cannot be mistaken for successful animation playback.
