@@ -199,5 +199,35 @@ int main(int argc,char** argv){
     QMap<int,QRectF> distributed;
     for(auto* raw:distView->scene()->items())if(auto* i=dynamic_cast<Item*>(raw))distributed.insert(i->node.id,QRectF(i->pos(),i->node.bounds.size()));
     check(distributed.size()==3&&qAbs((distributed[2].left()-distributed[1].right())-(distributed[3].left()-distributed[2].right()))<.01&&distributed[1].left()==10&&distributed[3].left()==500,"equal gaps preserve outer endpoints and different widths");
+    Document groupDoc;Node ga,gb;ga.id=groupDoc.nextId++;gb.id=groupDoc.nextId++;
+    ga.bounds={100,120,100,80};gb.bounds={300,120,100,80};groupDoc.nodes={ga,gb};
+    DesignPage groupPage;groupPage.resize(1100,700);groupPage.show();app.processEvents();
+    check(groupPage.openDocument(groupDoc,QString()),"open grouping fixture");
+    // Canvas has no Q_OBJECT: locate via the base class and verify actual type.
+    auto* groupView=dynamic_cast<Canvas*>(groupPage.findChild<QGraphicsView*>());
+    auto groupItems=[&]{QMap<int,Item*> map;for(auto* raw:groupView->scene()->items())if(auto* i=dynamic_cast<Item*>(raw))map.insert(i->node.id,i);return map;};
+    auto nodes=groupItems();for(auto* i:nodes)i->setSelected(true);
+    auto clickGroup=[&](const QString& name){for(auto* b:groupPage.findChildren<QPushButton*>())if(b->text()==name){if(!b->isEnabled())return false;b->click();app.processEvents();return true;}return false;};
+    check(clickGroup(QStringLiteral("Nhóm đối tượng")),"group real selected shapes");
+    nodes=groupItems();check(nodes[ga.id]->node.group>0&&nodes[ga.id]->node.group==nodes[gb.id]->node.group,"group ID assigned to both shapes");
+    Document grouped=groupDoc;grouped.nodes[0]=nodes[ga.id]->node;grouped.nodes[1]=nodes[gb.id]->node;grouped.nextId=grouped.nodes[0].group+1;
+    Document decoded;check(decode(encode(grouped),&decoded)&&decoded.nodes[0].group==grouped.nodes[0].group,"persist grouping through roundtrip");
+    auto singleton=grouped;singleton.nodes[1].group=0;check(!valid(singleton),"reject incomplete group");
+    groupView->scene()->clearSelection();app.processEvents();
+    const QPoint startGroup=groupView->mapFromScene(nodes[ga.id]->mapToScene(QPointF(40,30)));
+    const QPoint endGroup=groupView->mapFromScene(nodes[ga.id]->mapToScene(QPointF(100,60)));
+    auto sendGroup=[&](QEvent::Type type,QPoint pos,Qt::MouseButton button,Qt::MouseButtons buttons){
+        QMouseEvent ev(type,QPointF(pos),QPointF(groupView->viewport()->mapToGlobal(pos)),button,buttons,Qt::NoModifier);
+        QApplication::sendEvent(groupView->viewport(),&ev);app.processEvents();
+    };
+    sendGroup(QEvent::MouseButtonPress,startGroup,Qt::LeftButton,Qt::LeftButton);
+    check(groupView->scene()->selectedItems().size()==2,"click group member selects entire group");
+    sendGroup(QEvent::MouseMove,endGroup,Qt::NoButton,Qt::LeftButton);
+    sendGroup(QEvent::MouseButtonRelease,endGroup,Qt::LeftButton,Qt::NoButton);
+    nodes=groupItems();check(nodes[ga.id]->pos().x()>150&&QLineF(nodes[gb.id]->pos()-nodes[ga.id]->pos(),QPointF(200,0)).length()<.01,"drag group preserves relative position");
+    check(clickGroup(QStringLiteral("Bỏ nhóm")),"ungroup real selected shapes");
+    nodes=groupItems();check(!nodes[ga.id]->node.group&&!nodes[gb.id]->node.group,"ungroup preserves individual nodes");
+    check(clickGroup(QString::fromUtf8("↶")),"undo ungroup");
+    nodes=groupItems();check(nodes[ga.id]->node.group>0&&nodes[ga.id]->node.group==nodes[gb.id]->node.group,"undo restores group membership");
     return fail?1:0;
 }
