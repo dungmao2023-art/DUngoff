@@ -6,6 +6,13 @@
 #include <QImageWriter>
 #include <QSaveFile>
 #include <QFileInfo>
+#include <QFile>
+#include <QProgressDialog>
+#include <QThread>
+#include <QEventLoop>
+#include <QPointer>
+#include <atomic>
+#include <memory>
 #include <QDir>
 #include <QTransform>
 #include <QPainter>
@@ -75,6 +82,44 @@ inline bool exportPhoto(const QImage& source,const PhotoSettings& settings,const
     if(format!="png")writer.setQuality(quality);
     return writer.write(result)&&file.commit();
 }
+struct BatchOptions {
+    QSize limit{1920,1080};QByteArray format="jpeg";int quality=85;
+    bool resize=true,allowUpscale=false;PhotoSettings settings;
+};
+struct BatchResult {QString source,output,error;QSize size;};
+inline BatchResult convertBatchPhoto(const QString& source,const QDir& output,const BatchOptions& opt){
+    BatchResult result;result.source=source;
+    if(!output.exists()||!opt.settings.valid()||opt.quality<0||opt.quality>100||
+        (opt.format!="png"&&opt.format!="jpeg"&&opt.format!="webp")||
+        (opt.resize&&(opt.limit.isEmpty()||opt.limit.width()>8192||opt.limit.height()>8192))){
+        result.error=QStringLiteral("Cấu hình xuất ảnh không hợp lệ.");return result;
+    }
+    const auto image=readPhoto(source);
+    if(image.isNull()){result.error=QStringLiteral("Không đọc được ảnh.");return result;}
+    const auto& s=opt.settings;
+    const QRectF crop(image.width()*s.left/100.,image.height()*s.top/100.,
+        image.width()*(100-s.left-s.right)/100.,image.height()*(100-s.top-s.bottom)/100.);
+    QSize size=crop.toAlignedRect().intersected(image.rect()).size();
+    if(s.quarterTurns%2)size.transpose();
+    if(opt.resize&&(opt.allowUpscale||size.width()>opt.limit.width()||size.height()>opt.limit.height()))size.scale(opt.limit,Qt::KeepAspectRatio);
+    const auto base=QFileInfo(source).completeBaseName()+QStringLiteral("-edited");
+    const auto suffix=opt.format=="jpeg"?QStringLiteral(".jpg"):QStringLiteral(".")+QString::fromLatin1(opt.format);
+    // Reserve a new output atomically. Never overwrite another file or the source.
+    for(int i=0;i<10000;++i){
+        const auto path=output.filePath(base+(i?QStringLiteral("-%1").arg(i):QString())+suffix);
+        QFile reserve(path);
+        if(!reserve.open(QIODevice::WriteOnly|QIODevice::NewOnly)){
+            if(QFileInfo::exists(path)||QFileInfo(path).isSymLink())continue;
+            result.error=QStringLiteral("Không tạo được tệp đích.");return result;
+        }
+        reserve.close();
+        if(!exportPhoto(image,s,size,path,opt.format,opt.quality)){
+            QFile::remove(path);result.error=QStringLiteral("Không xuất được ảnh hoặc vượt giới hạn kích thước.");return result;
+        }
+        result.output=path;result.size=size;return result;
+    }
+    result.error=QStringLiteral("Quá nhiều tệp trùng tên.");return result;
+}
 class ImagePage final:public QWidget {
 public:
     explicit ImagePage(QWidget* parent=nullptr):QWidget(parent){
@@ -88,6 +133,7 @@ public:
         };
         auto* bar=new QHBoxLayout;
         button(bar,tr("Mở ảnh"),[this]{const auto path=QFileDialog::getOpenFileName(this,tr("Mở ảnh"),{},tr("Ảnh (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"));if(!path.isEmpty())openFile(path);});
+        button(bar,tr("Xử lý hàng loạt"),[this]{batchDialog();});
         undoBtn=button(bar,tr("Hoàn tác"),[this]{undo();});redoBtn=button(bar,tr("Làm lại"),[this]{redo();});
         resetBtn=button(bar,tr("Khôi phục"),[this]{apply(PhotoSettings{});});
         original=new QCheckBox(tr("Xem ảnh gốc"),this);bar->addWidget(original);bar->addStretch();
@@ -178,6 +224,52 @@ private:
         if(!s.valid()){preview->setText(tr("Vùng cắt không hợp lệ"));return;}
         const auto image=original->isChecked()?small:processPhoto(small,s);
         preview->setPixmap(QPixmap::fromImage(image.scaled(preview->size()-QSize(16,16),Qt::KeepAspectRatio,Qt::SmoothTransformation)));
+    }
+    void batchDialog(){
+        const auto paths=QFileDialog::getOpenFileNames(this,tr("Chọn ảnh xử lý hàng loạt"),{},tr("Ảnh (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"));
+        if(paths.isEmpty())return;
+        if(paths.size()>500){QMessageBox::warning(this,tr("Xử lý hàng loạt"),tr("Tối đa 500 ảnh mỗi lượt."));return;}
+        QDialog dialog(this);dialog.setWindowTitle(tr("Xử lý %1 ảnh").arg(paths.size()));auto* form=new QFormLayout(&dialog);
+        auto* format=new QComboBox(&dialog);
+        for(const auto& f:QList<QByteArray>{"jpeg","png","webp"})if(QImageWriter::supportedImageFormats().contains(f))format->addItem(QString::fromLatin1(f).toUpper(),f);
+        form->addRow(tr("Định dạng đích"),format);
+        auto* resize=new QCheckBox(tr("Giới hạn kích thước, giữ tỷ lệ"),&dialog);resize->setChecked(true);form->addRow(resize);
+        auto* width=new QSpinBox(&dialog);auto* height=new QSpinBox(&dialog);
+        width->setRange(1,8192);height->setRange(1,8192);width->setValue(1920);height->setValue(1080);
+        form->addRow(tr("Rộng tối đa"),width);form->addRow(tr("Cao tối đa"),height);
+        auto* upscale=new QCheckBox(tr("Cho phép phóng ảnh nhỏ"),&dialog);form->addRow(upscale);
+        auto* quality=new QSpinBox(&dialog);quality->setRange(1,100);quality->setValue(85);form->addRow(tr("Chất lượng JPG/WebP"),quality);
+        auto* useCurrent=new QCheckBox(tr("Áp dụng chỉnh màu/crop/xoay hiện tại"),&dialog);
+        useCurrent->setEnabled(!source.isNull()&&draft().valid());form->addRow(useCurrent);
+        auto* note=new QLabel(tr("Không ghi đè ảnh cũ. Ảnh động chỉ lấy khung hình đầu; JPG có nền trắng."),&dialog);note->setWordWrap(true);form->addRow(note);
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);form->addRow(buttons);
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        if(dialog.exec()!=QDialog::Accepted)return;
+        const auto target=QFileDialog::getExistingDirectory(this,tr("Chọn thư mục xuất ảnh"));if(target.isEmpty())return;
+        BatchOptions options;options.format=format->currentData().toByteArray();options.limit={width->value(),height->value()};
+        options.resize=resize->isChecked();options.allowUpscale=upscale->isChecked();options.quality=quality->value();
+        if(useCurrent->isChecked())options.settings=draft();
+        // Work in a single worker, one full-size image at a time. Cancel between files.
+        QProgressDialog progress(tr("Đang xử lý ảnh…"),tr("Dừng"),0,int(paths.size()),this);
+        progress.setWindowModality(Qt::ApplicationModal);progress.setMinimumDuration(0);progress.setAutoClose(false);progress.setAutoReset(false);
+        auto cancelled=std::make_shared<std::atomic_bool>(false);
+        auto results=std::make_shared<QVector<BatchResult>>();
+        QPointer<QProgressDialog> monitor(&progress);
+        auto* worker=QThread::create([paths,target,options,cancelled,results,monitor]{
+            for(const auto& path:paths){
+                if(cancelled->load())break;
+                results->append(convertBatchPhoto(path,QDir(target),options));
+                const int count=int(results->size());
+                if(monitor)QMetaObject::invokeMethod(monitor.data(),[monitor,count]{if(monitor)monitor->setValue(count);},Qt::QueuedConnection);
+            }
+        });
+        connect(&progress,&QProgressDialog::canceled,this,[cancelled]{cancelled->store(true);});
+        QEventLoop loop;connect(worker,&QThread::finished,&loop,&QEventLoop::quit);
+        progress.show();worker->start();loop.exec();worker->wait();delete worker;progress.hide();
+        int ok=0;QStringList errors;
+        for(const auto& result:*results)if(result.error.isEmpty())++ok;else if(errors.size()<12)errors.append(QFileInfo(result.source).fileName()+": "+result.error);
+        QMessageBox::information(this,tr("Kết quả xử lý ảnh"),tr("Thành công %1/%2 ảnh. Lỗi %3. Chưa xử lý %4.\n%5")
+            .arg(ok).arg(paths.size()).arg(results->size()-ok).arg(paths.size()-results->size()).arg(errors.join('\n')));
     }
     void exportDialog(){
         const auto s=draft();if(source.isNull()||!s.valid())return;
