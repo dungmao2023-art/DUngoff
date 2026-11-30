@@ -7,6 +7,8 @@
 #include <QAbstractTableModel>
 #include <QTableView>
 #include <QHeaderView>
+#include <QSortFilterProxyModel>
+#include <QElapsedTimer>
 #include <QPainter>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -39,13 +41,14 @@ public:
     QVariant data(const QModelIndex& i,int role)const override{
         if(!i.isValid()||i.row()<0||i.row()>=summary.groups.size())return {};
         if(role==Qt::TextAlignmentRole&&i.column()>0)return int(Qt::AlignRight|Qt::AlignVCenter);
-        if(role!=Qt::DisplayRole)return {};
+        if(role!=Qt::DisplayRole&&role!=Qt::UserRole)return {};
         const auto& g=summary.groups[i.row()];
         if(i.column()==0)return g.label;
         if(i.column()==1)return g.rows;
         if(i.column()==2)return g.numeric;
         if(!g.numeric)return {};
         const double v=i.column()==3?g.sum:i.column()==4?g.sum/g.numeric:i.column()==5?g.min:g.max;
+        if(role==Qt::UserRole)return v;
         return QLocale(QLocale::Vietnamese).toString(v,'g',12);
     }
     void setSummary(Summary s){beginResetModel();summary=std::move(s);endResetModel();}
@@ -112,7 +115,10 @@ public:
         root->addLayout(stats);
         warning=new QLabel(this);warning->setWordWrap(true);warning->setTextFormat(Qt::PlainText);root->addWidget(warning);
         chart=new Bars(this);root->addWidget(chart,1);
-        model=new GroupModel(this);auto* table=new QTableView(this);table->setModel(model);table->setAlternatingRowColors(true);
+        model=new GroupModel(this);auto* table=new QTableView(this);
+        auto* sorted=new QSortFilterProxyModel(this);sorted->setSourceModel(model);sorted->setSortRole(Qt::UserRole);
+        sorted->setSortCaseSensitivity(Qt::CaseInsensitive);table->setModel(sorted);table->setAlternatingRowColors(true);
+        table->setSortingEnabled(true);table->sortByColumn(-1,Qt::AscendingOrder);
         table->setSelectionBehavior(QAbstractItemView::SelectRows);table->setEditTriggers(QAbstractItemView::NoEditTriggers);
         table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);table->horizontalHeader()->setStretchLastSection(true);
         root->addWidget(table,1);
@@ -179,7 +185,7 @@ public:
         setTable(std::move(t),QFileInfo(path).fileName());sourcePath=path;return true;
     }
     void setTable(Table t,const QString& name){
-        data=std::move(t);sourcePath.clear();rawXlsx=false;fileLabel->setText(name);
+        data=std::move(t);++dataRevision;sourcePath.clear();rawXlsx=false;fileLabel->setText(name);
         {QSignalBlocker a(group),b(number),c(filter);group->clear();number->clear();filter->clear();
             number->addItem(QStringLiteral("Đếm số dòng"),-1);
             for(int i=0;i<data.headers.size();++i){
@@ -223,7 +229,15 @@ public:
 private:
     void refresh(){
         const int labelCol=group->currentIndex(),num=number->currentIndex()<0?-1:number->currentData().toInt();
-        auto s=summarize(data,labelCol,num,locale->currentIndex()==0,filter->text().trimmed());
+        const bool vi=locale->currentIndex()==0;const auto query=filter->text().trimmed();
+        const bool changed=lastRevision!=dataRevision||lastGroup!=labelCol||lastNumber!=num||lastVi!=vi||lastQuery!=query;
+        if(changed){
+            QElapsedTimer elapsed;elapsed.start();auto next=summarize(data,labelCol,num,vi,query);
+            model->setSummary(std::move(next));
+            lastRevision=dataRevision;lastGroup=labelCol;lastNumber=num;lastVi=vi;lastQuery=query;
+            ++aggregationRuns;setProperty("aggregationRuns",aggregationRuns);setProperty("aggregationMs",elapsed.elapsed());
+        }
+        const auto& s=model->summary;
         rowsLabel->setText(QStringLiteral("Dòng: %1").arg(s.rows));
         groupsLabel->setText(QStringLiteral("Nhóm: %1").arg(s.groups.size()));
         sumLabel->setText(num<0?QStringLiteral("Chỉ tiêu: Đếm"):QStringLiteral("Tổng: %1").arg(QLocale(QLocale::Vietnamese).toString(s.sum,'g',12)));
@@ -232,9 +246,11 @@ private:
             s.skipped?QStringLiteral("Bỏ qua %1 ô trống, không phải số hoặc số mơ hồ. Chọn đúng kiểu số Việt/Anh và kiểm tra dữ liệu.").arg(s.skipped):QString();
         if(rawXlsx)message+=QStringLiteral(" · XLSX: đọc giá trị lưu trong ô, không áp dụng định dạng ngày/tiền tệ hoặc tính công thức. Số mơ hồ vẫn bị bỏ qua.");
         warning->setText(message);
-        const int m=metric->currentIndex();chart->setSummary(s,num<0||m==1?0:m==0?1:m);chartExport->setEnabled(s.ok&&!s.groups.isEmpty());exportBtn->setEnabled(s.ok);model->setSummary(std::move(s));
+        const int m=metric->currentIndex();chart->setSummary(s,num<0||m==1?0:m==0?1:m);chartExport->setEnabled(s.ok&&!s.groups.isEmpty());exportBtn->setEnabled(s.ok);
     }
     bool rawXlsx=false;
+    quint64 dataRevision=0,lastRevision=~quint64(0),aggregationRuns=0;
+    int lastGroup=-2,lastNumber=-2;bool lastVi=true;QString lastQuery;
     Table data;QString sourcePath;GroupModel* model=nullptr;Bars* chart=nullptr;
     QComboBox* delimiter=nullptr,*group=nullptr,*number=nullptr,*locale=nullptr,*metric=nullptr;
     QLineEdit* filter=nullptr;QTimer* timer=nullptr;QLabel* fileLabel=nullptr,*rowsLabel=nullptr,*groupsLabel=nullptr,*sumLabel=nullptr,*skippedLabel=nullptr,*warning=nullptr;
