@@ -5,6 +5,7 @@
 #include <QMainWindow>
 #include <QHash>
 
+class QImage;
 class QStackedWidget;
 class QTabWidget;
 class QComboBox;
@@ -72,6 +73,7 @@ private:
     void showData();
     QWidget* ensureCreativePage(int index);
     void startCreativeWarmup();
+    void insertCreativeImage(const QImage& image);
     void onCurrentTabChanged();
     void selectDocumentTab(int index);
     void onAppAction(const QString& id);
