@@ -1111,7 +1111,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 QObject::tr("%1 phương án · Chọn để thiết lập").arg(visible));
         };
         auto resetMore=[moreTasks]{QSignalBlocker block(moreTasks);moreTasks->setChecked(false);};
-        connect(search,&QLineEdit::textChanged,this,[this,category,follow,refill,resetMore](const QString& value){
+        connect(search,&QLineEdit::textChanged,this,[this,category,refill,resetMore](const QString& value){
             resetMore();
             // A search spans every category. Suppress the redundant refill from
             // currentIndexChanged; a cleared search resumes cached selection.
@@ -1120,11 +1120,10 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 category->setCurrentIndex(0);
             }
             refill();
-            if(value.trimmed().isEmpty()&&follow->isChecked()&&m_pptIntentRefresh)
-                m_pptIntentRefresh->start();
+            if(m_pptIntentRefresh)m_pptIntentRefresh->start();
         });
-        connect(category,&QComboBox::currentIndexChanged,this,[refill,resetMore](int){resetMore();refill();});
-        connect(category,qOverload<int>(&QComboBox::activated),this,[follow,search,refill,resetMore](int){
+        connect(category,&QComboBox::currentIndexChanged,this,[this,refill,resetMore](int){resetMore();refill();if(m_pptIntentRefresh)m_pptIntentRefresh->start();});
+        connect(category,qOverload<int>(&QComboBox::activated),this,[this,follow,search,refill,resetMore](int){
             follow->setChecked(false);
             // Selecting a group explicitly exits global search, rather than
             // silently filtering the chosen group by the previous query.
@@ -1134,6 +1133,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 resetMore();
                 refill();
             }
+            if(m_pptIntentRefresh)m_pptIntentRefresh->start();
         });
         connect(moreTasks,&QPushButton::toggled,this,[refill](bool){refill();});
         connect(follow,&QCheckBox::toggled,this,[this,search,refill,resetMore](bool on){
