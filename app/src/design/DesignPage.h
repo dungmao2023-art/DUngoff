@@ -29,6 +29,7 @@
 #include <QPushButton>
 #include <QLabel>
 #include <QLineEdit>
+#include <QInputDialog>
 #include <QListWidget>
 #include <QTextEdit>
 #include <QFontComboBox>
@@ -116,6 +117,7 @@ inline void paintNodeContent(QPainter* p,const Node& n){
     p->setPen(n.ink);p->drawText(area,flags,n.text);p->restore();
 }
 inline void paintNode(QPainter* p,const Node& n){
+    if(n.hidden)return;
     p->save();p->setOpacity(p->opacity()*n.opacity/100.);paintNodeContent(p,n);p->restore();
 }
 // Return the intersection with the rotated rectangular node boundary.
@@ -157,7 +159,7 @@ inline void paintDocument(QPainter& p,const Document& d){
     for(const auto& e:d.links){
         const Node* a=nullptr;const Node* b=nullptr;
         for(const auto& n:d.nodes){if(n.id==e.from)a=&n;if(n.id==e.to)b=&n;}
-        if(a&&b){p.setRenderHint(QPainter::Antialiasing);p.setPen(QPen(e.color,3,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));p.setBrush(Qt::NoBrush);p.drawPath(linkPath(*a,*b,e.route));}
+        if(a&&b&&!a->hidden&&!b->hidden){p.setRenderHint(QPainter::Antialiasing);p.setPen(QPen(e.color,3,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));p.setBrush(Qt::NoBrush);p.drawPath(linkPath(*a,*b,e.route));}
     }
     for(const auto& n:d.nodes){
         p.save();p.translate(n.bounds.topLeft());p.translate(n.bounds.width()/2,n.bounds.height()/2);
@@ -192,7 +194,8 @@ class Item final:public QGraphicsItem {
 public:
     explicit Item(Node n):node(std::move(n)){
         setFlags(node.locked?GraphicsItemFlags(ItemSendsGeometryChanges):GraphicsItemFlags(ItemIsSelectable|ItemIsMovable|ItemSendsGeometryChanges));
-        if(node.locked)setAcceptedMouseButtons(Qt::NoButton);
+        if(node.locked||node.hidden)setAcceptedMouseButtons(Qt::NoButton);
+        setVisible(!node.hidden);
         setPos(node.bounds.topLeft());setTransformOriginPoint(QPointF(node.bounds.width()/2,node.bounds.height()/2));setRotation(node.rotation);
     }
     QRectF boundingRect()const override{
@@ -387,14 +390,18 @@ public:
         button(multi,tr("Xóa các đối tượng"),[this]{removeSelected();});
         panel->addWidget(multiTools);
         panel->addWidget(new QLabel(tr("LAYER · TRÊN XUỐNG DƯỚI"),inspector));
+        layerSearch=new QLineEdit(inspector);layerSearch->setObjectName("DesignLayerSearch");layerSearch->setPlaceholderText(tr("Tìm layer…"));panel->addWidget(layerSearch);
         layers=new QListWidget(inspector);layers->setObjectName("DesignLayers");layers->setMinimumHeight(100);layers->setMaximumHeight(180);
         layers->setSelectionMode(QAbstractItemView::SingleSelection);panel->addWidget(layers);
         auto* layerTools=new QHBoxLayout;lockBtn=button(layerTools,tr("Khóa"),[this]{toggleLayerLock();});
-        panel->addLayout(layerTools);panel->addStretch();
+        visibilityBtn=button(layerTools,tr("Ẩn"),[this]{toggleLayerVisibility();});panel->addLayout(layerTools);
+        auto* layerOrder=new QHBoxLayout;renameBtn=button(layerOrder,tr("Đổi tên"),[this]{renameLayer();});
+        frontBtn=button(layerOrder,tr("Lên đầu"),[this]{moveLayerExtreme(true);});backBtn=button(layerOrder,tr("Xuống cuối"),[this]{moveLayerExtreme(false);});panel->addLayout(layerOrder);panel->addStretch();
+        connect(layerSearch,&QLineEdit::textChanged,this,[this]{filterLayers();});
         connect(layers,&QListWidget::currentItemChanged,this,[this](QListWidgetItem* row,QListWidgetItem*){
             if(rebuilding)return;
             rebuilding=true;scene->clearSelection();
-            if(row){if(auto* i=items.value(row->data(Qt::UserRole).toInt());i&&!i->node.locked){i->setSelected(true);expandGroupSelection();}}
+            if(row){if(auto* i=items.value(row->data(Qt::UserRole).toInt());i&&!i->node.locked&&!i->node.hidden){i->setSelected(true);expandGroupSelection();}}
             rebuilding=false;refreshInspector();updateLockButton();
         });
         auto* scroll=new QScrollArea(this);scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);scroll->setWidget(inspector);scroll->setFixedWidth(240);body->addWidget(scroll);
@@ -472,7 +479,7 @@ private:
         rebuilding=true;items.clear();edgeItems.clear();incidentEdges.clear();scene->clear();
         const auto& d=history.document();scene->setSceneRect(QRectF(QPointF(0,0),QSizeF(d.page)));
         auto* paper=scene->addRect(scene->sceneRect(),Qt::NoPen,QBrush(d.background));paper->setZValue(-2);
-        int z=0;for(const auto& n:d.nodes){auto* i=new Item(n);scene->addItem(i);i->setZValue(z++);items.insert(n.id,i);i->moved=[this,id=n.id]{if(!rebuilding)refreshLinks(id);};i->snapMoved=[this](Item* item){snapItem(item);};if(n.id==selected&&!n.locked)i->setSelected(true);}
+        int z=0;for(const auto& n:d.nodes){auto* i=new Item(n);scene->addItem(i);i->setZValue(z++);items.insert(n.id,i);i->moved=[this,id=n.id]{if(!rebuilding)refreshLinks(id);};i->snapMoved=[this](Item* item){snapItem(item);};if(n.id==selected&&!n.locked&&!n.hidden)i->setSelected(true);}
         for(const auto& e:d.links){auto* edge=scene->addPath(QPainterPath(),QPen(e.color,3,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));edge->setZValue(-1);incidentEdges[e.from].append(edgeItems.size());incidentEdges[e.to].append(edgeItems.size());edgeItems.append(edge);}
         refreshLinks();rebuildLayers(selected);
         rebuilding=false;refreshInspector();updateStatus();
@@ -686,21 +693,48 @@ private:
         for(qsizetype i=nodes.size();i>0;--i){
             const auto& n=nodes[i-1];
             QString kind=n.kind=="image"?tr("Ảnh"):n.kind=="text"?tr("Chữ"):n.kind=="ellipse"?tr("Hình tròn"):n.kind=="diamond"?tr("Hình thoi"):n.kind=="arrow"?tr("Mũi tên"):tr("Hình chữ nhật");
-            QString name=n.text.simplified().left(32);if(name.isEmpty())name=kind;
-            auto* row=new QListWidgetItem((n.locked?QStringLiteral("🔒 "):QString())+name+(n.group?tr(" · Nhóm %1").arg(n.group):QString()),layers);
+            QString name=n.layerName.isEmpty()?n.text.simplified().left(32):n.layerName;if(name.isEmpty())name=kind;
+            auto* row=new QListWidgetItem((n.hidden?QStringLiteral("◌ "):QString())+(n.locked?QStringLiteral("🔒 "):QString())+name+(n.group?tr(" · Nhóm %1").arg(n.group):QString()),layers);
             row->setData(Qt::UserRole,n.id);row->setToolTip(kind+tr(" · ID %1").arg(n.id));
-            if(n.locked)row->setForeground(QColor("#64748B"));
+            if(n.locked||n.hidden)row->setForeground(QColor("#64748B"));
             if(n.id==selected)layers->setCurrentItem(row);
         }
-        updateLockButton();
+        filterLayers();updateLockButton();
+    }
+    void filterLayers(){
+        QSignalBlocker block(layers);const auto query=layerSearch->text().trimmed();
+        for(int i=0;i<layers->count();++i){auto* row=layers->item(i);row->setHidden(!row->text().contains(query,Qt::CaseInsensitive)&&!row->toolTip().contains(query,Qt::CaseInsensitive));}
+        if(layers->currentItem()&&layers->currentItem()->isHidden())layers->setCurrentRow(-1);updateLockButton();
     }
     void updateLockButton(){
         auto* row=layers->currentItem();auto* item=row?items.value(row->data(Qt::UserRole).toInt()):nullptr;
+        if(row&&row->isHidden())item=nullptr;
         lockBtn->setEnabled(item!=nullptr);lockBtn->setText(item&&item->node.locked?tr("Mở khóa"):tr("Khóa"));
+        visibilityBtn->setEnabled(item!=nullptr);visibilityBtn->setText(item&&item->node.hidden?tr("Hiện"):tr("Ẩn"));
+        renameBtn->setEnabled(item!=nullptr);frontBtn->setEnabled(item&&!item->node.locked);backBtn->setEnabled(item&&!item->node.locked);
+    }
+    int currentLayerId()const{auto* row=layers->currentItem();return row&&!row->isHidden()?row->data(Qt::UserRole).toInt():0;}
+    void renameLayer(){
+        commitMovement();const int id=currentLayerId();auto d=history.document();auto* n=find(d,id);if(!n)return;
+        bool ok=false;const auto name=QInputDialog::getText(this,tr("Đổi tên layer"),tr("Tên layer (tối đa 128 ký tự)"),QLineEdit::Normal,n->layerName,&ok).trimmed();
+        if(ok&&name.size()<=128&&name!=n->layerName){n->layerName=name;apply(std::move(d),id);}
+    }
+    void toggleLayerVisibility(){
+        commitMovement();const int id=currentLayerId();auto d=history.document();auto* n=find(d,id);if(!n)return;
+        const bool hidden=!n->hidden;const int group=n->group;
+        for(auto& x:d.nodes)if(x.id==id||(group&&x.group==group))x.hidden=hidden;
+        apply(std::move(d),id);if(!hidden)expandGroupSelection();
+    }
+    void moveLayerExtreme(bool front){
+        commitMovement();const int id=currentLayerId();auto d=history.document();auto* n=find(d,id);if(!n||n->locked)return;
+        const int group=n->group;QVector<Node> chosen,rest;
+        for(const auto& x:d.nodes)(x.id==id||(group&&x.group==group)?chosen:rest).append(x);
+        QVector<Node> reordered=front?rest:chosen;reordered+=front?chosen:rest;
+        bool changed=false;for(int i=0;i<d.nodes.size();++i)if(d.nodes[i].id!=reordered[i].id){changed=true;break;}
+        if(changed){d.nodes=std::move(reordered);apply(std::move(d),id);expandGroupSelection();}
     }
     void toggleLayerLock(){
-        commitMovement();auto* row=layers->currentItem();if(!row)return;
-        const int id=row->data(Qt::UserRole).toInt();auto d=history.document();auto* n=find(d,id);if(!n)return;
+        commitMovement();const int id=currentLayerId();if(!id)return;auto d=history.document();auto* n=find(d,id);if(!n)return;
         const bool lock=!n->locked;const int group=n->group;
         for(auto& x:d.nodes)if(x.id==id||(group&&x.group==group))x.locked=lock;
         apply(std::move(d),id);if(!lock)expandGroupSelection();
@@ -720,7 +754,7 @@ private:
                 if(qAbs(b-a)<bestY){bestY=qAbs(b-a);dy=b-a;gy=b;foundY=true;}
         };
         consider(page);
-        for(auto* other:items)if(other!=item)consider(other->mapRectToScene(QRectF(0,0,other->node.bounds.width(),other->node.bounds.height())));
+        for(auto* other:items)if(other!=item&&!other->node.hidden)consider(other->mapRectToScene(QRectF(0,0,other->node.bounds.width(),other->node.bounds.height())));
         if(foundX||foundY)item->moveBy(dx,dy);
         if(foundX)view->guides.append(QLineF(gx,page.top(),gx,page.bottom()));
         if(foundY)view->guides.append(QLineF(page.left(),gy,page.right(),gy));
@@ -758,6 +792,7 @@ private:
             if(i<0||i>=links.size()||i>=edgeItems.size())return;
             const auto& e=links[i];const auto* a=items.value(e.from);const auto* b=items.value(e.to);
             if(!a||!b)return;
+            edgeItems[i]->setVisible(!a->node.hidden&&!b->node.hidden);
             Node from=a->node,to=b->node;from.bounds.moveTopLeft(a->pos());to.bounds.moveTopLeft(b->pos());
             edgeItems[i]->setPath(linkPath(from,to,e.route));
         };
@@ -862,7 +897,7 @@ private:
     QHash<int,QVector<qsizetype>> incidentEdges;
     QCheckBox* snapCheck=nullptr;
     QComboBox* routeStyle=nullptr;QPushButton* routeButton=nullptr,*autoLayoutBtn=nullptr;
-    QListWidget* layers=nullptr;QPushButton* lockBtn=nullptr;
+    QListWidget* layers=nullptr;QLineEdit* layerSearch=nullptr;QPushButton* lockBtn=nullptr,*visibilityBtn=nullptr,*renameBtn=nullptr,*frontBtn=nullptr,*backBtn=nullptr;
     QTextEdit* text=nullptr;QSpinBox* font=nullptr,*letterSpacing=nullptr,*objectOpacity=nullptr;
     QWidget* typography=nullptr;QFontComboBox* family=nullptr;QString originalFamily,displayedFamily;
     QPushButton* boldBtn=nullptr,*italicBtn=nullptr,*underlineBtn=nullptr;
