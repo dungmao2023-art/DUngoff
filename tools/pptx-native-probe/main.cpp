@@ -335,6 +335,23 @@ public:
     // Deterministic rendered-frame acceptance for the public synthetic deck:
     // a cyan square moves horizontally across the slide. A global Fade
     // produces two stationary squares and fails the bounding-box check.
+    bool runTextQa(){
+        if(m_currentScene.nodes.size()!=1)return false;
+        const auto& node=m_currentScene.nodes.first();
+        const auto& runs=node.textRuns;
+        if(runs.size()!=2||runs[0].pt!=48||runs[1].pt!=36||
+           runs[0].bold!=1||runs[1].bold!=0||runs[1].italic!=1||
+           runs[0].color!=QColor(230,20,20)||runs[1].color!=QColor(17,177,193))return false;
+        const auto image=grabWindow();int red=0,cyan=0;
+        for(int y=0;y<image.height();++y)for(int x=0;x<image.width();++x){
+            const auto c=image.pixelColor(x,y);
+            if(c.red()>180&&c.green()<70&&c.blue()<70)++red;
+            if(c.red()<55&&c.green()>140&&c.blue()>155&&c.green()<220&&c.blue()<235)++cyan;
+        }
+        const bool ok=red>100&&cyan>100;
+        qInfo()<<"TEXT_QA"<<ok<<"red"<<red<<"cyan"<<cyan;
+        return ok;
+    }
     bool runGroupQa(bool cropQa=false){
         if(m_currentScene.nodes.size()!=1)return false;
         const auto& group=m_currentScene.nodes.first();
@@ -703,11 +720,12 @@ int main(int argc,char** argv){
     bool ok=false;const int index=args.value(2).toInt(&ok);
     const bool cropQa=args.contains("--qa-crop");
     const bool groupQa=args.contains("--qa-group")||cropQa;
-    const bool qa=args.contains("--qa-morph")||groupQa;
+    const bool textQa=args.contains("--qa-text");
+    const bool qa=args.contains("--qa-morph")||groupQa||textQa;
     Preview window;
     if(!window.open(args[1],ok?index:0))return 1;
     if(!qa&&args.contains("--fullscreen"))window.showFullScreen();else window.show();
-    if(qa)QTimer::singleShot(400,&window,[&]{app.exit((groupQa?window.runGroupQa(cropQa):window.runMorphQa())?0:1);});
+    if(qa)QTimer::singleShot(400,&window,[&]{app.exit((textQa?window.runTextQa():groupQa?window.runGroupQa(cropQa):window.runMorphQa())?0:1);});
     else QTimer::singleShot(0,&window,[&window]{window.playAnimations();});
     return app.exec();
 }
