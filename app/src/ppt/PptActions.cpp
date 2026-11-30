@@ -511,6 +511,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         return true;
     }
     bool useOfflinePlayer=id==QLatin1String("ppt.experimentalPlayer");
+    bool useNativeQuick=false;
 #ifdef Q_OS_WIN
     // Keep the established Qt path available. Offer the separately installed
     // offline candidate from ordinary presentation commands only when the
@@ -522,25 +523,30 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         const QString source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
         const QFileInfo info(source);
         const QString root=QCoreApplication::applicationDirPath()+"/ppt-player";
+        const QString quickRoot=QCoreApplication::applicationDirPath()+"/ppt-native";
+        const bool browserReady=QFileInfo(root+"/DungPptPlayer.exe").isFile()&&QFileInfo(root+"/web/index.html").isFile();
+        const bool quickReady=QFileInfo(quickRoot+"/dung-pptnativeprobe.exe").isFile();
         if(d->importSnapshotCurrent()&&source.endsWith(".pptx",Qt::CaseInsensitive)&&
            info.isFile()&&info.size()>0&&info.size()<=128LL*1024*1024&&
-           QFileInfo(root+"/DungPptPlayer.exe").isFile()&&QFileInfo(root+"/web/index.html").isFile()){
+           (browserReady||quickReady)){
             const QPointer<DocumentTab> owner(tab);
             QMessageBox choice(QMessageBox::Question,QObject::tr("Bộ phát trình chiếu"),
-                QObject::tr("Chọn bộ phát cho lần trình chiếu này. Player Morph mới chạy offline trong trình duyệt, vẫn đang nghiệm thu; bộ phát Qt giữ nguyên cách trình chiếu hiện tại."),
+                QObject::tr("Chọn bộ phát cho lần trình chiếu này. Engine OOXML mới và player trình duyệt là bản thử nghiệm; bộ phát hiện tại vẫn là mặc định."),
                 QMessageBox::NoButton,tab);
-            auto* offline=choice.addButton(QObject::tr("Player Morph mới"),QMessageBox::AcceptRole);
+            QPushButton* offline=browserReady?choice.addButton(QObject::tr("Player Morph offline"),QMessageBox::AcceptRole):nullptr;
+            QPushButton* quick=quickReady?choice.addButton(QObject::tr("Engine OOXML mới (QA)"),QMessageBox::AcceptRole):nullptr;
             auto* native=choice.addButton(QObject::tr("Bộ phát Qt"),QMessageBox::RejectRole);
             auto* cancel=choice.addButton(QMessageBox::Cancel);
             choice.setDefaultButton(native);
             choice.setEscapeButton(cancel);
             choice.exec();
             if(!owner||owner->document()!=d||!choice.clickedButton()||choice.clickedButton()==cancel)return true;
-            useOfflinePlayer=choice.clickedButton()==offline;
+            useOfflinePlayer=offline&&choice.clickedButton()==offline;
+            useNativeQuick=quick&&choice.clickedButton()==quick;
         }
     }
 #endif
-    if(useOfflinePlayer){
+    if(useOfflinePlayer||useNativeQuick){
 #ifdef Q_OS_WIN
         if(!d||tab->pptMasterMode()||tab->pptNotesMode())return true;
         d->waitInputIdle();
@@ -551,9 +557,9 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
                 QObject::tr("Chỉ mở bản PPTX đã đồng bộ với gói gốc. Lưu và mở lại bản chỉnh sửa trước khi thử; không tự xuất lại làm mất hiệu ứng."));
             return true;
         }
-        const QString root=QCoreApplication::applicationDirPath()+"/ppt-player";
-        const QString exe=root+"/DungPptPlayer.exe";
-        if(!QFileInfo(exe).isFile()||!QFileInfo(root+"/web/index.html").isFile()){
+        const QString root=QCoreApplication::applicationDirPath()+(useNativeQuick?"/ppt-native":"/ppt-player");
+        const QString exe=root+(useNativeQuick?"/dung-pptnativeprobe.exe":"/DungPptPlayer.exe");
+        if(!QFileInfo(exe).isFile()||(!useNativeQuick&&!QFileInfo(root+"/web/index.html").isFile())){
             QMessageBox::information(tab,QObject::tr("Player thử nghiệm"),
                 QObject::tr("Chưa có player riêng. Giải nén bộ DungPptPlayer-Windows-QA vào thư mục ppt-player cạnh DungOffice.exe."));
             return true;
@@ -578,7 +584,8 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         process->setWorkingDirectory(root);
         process->setProgram(exe);
         const int startPart=id==QLatin1String("ppt.show")?0:d->currentPart();
-        process->setArguments({"--document",copy,"--slide",QString::number(startPart)});
+        if(useNativeQuick)process->setArguments({copy,QString::number(startPart),"--fullscreen"});
+        else process->setArguments({"--document",copy,"--slide",QString::number(startPart)});
         // The snapshot is retained by the connections, not the editor tab.
         // Delete the process after exit; its destruction releases the copy.
         QObject::connect(process,&QProcess::finished,process,[process,handoff](int,QProcess::ExitStatus){
