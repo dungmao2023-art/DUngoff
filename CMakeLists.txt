@@ -51,8 +51,22 @@ if(DUNG_BUILD_TESTS)
 endif()
 
 if(DUNG_BUILD_APP)
+  # Vendored upstream miniz, only the bounded raw DEFLATE decoder is used.
+  add_library(dung-miniz STATIC third_party/miniz/miniz_tinfl.c)
+  target_include_directories(dung-miniz PUBLIC third_party/miniz)
+  target_compile_definitions(dung-miniz PUBLIC
+    MINIZ_NO_ZLIB_APIS MINIZ_NO_ARCHIVE_APIS MINIZ_NO_DEFLATE_APIS MINIZ_NO_STDIO)
   add_subdirectory(app)
 endif()
 
 # Công cụ Word (nguồn thêm vào dung-smoketest và DungOffice)
 include(app/src/word/word.cmake)
+
+# All callers of ZipLite must use the same decoder in app and tests.
+if(TARGET dung-miniz)
+  foreach(t DungOffice dung-filetest dung-tabletest dung-templatetest dung-margintest dung-ppttransitiontest dung-pptplaybacktest)
+    if(TARGET ${t})
+      target_link_libraries(${t} PRIVATE dung-miniz)
+    endif()
+  endforeach()
+endif()
