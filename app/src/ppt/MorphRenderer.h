@@ -2,6 +2,7 @@
 #pragma once
 #include "MorphGeometry.h"
 #include <QPainter>
+#include <QTransform>
 #include <QImage>
 #include <algorithm>
 namespace slideshow {
@@ -29,10 +30,27 @@ struct MorphScene {
         return true;
     }
 };
+// Determine the actual painted extent, including transparent padding,
+// shadows, rotation and flip. Use page coordinates and a two-screen-pixel
+// margin to preserve filtering at the slide edge. Off-slide objects still
+// participate in matching and their entire trajectories are kept.
+inline bool morphSpriteOnPage(const QRectF& local,const MorphPose& pose,const QSizeF& page,
+                               const QRectF& viewport,bool flipH=false,bool flipV=false){
+    if(!local.isValid()||!pose.bounds.isValid()||page.isEmpty()||viewport.isEmpty())return true;
+    const auto b=pose.bounds;
+    const QRectF dest((local.x()-.5)*b.width(),(local.y()-.5)*b.height(),
+                      local.width()*b.width(),local.height()*b.height());
+    QTransform transform;transform.translate(b.center().x(),b.center().y());
+    transform.rotate(pose.rotation);transform.scale(flipH?-1:1,flipV?-1:1);
+    const auto painted=transform.mapRect(dest);
+    const qreal mx=2*page.width()/viewport.width(),my=2*page.height()/viewport.height();
+    return painted.intersects(QRectF(-mx,-my,page.width()+2*mx,page.height()+2*my));
+}
 inline void paintMorphSprite(QPainter& p,const QRectF& viewport,const QSizeF& page,
                              const MorphSprite& sprite,const MorphPose& pose,
                              bool flipH,bool flipV,qreal opacity){
     if(!sprite.valid()||opacity<=0||pose.opacity<=0)return;
+    if(!morphSpriteOnPage(sprite.localRect,pose,page,viewport,flipH,flipV))return;
     const qreal sx=viewport.width()/page.width(),sy=viewport.height()/page.height();
     const auto b=pose.bounds;
     // Rotate in page coordinates before mapping to the screen, preserving
@@ -253,6 +271,10 @@ inline bool paintMorph(QPainter& p,const QRectF& viewport,const MorphScene& from
                 else{
                     const auto it=plan.changedTextures.constFind(pair.to);
                     if(it==plan.changedTextures.cend()){p.restore();return false;}
+                    // The normalized textures share one extent. Avoid
+                    // allocating and blending pixels for an object that
+                    // cannot contribute to the current frame.
+                    if(!morphSpriteOnPage(it.value().source.localRect,pose,to.pageEmu,viewport))continue;
                     const auto blended=blendMorphTextures(it.value(),t);
                     if(!blended.valid()){p.restore();return false;}
                     paintMorphSprite(p,viewport,to.pageEmu,blended,pose,false,false,1);
