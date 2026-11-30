@@ -89,6 +89,14 @@ if(DUNG_BUILD_PPT_NATIVE_PROBE)
   endif()
 endif()
 
+# Design/Diagram runs without LibreOffice and can be tested independently.
+option(DUNG_BUILD_DESIGN_TESTS "Build native Design workspace tests" OFF)
+if(DUNG_BUILD_APP OR DUNG_BUILD_DESIGN_TESTS)
+  find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets)
+  add_executable(dung-designtest tests/design/design_tests.cpp)
+  target_link_libraries(dung-designtest PRIVATE Qt6::Widgets)
+endif()
+
 # Công cụ Word (nguồn thêm vào dung-smoketest và DungOffice)
 include(app/src/word/word.cmake)
 
