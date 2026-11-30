@@ -571,7 +571,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         const auto dest=output.filePath("insert-picture.pptx");
         const auto result=ppttransition::createNativeInsertPictureCopy(source,dest,part+1,o,bytes,fingerprint);
         if(!result.ok)QMessageBox::warning(tab,QObject::tr("Chèn ảnh giữ Morph"),result.error);
-        else emit tab->applyPresentationRequested(dest,part,0);
+        else emit tab->applyPresentationRequested(dest,part,3);
         return true;
     }
     if(id==QLatin1String("ppt.nativeInsertShape")){
@@ -612,7 +612,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         const auto dest=output.filePath("insert-shape.pptx");
         const auto result=ppttransition::createNativeShapeCopy(source,dest,part+1,o,fingerprint);
         if(!result.ok)QMessageBox::warning(tab,QObject::tr("Chèn hình giữ Morph"),result.error);
-        else emit tab->applyPresentationRequested(dest,part,0);
+        else emit tab->applyPresentationRequested(dest,part,3);
         return true;
     }
     if(id==QLatin1String("ppt.duplicateNative")){
@@ -757,7 +757,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         const auto dest=output.filePath(QStringLiteral("picture.pptx"));
         const auto changed=ppttransition::createNativePictureCopy(source,dest,part+1,ids[index],media,bytes,fingerprint);
         if(!changed.ok)QMessageBox::warning(tab,QObject::tr("Thay ảnh giữ Morph"),changed.error);
-        else emit tab->applyPresentationRequested(dest,part,0);
+        else emit tab->applyPresentationRequested(dest,part,3);
         return true;
     }
     if(id==QLatin1String("ppt.nativeGeometryEdit")){
@@ -894,7 +894,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         const auto dest=output.filePath(QStringLiteral("native-geometry.pptx"));
         const auto result=ppttransition::createNativeGeometryCopy(source,dest,part+1,old,changed,fingerprint);
         if(!result.ok)QMessageBox::warning(tab,QObject::tr("Vị trí và kích thước giữ Morph"),result.error);
-        else emit tab->applyPresentationRequested(dest,part,0);
+        else emit tab->applyPresentationRequested(dest,part,3);
         return true;
     }
     if(id==QLatin1String("ppt.nativeTextStyle")){
