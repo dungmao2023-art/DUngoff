@@ -146,6 +146,50 @@ int main(int argc, char** argv) {
         fs::remove(p2);
     }
 
+    // Engine-only recognition: alternate namespace prefixes and compressed
+    // slide XML must work without the Qt host registering a risk.
+    {
+        auto makeSlideZip=[](const std::string& xml,bool compressed,bool corrupt){
+            const std::string name="ppt/slides/slide1.xml";
+            uint32_t crc=0xffffffffu;
+            for(unsigned char c:xml){
+                crc^=c;for(int i=0;i<8;++i)crc=(crc&1)?(0xedb88320u^(crc>>1)):(crc>>1);
+            }
+            crc^=0xffffffffu;if(corrupt)crc^=1;
+            std::string data=xml;
+            if(compressed){
+                data=std::string(1,char(1)); // final raw DEFLATE stored block
+                le16(data,unsigned(xml.size()));le16(data,unsigned(~xml.size()));data+=xml;
+            }
+            std::string out,cd;
+            const unsigned method=compressed?8:0;
+            le32(out,0x04034b50);le16(out,20);le16(out,0);le16(out,method);le16(out,0);le16(out,0);
+            le32(out,crc);le32(out,uint32_t(data.size()));le32(out,uint32_t(xml.size()));
+            le16(out,unsigned(name.size()));le16(out,0);out+=name;out+=data;
+            const auto off=uint32_t(out.size());
+            le32(cd,0x02014b50);le16(cd,20);le16(cd,20);le16(cd,0);le16(cd,method);le16(cd,0);le16(cd,0);
+            le32(cd,crc);le32(cd,uint32_t(data.size()));le32(cd,uint32_t(xml.size()));
+            le16(cd,unsigned(name.size()));le16(cd,0);le16(cd,0);le16(cd,0);le16(cd,0);le32(cd,0);le32(cd,0);cd+=name;
+            out+=cd;le32(out,0x06054b50);le16(out,0);le16(out,0);le16(out,1);le16(out,1);
+            le32(out,uint32_t(cd.size()));le32(out,off);le16(out,0);return out;
+        };
+        const std::string head="<p:sld xmlns:p='http://schemas.openxmlformats.org/presentationml/2006/main' xmlns:m='http://schemas.microsoft.com/office/powerpoint/2015/09/main'>";
+        const std::string morph=head+"<p:transition><m:morph option='byObject'/></p:transition></p:sld>";
+        for(bool compressed:{false,true}){
+            auto p=tmpFile("morph.zip",makeSlideZip(morph,compressed,false));
+            const auto scan=scanFeatureLoss(p);
+            const auto* risk=find(scan.items,"pptx-morph");
+            CHECK(scan.scanned&&risk&&risk->count==1&&risk->blocking);
+            CHECK(!find(scan.items,"pptx-timing-unverified"));fs::remove(p);
+        }
+        auto commented=tmpFile("comment.zip",makeSlideZip(head+"<!-- <m:morph/> --><p:transition><p:fade/></p:transition></p:sld>",true,false));
+        const auto clean=scanFeatureLoss(commented);
+        CHECK(clean.scanned&&clean.items.empty());fs::remove(commented);
+        auto corrupt=tmpFile("corrupt-morph.zip",makeSlideZip(morph,true,true));
+        const auto incomplete=scanFeatureLoss(corrupt);
+        CHECK(incomplete.scanned&&find(incomplete.items,"pptx-timing-unverified"));fs::remove(corrupt);
+    }
+
     // --- Đầu vào xấu: không kết luận, không sập ---
     {
         const std::string good = makeZip({"word/fonts/font1.odttf"});
