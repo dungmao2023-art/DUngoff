@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "PptTransition.h"
+#include "model/PresentationModel.h"
 #include "SlideNavigation.h"
 #include "SimpleEntrance.h"
 #include "MorphGeometry.h"
@@ -1073,6 +1074,57 @@ int main(int argc, char** argv) {
             const auto invalidPicture=temp.filePath("native-picture-invalid.pptx");
             check(!createNativeInsertPictureCopy(src,invalidPicture,1,position,QByteArray("not an image"),expected).ok&&
                 !QFile::exists(invalidPicture),"Native insertion rejects invalid image without publishing output");
+        }
+        // Exercise the replacement architecture without opening any LOK
+        // document: a geometry gesture changes a single in-memory slide.
+        dung::pptmodel::PresentationModel model;
+        QString modelError;
+        const bool modelOpened=model.open(src,&modelError);
+        check(modelOpened&&model.slideCount()==entries.size()&&model.pageEmu().width()>0,
+              "Native presentation model reads actual PPTX slide order and page size");
+        if(modelOpened){
+            QByteArray originalXml;
+            QList<NativeGeometry> geometry;
+            const bool geometryReady=model.slideXml(0,&originalXml,&modelError)&&
+                model.geometry(0,&geometry,&modelError)&&!geometry.isEmpty();
+            check(geometryReady,"Native presentation model reads shape geometry directly");
+            if(geometryReady){
+                auto moved=geometry.first();moved.x+=6350;
+                const bool changed=model.moveOrResize(0,geometry.first(),moved,&modelError);
+                QByteArray changedXml,undone,redone;
+                check(changed&&model.changedPartCount()==1&&model.canUndo()&&
+                      model.slideXml(0,&changedXml)&&changedXml!=originalXml&&sourceFingerprint(src)==expected,
+                      "Native geometry edit modifies memory only and preserves source");
+                check(model.undo(&modelError)&&model.changedPartCount()==0&&model.canRedo()&&
+                      model.slideXml(0,&undone)&&undone==originalXml,
+                      "Undo restores original slide bytes without a package reload");
+                check(model.redo(&modelError)&&model.changedPartCount()==1&&
+                      model.slideXml(0,&redone)&&redone==changedXml,
+                      "Redo restores edited slide bytes");
+                const auto modelDest=temp.filePath("native-model-save.pptx");
+                const bool saved=model.saveCopy(modelDest,&modelError);
+                ft::ZipReader beforeZip,afterZip;
+                bool same=saved&&beforeZip.open(src,&modelError)&&afterZip.open(modelDest,&modelError)&&
+                    beforeZip.entries().size()==afterZip.entries().size();
+                if(same)for(const auto& e:beforeZip.entries()){
+                    const auto* other=afterZip.find(e.name);
+                    if(!other){same=false;break;}
+                    if(e.name!=model.slidePart(0)&&(other->crc!=e.crc||other->usize!=e.usize)){
+                        same=false;break;
+                    }
+                }
+                dung::pptmodel::PresentationModel reopenedModel;
+                QByteArray savedXml;
+                check(same&&reopenedModel.open(modelDest,&modelError)&&
+                      reopenedModel.slideXml(0,&savedXml)&&savedXml==changedXml&&sourceFingerprint(src)==expected,
+                      "Native model save changes only selected slide and preserves source");
+                check(!model.saveCopy(src,&modelError)&&!model.saveCopy(modelDest,&modelError),
+                      "Native model refuses overwrites");
+            }
+            const auto untouched=temp.filePath("native-model-untouched.pptx");
+            dung::pptmodel::PresentationModel clean;
+            check(clean.open(src)&&clean.saveCopy(untouched)&&sourceFingerprint(untouched)==expected,
+                  "Unedited native model save is byte-identical to source");
         }
         check(expected.size()==32,"capture SHA256 of actual PPTX");
         const QString changed=temp.filePath("changed-source.pptx");
