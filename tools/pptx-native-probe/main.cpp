@@ -45,6 +45,99 @@ public:
 private:
     qreal m_x=1,m_y=1;QSizeF m_size;
 };
+// Shared painter for leaf nodes and bounded composite group textures.
+void drawNode(QPainter* p,const SceneNode& node,const QImage& image,qreal emuScale,const QRectF& rect){
+        p->save();
+        p->translate(rect.center());p->scale(node.flipH?-1:1,node.flipV?-1:1);p->translate(-rect.center());
+        if(!image.isNull())p->drawImage(rect,image);
+        else if(node.kind=="cxnSp"&&node.connectorSupported&&
+                (node.geometry=="line"||node.geometry=="bentConnector3")){
+            if(node.stroke.isValid()){
+                const qreal stroke=qMax(qreal(.5),node.strokeEmu*emuScale);
+                p->setPen(QPen(node.stroke,stroke,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+                QPointF start=rect.topLeft(),end=rect.bottomRight();
+                if(rect.width()<=stroke+0.01)start.setX(rect.center().x()),end.setX(rect.center().x());
+                if(rect.height()<=stroke+0.01)start.setY(rect.center().y()),end.setY(rect.center().y());
+                QPainterPath line;line.moveTo(start);
+                if(node.geometry=="bentConnector3"){
+                    const qreal x=start.x()+(end.x()-start.x())*node.connectorBend;
+                    line.lineTo(x,start.y());line.lineTo(x,end.y());
+                }
+                line.lineTo(end);p->drawPath(line);
+            }
+        }
+        else if(node.kind=="pic"||node.kind=="grpSp"||node.kind=="graphicFrame"||
+                node.kind=="cxnSp"||(node.geometry!="rect"&&node.geometry!="ellipse"&&
+                node.geometry!="roundRect"&& !node.geometry.isEmpty())){
+            p->setPen(QPen(QColor("#b45309"),1,Qt::DashLine));
+            p->setBrush(QColor(245,158,11,28));p->drawRect(rect.adjusted(1,1,-1,-1));
+            p->setFont(QFont("Sans Serif",9));
+            p->drawText(rect,Qt::AlignCenter|Qt::TextWordWrap,QStringLiteral("Chưa hỗ trợ: ")+node.name);
+        }else{
+            p->setBrush(node.fill.isValid()?QBrush(node.fill):QBrush(Qt::NoBrush));
+            p->setPen(node.stroke.isValid()?QPen(node.stroke,1):QPen(Qt::NoPen));
+            if(node.geometry=="ellipse")p->drawEllipse(rect);
+            else if(node.geometry=="roundRect")p->drawRoundedRect(rect,8,8);
+            else p->drawRect(rect);
+            if(!node.text.isEmpty()){
+                QFont font(node.fontFamily.isEmpty()?QStringLiteral("Sans Serif"):node.fontFamily);
+                const qreal pt=node.fontPt>0?node.fontPt:18;
+                font.setPixelSize(qBound(1,qRound(pt*12700*emuScale),512));
+                font.setBold(node.bold);p->setFont(font);
+                p->setPen(node.textColor.isValid()?node.textColor:QColor(Qt::black));
+                int flags=Qt::TextWordWrap;
+                if(node.alignment=="ctr")flags|=Qt::AlignHCenter;
+                else if(node.alignment=="r")flags|=Qt::AlignRight;
+                else if(node.alignment=="just")flags|=Qt::AlignJustify;
+                else flags|=Qt::AlignLeft;
+                if(node.anchor=="ctr")flags|=Qt::AlignVCenter;
+                else if(node.anchor=="b")flags|=Qt::AlignBottom;
+                else flags|=Qt::AlignTop;
+                const auto textRect=rect.adjusted(node.insetLeft*emuScale,node.insetTop*emuScale,
+                    -node.insetRight*emuScale,-node.insetBottom*emuScale);
+                if(!textRect.isEmpty())p->drawText(textRect,flags,node.text);
+            }
+        }
+        p->restore();
+}
+bool paintGroupChildren(QPainter& painter,const PresentationModel& model,const SceneNode& group,qreal s,int depth){
+    if(depth>16||group.groupChildBounds.isEmpty()||group.children.isEmpty())return false;
+    painter.save();
+    painter.scale(group.bounds.width()/group.groupChildBounds.width(),group.bounds.height()/group.groupChildBounds.height());
+    painter.translate(-group.groupChildBounds.x()*s,-group.groupChildBounds.y()*s);
+    for(const auto& child:group.children){
+        if(child.hidden||!child.hasTransform||child.bounds.isEmpty())continue;
+        const QRectF b(child.bounds.topLeft()*s,child.bounds.size()*s);
+        painter.save();
+        painter.translate(b.center());painter.rotate(child.rotation);painter.translate(-b.width()/2,-b.height()/2);
+        if(child.kind=="grpSp"){
+            painter.translate(b.width()/2,b.height()/2);
+            painter.scale(child.flipH?-1:1,child.flipV?-1:1);
+            painter.translate(-b.width()/2,-b.height()/2);
+            if(!paintGroupChildren(painter,model,child,s,depth+1)){
+                painter.restore();painter.restore();return false;
+            }
+        }else{
+            QImage image;
+            if(!child.mediaPart.isEmpty()){
+                const QSize target(qBound(1,qCeil(b.width()),2048),qBound(1,qCeil(b.height()),2048));
+                image=decodeSceneImage(model,child.mediaPart,target);
+            }
+            drawNode(&painter,child,image,s,QRectF(QPointF(),b.size()));
+        }
+        painter.restore();
+    }
+    painter.restore();return true;
+}
+QImage renderGroupTexture(const PresentationModel& model,const SceneNode& group,QSize texture,qreal s){
+    if(texture.isEmpty()||group.bounds.isEmpty()||group.groupChildBounds.isEmpty())return {};
+    QImage image(texture,QImage::Format_ARGB32_Premultiplied);if(image.isNull())return {};
+    image.fill(Qt::transparent);
+    QPainter painter(&image);painter.setRenderHint(QPainter::Antialiasing);painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.scale(texture.width()/(group.bounds.width()*s),texture.height()/(group.bounds.height()*s));
+    const bool ok=paintGroupChildren(painter,model,group,s,0);painter.end();
+    return ok?image:QImage{};
+}
 class Surface final : public QQuickPaintedItem {
 public:
     explicit Surface(const QColor& color,QQuickItem* parent):QQuickPaintedItem(parent),m_background(color){}
@@ -58,58 +151,8 @@ public:
         p->setRenderHint(QPainter::SmoothPixmapTransform);
         const QRectF rect(0,0,width(),height());
         if(!m_isNode){p->fillRect(rect,m_background);return;}
-        p->save();
-        p->translate(rect.center());p->scale(m_node.flipH?-1:1,m_node.flipV?-1:1);p->translate(-rect.center());
-        if(!m_image.isNull())p->drawImage(rect,m_image);
-        else if(m_node.kind=="cxnSp"&&m_node.connectorSupported&&
-                (m_node.geometry=="line"||m_node.geometry=="bentConnector3")){
-            if(m_node.stroke.isValid()){
-                const qreal stroke=qMax(qreal(.5),m_node.strokeEmu*m_emuScale);
-                p->setPen(QPen(m_node.stroke,stroke,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
-                QPointF start=rect.topLeft(),end=rect.bottomRight();
-                if(rect.width()<=stroke+0.01)start.setX(rect.center().x()),end.setX(rect.center().x());
-                if(rect.height()<=stroke+0.01)start.setY(rect.center().y()),end.setY(rect.center().y());
-                QPainterPath line;line.moveTo(start);
-                if(m_node.geometry=="bentConnector3"){
-                    const qreal x=start.x()+(end.x()-start.x())*m_node.connectorBend;
-                    line.lineTo(x,start.y());line.lineTo(x,end.y());
-                }
-                line.lineTo(end);p->drawPath(line);
-            }
-        }
-        else if(m_node.kind=="pic"||m_node.kind=="grpSp"||m_node.kind=="graphicFrame"||
-                m_node.kind=="cxnSp"||(m_node.geometry!="rect"&&m_node.geometry!="ellipse"&&
-                m_node.geometry!="roundRect"&& !m_node.geometry.isEmpty())){
-            p->setPen(QPen(QColor("#b45309"),1,Qt::DashLine));
-            p->setBrush(QColor(245,158,11,28));p->drawRect(rect.adjusted(1,1,-1,-1));
-            p->setFont(QFont("Sans Serif",9));
-            p->drawText(rect,Qt::AlignCenter|Qt::TextWordWrap,QStringLiteral("Chưa hỗ trợ: ")+m_node.name);
-        }else{
-            p->setBrush(m_node.fill.isValid()?QBrush(m_node.fill):QBrush(Qt::NoBrush));
-            p->setPen(m_node.stroke.isValid()?QPen(m_node.stroke,1):QPen(Qt::NoPen));
-            if(m_node.geometry=="ellipse")p->drawEllipse(rect);
-            else if(m_node.geometry=="roundRect")p->drawRoundedRect(rect,8,8);
-            else p->drawRect(rect);
-            if(!m_node.text.isEmpty()){
-                QFont font(m_node.fontFamily.isEmpty()?QStringLiteral("Sans Serif"):m_node.fontFamily);
-                const qreal pt=m_node.fontPt>0?m_node.fontPt:18;
-                font.setPixelSize(qBound(1,qRound(pt*12700*m_emuScale),512));
-                font.setBold(m_node.bold);p->setFont(font);
-                p->setPen(m_node.textColor.isValid()?m_node.textColor:QColor(Qt::black));
-                int flags=Qt::TextWordWrap;
-                if(m_node.alignment=="ctr")flags|=Qt::AlignHCenter;
-                else if(m_node.alignment=="r")flags|=Qt::AlignRight;
-                else if(m_node.alignment=="just")flags|=Qt::AlignJustify;
-                else flags|=Qt::AlignLeft;
-                if(m_node.anchor=="ctr")flags|=Qt::AlignVCenter;
-                else if(m_node.anchor=="b")flags|=Qt::AlignBottom;
-                else flags|=Qt::AlignTop;
-                const auto textRect=rect.adjusted(m_node.insetLeft*m_emuScale,m_node.insetTop*m_emuScale,
-                    -m_node.insetRight*m_emuScale,-m_node.insetBottom*m_emuScale);
-                if(!textRect.isEmpty())p->drawText(textRect,flags,m_node.text);
-            }
-        }
-        p->restore();
+        drawNode(p,m_node,m_image,m_emuScale,rect);
+
     }
 private:
     QColor m_background;
@@ -171,7 +214,8 @@ public:
             if(cost>textureBudget){++omitted;continue;}
             textureBudget-=cost;
             QImage image;
-            if(!node.mediaPart.isEmpty()){
+            if(node.kind=="grpSp")image=renderGroupTexture(m_model,node,tex,s);
+            else if(!node.mediaPart.isEmpty()){
                 const QString key=node.mediaPart+":"+QString::number(tex.width())+"x"+QString::number(tex.height());
                 if(const auto* cached=m_media.object(key))image=*cached;
                 else{
