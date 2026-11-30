@@ -124,5 +124,15 @@ int main(int argc,char** argv){
         check(primaryChart->property("pieSlices").toInt()==10&&primaryChart->property("pieError").toString().isEmpty(),"pie includes remaining groups as tenth slice");
         check(!primaryChart->grab().isNull(),"pie chart paints");
     }
+    page.setTable(t,"Excel summary");
+    if(filter)filter->setText("Online");
+    QString transferredTable;page.setOfficeTableTarget([&](const QString& html){transferredTable=html;});
+    auto* tableTransfer=page.findChild<QPushButton*>("DataSendTable");
+    if(tableTransfer)tableTransfer->click();
+    check(transferredTable.contains("<td>Online</td>")&&transferredTable.contains("<td>300</td>")&&!transferredTable.contains("Cửa hàng"),"Excel transfer includes filtered exact summary");
+    Table dangerous;dangerous.headers={"Name","Value"};dangerous.rows={{"=1+1", "20"},{"<img src=x>", "3"}};
+    page.setTable(dangerous,"Excel safety");
+    const auto safeTable=page.summaryHtml();
+    check(safeTable.contains("<td>'=1+1</td>")&&safeTable.contains("&lt;img src=x&gt;")&&!safeTable.contains("<img"),"Excel table escapes HTML and formula-like labels");
     return fail?1:0;
 }
