@@ -13,6 +13,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Engine-only Morph recognition (no Qt or Office engine)
+        run: |
+          cmake -S . -B headless-check -DDUNG_BUILD_APP=OFF -DDUNG_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build headless-check --target dung-featurescan-test --parallel 2
+          mkdir -p component-report
+          set -o pipefail
+          ./headless-check/dung-featurescan-test tests/fixtures/features | tee component-report/featurescan.log
       - name: Install native test dependencies
         run: |
           sudo apt-get update
