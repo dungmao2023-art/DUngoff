@@ -17,7 +17,7 @@ namespace dung::pptmodel {
 // Unsupported features are explicit diagnostics, not fabricated fidelity.
 struct SceneNode {
     unsigned id=0;
-    QString kind,name,text,geometry,mediaPart,fontFamily;
+    QString kind,name,text,geometry,mediaPart,fontFamily,creationId;
     QRectF bounds;
     qreal rotation=0;
     bool flipH=false,flipV=false,hidden=false;
@@ -72,7 +72,7 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
         if(rr.hasError())return fail(rr.errorString());
     }
     QXmlStreamReader r(xml);
-    int depth=0,tree=0,obj=0,props=0,xf=0,paragraph=0,textDepth=0,fillDepth=0,lineDepth=0,bg=0,bgProps=0,textProps=0;
+    int depth=0,tree=0,obj=0,props=0,xf=0,nv=0,paragraph=0,textDepth=0,fillDepth=0,lineDepth=0,bg=0,bgProps=0,textProps=0;
     bool root=false,off=false,ext=false;
     SceneNode node;
     QSet<unsigned> ids;
@@ -108,9 +108,11 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
             if(depth==obj+2&&ns==p&&name==QStringLiteral("cNvPr")){
                 bool ok=false;node.id=at.value("id").toUInt(&ok);
                 if(!ok||!node.id||ids.contains(node.id))return fail("Invalid or duplicate shape ID.");
-                node.name=at.value("name").toString();
+                nv=depth;node.name=at.value("name").toString();
                 node.hidden=at.value("hidden")==QStringLiteral("1")||at.value("hidden")==QStringLiteral("true");
             }
+            if(nv&&ns==QStringLiteral("http://schemas.microsoft.com/office/drawing/2014/main")&&name==QStringLiteral("creationId"))
+                node.creationId=at.value("id").toString().toUpper();
             if(depth==obj+3&&ns==p&&name==QStringLiteral("ph"))node.placeholder=placeholderKey(at);
             if(depth==obj+1&&ns==p&&(name==QStringLiteral("spPr")||name==QStringLiteral("grpSpPr")))props=depth;
             if((props&&depth==props+1&&ns==a&&name==QStringLiteral("xfrm"))||(depth==obj+1&&ns==p&&name==QStringLiteral("xfrm"))){
@@ -164,6 +166,7 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
             if(node.text.size()+r.text().size()>1024*1024)return fail("Shape text limit.");
             node.text+=r.text().toString();
         }else if(r.isEndElement()){
+            if(depth==nv)nv=0;
             if(depth==textDepth)textDepth=0;if(depth==textProps)textProps=0;
             if(depth==paragraph)paragraph=0;if(depth==xf)xf=0;if(depth==props)props=0;
             if(depth==fillDepth)fillDepth=0;if(depth==lineDepth)lineDepth=0;
