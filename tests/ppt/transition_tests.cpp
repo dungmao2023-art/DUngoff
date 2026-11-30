@@ -249,6 +249,34 @@ int main(int argc, char** argv) {
         }
     }
     check(exactBlend,"Morph packed premultiplied blend matches scalar rounding at every weight");
+    // Ten different large textures formerly exceeded the global blend cap.
+    // The exact original textures must remain available at both endpoints.
+    {
+        slideshow::MorphScene heavyA,heavyB;
+        heavyA.pageEmu=heavyB.pageEmu=QSizeF(100,60);
+        heavyA.background=sceneA.background;heavyB.background=sceneB.background;
+        QImage largeA(1024,1024,QImage::Format_ARGB32_Premultiplied),largeB(1024,1024,QImage::Format_ARGB32_Premultiplied);
+        largeA.fill(Qt::red);largeB.fill(Qt::blue);
+        QVector<slideshow::MorphPair> mapping;
+        for(int i=0;i<10;++i){
+            slideshow::MorphObject o;o.shapeId=unsigned(i+1);o.kind="pic";o.bounds=QRectF(i*10,20,10,20);
+            heavyA.objects.append(o);heavyB.objects.append(o);
+            heavyA.sprites.append({largeA,QRectF(0,0,1,1)});heavyB.sprites.append({largeB,QRectF(0,0,1,1)});
+            heavyA.visible.append(true);heavyB.visible.append(true);mapping.append({i,i});
+        }
+        const auto plan=slideshow::prepareMorphPaint(heavyA,heavyB,mapping);
+        qint64 pixels=0;
+        for(const auto& pair:plan.changedTextures)pixels+=qint64(pair.source.image.width())*pair.source.image.height();
+        check(plan.valid&&plan.changedTextures.size()==10&&pixels<=4LL*1024*1024&&
+              heavyA.sprites.first().image.size()==QSize(1024,1024),
+              "Large Morph keeps all moving pairs under intermediate texture budget");
+        QImage frame(100,60,QImage::Format_ARGB32_Premultiplied);frame.fill(Qt::white);
+        QPainter painter(&frame);
+        const bool painted=slideshow::paintMorph(painter,QRectF(0,0,100,60),heavyA,heavyB,plan,.5);
+        painter.end();
+        check(painted&&frame.pixelColor(5,30)==QColor(128,0,128),
+              "Budgeted Morph still blends moving objects instead of dropping the transition");
+    }
     const auto prepared=slideshow::prepareMorphPaint(sceneA,sceneB,movingPairs);
     const auto independent=slideshow::composeMorphScene(sceneB,false);
     check(!independent.isNull()&&independent.pixelColor(70,30)==QColor(Qt::red)&&
