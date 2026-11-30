@@ -1550,7 +1550,11 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 }
                 handlePptAction(this,QStringLiteral("ppt.animationEdit"));
             };
-            connect(edit,&QPushButton::clicked,this,[this,editSelected]{editSelected(m_animationList->currentItem());});
+            connect(edit,&QPushButton::clicked,this,[this,editSelected]{
+                if(m_animationPane->property("nativeAuthorableTimeline").toBool()&&!m_pptMaster&&!m_pptNotes)
+                    handlePptAction(this,QStringLiteral("ppt.animationEdit"));
+                else editSelected(m_animationList->currentItem());
+            });
             layout->addWidget(edit);
             connect(m_animationList,&QListWidget::itemDoubleClicked,this,editSelected);
             auto* replace=new QPushButton(tr("Thay danh sách…"),m_animationPane);
@@ -2355,7 +2359,7 @@ void DocumentTab::refreshAnimationPane(){
     const int part=m_doc->currentPart();
     pptpane::Inspection inventory;
     QByteArray info,key;
-    bool automatic=false;
+    bool automatic=false,authorable=false;
     // Imported source is authoritative for verified slide-start entrances.
     // Avoid re-reading the package on every debounced selection callback.
     if(m_doc->importSnapshotCurrent()){
@@ -2377,8 +2381,16 @@ void DocumentTab::refreshAnimationPane(){
                 const auto entries=ppttransition::slideEntries(source,&error);
                 if(part>=0&&part<entries.size()&&zip.open(source,&error)){
                     const auto* entry=zip.find(entries[part]);
-                    if(entry&&zip.read(*entry,&xml,&error,32LL*1024*1024))
+                    if(entry&&zip.read(*entry,&xml,&error,32LL*1024*1024)){
                         inventory=pptpane::inspectAutomaticXml(xml);
+                        if(inventory.available){
+                            QList<ppttransition::AnimationOptions> editable;
+                            // Only enable structural editing for a tree the
+                            // writer can reproduce exactly; foreign timing
+                            // keeps the non-destructive duration editor.
+                            authorable=ppttransition::readAnimationSequenceXml(xml,&editable).ok;
+                        }
+                    }
                 }
                 if(inventory.available){automatic=true;key=nativeKey;}
                 else m_animationPane->setProperty("nativeTimingMiss",nativeKey);
@@ -2392,14 +2404,15 @@ void DocumentTab::refreshAnimationPane(){
         key=QByteArray::number(part)+':'+QJsonDocument(slide.value("animations").toObject()).toJson(QJsonDocument::Compact)+(inventory.available?":available":":unknown");
     }
     m_animationPane->setProperty("nativeAutomaticTimeline",automatic);
+    m_animationPane->setProperty("nativeAuthorableTimeline",authorable);
     if(auto* apply=m_animationPane->findChild<QPushButton*>(QStringLiteral("PptNativeTimingApply")))
         apply->setEnabled(hasPendingNativeTimingDrafts()&&m_doc->canSaveImportedPptx());
     if(auto* reset=m_animationPane->findChild<QPushButton*>(QStringLiteral("PptNativeTimingReset")))
         reset->setEnabled(hasPendingNativeTimingDrafts());
     const auto unavailable=tr("Chưa hỗ trợ thêm vào cây timing tự chạy gốc. Có thể chỉnh thời lượng và độ trễ.");
     if(m_animationAdd){
-        m_animationAdd->setEnabled(!automatic);
-        m_animationAdd->setToolTip(automatic?unavailable:tr("Chọn đối tượng và hiệu ứng xuất hiện"));
+        m_animationAdd->setEnabled(!automatic||authorable);
+        m_animationAdd->setToolTip(automatic&&!authorable?unavailable:tr("Chọn đối tượng và hiệu ứng xuất hiện"));
     }
     if(m_animationExit){
         m_animationExit->setEnabled(!automatic);
@@ -2407,7 +2420,7 @@ void DocumentTab::refreshAnimationPane(){
     }
     if(auto* edit=m_animationPane->findChild<QPushButton*>(QStringLiteral("PptAnimationEdit"))){
         edit->setEnabled(true);
-        edit->setToolTip(automatic?tr("Đổi thời lượng và độ trễ, giữ timing gốc"):tr("Chỉnh từng hiệu ứng đã xác minh, thời lượng, độ trễ và thứ tự."));
+        edit->setToolTip(automatic&&!authorable?tr("Đổi thời lượng và độ trễ, giữ timing gốc"):tr("Chỉnh từng hiệu ứng đã xác minh, thời lượng, độ trễ và thứ tự."));
     }
     if(key==m_animationInventoryKey)return;
     m_animationInventoryKey=key;
