@@ -41,6 +41,8 @@ try{
   steps.push({name:"present",passed:true});
   await page.screenshot({path:resolve(output,"presentation-start.png")});
   await page.keyboard.press("ArrowRight");
+  await page.waitForFunction(n=>window.dungProbe.state().slideIndex===n-1,expected,{timeout:20000});
+  steps.push({name:"presenter keyboard next",passed:true});
   await page.waitForTimeout(500);
   await page.screenshot({path:resolve(output,"presentation-after.png")});
   await page.evaluate(()=>window.dungProbe.exit());
