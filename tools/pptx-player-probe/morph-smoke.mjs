@@ -7,9 +7,10 @@ if(!input)throw Error("Pass the synthetic two-slide motion fixture");
 const output=resolve("qa-output");
 await mkdir(output,{recursive:true});
 const browser=await chromium.launch();
-const report={passed:false,frames:[],errors:[],blocked:[]};
+const reducedMotion=process.env.DUNG_TEST_REDUCED_MOTION==="1";
+const report={passed:false,reducedMotion,frames:[],errors:[],blocked:[]};
 try{
-  const context=await browser.newContext({viewport:{width:1280,height:800},deviceScaleFactor:1,serviceWorkers:"block"});
+  const context=await browser.newContext({viewport:{width:1280,height:800},deviceScaleFactor:1,serviceWorkers:"block",reducedMotion:reducedMotion?"reduce":"no-preference"});
   const base="http://127.0.0.1:4173";
   await context.route("**/*",route=>{
     const url=new URL(route.request().url());
@@ -19,13 +20,16 @@ try{
   const page=await context.newPage();
   page.on("pageerror",e=>report.errors.push(e.message));
   await page.goto(base+"/?qa=1");
+  if(reducedMotion)await page.locator("#fullMotion").check();
   await page.locator("#file").setInputFiles(resolve(input));
   await page.waitForFunction(()=>window.dungProbe?.state().slideCount===2&&!document.querySelector("#present").disabled,null,{timeout:120000});
+  const effects=await page.evaluate(()=>window.dungProbe.state().effects);
+  if(effects.morphs!==1)throw Error("Player did not recognize authored Morph");
   await page.evaluate(()=>window.dungProbe.go(0));
   await page.locator("#present").click();
   await page.waitForFunction(()=>window.dungProbe.state().mode==="present",null,{timeout:10000});
   const frame=async(name,ms)=>{
-    const png=await page.screenshot({path:resolve(output,"motion-"+name+".png"),animations:"allow"});
+    const png=await page.screenshot({path:resolve(output,(reducedMotion?"motion-full-":"motion-")+name+".png"),animations:"allow"});
     const {data,width,height}=PNG.sync.read(png);
     let area=0,sx=0,lo=width,hi=-1;
     for(let y=0;y<height;y++)for(let x=0;x<width;x++){
@@ -60,6 +64,6 @@ try{
 }catch(e){report.failure=String(e);process.exitCode=1;}
 finally{
   await browser.close();
-  await writeFile(resolve(output,"motion-report.json"),JSON.stringify(report,null,2));
+  await writeFile(resolve(output,reducedMotion?"motion-full-report.json":"motion-report.json"),JSON.stringify(report,null,2));
   console.log(JSON.stringify(report,null,2));
 }
