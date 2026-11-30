@@ -106,6 +106,19 @@ inline bool morphScratchSubset(ft::ZipReader& zip,const QString& selected,QHash<
     QSet<QString> visited;QStringList queue{QString()};
     QHash<QString,QByteArray> edits=*changes;
     QSet<QString> retained{ct};
+    // The scratch shape batch has already removed unrelated objects.
+    // Collect all explicit relationship references, including a14:imgLayer,
+    // before pruning only unreferenced image/HD Photo relationships.
+    QSet<QString> referenced;
+    const QString relAttr=QStringLiteral("http://schemas.openxmlformats.org/officeDocument/2006/relationships");
+    if(!edits.contains(selected))return false;
+    QXmlStreamReader refs(edits.value(selected));
+    while(!refs.atEnd()){
+        refs.readNext();if(refs.isDTD())return false;
+        if(refs.isStartElement())for(const auto& attr:refs.attributes())
+            if(attr.namespaceUri()==relAttr)referenced.insert(attr.value().toString());
+    }
+    if(refs.hasError())return false;
     QString error;
     for(qsizetype index=0;index<queue.size();++index){
         if(queue.size()>12000)return false;
@@ -124,6 +137,7 @@ inline bool morphScratchSubset(ft::ZipReader& zip,const QString& selected,QHash<
         retained.insert(rel);
         QByteArray xml;if(!zip.read(*part,&xml,&error,4LL*1024*1024))return false;
         QXmlStreamReader reader(xml);QByteArray rewritten;QXmlStreamWriter writer(&rewritten);
+        const bool rewrite=owner==pres||owner==selected;
         int depth=0,selectedCount=0;bool root=false;QSet<QString> ids;
         while(!reader.atEnd()){
             reader.readNext();if(reader.isDTD())return false;
@@ -132,7 +146,7 @@ inline bool morphScratchSubset(ft::ZipReader& zip,const QString& selected,QHash<
                 if(depth==1){
                     root=reader.namespaceUri()==pr&&reader.name()==QLatin1String("Relationships");
                     if(!root)return false;
-                    if(owner==pres){writer.writeStartDocument();writer.writeStartElement("Relationships");writer.writeDefaultNamespace(pr);}
+                    if(rewrite){writer.writeStartDocument();writer.writeStartElement("Relationships");writer.writeDefaultNamespace(pr);}
                     continue;
                 }
                 if(depth!=2||reader.namespaceUri()!=pr||reader.name()!=QLatin1String("Relationship"))return false;
@@ -141,7 +155,9 @@ inline bool morphScratchSubset(ft::ZipReader& zip,const QString& selected,QHash<
                 const auto mode=attrs.value("TargetMode").toString();
                 if(id.isEmpty()||raw.isEmpty()||type.isEmpty()||ids.contains(id))return false;
                 ids.insert(id);
-                bool retain=true;
+                const bool pictureDependency=type==relAttr+QStringLiteral("/image")||
+                    type==QLatin1String("http://schemas.microsoft.com/office/2007/relationships/hdphoto");
+                bool retain=!(owner==selected&&pictureDependency&&!referenced.contains(id));
                 if(mode!="External"){
                     if(!mode.isEmpty()&&mode!="Internal")return false;
                     if(raw.contains('%')||raw.contains('#')||raw.contains('?')||raw.contains(':')||raw.contains(QLatin1Char('\\')))return false;
@@ -153,7 +169,7 @@ inline bool morphScratchSubset(ft::ZipReader& zip,const QString& selected,QHash<
                     }
                     if(retain&&!visited.contains(target))queue.append(target);
                 }else if(owner==pres&&type==slideType)return false;
-                if(owner==pres&&retain){
+                if(rewrite&&retain){
                     writer.writeEmptyElement("Relationship");
                     for(const auto& attr:attrs){
                         if(!attr.namespaceUri().isEmpty())return false;
@@ -163,9 +179,10 @@ inline bool morphScratchSubset(ft::ZipReader& zip,const QString& selected,QHash<
             }else if(reader.isEndElement())--depth;
         }
         if(reader.hasError()||!root)return false;
-        if(owner==pres){
+        if(rewrite){
             writer.writeEndElement();writer.writeEndDocument();
-            if(writer.hasError()||selectedCount!=1)return false;
+            if(writer.hasError()||(owner==pres&&selectedCount!=1))return false;
+            if(owner==selected)for(const auto& id:referenced)if(!ids.contains(id))return false;
             edits.insert(rel,rewritten);
         }
     }
