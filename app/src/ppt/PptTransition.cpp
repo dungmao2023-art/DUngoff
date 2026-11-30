@@ -1666,6 +1666,90 @@ Result createNativeTextCopy(const QString& source,const QString& destination,int
         return patchNativeTextRun(xml,index,expected,replacement,out);
     },expectedSource);
 }
+Result patchNativeShapeXml(const QByteArray& xml,const NativeShapeOptions& o,QByteArray* output){
+    static const QSet<QString> kinds{"text","rect","roundRect","ellipse","triangle","diamond"};
+    static const QRegularExpression hex(QStringLiteral("^[0-9A-Fa-f]{6}$"));
+    if(!output||!kinds.contains(o.kind)||!hex.match(o.fill).hasMatch()||!hex.match(o.ink).hasMatch()||
+       o.x< -1000000000LL||o.x>1000000000LL||o.y< -1000000000LL||o.y>1000000000LL||
+       o.w<=0||o.w>1000000000LL||o.h<=0||o.h>1000000000LL||o.fontSize<600||o.fontSize>9600||o.text.size()>16000||
+       (o.kind=="text"&&o.text.trimmed().isEmpty()))
+        return fail(QStringLiteral("Thông số hình hoặc chữ không hợp lệ."));
+    const QString text=QString::fromUtf8(xml);
+    if(text.toUtf8()!=xml||text.size()>32*1024*1024)return fail(QStringLiteral("XML không hỗ trợ."));
+    QXmlStreamReader r(text);int depth=0,common=0,tree=0,trees=0;unsigned maxId=0;
+    qsizetype insert=-1;QSet<unsigned> ids;
+    bool root=false;
+    while(!r.atEnd()){
+        r.readNext();if(r.isDTD())return fail(QStringLiteral("Không hỗ trợ DTD."));
+        if(r.isStartElement()){
+            if(++depth>64)return fail(QStringLiteral("XML lồng quá sâu."));
+            const auto ns=r.namespaceUri(),n=r.name();
+            if(depth==1){root=ns==P&&n==QLatin1String("sld");if(!root)return fail(QStringLiteral("Không phải slide."));}
+            if(depth==2&&ns==P&&n==QLatin1String("cSld"))common=depth;
+            if(common&&depth==common+1&&ns==P&&n==QLatin1String("spTree")){tree=depth;++trees;}
+            if(tree&&depth==tree+1&&ns==P&&n==QLatin1String("extLst")){
+                const auto end=r.characterOffset();
+                if(insert>=0||end<=0||end>text.size())return fail(QStringLiteral("Vị trí chèn không rõ."));
+                insert=text.lastIndexOf(QLatin1Char('<'),end-1);
+                if(insert<0)return fail(QStringLiteral("Vị trí chèn không rõ."));
+            }
+            if(ns==P&&n==QLatin1String("cNvPr")){
+                bool ok=false;const auto id=r.attributes().value("id").toUInt(&ok);
+                if(!ok||!id||ids.contains(id))return fail(QStringLiteral("ID hình không duy nhất."));
+                ids.insert(id);maxId=qMax(maxId,id);
+            }
+        }else if(r.isEndElement()){
+            if(tree&&depth==tree){
+                if(insert<0){
+                    const auto end=r.characterOffset();
+                    if(end<=0||end>text.size())return fail(QStringLiteral("Vị trí chèn không rõ."));
+                    insert=text.lastIndexOf(QLatin1Char('<'),end-1);
+                    if(insert<0||text.mid(insert,2)!=QLatin1String("</"))return fail(QStringLiteral("Cây hình không hợp lệ."));
+                }
+                tree=0;
+            }
+            if(depth==common)common=0;
+            --depth;
+        }
+    }
+    if(r.hasError()||!root||trees!=1||insert<0||maxId>=1000000000U)return fail(QStringLiteral("Không đọc được cây hình."));
+    QString fragment;QXmlStreamWriter w(&fragment);
+    auto start=[&](const char* n){w.writeStartElement(QString::fromLatin1(n));};
+    auto attr=[&](const char* n,const QString& v){w.writeAttribute(QString::fromLatin1(n),v);};
+    auto color=[&](const QString& v){start("a:solidFill");start("a:srgbClr");attr("val",v.toUpper());w.writeEndElement();w.writeEndElement();};
+    const bool textBox=o.kind=="text";
+    start("p:sp");attr("xmlns:p",P);attr("xmlns:a","http://schemas.openxmlformats.org/drawingml/2006/main");
+    start("p:nvSpPr");start("p:cNvPr");attr("id",QString::number(maxId+1));
+    attr("name",QStringLiteral("DungObject %1").arg(maxId+1));w.writeEndElement();
+    start("p:cNvSpPr");if(textBox)attr("txBox","1");w.writeEndElement();
+    start("p:nvPr");w.writeEndElement();w.writeEndElement();
+    start("p:spPr");start("a:xfrm");start("a:off");attr("x",QString::number(o.x));attr("y",QString::number(o.y));w.writeEndElement();
+    start("a:ext");attr("cx",QString::number(o.w));attr("cy",QString::number(o.h));w.writeEndElement();w.writeEndElement();
+    start("a:prstGeom");attr("prst",textBox?QStringLiteral("rect"):o.kind);start("a:avLst");w.writeEndElement();w.writeEndElement();
+    if(textBox){start("a:noFill");w.writeEndElement();}else color(o.fill);
+    start("a:ln");start("a:noFill");w.writeEndElement();w.writeEndElement();w.writeEndElement();
+    start("p:txBody");start("a:bodyPr");attr("wrap","square");attr("anchor",textBox?"t":"ctr");
+    start("a:normAutofit");w.writeEndElement();w.writeEndElement();start("a:lstStyle");w.writeEndElement();
+    auto lines=o.text.split(QLatin1Char('\n'));
+    for(auto line:lines){
+        if(line.endsWith(QLatin1Char('\r')))line.chop(1);
+        start("a:p");start("a:pPr");attr("algn",textBox?"l":"ctr");w.writeEndElement();
+        start("a:r");start("a:rPr");attr("lang","vi-VN");attr("sz",QString::number(o.fontSize));color(o.ink);
+        start("a:latin");attr("typeface","Arial");w.writeEndElement();w.writeEndElement();
+        w.writeTextElement("a:t",line);w.writeEndElement();w.writeEndElement();
+    }
+    w.writeEndElement();w.writeEndElement();
+    QString candidate=text;candidate.insert(insert,fragment);
+    const auto bytes=candidate.toUtf8();
+    QList<NativeGeometry> objects;
+    if(w.hasError()||!nativeGeometry(bytes,&objects).ok)return fail(QStringLiteral("Không xác minh được hình mới."));
+    bool found=false;for(const auto& g:objects)if(g.shapeId==maxId+1&&g.x==o.x&&g.y==o.y&&g.w==o.w&&g.h==o.h)found=true;
+    if(!found)return fail(QStringLiteral("Hình mới không đúng kích thước."));
+    *output=bytes;return {true,{}};
+}
+Result createNativeShapeCopy(const QString& source,const QString& destination,int slide1,const NativeShapeOptions& options,const QByteArray& expectedSource){
+    return createPatchedCopy(source,destination,slide1,[&](const QByteArray& xml,QByteArray* out){return patchNativeShapeXml(xml,options,out);},expectedSource);
+}
 Result patchDiagramXml(const QByteArray& xml,qint64 width,qint64 height,const pptdiagram::Options& options,QByteArray* output){
     QList<pptdiagram::Node> nodes;
     if(!output||width<914400||height<914400||width>100000000||height>100000000||!pptdiagram::plan(options,&nodes))
