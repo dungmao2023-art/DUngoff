@@ -72,6 +72,7 @@ int main(int argc, char** argv) {
           "Native timing tree preserves independent behaviour channels and shape targets");
     check(!dung::pptmodel::readTimingTree(QByteArray("<!DOCTYPE sld><sld/>"),&timingTree),
           "Native timing parser rejects DTD");
+    {
     // Main sequence: automatic entrance, click spin, then grow with a delay.
     const QByteArray scheduleHead=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:timing><p:tnLst><p:par><p:cTn id="1" nodeType="tmRoot"><p:childTnLst><p:seq><p:cTn id="2" nodeType="mainSeq"><p:childTnLst>)XML";
     const QByteArray scheduleTail=R"XML(</p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing></p:sld>)XML";
@@ -118,6 +119,7 @@ int main(int argc, char** argv) {
     auto badSchedule=scheduleXml;badSchedule.replace("5400000","not-a-number");
     check(dung::pptmodel::readTimingTree(badSchedule,&scheduleTree)&&!dung::pptmodel::compileAnimationGroups(scheduleTree,&groups),
           "Native schedule rejects invalid rotation instead of silently substituting Fade");
+    }
     check(slideshow::visibleSlideIndices({true,false,true,false,true})==QVector<int>({0,2,4})&&
           slideshow::visibleSlideIndices({false,false}).isEmpty(),"slide chooser excludes hidden slides");
     const QByteArray pictureXml=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:cSld><p:spTree><p:pic><p:nvPicPr><p:cNvPr id="42" name="Picture"/></p:nvPicPr><p:blipFill><a:blip r:embed="rId9"/></p:blipFill></p:pic></p:spTree></p:cSld></p:sld>)XML";
