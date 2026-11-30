@@ -25,6 +25,7 @@ struct Node {
     QRectF bounds{0,0,200,100};
     QColor fill="#DDE8FA",stroke="#315B98",ink="#17294D";
     qreal rotation=0;
+    int opacity=100;
     bool gradient=false,shapeShadow=false;
     QColor fillEnd="#FFFFFF",shadowColor=QColor(0,0,0,70);
     int gradientAngle=90,strokeWidth=2,cornerRadius=8,shadowOffset=6,strokeStyle=0; // solid/dash/dot
@@ -59,7 +60,7 @@ inline bool valid(const Document& d){
     for(const auto& n:d.nodes){
         if(n.id<=0||n.id>=d.nextId||ids.contains(n.id)||n.text.size()>16000||
            !n.fill.isValid()||!n.stroke.isValid()||!n.ink.isValid()||n.font<6||n.font>256||
-           !n.fillEnd.isValid()||!n.shadowColor.isValid()||n.gradientAngle<0||n.gradientAngle>360||n.strokeWidth<0||n.strokeWidth>40||
+           n.opacity<0||n.opacity>100||!n.fillEnd.isValid()||!n.shadowColor.isValid()||n.gradientAngle<0||n.gradientAngle>360||n.strokeWidth<0||n.strokeWidth>40||
            n.cornerRadius<0||n.cornerRadius>100||n.shadowOffset<0||n.shadowOffset>40||n.strokeStyle<0||n.strokeStyle>2||
            n.fontFamily.size()>256||n.textAlign<0||n.textAlign>2||n.verticalAlign<0||n.verticalAlign>2||n.letterSpacing<0||n.letterSpacing>20||
            !std::isfinite(n.rotation)||qAbs(n.rotation)>36000||
@@ -100,7 +101,7 @@ inline QByteArray encode(const Document& d){
     QJsonArray list;
     for(const auto& n:d.nodes){
         QJsonObject o{{"id",n.id},{"group",n.group},{"locked",n.locked},{"kind",n.kind},{"text",n.text},{"x",n.bounds.x()},{"y",n.bounds.y()},
-          {"w",n.bounds.width()},{"h",n.bounds.height()},{"rotation",n.rotation},{"font",n.font},
+          {"w",n.bounds.width()},{"h",n.bounds.height()},{"rotation",n.rotation},{"font",n.font},{"opacity",n.opacity},
           {"fill",n.fill.name(QColor::HexArgb)},{"stroke",n.stroke.name(QColor::HexArgb)},{"ink",n.ink.name(QColor::HexArgb)},
           {"fontFamily",n.fontFamily},{"bold",n.bold},{"italic",n.italic},{"underline",n.underline},{"textShadow",n.textShadow},
           {"textAlign",n.textAlign},{"verticalAlign",n.verticalAlign},{"letterSpacing",n.letterSpacing},
@@ -119,7 +120,7 @@ inline QByteArray encode(const Document& d){
     }
     QJsonArray edges;
     for(const auto& e:d.links)edges.append(QJsonObject{{"from",e.from},{"to",e.to},{"color",e.color.name(QColor::HexArgb)},{"route",e.route}});
-    const auto result=QJsonDocument(QJsonObject{{"format","dung-design"},{"version",8},{"width",d.page.width()},
+    const auto result=QJsonDocument(QJsonObject{{"format","dung-design"},{"version",9},{"width",d.page.width()},
       {"height",d.page.height()},{"background",d.background.name(QColor::HexArgb)},{"diagram",d.diagram},
       {"nextId",d.nextId},{"nodes",list},{"links",edges}}).toJson(QJsonDocument::Compact);
     return result.size()<=96LL*1024*1024?result:QByteArray();
@@ -130,7 +131,7 @@ inline bool decode(const QByteArray& bytes,Document* out){
     if(error.error!=QJsonParseError::NoError||!json.isObject())return false;
     const auto o=json.object();
     const int version=o.value("version").toInt();
-    if(o.value("format").toString()!="dung-design"||(version<1||version>8)||!o.value("nodes").isArray())return false;
+    if(o.value("format").toString()!="dung-design"||(version<1||version>9)||!o.value("nodes").isArray())return false;
     if(version>=2&&!o.value("links").isArray())return false;
     Document d;d.page={o.value("width").toInt(),o.value("height").toInt()};
     d.background=QColor(o.value("background").toString());d.diagram=o.value("diagram").toBool();d.nextId=o.value("nextId").toInt();
@@ -154,6 +155,7 @@ inline bool decode(const QByteArray& bytes,Document* out){
             n.italic=v.value("italic").toBool();n.underline=v.value("underline").toBool();n.textShadow=v.value("textShadow").toBool();
             n.textAlign=v.value("textAlign").toInt(-1);n.verticalAlign=v.value("verticalAlign").toInt(-1);n.letterSpacing=v.value("letterSpacing").toInt(-1);
         }
+        if(version>=9){if(!v.value("opacity").isDouble())return false;n.opacity=v.value("opacity").toInt(-1);}
         if(version>=8){
             for(const auto* key:{"gradient","shapeShadow"})if(!v.value(key).isBool())return false;
             for(const auto* key:{"gradientAngle","strokeWidth","cornerRadius","shadowOffset","strokeStyle"})if(!v.value(key).isDouble())return false;
