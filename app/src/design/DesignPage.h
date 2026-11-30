@@ -282,7 +282,7 @@ public:
         auto* scroll=new QScrollArea(this);scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);scroll->setWidget(inspector);scroll->setFixedWidth(240);body->addWidget(scroll);
         connect(scene,&QGraphicsScene::selectionChanged,this,[this]{if(!rebuilding)refreshInspector();});
         auto shortcut=[this](const QKeySequence& key,std::function<void()> fn){auto* s=new QShortcut(key,this);s->setContext(Qt::WidgetWithChildrenShortcut);connect(s,&QShortcut::activated,this,[fn=std::move(fn)]{fn();});};
-        shortcut(QKeySequence::Save,[this]{saveFile();});
+        // The main window routes Ctrl+S to the currently visible workspace.
         // Don't steal text editor Undo or Delete while typing into the inspector.
         shortcut(QKeySequence::Undo,[this]{if(view->hasFocus())undo();else if(text->hasFocus())text->undo();});
         shortcut(QKeySequence::Redo,[this]{if(view->hasFocus())redo();else if(text->hasFocus())text->redo();});
@@ -316,9 +316,9 @@ public:
         if(!history.apply(std::move(d)))return false;
         rebuild();view->fitPage();return true;
     }
-    bool saveFile(){
+    bool saveFile(bool saveAs=false){
         commitMovement();
-        auto path=filePath;
+        auto path=saveAs?QString():filePath;
         if(path.isEmpty())path=QFileDialog::getSaveFileName(this,tr("Lưu thiết kế"),{},tr("Dũng Design (*.dungdesign)"));
         if(path.isEmpty())return false;
         if(!path.endsWith(".dungdesign",Qt::CaseInsensitive))path+=".dungdesign";
