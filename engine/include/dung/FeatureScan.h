@@ -1,6 +1,6 @@
 #pragma once
 // Quét tệp gốc (zip OOXML) để biết trước tính năng nào SẼ KHÔNG được giữ khi engine lưu bản sao.
-// Không phụ thuộc Qt/LibreOffice; chỉ đọc danh sách tên trong zip (không giải nén), nên nhanh và an toàn.
+// Không phụ thuộc Qt/LibreOffice; đọc danh mục ZIP và kiểm tra XML slide bằng miniz/TinyXML2, có giới hạn kích thước.
 // Danh sách này THẬN TRỌNG: chỉ những thứ thí nghiệm CI (exp/feature-fidelity) hoặc LibreOffice đã biết là mất/biến đổi.
 // Không phát hiện được không có nghĩa là không mất (vd. sparkline nằm trong XML của sheet, chưa quét).
 #include <filesystem>
