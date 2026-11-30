@@ -30,11 +30,22 @@ for x in (1,9):
         outer=shapes.add_group_shape()
         inner=outer.shapes.add_group_shape()
         shapes=inner.shapes
-    shape=shapes.add_shape(MSO_SHAPE.RECTANGLE,Inches(x),Inches(2),Inches(2),Inches(2))
+    if "--crop" in sys.argv[2:]:
+        from PIL import Image, ImageDraw
+        from io import BytesIO
+        picture=Image.new("RGB",(400,200),(17,177,193))
+        ImageDraw.Draw(picture).rectangle((0,0,199,199), fill=(230,20,20))
+        stream=BytesIO()
+        picture.save(stream,format="PNG")
+        stream.seek(0)
+        shape=shapes.add_picture(stream,Inches(x),Inches(2),Inches(2),Inches(2))
+        shape.crop_left=0.5
+    else:
+        shape=shapes.add_shape(MSO_SHAPE.RECTANGLE,Inches(x),Inches(2),Inches(2),Inches(2))
+        shape.fill.solid()
+        shape.fill.fore_color.rgb=RGBColor(17,177,193)
+        shape.line.fill.background()
     shape.name=f"Rectangle {x}" if creation_id_only else "!!DungMorphProbe"
-    shape.fill.solid()
-    shape.fill.fore_color.rgb=RGBColor(17,177,193)
-    shape.line.fill.background()
 with TemporaryDirectory() as td:
     source=Path(td)/"base.pptx"
     prs.save(source)
