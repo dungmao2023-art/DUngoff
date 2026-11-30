@@ -957,6 +957,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             {8,tr("Chiếu từ đầu"),tr("Trình chiếu toàn màn hình"),"ppt.show","play","presentation trinh chieu"},
             {8,tr("Chiếu từ đây"),tr("Bắt đầu từ slide hiện tại"),"ppt.showHere","play","presentation trinh chieu"},
             {8,tr("Xem trước"),tr("Kiểm tra slide và hiệu ứng"),"ppt.preview","eye","presentation trinh chieu"},
+            {4,tr("Chèn ảnh giữ Morph"),tr("Thêm ảnh PNG/JPEG độc lập vào slide, giữ hiệu ứng cũ"),"ppt.nativeInsertPicture","image","chen them anh insert picture morph"},
+            {7,tr("Chèn ảnh giữ Morph"),tr("Thêm ảnh vào slide mà không xuất lại"),"ppt.nativeInsertPicture","image","chen them anh morph"},
             {4,tr("Thay ảnh giữ Morph"),tr("Thay ảnh PNG/JPEG nhúng, giữ hiệu ứng và kích thước"),"ppt.nativePictureReplace","image","thay anh change replace picture morph"},
             {4,tr("Vị trí và kích thước giữ Morph"),tr("Di chuyển hoặc đổi kích thước ảnh/hình trong PPTX gốc"),"ppt.nativeGeometryEdit","edit","vi tri toa do kich thuoc anh morph giu hieu ung pptx"},
             {5,tr("Vị trí và kích thước giữ Morph"),tr("Di chuyển hoặc đổi kích thước ảnh/hình trong PPTX gốc"),"ppt.nativeGeometryEdit","edit","vi tri toa do kich thuoc anh morph giu hieu ung pptx"},
