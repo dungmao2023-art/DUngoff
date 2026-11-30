@@ -8,7 +8,9 @@ const output=resolve("qa-output");
 await mkdir(output,{recursive:true});
 const browser=await chromium.launch();
 const reducedMotion=process.env.DUNG_TEST_REDUCED_MOTION==="1";
-const report={passed:false,reducedMotion,frames:[],errors:[],blocked:[]};
+const creationId=process.env.DUNG_TEST_CREATION_ID==="1";
+const prefix=creationId?"motion-creation-id-":reducedMotion?"motion-full-":"motion-";
+const report={passed:false,reducedMotion,creationId,frames:[],errors:[],blocked:[]};
 try{
   const context=await browser.newContext({viewport:{width:1280,height:800},deviceScaleFactor:1,serviceWorkers:"block",reducedMotion:reducedMotion?"reduce":"no-preference"});
   const base="http://127.0.0.1:4173";
@@ -23,13 +25,18 @@ try{
   if(reducedMotion)await page.locator("#fullMotion").check();
   await page.locator("#file").setInputFiles(resolve(input));
   await page.waitForFunction(()=>window.dungProbe?.state().slideCount===2&&!document.querySelector("#present").disabled,null,{timeout:120000});
-  const effects=await page.evaluate(()=>window.dungProbe.state().effects);
+  const state=await page.evaluate(()=>window.dungProbe.state());
+  const effects=state.effects;
+  report.compatibility=state.compatibility;
+  if(!["normalized","unchanged"].includes(state.compatibility?.mode))throw Error("Native compatibility did not complete");
+  if(creationId&&(state.compatibility.mode!=="normalized"||state.compatibility.stats?.identityNames!==2))
+    throw Error("Native creationId not mapped to two stable playback names");
   if(effects.morphs!==1)throw Error("Player did not recognize authored Morph");
   await page.evaluate(()=>window.dungProbe.go(0));
   await page.locator("#present").click();
   await page.waitForFunction(()=>window.dungProbe.state().mode==="present",null,{timeout:10000});
   const frame=async(name,ms)=>{
-    const png=await page.screenshot({path:resolve(output,(reducedMotion?"motion-full-":"motion-")+name+".png"),animations:"allow"});
+    const png=await page.screenshot({path:resolve(output,prefix+name+".png"),animations:"allow"});
     const {data,width,height}=PNG.sync.read(png);
     let area=0,sx=0,lo=width,hi=-1;
     for(let y=0;y<height;y++)for(let x=0;x<width;x++){
@@ -64,6 +71,6 @@ try{
 }catch(e){report.failure=String(e);process.exitCode=1;}
 finally{
   await browser.close();
-  await writeFile(resolve(output,reducedMotion?"motion-full-report.json":"motion-report.json"),JSON.stringify(report,null,2));
+  await writeFile(resolve(output,prefix+"report.json"),JSON.stringify(report,null,2));
   console.log(JSON.stringify(report,null,2));
 }
