@@ -834,6 +834,24 @@ jobs:
           # Make non-gating engine probes visible: these are NOT passed user-facing commands.
           $unknown = @(Get-Content report/windows-ppt.log -Encoding UTF8 | Where-Object { $_ -match '^\[CHƯA HỖ TRỢ\]' })
           if ($unknown.Count) { $unknown | ForEach-Object { Write-Host "::warning::$_" } }
+      - name: PowerPoint — kiểm bắt buộc 10 Morph và 18 Animation trên bài 11 slide phức tạp
+        if: success()
+        timeout-minutes: 8
+        run: |
+          python tests/ppt/make_morph_stress_fixture.py smoke-ppt/morph-rich.pptx --rich
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:DUNG_REQUIRE_NATIVE_ENTRANCE = '1'
+          $env:DUNG_PPT_REQUIRE_REPLAY_CACHE = '1'
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-pptplaybacktest.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Missing native playback test' }
+          $test = Start-Process $exe.FullName -ArgumentList @('--original', "$PWD/build/lo/engine/program", "$PWD/smoke-ppt/morph-rich.pptx", "$PWD/report/morph-rich-frames") -PassThru -NoNewWindow -RedirectStandardOutput report/windows-morph-rich.log -RedirectStandardError report/windows-morph-rich.err.log
+          if (-not $test.WaitForExit(420000)) { Stop-Process $test -Force; throw 'Complex Morph playback timeout' }
+          $test.Refresh()
+          Get-Content report/windows-morph-rich.log
+          Get-Content report/windows-morph-rich.err.log
+          Remove-Item Env:QT_QPA_PLATFORM,Env:DUNG_REQUIRE_NATIVE_ENTRANCE,Env:DUNG_PPT_REQUIRE_REPLAY_CACHE -ErrorAction SilentlyContinue
+          if ($null -eq $test.ExitCode -or $test.ExitCode -ne 0 -or !(Select-String -Path report/windows-morph-rich.log -SimpleMatch 'PASS both original and saved edited presentations play all Morph and entrances' -Quiet)) { throw 'Complex Morph/Animation acceptance failed; do not package installer' }
       - name: Word đầu trang/chân trang/chú thích — kiểm DOCX thật (Windows)
         if: (success() || failure()) && hashFiles('build/out/dung-smoketest.exe') != ''
         timeout-minutes: 4
@@ -1065,6 +1083,13 @@ jobs:
           Copy-Item $exe.FullName ppt-qa/
           windeployqt --release --no-translations --dir ppt-qa ppt-qa/dung-pptplaybacktest.exe
           if ($LASTEXITCODE) { exit 1 }
+          $app = Get-ChildItem build/out -Recurse -Filter DungOffice.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($app) {
+            Copy-Item $app.FullName ppt-qa/
+            windeployqt --release --no-translations --dir ppt-qa ppt-qa/DungOffice.exe
+            if ($LASTEXITCODE) { exit 1 }
+          }
+          $env:GITHUB_SHA | Set-Content -Encoding ASCII ppt-qa/BUILD-COMMIT.txt
           Copy-Item scripts/check-ppt-original.ps1 ppt-qa/check-original.ps1
           @'
           @echo off
@@ -1072,9 +1097,17 @@ jobs:
           pause
           '@ | Set-Content -Encoding ASCII ppt-qa/Check-Original.cmd
           @'
+          @echo off
+          powershell.exe -NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0check-original.ps1" -OpenPreview %*
+          pause
+          '@ | Set-Content -Encoding ASCII ppt-qa/Open-PPT-Preview.cmd
+          @'
           Extract all files; double-click Check-Original.cmd; select your original 11-slide PPTX and installed Engine V2 program folder if requested.
           The source deck stays local and unchanged. Send acceptance.json and playback.err.log only if you choose.
-          This is a playback QA tool, not an installer. The application UI must still be reviewed separately.
+          BUILD-COMMIT.txt identifies the exact source version.
+          If DungOffice.exe is present, Check-Original.cmd also exercises the application UI.
+          Open-PPT-Preview.cmd uses a working copy and a separate preview profile.
+          This is a playback QA tool, not an installer; visual review is still required.
           '@ | Set-Content -Encoding UTF8 ppt-qa/README.txt
       - uses: actions/upload-artifact@v4
         if: always()
