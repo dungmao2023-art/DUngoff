@@ -941,6 +941,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             {6,tr("Phân cấp"),tr("Sơ đồ tổ chức · tạo bản PPTX chỉnh sửa được"),"ppt.diagramCopy.hierarchy","template","diagram so do"},
             {6,tr("Vòng tuần hoàn"),tr("Chu trình · tạo bản PPTX chỉnh sửa được"),"ppt.diagramCopy.cycle","template","diagram so do"},
             {7,tr("Slide mới"),tr("Thêm slide sau slide hiện tại"),".uno:InsertPage","slide-new","slide thiet ke"},
+            {7,tr("Nhân bản slide giữ Morph"),tr("Sao chép slide hiện tại mà không xuất lại hiệu ứng"),"ppt.duplicateNative","slide-duplicate","slide nhan ban morph"},
             {7,tr("Nhân bản slide"),tr("Sao chép slide hiện tại"),".uno:DuplicatePage","slide-duplicate","slide thiet ke"},
             {7,tr("Xóa slide"),tr("Xóa slide với xác nhận"),"ppt.deleteSlide","delete","slide thiet ke"},
             {7,tr("Dời lên"),tr("Đổi vị trí slide lên trước"),".uno:MovePageUp","move-up","slide thiet ke"},
@@ -2639,6 +2640,12 @@ void DocumentTab::runCommand(const QString& uno) {
        uno.startsWith(QLatin1String(".uno:DeletePage"))||uno.startsWith(QLatin1String(".uno:MovePage"))||
        uno.startsWith(QLatin1String(".uno:HideSlide"))||uno.startsWith(QLatin1String(".uno:ShowSlide")))){
         QMessageBox::information(this,tr("Slide Master"),tr("Trở về Trang chiếu để thay đổi danh sách slide."));return;
+    }
+    // Native Morph must not be lost by an engine-only duplication.
+    if(m_doc->kind()==DocKind::Presentation&&!m_pptNotes&&uno==QLatin1String(".uno:DuplicatePage")){
+        for(const auto& risk:m_doc->featureLoss())if(risk.id=="pptx-morph"){
+            handlePptAction(this,QStringLiteral("ppt.duplicateNative"));return;
+        }
     }
     // Dạng ".uno:Lệnh#{json}" mang đối số UNO (dùng cho ribbon PowerPoint)
     const int hash = uno.indexOf(QLatin1Char('#'));
