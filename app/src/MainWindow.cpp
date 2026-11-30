@@ -860,11 +860,12 @@ QWidget* MainWindow::ensureCreativePage(int index){
             if(index==1)design->newDocument(true);created=true;}
         page=design;
     }else if(index==2){
-        if(!m_image){m_image=new dung::graphics::ImagePage(m_stack);m_stack->addWidget(m_image);created=true;}
+        if(!m_image){m_image=new dung::graphics::ImagePage(m_stack);m_image->setOfficeImageTarget([this](const QImage& image){insertCreativeImage(image);});m_stack->addWidget(m_image);created=true;}
         page=m_image;
     }else if(index==3){
         if(!m_data){
             m_data=new dung::data::DataPage(m_stack);
+            m_data->setOfficeImageTarget([this](const QImage& image){insertCreativeImage(image);});
             m_data->setExcelSelection([this]{
                 auto* tab=current();
                 if(!tab||tab->kind()!=dung::DocKind::Spreadsheet)return QString();
@@ -2077,6 +2078,9 @@ int MainWindow::captureCreativeWorkspace(const QString& dir){
     check(m_design->findChild<QGraphicsView*>()->scene()->items().size()==dung::design::makeTemplate("banner").nodes.size()+1,
           "Original Design content retained");
     check(m_data->summary().ok&&m_data->summary().sum==300,"Data state retained across navigation");
+    for(auto* page:{m_design,m_diagram}){auto* send=page->findChild<QPushButton*>("DesignSendOffice");check(send&&send->isEnabled()&&!page->renderForOffice().isNull(),"Design-to-Office image route ready");}
+    auto* photoSend=m_image->findChild<QPushButton*>("ImageSendOffice");check(photoSend&&photoSend->isEnabled()&&m_image->renderForOffice().size()==photo.size(),"Image-to-Office route ready");
+    auto* dataSend=m_data->findChild<QPushButton*>("DataSendOffice");check(dataSend&&dataSend->isEnabled()&&!m_data->renderForOffice().isNull(),"Dashboard-to-Office route ready");
     return errors?1:0;
 }
 
