@@ -107,7 +107,7 @@ inline bool morphOriginalFrames(dung::Document& doc,int part,int width,int heigh
 }
 inline bool loadMorphScene(dung::Document& doc,const QString& source,const QString& entry,int part,
                            const QSizeF& page,const QVector<MorphObject>& objects,bool initial,
-                           int width,int height,MorphScene* result,QString* error,const QString& knownHash={}){
+                           int width,int height,MorphScene* result,QString* error,const QString& knownHash={},bool allowCompact=true){
     if(!result||!doc.importSnapshotCurrent()||objects.isEmpty()||width<1||height<1)return false;
     MorphScene scene;scene.pageEmu=page;scene.objects=objects;
     if(!morphOriginalFrames(doc,part,width,height,&scene,knownHash)){
@@ -115,8 +115,8 @@ inline bool loadMorphScene(dung::Document& doc,const QString& source,const QStri
         return false;
     }
     QTemporaryDir temp;
-    QString scratchFile;MorphScratch scratch;
-    if(!createMorphScratchCopy(source,entry,part,page,objects,temp,&scratchFile,&scratch,error))return false;
+    QString scratchFile;MorphScratch scratch;bool compact=false;
+    if(!createMorphScratchCopy(source,entry,part,page,objects,temp,&scratchFile,&scratch,error,allowCompact,&compact))return false;
     scene.sprites.resize(objects.size());scene.visible=scratch.initiallyVisible;
     const auto success=doc.withScratchPresentation(dung::fromUtf8(scratchFile.toUtf8().toStdString()),[&](dung::Document& copy){
         // Only the selected slide is listed in the scratch presentation;
@@ -174,6 +174,7 @@ inline bool loadMorphScene(dung::Document& doc,const QString& source,const QStri
         return seen.size()==objects.size()&&scene.valid();
     });
     if(!success){
+        if(compact)return loadMorphScene(doc,source,entry,part,page,objects,initial,width,height,result,error,knownHash,false);
         if(error)*error=QStringLiteral("Engine chưa trả đủ bitmap Morph độc lập.");
         return false;
     }
@@ -181,6 +182,7 @@ inline bool loadMorphScene(dung::Document& doc,const QString& source,const QStri
     // This also detects misordered scratch shape targets or lost text styling.
     if(!morphFrameMatches(composeMorphScene(scene,true),scene.nativeInitial)||
        !morphFrameMatches(composeMorphScene(scene,false),scene.nativeFinal)){
+        if(compact)return loadMorphScene(doc,source,entry,part,page,objects,initial,width,height,result,error,knownHash,false);
         if(error)*error=QStringLiteral("Bitmap đối tượng không khớp hình ảnh của slide gốc.");
         return false;
     }
