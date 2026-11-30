@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: MPL-2.0
+#pragma once
+#include "CsvModel.h"
+#include <QWidget>
+#include <QAbstractTableModel>
+#include <QTableView>
+#include <QHeaderView>
+#include <QPainter>
+#include <QVBoxLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QComboBox>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QFileDialog>
+#include <QMessageBox>
+#include <QTimer>
+#include <QSaveFile>
+#include <QSignalBlocker>
+#include <QLocale>
+#include <QFileInfo>
+#include <QFontMetrics>
+#include <algorithm>
+namespace dung::data {
+class GroupModel final:public QAbstractTableModel {
+public:
+    using QAbstractTableModel::QAbstractTableModel;
+    int rowCount(const QModelIndex& p={})const override{return p.isValid()?0:int(summary.groups.size());}
+    int columnCount(const QModelIndex& p={})const override{return p.isValid()?0:7;}
+    QVariant headerData(int i,Qt::Orientation o,int role)const override{
+        if(role!=Qt::DisplayRole)return {};
+        if(o==Qt::Vertical)return i+1;
+        static const QStringList labels{QStringLiteral("Nhóm"),QStringLiteral("Số dòng"),QStringLiteral("Số hợp lệ"),QStringLiteral("Tổng"),QStringLiteral("Trung bình"),QStringLiteral("Nhỏ nhất"),QStringLiteral("Lớn nhất")};
+        return labels.value(i);
+    }
+    QVariant data(const QModelIndex& i,int role)const override{
+        if(!i.isValid()||i.row()<0||i.row()>=summary.groups.size())return {};
+        if(role==Qt::TextAlignmentRole&&i.column()>0)return int(Qt::AlignRight|Qt::AlignVCenter);
+        if(role!=Qt::DisplayRole)return {};
+        const auto& g=summary.groups[i.row()];
+        if(i.column()==0)return g.label;
+        if(i.column()==1)return g.rows;
+        if(i.column()==2)return g.numeric;
+        if(!g.numeric)return {};
+        const double v=i.column()==3?g.sum:i.column()==4?g.sum/g.numeric:i.column()==5?g.min:g.max;
+        return QLocale(QLocale::Vietnamese).toString(v,'g',12);
+    }
+    void setSummary(Summary s){beginResetModel();summary=std::move(s);endResetModel();}
+    Summary summary;
+};
+class Bars final:public QWidget {
+public:
+    explicit Bars(QWidget* p=nullptr):QWidget(p){setMinimumHeight(180);}
+    void setSummary(const Summary& s,bool count){groups=s.groups;counts=count;
+        std::stable_sort(groups.begin(),groups.end(),[&](const Group& a,const Group& b){return std::abs(value(a))>std::abs(value(b));});
+        if(groups.size()>10)groups.resize(10);update();
+    }
+protected:
+    void paintEvent(QPaintEvent*)override{
+        QPainter p(this);p.setRenderHint(QPainter::Antialiasing);p.fillRect(rect(),QColor("#F8FAFC"));
+        p.setPen(QColor("#24344C"));QFont f=font();f.setBold(true);p.setFont(f);
+        p.drawText(QRect(14,8,width()-28,26),Qt::AlignLeft|Qt::AlignVCenter,QStringLiteral("10 nhóm lớn nhất theo trị tuyệt đối"));
+        p.setFont(font());
+        if(groups.isEmpty()){p.drawText(rect(),Qt::AlignCenter,QStringLiteral("Chưa có dữ liệu biểu đồ"));return;}
+        const int labelWidth=qMin(150,width()/3),valueWidth=96;
+        const QRectF plot(labelWidth+12,40,qMax(1,width()-labelWidth-valueWidth-32),qMax(1,height()-50));
+        double low=0,high=0;for(const auto& g:groups){low=qMin(low,value(g));high=qMax(high,value(g));}
+        if(low==high)high=1;
+        const qreal zero=plot.left()+plot.width()*(0-low)/(high-low);
+        p.setPen(QColor("#B8C5D6"));p.drawLine(QPointF(zero,plot.top()),QPointF(zero,plot.bottom()));
+        const qreal step=plot.height()/groups.size();
+        for(int i=0;i<groups.size();++i){
+            const auto& g=groups[i];const qreal y=plot.top()+i*step;
+            const qreal end=plot.left()+plot.width()*(value(g)-low)/(high-low);
+            p.setPen(Qt::NoPen);p.setBrush(value(g)<0?QColor("#B86042"):QColor("#287C92"));
+            p.drawRoundedRect(QRectF(qMin(zero,end),y+3,qAbs(end-zero),qMax(qreal(1),step-6)),3,3);
+            p.setPen(QColor("#24344C"));p.drawText(QRectF(10,y,labelWidth,step),Qt::AlignVCenter|Qt::AlignLeft,p.fontMetrics().elidedText(g.label,Qt::ElideRight,labelWidth-8));
+            p.drawText(QRectF(plot.right()+6,y,valueWidth,step),Qt::AlignVCenter|Qt::AlignRight,QLocale(QLocale::Vietnamese).toString(value(g),'g',8));
+        }
+    }
+private:
+    double value(const Group& g)const{return counts?g.rows:g.sum;}
+    QVector<Group> groups;bool counts=true;
+};
+class DataPage final:public QWidget {
+public:
+    explicit DataPage(QWidget* parent=nullptr):QWidget(parent){
+        setObjectName("DungDataPage");
+        auto* root=new QVBoxLayout(this);root->setContentsMargins(14,12,14,12);root->setSpacing(8);
+        auto* heading=new QLabel(QStringLiteral("Dũng Data · Phân tích dữ liệu"),this);heading->setStyleSheet("font-size:21px;font-weight:700;");root->addWidget(heading);
+        auto* top=new QHBoxLayout;
+        auto* open=new QPushButton(QStringLiteral("Mở CSV / TSV"),this);top->addWidget(open);
+        delimiter=new QComboBox(this);delimiter->addItem(QStringLiteral("Dấu phẩy (,)"),",");delimiter->addItem(QStringLiteral("Chấm phẩy (;)"),";");delimiter->addItem("Tab","\t");top->addWidget(delimiter);
+        auto* sample=new QPushButton(QStringLiteral("Dữ liệu mẫu"),this);top->addWidget(sample);top->addStretch();
+        fileLabel=new QLabel(QStringLiteral("Chưa mở dữ liệu"),this);fileLabel->setTextFormat(Qt::PlainText);top->addWidget(fileLabel);root->addLayout(top);
+        auto* filters=new QHBoxLayout;
+        filters->addWidget(new QLabel(QStringLiteral("Nhóm theo"),this));group=new QComboBox(this);filters->addWidget(group,1);
+        filters->addWidget(new QLabel(QStringLiteral("Chỉ tiêu"),this));number=new QComboBox(this);filters->addWidget(number,1);
+        locale=new QComboBox(this);locale->addItem(QStringLiteral("Số kiểu Việt"));locale->addItem(QStringLiteral("Số kiểu Anh"));filters->addWidget(locale);
+        filter=new QLineEdit(this);filter->setPlaceholderText(QStringLiteral("Lọc theo nội dung"));filters->addWidget(filter,1);root->addLayout(filters);
+        auto* stats=new QHBoxLayout;
+        for(auto** label:{&rowsLabel,&groupsLabel,&sumLabel,&skippedLabel}){
+            *label=new QLabel(this);(*label)->setStyleSheet("background:#EEF4FA;border-radius:6px;padding:10px;font-weight:600;");
+            (*label)->setTextFormat(Qt::PlainText);stats->addWidget(*label,1);
+        }
+        root->addLayout(stats);
+        warning=new QLabel(this);warning->setWordWrap(true);warning->setTextFormat(Qt::PlainText);root->addWidget(warning);
+        chart=new Bars(this);root->addWidget(chart,1);
+        model=new GroupModel(this);auto* table=new QTableView(this);table->setModel(model);table->setAlternatingRowColors(true);
+        table->setSelectionBehavior(QAbstractItemView::SelectRows);table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);table->horizontalHeader()->setStretchLastSection(true);
+        root->addWidget(table,1);
+        auto* footer=new QHBoxLayout;auto* info=new QLabel(QStringLiteral("Chỉ đọc dữ liệu nguồn · Không chạy công thức trong CSV"),this);footer->addWidget(info);footer->addStretch();
+        exportBtn=new QPushButton(QStringLiteral("Xuất bảng tổng hợp CSV"),this);footer->addWidget(exportBtn);root->addLayout(footer);
+        timer=new QTimer(this);timer->setSingleShot(true);timer->setInterval(180);
+        connect(timer,&QTimer::timeout,this,[this]{refresh();});
+        connect(filter,&QLineEdit::textChanged,this,[this]{timer->start();});
+        for(auto* combo:{group,number,locale})connect(combo,&QComboBox::currentIndexChanged,this,[this]{refresh();});
+        connect(open,&QPushButton::clicked,this,[this]{
+            const auto path=QFileDialog::getOpenFileName(this,QStringLiteral("Mở dữ liệu UTF-8"),{},QStringLiteral("CSV / TSV (*.csv *.tsv *.txt)"));if(!path.isEmpty())openFile(path);
+        });
+        connect(sample,&QPushButton::clicked,this,[this]{
+            Table t;QString why;
+            if(parseCsv(QStringLiteral("Kênh;Tháng;Doanh thu\nOnline;1;15000000\nCửa hàng;1;9000000\nOnline;2;18000000\nCửa hàng;2;11000000\nĐối tác;2;7000000\n"),';',&t,&why))setTable(std::move(t),QStringLiteral("Dữ liệu mẫu"));
+        });
+        connect(exportBtn,&QPushButton::clicked,this,[this]{
+            auto path=QFileDialog::getSaveFileName(this,QStringLiteral("Xuất bảng tổng hợp"),{},QStringLiteral("CSV (*.csv)"));if(path.isEmpty())return;
+            if(!path.endsWith(".csv",Qt::CaseInsensitive))path+=".csv";
+            if(!exportSummary(path))QMessageBox::warning(this,QStringLiteral("Xuất CSV"),QStringLiteral("Không ghi được bảng tổng hợp hoặc đường dẫn trùng dữ liệu nguồn."));
+        });
+        refresh();
+    }
+    bool openFile(const QString& path){
+        Table t;QString why;const auto sep=path.endsWith(".tsv",Qt::CaseInsensitive)?QChar('\t'):delimiter->currentData().toString().at(0);
+        if(!readCsv(path,sep,&t,&why)){QMessageBox::warning(this,QStringLiteral("Mở dữ liệu"),why);return false;}
+        setTable(std::move(t),QFileInfo(path).fileName());sourcePath=path;return true;
+    }
+    void setTable(Table t,const QString& name){
+        data=std::move(t);sourcePath.clear();fileLabel->setText(name);
+        {QSignalBlocker a(group),b(number),c(filter);group->clear();number->clear();filter->clear();
+            number->addItem(QStringLiteral("Đếm số dòng"),-1);
+            for(int i=0;i<data.headers.size();++i){
+                const QString title=data.headers[i].isEmpty()?QStringLiteral("Cột %1").arg(i+1):data.headers[i];
+                group->addItem(title,i);number->addItem(title,i);
+            }
+            if(data.headers.size()>1)number->setCurrentIndex(data.headers.size());
+        }
+        refresh();
+    }
+    bool exportSummary(const QString& path)const{
+        if(!model->summary.ok||path.isEmpty())return false;
+        if(!sourcePath.isEmpty()){
+            QFileInfo source(sourcePath),dest(path);
+            if(!source.canonicalFilePath().isEmpty()&&source.canonicalFilePath()==dest.canonicalFilePath())return false;
+            if(source.absoluteFilePath().compare(dest.absoluteFilePath(),Qt::CaseInsensitive)==0)return false;
+        }
+        QSaveFile f(path);f.setDirectWriteFallback(false);if(!f.open(QIODevice::WriteOnly))return false;
+        auto field=[](QString s){ // Treat spreadsheet formula prefixes as literal text.
+            const auto trimmed=s.trimmed();
+            if(!trimmed.isEmpty()&&QStringLiteral("=+-@").contains(trimmed.front()))s.prepend(QChar(0x0027));
+            s.replace(QStringLiteral("\""),QStringLiteral("\"\""));return QStringLiteral("\"")+s+QStringLiteral("\"");
+        };
+        QByteArray header=QByteArray::fromHex("efbbbf")+QStringLiteral("Nhóm,Số dòng,Số hợp lệ,Tổng,Trung bình,Nhỏ nhất,Lớn nhất\r\n").toUtf8();
+        if(f.write(header)!=header.size())return false;
+        for(const auto& g:model->summary.groups){
+            QStringList cells{field(g.label),QString::number(g.rows),QString::number(g.numeric)};
+            for(double v:{g.sum,g.numeric?g.sum/g.numeric:0.,g.min,g.max})cells.append(g.numeric?QString::number(v,'g',15):QString());
+            const auto line=(cells.join(',')+"\r\n").toUtf8();if(f.write(line)!=line.size())return false;
+        }
+        return f.commit();
+    }
+    const Summary& summary()const{return model->summary;}
+private:
+    void refresh(){
+        const int labelCol=group->currentIndex(),num=number->currentIndex()<0?-1:number->currentData().toInt();
+        auto s=summarize(data,labelCol,num,locale->currentIndex()==0,filter->text().trimmed());
+        rowsLabel->setText(QStringLiteral("Dòng: %1").arg(s.rows));
+        groupsLabel->setText(QStringLiteral("Nhóm: %1").arg(s.groups.size()));
+        sumLabel->setText(num<0?QStringLiteral("Chỉ tiêu: Đếm"):QStringLiteral("Tổng: %1").arg(QLocale(QLocale::Vietnamese).toString(s.sum,'g',12)));
+        skippedLabel->setText(QStringLiteral("Bỏ qua: %1").arg(s.skipped));
+        warning->setText(!s.ok&&!data.rows.isEmpty()?QStringLiteral("Không thể tổng hợp: dữ liệu không đều hoặc quá 10.000 nhóm."):
+            s.skipped?QStringLiteral("Bỏ qua %1 ô trống, không phải số hoặc số mơ hồ. Chọn đúng kiểu số Việt/Anh và kiểm tra dữ liệu.").arg(s.skipped):QString());
+        chart->setSummary(s,num<0);exportBtn->setEnabled(s.ok);model->setSummary(std::move(s));
+    }
+    Table data;QString sourcePath;GroupModel* model=nullptr;Bars* chart=nullptr;
+    QComboBox* delimiter=nullptr,*group=nullptr,*number=nullptr,*locale=nullptr;
+    QLineEdit* filter=nullptr;QTimer* timer=nullptr;QLabel* fileLabel=nullptr,*rowsLabel=nullptr,*groupsLabel=nullptr,*sumLabel=nullptr,*skippedLabel=nullptr,*warning=nullptr;
+    QPushButton* exportBtn=nullptr;
+};
+}
