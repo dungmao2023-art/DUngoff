@@ -504,7 +504,8 @@ int dungRunPptTests(const fs::path& program, const fs::path& pptx, const fs::pat
             layers->postMouse(LOK_MOUSEEVENT_MOUSEBUTTONUP,x,y,1,1,0);
             layers->waitInputIdle();
         };
-        snapshot("ppt-layer-baseline.pptx");
+        {const auto baseline=out/"ppt-layer-baseline.pptx";fs::remove(baseline,ec);std::string why;
+            check(layers->saveRecoveryCopy(baseline,&why,true),"Export engine-normalized baseline: "+why);}
         click(2160,2160); // exposed left part of first rectangle
         layers->command(".uno:Forward");layers->waitInputIdle();
         snapshot("ppt-layer-forward.pptx");
@@ -556,7 +557,8 @@ int dungRunPptTests(const fs::path& program, const fs::path& pptx, const fs::pat
             const auto saved=aligned->saveAs(dest);
             check(saved.ok,"Lưu căn "+name+": "+saved.message);
         };
-        if(std::string(item.name)=="left")snap("ppt-align-baseline.pptx");
+        if(std::string(item.name)=="left"){const auto baseline=out/"ppt-align-baseline.pptx";fs::remove(baseline,ec);std::string why;
+            check(aligned->saveRecoveryCopy(baseline,&why,true),"Export engine-normalized baseline: "+why);}
         aligned->command(".uno:SelectAll");aligned->waitInputIdle();
         aligned->command(item.command);aligned->waitInputIdle();
         snap(std::string("ppt-align-")+item.name+".pptx");
@@ -576,7 +578,8 @@ int dungRunPptTests(const fs::path& program, const fs::path& pptx, const fs::pat
             const auto saved=resized->saveAs(dest);
             check(saved.ok,std::string("Lưu resize ")+name+": "+saved.message);
         };
-        snap("ppt-resize-baseline.pptx");
+        {const auto baseline=out/"ppt-resize-baseline.pptx";fs::remove(baseline,ec);std::string why;
+            check(resized->saveRecoveryCopy(baseline,&why,true),"Export engine-normalized baseline: "+why);}
         resized->postMouse(LOK_MOUSEEVENT_MOUSEBUTTONDOWN,2160,2160,1,1,0);
         resized->postMouse(LOK_MOUSEEVENT_MOUSEBUTTONUP,2160,2160,1,1,0);
         resized->waitInputIdle();
@@ -597,7 +600,8 @@ int dungRunPptTests(const fs::path& program, const fs::path& pptx, const fs::pat
             const auto dest=out/name;fs::remove(dest,ec);
             const auto saved=rotated->saveAs(dest);check(saved.ok,"Lưu xoay "+name+": "+saved.message);
         };
-        if(item.angle>0)snap("ppt-rotate-baseline.pptx");
+        if(item.angle>0){const auto baseline=out/"ppt-rotate-baseline.pptx";fs::remove(baseline,ec);std::string why;
+            check(rotated->saveRecoveryCopy(baseline,&why,true),"Export engine-normalized baseline: "+why);}
         rotated->postMouse(LOK_MOUSEEVENT_MOUSEBUTTONDOWN,2160,2160,1,1,0);
         rotated->postMouse(LOK_MOUSEEVENT_MOUSEBUTTONUP,2160,2160,1,1,0);
         rotated->waitInputIdle();
@@ -661,7 +665,8 @@ int dungRunPptTests(const fs::path& program, const fs::path& pptx, const fs::pat
             const auto saved=design->saveAs(dest);
             check(saved.ok,"Save layout "+dest.filename().string()+": "+saved.message);
         };
-        snapshot("-before");
+        {const auto baseline=out/("ppt-layout-"+std::to_string(code)+"-before.pptx");fs::remove(baseline,ec);std::string why;
+            check(design->saveRecoveryCopy(baseline,&why,true),"Export engine-normalized baseline: "+why);}
         design->command(".uno:AssignLayout",longArg("WhatLayout",code));
         design->waitInputIdle(350,4000);
         check(design->partCount()==2&&renderHash(*design,1)==other,"Layout preserves neighbour slide");
