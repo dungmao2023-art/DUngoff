@@ -480,5 +480,21 @@ int main(int argc,char** argv){
         for(auto* b:layersPage.findChildren<QPushButton*>())if(b->text()==QStringLiteral("Xuống cuối")){b->click();break;}
         check(namedLayerList->item(0)->data(Qt::UserRole).toInt()==bottom.id,"move layer to bottom updates stacking order");
     }
+    Document routingDoc;routingDoc.diagram=true;routingDoc.page=QSize(600,400);
+    Node routingStart;routingStart.id=routingDoc.nextId++;routingStart.bounds={30,160,90,70};
+    Node routingEnd=routingStart;routingEnd.id=routingDoc.nextId++;routingEnd.bounds.moveLeft(480);
+    Node routingBlock=routingStart;routingBlock.id=routingDoc.nextId++;routingBlock.bounds={245,140,110,110};
+    routingDoc.nodes={routingStart,routingEnd,routingBlock};routingDoc.links.append({routingStart.id,routingEnd.id,QColor("#315B98"),1});
+    QVector<RouteObstacle> routingObstacles;for(const auto& n:routingDoc.nodes)routingObstacles.append(routeObstacle(n));
+    const QRectF routingPage(0,0,600,400);
+    const auto directRoute=linkPath(routingStart,routingEnd,1);
+    const auto bypassRoute=routedLink(routingStart,routingEnd,1,routingObstacles,routingPage);
+    check(bypassRoute!=directRoute&&routingPage.contains(bypassRoute.boundingRect()),"obstacle route detours inside page");
+    QPainterPath routingBox;routingBox.addRect(routingBlock.bounds);
+    check(!bypassRoute.intersects(routingBox),"orthogonal detour avoids intervening object");
+    routingObstacles.removeLast();
+    check(routedLink(routingStart,routingEnd,1,routingObstacles,routingPage)==directRoute,"unblocked connector keeps direct route");
+    check(routedLink(routingStart,routingEnd,2,routingObstacles,routingPage)==linkPath(routingStart,routingEnd,2),"curved connector unaffected by orthogonal routing");
+    check(!renderDocument(routingDoc).isNull(),"obstacle routing renders in design export");
     return fail?1:0;
 }
