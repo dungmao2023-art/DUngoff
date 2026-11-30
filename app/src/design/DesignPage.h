@@ -7,6 +7,10 @@
 #include <QGraphicsScene>
 #include <QGraphicsItem>
 #include <QGraphicsPathItem>
+#include <QGraphicsSceneMouseEvent>
+#include <QPdfWriter>
+#include <QPageSize>
+#include <QPageLayout>
 #include <QHash>
 #include <QTransform>
 #include <QLineF>
@@ -76,12 +80,9 @@ inline QPainterPath linkPath(const Node& from,const Node& to){
     p.moveTo(b-unit*size+normal*size*.5);p.lineTo(b);p.lineTo(b-unit*size-normal*size*.5);
     return p;
 }
-inline QImage renderDocument(const Document& d,QSize target={}){
-    if(!valid(d))return {};
-    if(target.isEmpty())target=d.page;
-    QImage image(target,QImage::Format_ARGB32_Premultiplied);if(image.isNull())return {};
-    image.fill(d.background);
-    QPainter p(&image);p.scale(qreal(target.width())/d.page.width(),qreal(target.height())/d.page.height());
+inline void paintDocument(QPainter& p,const Document& d){
+    p.fillRect(QRectF(QPointF(0,0),QSizeF(d.page)),d.background);
+    p.setClipRect(QRectF(QPointF(0,0),QSizeF(d.page)));
     for(const auto& e:d.links){
         const Node* a=nullptr;const Node* b=nullptr;
         for(const auto& n:d.nodes){if(n.id==e.from)a=&n;if(n.id==e.to)b=&n;}
@@ -91,7 +92,30 @@ inline QImage renderDocument(const Document& d,QSize target={}){
         p.save();p.translate(n.bounds.topLeft());p.translate(n.bounds.width()/2,n.bounds.height()/2);
         p.rotate(n.rotation);p.translate(-n.bounds.width()/2,-n.bounds.height()/2);paintNode(&p,n);p.restore();
     }
-    p.end();return image;
+    p.setClipping(false);
+}
+inline QImage renderDocument(const Document& d,QSize target={}){
+    if(!valid(d))return {};
+    if(target.isEmpty())target=d.page;
+    if(target.width()>4096||target.height()>4096)return {};
+    QImage image(target,QImage::Format_ARGB32_Premultiplied);if(image.isNull())return {};
+    image.fill(Qt::transparent);
+    QPainter p(&image);p.scale(qreal(target.width())/d.page.width(),qreal(target.height())/d.page.height());
+    paintDocument(p,d);p.end();return image;
+}
+inline bool writePdf(const Document& d,const QString& path){
+    if(!valid(d))return false;
+    QSaveFile file(path);file.setDirectWriteFallback(false);
+    if(!file.open(QIODevice::WriteOnly))return false;
+    {
+        QPdfWriter pdf(&file);pdf.setResolution(96);
+        const QPageSize size(QSizeF(d.page.width()*25.4/96.,d.page.height()*25.4/96.),QPageSize::Millimeter,QStringLiteral("Design"),QPageSize::ExactMatch);
+        if(!pdf.setPageLayout(QPageLayout(size,QPageLayout::Portrait,QMarginsF(0,0,0,0))))return false;
+        QPainter p;if(!p.begin(&pdf))return false;
+        p.scale(qreal(pdf.width())/d.page.width(),qreal(pdf.height())/d.page.height());
+        paintDocument(p,d);if(!p.end())return false;
+    }
+    return file.commit();
 }
 class Item final:public QGraphicsItem {
 public:
@@ -105,10 +129,46 @@ public:
         if(isSelected()){
             QPen pen(QColor("#2563EB"),1,Qt::DashLine);pen.setCosmetic(true);p->setPen(pen);p->setBrush(Qt::NoBrush);
             p->drawRect(boundingRect());
+            p->setPen(QPen(QColor("#2563EB"),1));p->setBrush(Qt::white);p->drawRect(resizeHandle());
         }
+    }
+    QRectF resizeHandle()const{
+        const qreal side=qMin(qreal(16),qMin(node.bounds.width(),node.bounds.height())/2);
+        return QRectF(node.bounds.width()-side,node.bounds.height()-side,side,side);
     }
     Node node;
     std::function<void()> moved;
+protected:
+    void mousePressEvent(QGraphicsSceneMouseEvent* e)override{
+        if(e->button()==Qt::LeftButton&&isSelected()&&scene()->selectedItems().size()==1&&resizeHandle().contains(e->pos())){
+            resizing=true;initialSize=node.bounds.size();initialMouse=e->scenePos();fixedCorner=mapToScene(QPointF(0,0));
+            e->accept();return;
+        }
+        QGraphicsItem::mousePressEvent(e);
+    }
+    void mouseMoveEvent(QGraphicsSceneMouseEvent* e)override{
+        if(!resizing){QGraphicsItem::mouseMoveEvent(e);return;}
+        QTransform rot;rot.rotate(node.rotation);
+        const auto delta=rot.inverted().map(e->scenePos()-initialMouse);
+        qreal width=qBound(qreal(12),initialSize.width()+delta.x(),qreal(32768));
+        qreal height=qBound(qreal(12),initialSize.height()+delta.y(),qreal(32768));
+        if(node.kind=="image"||e->modifiers().testFlag(Qt::ShiftModifier)){
+            const qreal factor=qBound(qMax(12./initialSize.width(),12./initialSize.height()),
+                qMax(width/initialSize.width(),height/initialSize.height()),
+                qMin(32768./initialSize.width(),32768./initialSize.height()));
+            width=initialSize.width()*factor;height=initialSize.height()*factor;
+        }
+        prepareGeometryChange();node.bounds.setSize(QSizeF(width,height));
+        const QPointF center(width/2,height/2);setTransformOriginPoint(center);
+        setPos(fixedCorner-center+rot.map(center));
+        update();if(moved)moved();e->accept();
+    }
+    void mouseReleaseEvent(QGraphicsSceneMouseEvent* e)override{
+        if(resizing){resizing=false;e->accept();return;}
+        QGraphicsItem::mouseReleaseEvent(e);
+    }
+private:
+    bool resizing=false;QSizeF initialSize;QPointF initialMouse,fixedCorner;
 protected:
     QVariant itemChange(GraphicsItemChange change,const QVariant& value)override{
         const auto result=QGraphicsItem::itemChange(change,value);
@@ -144,6 +204,7 @@ public:
         button(bar,tr("Mở"),[this]{const auto p=QFileDialog::getOpenFileName(this,tr("Mở thiết kế"),{},tr("Dũng Design (*.dungdesign)"));if(!p.isEmpty())openFile(p);});
         button(bar,tr("Lưu"),[this]{saveFile();});
         button(bar,tr("Xuất PNG"),[this]{exportPng();});
+        button(bar,tr("Xuất PDF"),[this]{exportPdf();});
         undoButton=button(bar,tr("↶"),[this]{undo();});undoButton->setToolTip(tr("Hoàn tác"));
         redoButton=button(bar,tr("↷"),[this]{redo();});redoButton->setToolTip(tr("Làm lại"));
         bar->addStretch();button(bar,tr("Vừa khít"),[this]{view->fitPage();});root->addLayout(bar);
@@ -247,6 +308,12 @@ public:
         const auto image=renderDocument(d);QSaveFile f(path);f.setDirectWriteFallback(false);
         if(!f.open(QIODevice::WriteOnly)||!image.save(&f,"PNG")||!f.commit())QMessageBox::warning(this,tr("Xuất PNG"),tr("Không ghi được ảnh."));
     }
+    void exportPdf(){
+        commitMovement();
+        auto path=QFileDialog::getSaveFileName(this,tr("Xuất PDF"),{},tr("PDF (*.pdf)"));if(path.isEmpty())return;
+        if(!path.endsWith(".pdf",Qt::CaseInsensitive))path+=".pdf";
+        if(!writePdf(history.document(),path))QMessageBox::warning(this,tr("Xuất PDF"),tr("Không ghi được tài liệu PDF."));
+    }
 private:
     QVector<int> selectedIds()const{
         QVector<int> ids;for(auto* i:scene->selectedItems())if(auto* item=dynamic_cast<Item*>(i))ids.append(item->node.id);return ids;
@@ -274,7 +341,9 @@ private:
     void commitMovement(){
         auto d=history.document();bool changed=false;
         for(auto* raw:scene->items())if(auto* i=dynamic_cast<Item*>(raw)){
-            if(auto* n=find(d,i->node.id);n&&n->bounds.topLeft()!=i->pos()){n->bounds.moveTopLeft(i->pos());changed=true;}
+            if(auto* n=find(d,i->node.id);n&&(n->bounds.topLeft()!=i->pos()||n->bounds.size()!=i->node.bounds.size())){
+                n->bounds=QRectF(i->pos(),i->node.bounds.size());changed=true;
+            }
         }
         if(changed){if(!history.apply(std::move(d)))rebuild();else{updateStatus();refreshInspector();}}
     }
