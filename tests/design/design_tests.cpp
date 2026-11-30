@@ -364,5 +364,30 @@ int main(int argc,char** argv){
     check(effectsButton&&effectsButton->isVisible()&&effectsButton->isEnabled(),"contextual shape effect editor available");
     check(!effectsPage.grab().isNull(),"styled shape workspace paints");
     check(writePdf(effectDoc,dir.filePath("shape-effects.pdf")),"export styled shape PDF");
+    QImage cropFixture(400,200,QImage::Format_RGB32);cropFixture.fill(Qt::red);
+    {QPainter p(&cropFixture);p.fillRect(QRect(100,50,200,100),Qt::blue);}
+    CropCanvas cropCanvas(cropFixture,PhotoSettings{});cropCanvas.resize(600,400);cropCanvas.show();app.processEvents();
+    const auto cropArea=cropCanvas.imageRect();
+    auto cropPoint=[&](double x,double y){return QPointF(cropArea.left()+cropArea.width()*x,cropArea.top()+cropArea.height()*y);};
+    auto sendCrop=[&](QEvent::Type type,QPointF p,Qt::MouseButton button,Qt::MouseButtons buttons){
+        QMouseEvent event(type,p,QPointF(cropCanvas.mapToGlobal(p.toPoint())),button,buttons,Qt::NoModifier);
+        QApplication::sendEvent(&cropCanvas,&event);
+    };
+    sendCrop(QEvent::MouseButtonPress,cropPoint(.25,.25),Qt::LeftButton,Qt::LeftButton);
+    sendCrop(QEvent::MouseMove,cropPoint(.75,.75),Qt::NoButton,Qt::LeftButton);
+    sendCrop(QEvent::MouseButtonRelease,cropPoint(.75,.75),Qt::LeftButton,Qt::NoButton);
+    check(cropCanvas.selection()==QRect(25,25,50,50),"mouse crop maps through letterboxed image coordinates");
+    const auto selectedCrop=cropCanvas.selection();PhotoSettings cropSettings;
+    cropSettings.left=selectedCrop.x();cropSettings.top=selectedCrop.y();cropSettings.right=100-selectedCrop.x()-selectedCrop.width();cropSettings.bottom=100-selectedCrop.y()-selectedCrop.height();
+    const auto cropped=processPhoto(cropFixture,cropSettings);
+    check(cropped.size()==QSize(200,100)&&cropped.pixelColor(0,0)==QColor(Qt::blue)&&cropFixture.pixelColor(0,0)==QColor(Qt::red),"selected crop produces exact pixels and preserves original");
+    sendCrop(QEvent::MouseButtonPress,cropPoint(.75,.75),Qt::LeftButton,Qt::LeftButton);
+    sendCrop(QEvent::MouseButtonRelease,cropPoint(.25,.25),Qt::LeftButton,Qt::NoButton);
+    check(cropCanvas.selection()==selectedCrop,"reverse drag produces same crop");
+    sendCrop(QEvent::MouseButtonPress,cropPoint(.5,.5),Qt::LeftButton,Qt::LeftButton);
+    sendCrop(QEvent::MouseButtonRelease,cropPoint(1.5,1.5),Qt::LeftButton,Qt::NoButton);
+    check(cropCanvas.selection()==QRect(50,50,50,50),"crop drag clamps to image edges");
+    cropCanvas.reset();check(cropCanvas.selection()==QRect(0,0,100,100),"reset crop restores full image");
+    check(!cropCanvas.grab().isNull(),"crop overlay renders");
     return fail?1:0;
 }
