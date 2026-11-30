@@ -33,6 +33,10 @@ try{
   const state=()=>page.evaluate(()=>window.dungProbe.state());
   const initial=await state();
   report.effects=initial.effects;
+  report.loadMetrics=initial.loadMetrics;
+  if(!report.loadMetrics||!Number.isFinite(report.loadMetrics.totalMs)||!Number.isFinite(report.loadMetrics.viewerMs))throw Error("Missing load timing");
+  const budget=Number(process.env.DUNG_MAX_LOAD_MS||0);
+  if(budget>0&&report.loadMetrics.totalMs>budget)throw Error("Load time exceeds configured budget: "+report.loadMetrics.totalMs+" ms");
   report.compatibility=initial.compatibility;
   if(!report.compatibility||!report.effects)throw Error("Missing playback diagnostics");
   if(nativeCompat&&!["normalized","unchanged"].includes(report.compatibility.mode))
@@ -44,15 +48,20 @@ try{
     if(!nativeCompat||count!==Number(process.env[env]))throw Error("Source OOXML "+key+" mismatch: "+count);
   }
   steps.push({name:"source compatibility diagnostics",passed:true});
+  report.navigationMs=[];
   const go=async index=>{
+    const begin=Date.now();
     await page.evaluate(i=>window.dungProbe.go(i),index);
     await page.waitForFunction(i=>window.dungProbe.state().slideIndex===i,index);
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    report.navigationMs.push({index,ms:Date.now()-begin});
   };
   await go(expected-1);await go(0);await go(Math.max(0,expected-2));
   steps.push({name:"navigation",passed:true});
+  const presentStart=Date.now();
   await page.locator("#present").click();
   await page.waitForFunction(()=>window.dungProbe.state().mode==="present",null,{timeout:10000});
-  steps.push({name:"present",passed:true});
+  steps.push({name:"present",passed:true,ms:Date.now()-presentStart});
   await page.screenshot({path:resolve(output,"presentation-start.png")});
   await page.keyboard.press("ArrowRight");
   await page.waitForFunction(n=>window.dungProbe.state().slideIndex===n-1,expected,{timeout:20000});
