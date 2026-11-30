@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 #include "TimingModel.h"
+#include "MotionPath.h"
 #include <cmath>
 #include "../PptxAutomaticPlayback.h"
 namespace dung::pptmodel {
@@ -9,6 +10,8 @@ struct ScheduledEffect {
     int startMs=0,durationMs=1;
     bool exit=false,turnAndGrow=false,emphasis=false,hold=true,autoReverse=false;
     qreal rotationBy=0,scaleX=1,scaleY=1;
+    QPainterPath motionPath;
+    bool motion=false;
     slideshow::TransitionKind kind=slideshow::TransitionKind::Cut;
     int dx=0,dy=0;
 };
@@ -28,13 +31,14 @@ inline bool plainTiming(const TimingNode& n,bool allowAutoReverse=false){
 inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* out){
     if(!plainTiming(n))return false;
     const auto cls=n.attr("presetClass"),type=n.attr("nodeType");
-    if((cls!="entr"&&cls!="exit"&&cls!="emph")||(type!="clickEffect"&&type!="withEffect"&&type!="afterEffect"))return false;
-    ScheduledEffect e;e.exit=cls=="exit";e.emphasis=cls=="emph";int extra=0;
+    if((cls!="entr"&&cls!="exit"&&cls!="emph"&&cls!="path")||(type!="clickEffect"&&type!="withEffect"&&type!="afterEffect"))return false;
+    ScheduledEffect e;e.exit=cls=="exit";e.emphasis=cls=="emph"||cls=="path";int extra=0;
     if(!simpleDelay(n,&extra)||base+extra>30000)return false;
     e.startMs=base+extra;
     const auto* leaves=n.first("childTnLst");if(!leaves||leaves->children.isEmpty())return false;
     bool visibility=false,filter=false;int visibilityDelay=0;
     QSet<QString> grow;QVector<int> durations;
+    int flyX=0,flyY=0;bool zoomChannel=false;
     for(const auto& leaf:leaves->children){
         const auto* common=leaf.first("cBhvr");
         const auto* t=common?common->first("cTn"):nullptr;
@@ -60,7 +64,15 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
             if(!rev.isEmpty()&&rev!="0"&&rev!="1"&&rev!="true"&&rev!="false")return false;
             e.autoReverse=rev=="1"||rev=="true";
             e.durationMs=duration*(e.autoReverse?2:1);
-            if(leaf.name=="animRot"){
+            if(cls=="path"){
+                // Layout-origin paths are relative to the object center in
+                // PowerPoint. Parent-origin/absolute and rotation paths wait.
+                if(leaf.name!="animMotion"||leaf.attr("origin")!="layout"||
+                   leaf.attr("pathEditMode")!="relative"||
+                   (!leaf.attr("rAng").isEmpty()&&leaf.attr("rAng")!="0")||
+                   !parseMotionPath(leaf.attr("path"),&e.motionPath))return false;
+                e.motion=true;
+            }else if(leaf.name=="animRot"){
                 if(!leaf.attr("from").isEmpty()||!leaf.attr("to").isEmpty())return false;
                 bool angleOk=false;const auto angle=leaf.attr("by").toLongLong(&angleOk);
                 if(!angleOk||angle< -216000000LL||angle>216000000LL)return false;
@@ -90,7 +102,7 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
             else if(name=="wipe(up)") {e.kind=slideshow::TransitionKind::Wipe;e.dy=-1;}
             else if(name=="wipe(down)") {e.kind=slideshow::TransitionKind::Wipe;e.dy=1;}
             else return false;
-        }else if(leaf.name=="anim"&&!e.exit&&!delay){
+        }else if(leaf.name=="anim"&&!delay){
             // Reuse verified keyframe semantics, not a preset ID.
             if(leaf.attr("calcmode")!="lin"||leaf.attr("valueType")!="num"||grow.contains(property))return false;
             const auto* list=leaf.first("tavLst");
@@ -99,6 +111,16 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
             const auto* a=first.first("val");const auto* b=last.first("val");
             if(first.attr("tm")!="0"||last.attr("tm")!="100000"||!a||!b||a->children.size()!=1||b->children.size()!=1)return false;
             const auto& x=a->children[0];const auto& y=b->children[0];
+            const auto& start=e.exit?y:x;const auto& end=e.exit?x:y;
+            if(start.name=="strVal"&&end.name=="strVal"&&end.attr("val")=="#"+property){
+                const auto value=start.attr("val");
+                if(property=="ppt_x"&&(value=="0-#ppt_w/2"||value=="1+#ppt_w/2"))flyX=value.startsWith("0")?-1:1;
+                else if(property=="ppt_y"&&(value=="0-#ppt_h/2"||value=="1+#ppt_h/2"))flyY=value.startsWith("0")?-1:1;
+                else if((property=="ppt_w"||property=="ppt_h")&&value=="0")zoomChannel=true;
+                else return false;
+                grow.insert(property);durations.append(duration);continue;
+            }
+            if(e.exit)return false;
             const bool size=(property=="ppt_w"||property=="ppt_h")&&x.name=="fltVal"&&x.attr("val")=="0"&&y.name=="strVal"&&y.attr("val")=="#"+property;
             const bool rotation=property=="style.rotation"&&x.name=="fltVal"&&x.attr("val")=="90"&&y.name=="fltVal"&&y.attr("val")=="0";
             if(!size&&!rotation)return false;
@@ -106,9 +128,16 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
         }else return false;
     }
     if(e.emphasis){*out=e;return true;}
-    if(!visibility||visibilityDelay!=(e.exit&&filter?e.durationMs:0))return false;
-    if(!grow.isEmpty()){
-        if(grow.size()!=3||e.kind!=slideshow::TransitionKind::Fade)return false;
+    if(!grow.isEmpty()&&!filter){
+        e.durationMs=durations.first();
+        for(int d:durations)if(d!=e.durationMs)return false;
+        if(zoomChannel&&grow.size()==2&&grow.contains("ppt_w")&&grow.contains("ppt_h")&&!flyX&&!flyY)e.kind=slideshow::TransitionKind::Zoom;
+        else if(!zoomChannel&&grow.size()==1&&(flyX||flyY)){e.kind=slideshow::TransitionKind::Fly;e.dx=flyX;e.dy=flyY;}
+        else return false;
+    }
+    if(!visibility||visibilityDelay!=(e.exit&&(filter||!grow.isEmpty())?e.durationMs:0))return false;
+    if(!grow.isEmpty()&&filter){
+        if(grow.size()!=3||e.kind!=slideshow::TransitionKind::Fade||flyX||flyY||zoomChannel)return false;
         for(int d:durations)if(d!=e.durationMs)return false;
         e.turnAndGrow=true;
     }
