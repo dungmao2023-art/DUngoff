@@ -196,6 +196,7 @@ void SlideShow::buildPresenterControls(){
     auto* pause=action(tr("Tạm dừng tự chuyển (T)"),Qt::Key_T);
     auto* effectPause=action(tr("Dừng / tiếp tục hiệu ứng (F3)"),Qt::Key_F3);
     effectPause->setCheckable(true);
+    action(tr("Phát lại Animation của slide (F4)"),Qt::Key_F4);
     auto* laser=action(tr("Bút laser (L)"),Qt::Key_L);
     auto* pen=action(tr("Bút vẽ (I)"),Qt::Key_I);
     action(tr("Hoàn tác nét vẽ (U)"),Qt::Key_U);action(tr("Xóa nét vẽ (E)"),Qt::Key_E);
@@ -212,12 +213,15 @@ void SlideShow::buildPresenterControls(){
     action(tr("Trợ giúp (F1)"),Qt::Key_F1);action(tr("Thoát (Esc)"),Qt::Key_Escape);
     connect(m_presenterMenu,&QMenu::aboutToShow,this,[=]{
         pause->setChecked(m_paused);laser->setChecked(m_laserMode);pen->setChecked(m_inkMode);
-        effectPause->setEnabled(m_transitionTimer.isActive());effectPause->setChecked(m_effectPauseAt>=0);
+        effectPause->setEnabled(m_transitionTimer.isActive());effectPause->setChecked(m_effectUserPaused);
         black->setChecked(m_blank==1);white->setChecked(m_blank==2);
         // Do not change slide or finish a running effect while the menu is open.
-        m_advance.stop();
+        m_menuOpen=true;m_advance.stop();syncEffectHold();
     });
-    connect(m_presenterMenu,&QMenu::aboutToHide,this,[this]{m_controlsHide.start();restartAdvance();});
+    connect(m_presenterMenu,&QMenu::aboutToHide,this,[this]{
+        m_menuOpen=false;syncEffectHold();m_controlsHide.start();
+        QTimer::singleShot(0,this,[this]{restartAdvance();});
+    });
     setMouseTracking(true);m_presenterControls->hide();
 }
 void SlideShow::showPresenterControls(bool visible){
@@ -274,7 +278,7 @@ bool SlideShow::hasPendingEffects() const {
            m_entranceStep+1<m_entranceFrames.size();
 }
 int SlideShow::advanceDelay() const {
-    if(m_transitionTimer.isActive()||m_help||m_inkMode||(m_presenterMenu&&m_presenterMenu->isVisible()))return 0;
+    if(m_transitionTimer.isActive()||m_help||m_inkMode||m_menuOpen||m_pickerOpen)return 0;
     if(!m_automaticPlans.isEmpty()&&hasPendingEffects()&&m_entranceStep==0&&
        !m_paused&&!m_blank&&m_digits.isEmpty()&&!m_img.isNull())return 1;
     if(m_intervalMs==0&&m_doc->importSnapshotCurrent()&&!m_paused&&!m_blank&&m_digits.isEmpty()&&!m_img.isNull()&&
@@ -308,9 +312,9 @@ bool SlideShow::previewIncomingTransition(int destination){
     return m_part==destination;
 }
 void SlideShow::go(int delta) {
+    if(m_blank!=0){m_blank=0;syncEffectHold();update();restartAdvance();return;}
     // A click during a transition finishes it, without skipping content.
     if(m_transitionTimer.isActive()){stopTransition();update();restartAdvance();return;}
-    if (m_blank != 0) { m_blank = 0; update(); restartAdvance(); return; }
     if (m_part < 0 || m_count <= 0) return;
     if(m_entrancePart==m_part&&!m_entranceFrames.isEmpty()){
         const int next=m_entranceStep+delta;
@@ -377,22 +381,36 @@ qint64 SlideShow::effectElapsed() const {
     return qMax<qint64>(0,raw-m_effectPausedTotal);
 }
 void SlideShow::startEffectClock(){
-    m_effectPauseAt=-1;m_effectPausedTotal=0;
-    m_transitionClock.start();m_transitionTimer.start();
+    m_effectPauseAt=-1;m_effectPausedTotal=0;m_effectUserPaused=false;
+    m_transitionClock.start();m_transitionTimer.start();syncEffectHold();
+}
+void SlideShow::syncEffectHold(){
+    if(!m_transitionTimer.isActive())return;
+    const bool hold=m_effectUserPaused||m_help||m_blank||m_inkMode||m_menuOpen||m_pickerOpen;
+    if(hold&&m_effectPauseAt<0){
+        m_effectPauseAt=m_transitionClock.elapsed();m_advance.stop();
+    }else if(!hold&&m_effectPauseAt>=0){
+        m_effectPausedTotal+=m_transitionClock.elapsed()-m_effectPauseAt;m_effectPauseAt=-1;
+    }
 }
 void SlideShow::toggleEffectPause(){
     if(!m_transitionTimer.isActive())return;
-    if(m_effectPauseAt<0){
-        m_effectPauseAt=m_transitionClock.elapsed();m_advance.stop();
-        tracePlayback("effect-paused");
-    }else{
-        m_effectPausedTotal+=m_transitionClock.elapsed()-m_effectPauseAt;
-        m_effectPauseAt=-1;tracePlayback("effect-resumed");
-    }
+    m_effectUserPaused=!m_effectUserPaused;syncEffectHold();
+    tracePlayback(m_effectUserPaused?"effect-paused":"effect-resumed");
     update();
 }
+void SlideShow::replaySlide(){
+    if(m_part<0||m_part>=m_count)return;
+    m_advance.stop();stopTransition();m_blank=0;m_digits.clear();
+    // Restart existing prepared entrance frames without reimporting the deck.
+    if(m_entrancePart==m_part&&!m_entranceFrames.isEmpty()){
+        m_entranceStep=0;m_img=m_entranceFrames.first();
+        setProperty("nativePptxEntranceCompleted",false);
+    }else{resetEntrance();render();}
+    update();restartAdvance();
+}
 void SlideShow::stopTransition(){
-    m_effectPauseAt=-1;m_effectPausedTotal=0;
+    m_effectPauseAt=-1;m_effectPausedTotal=0;m_effectUserPaused=false;
     m_transitionTimer.stop();m_transitionFrom={};m_transitionPlan={};m_automaticPlayback=false;
     m_morphPlayback=false;m_morphFrom={};m_morphTo={};m_morphPaintPlan={};
     setProperty("nativeMorphActive",false);
@@ -913,20 +931,21 @@ void SlideShow::paintObjectMotion(QPainter& painter,const QRectF& slide,qreal pr
 }
 void SlideShow::toggleHelp(){
     m_help=!m_help;m_digits.clear();
-    if(m_help){stopTransition();m_advance.stop();m_inking=false;m_laserPoint=QPointF(-1,-1);unsetCursor();}
-    else {if(m_inkMode)setCursor(Qt::CrossCursor);else if(m_laserMode||isFullScreen())setCursor(Qt::BlankCursor);restartAdvance();}
-    update();
+    if(m_help){m_advance.stop();m_inking=false;m_laserPoint=QPointF(-1,-1);unsetCursor();}
+    else {if(m_inkMode)setCursor(Qt::CrossCursor);else if(m_laserMode||isFullScreen())setCursor(Qt::BlankCursor);}
+    syncEffectHold();if(!m_help)restartAdvance();update();
 }
 void SlideShow::chooseSlide(){
     const auto indices=slideshow::visibleSlideIndices(m_visible);
     if(indices.isEmpty())return;
     QStringList choices;
     for(int i:indices)choices<<tr("Slide %1").arg(i+1);
-    m_advance.stop();stopTransition();m_digits.clear();m_inking=false;
+    m_advance.stop();m_digits.clear();m_inking=false;m_pickerOpen=true;syncEffectHold();
     QPointer<SlideShow> safe(this);bool ok=false;
     const auto chosen=QInputDialog::getItem(this,tr("Đi đến slide"),tr("Chọn trang chiếu (không hiển thị slide đã ẩn):"),
         choices,qMax(0,int(indices.indexOf(m_part))),false,&ok);
     if(!safe)return;
+    m_pickerOpen=false;syncEffectHold();
     const int row=choices.indexOf(chosen);
     if(ok&&row>=0&&row<indices.size()){
         m_blank=0;
@@ -955,7 +974,7 @@ void SlideShow::paintHelp(QPainter& p){
         {tr("L"),tr("Bật / tắt bút laser")},
         {tr("I"),tr("Bút vẽ · U: hoàn tác · E: xóa nét")},
         {tr("B / W"),tr("Màn hình đen / trắng")},
-        {tr("T"),tr("Tạm dừng / tiếp tục tự chuyển")},
+        {tr("T / F3 / F4"),tr("Dừng tự chuyển / hiệu ứng / phát lại")},
         {tr("Home / End"),tr("Slide đầu / cuối")},
         {tr("Esc"),tr("Thoát trình chiếu")}
     };
@@ -977,10 +996,10 @@ void SlideShow::toggleInk(){
     m_inkMode=!m_inkMode;m_inking=false;m_digits.clear();
     if(m_inkMode){
         m_laserMode=false;m_laserPoint=QPointF(-1,-1);
-        setMouseTracking(true);stopTransition();setCursor(Qt::CrossCursor);
+        setMouseTracking(true);setCursor(Qt::CrossCursor);
     }else if(isFullScreen())setCursor(Qt::BlankCursor);
     else unsetCursor();
-    restartAdvance();update();
+    syncEffectHold();restartAdvance();update();
 }
 void SlideShow::appendInk(const QPointF& position,bool start){
     const QRectF slide=slideBounds();
@@ -1079,7 +1098,8 @@ void SlideShow::resizeEvent(QResizeEvent*) {
 }
 
 void SlideShow::keyPressEvent(QKeyEvent* e) {
-    if(e->key()==Qt::Key_F3&&!e->isAutoRepeat()){toggleEffectPause();e->accept();return;}
+    if(e->key()==Qt::Key_F3&&!e->isAutoRepeat()&&!m_help){toggleEffectPause();e->accept();return;}
+    if(e->key()==Qt::Key_F4&&!e->isAutoRepeat()&&!m_help){replaySlide();e->accept();return;}
     if(e->key()==Qt::Key_F2&&!e->isAutoRepeat()&&m_presenterControls){showPresenterControls(true);m_presenterControls->showMenu();e->accept();return;}
     if(m_help){
         if(!e->isAutoRepeat()&&(e->key()==Qt::Key_F1||e->key()==Qt::Key_Escape))toggleHelp();
@@ -1148,9 +1168,9 @@ void SlideShow::keyPressEvent(QKeyEvent* e) {
     case Qt::Key_Right: case Qt::Key_Down: case Qt::Key_PageDown: case Qt::Key_Space: case Qt::Key_Return: case Qt::Key_Enter: go(+1); break;
     case Qt::Key_Left: case Qt::Key_Up: case Qt::Key_PageUp: case Qt::Key_Backspace: go(-1); break;
     case Qt::Key_B: case Qt::Key_Period:
-        stopTransition();m_blank = m_blank == 1 ? 0 : 1; update(); restartAdvance(); break;
+        m_blank = m_blank == 1 ? 0 : 1; syncEffectHold();update();restartAdvance();break;
     case Qt::Key_W: case Qt::Key_Comma:
-        stopTransition();m_blank = m_blank == 2 ? 0 : 2; update(); restartAdvance(); break;
+        m_blank = m_blank == 2 ? 0 : 2; syncEffectHold();update();restartAdvance();break;
     case Qt::Key_Home: case Qt::Key_End: {
         m_blank = 0;
         const int step = e->key() == Qt::Key_Home ? 1 : -1;
