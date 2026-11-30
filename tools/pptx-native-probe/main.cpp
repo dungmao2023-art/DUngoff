@@ -321,14 +321,28 @@ private:
         for(const auto& group:m_groups)for(const auto& e:group.effects){
             if(initialized.contains(e.shapeId))continue;
             initialized.insert(e.shapeId);
-            if(!e.exit)m_visuals.value(e.shapeId).root->setVisible(false);
+            if(!e.exit&&!e.emphasis)m_visuals.value(e.shapeId).root->setVisible(false);
         }
+        QHash<unsigned,QSizeF> emphasisScale;
         for(int g=0;g<=active&&g<m_groups.size();++g){
             const auto& group=m_groups[g];
             const int ms=g<active?group.span:elapsed;
             for(const auto& e:group.effects){
                 if(ms<e.startMs)continue;
-                const auto v=m_visuals.value(e.shapeId);resetVisual(v);
+                const auto v=m_visuals.value(e.shapeId);
+                if(e.emphasis){
+                    qreal progress=qBound(qreal(0),qreal(ms-e.startMs)/qMax(1,e.durationMs),qreal(1));
+                    if(!e.hold&&progress>=1)progress=0;
+                    if(e.autoReverse)progress=1-qAbs(2*progress-1);
+                    v.root->setRotation(v.root->rotation()+e.rotationBy*progress);
+                    const auto previous=emphasisScale.value(e.shapeId,QSizeF(1,1));
+                    const QSizeF factor(previous.width()*(1+(e.scaleX-1)*progress),
+                                        previous.height()*(1+(e.scaleY-1)*progress));
+                    emphasisScale.insert(e.shapeId,factor);
+                    v.scale->setFactors(qMax(qreal(.0001),factor.width()),qMax(qreal(.0001),factor.height()),v.size);
+                    continue;
+                }
+                resetVisual(v);emphasisScale.remove(e.shapeId);
                 const qreal t=qBound(qreal(0),qreal(ms-e.startMs)/qMax(1,e.durationMs),qreal(1));
                 const qreal f=e.exit?1-t:t;
                 v.root->setVisible(!e.exit||t<1);
