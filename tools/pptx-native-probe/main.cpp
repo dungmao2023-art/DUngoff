@@ -45,11 +45,22 @@ public:
 private:
     qreal m_x=1,m_y=1;QSizeF m_size;
 };
+// Decode enough source pixels for the visible cropped region, bounded
+// by the same per-image resolution cap as ordinary pictures.
+QSize pictureDecodeSize(const SceneNode& node,QSize target){
+    return QSize(qBound(1,qCeil(target.width()/qMax(qreal(.001),node.imageCrop.width())),2048),
+                 qBound(1,qCeil(target.height()/qMax(qreal(.001),node.imageCrop.height())),2048));
+}
 // Shared painter for leaf nodes and bounded composite group textures.
 void drawNode(QPainter* p,const SceneNode& node,const QImage& image,qreal emuScale,const QRectF& rect){
         p->save();
         p->translate(rect.center());p->scale(node.flipH?-1:1,node.flipV?-1:1);p->translate(-rect.center());
-        if(!image.isNull())p->drawImage(rect,image);
+        if(!image.isNull()){
+            const auto crop=node.imageCrop;
+            const QRectF source(crop.x()*image.width(),crop.y()*image.height(),
+                                crop.width()*image.width(),crop.height()*image.height());
+            p->drawImage(rect,image,source);
+        }
         else if(node.kind=="cxnSp"&&node.connectorSupported&&
                 (node.geometry=="line"||node.geometry=="bentConnector3")){
             if(node.stroke.isValid()){
@@ -121,7 +132,7 @@ bool paintGroupChildren(QPainter& painter,const PresentationModel& model,const S
             QImage image;
             if(!child.mediaPart.isEmpty()){
                 const QSize target(qBound(1,qCeil(b.width()),2048),qBound(1,qCeil(b.height()),2048));
-                image=decodeSceneImage(model,child.mediaPart,target);
+                image=decodeSceneImage(model,child.mediaPart,pictureDecodeSize(child,target));
             }
             drawNode(&painter,child,image,s,QRectF(QPointF(),b.size()));
         }
@@ -216,10 +227,11 @@ public:
             QImage image;
             if(node.kind=="grpSp")image=renderGroupTexture(m_model,node,tex,s);
             else if(!node.mediaPart.isEmpty()){
-                const QString key=node.mediaPart+":"+QString::number(tex.width())+"x"+QString::number(tex.height());
+                const auto decodeSize=pictureDecodeSize(node,tex);
+                const QString key=node.mediaPart+":"+QString::number(decodeSize.width())+"x"+QString::number(decodeSize.height());
                 if(const auto* cached=m_media.object(key))image=*cached;
                 else{
-                    image=decodeSceneImage(m_model,node.mediaPart,tex);
+                    image=decodeSceneImage(m_model,node.mediaPart,decodeSize);
                     if(!image.isNull()){
                         const auto kib=qMax<qint64>(1,(image.sizeInBytes()+1023)/1024);
                         if(kib<=m_media.maxCost())m_media.insert(key,new QImage(image),qsizetype(kib));
