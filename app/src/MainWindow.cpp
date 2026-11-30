@@ -167,9 +167,9 @@ private:
 } // namespace
 
 static const char* kOpenFilter =
-    "Tất cả tài liệu hỗ trợ (*.xlsx *.xls *.xlsm *.ods *.csv *.docx *.doc *.odt *.rtf *.txt *.pptx *.ppt *.odp *.pdf *.odg);;"
+    "Tất cả tài liệu hỗ trợ (*.xlsx *.xls *.xlsm *.ods *.csv *.docx *.doc *.odt *.rtf *.txt *.pptx *.ppt *.odp *.pdf *.odg *.dungdesign *.png *.jpg *.jpeg *.webp *.bmp *.gif);;"
     "Excel (*.xlsx *.xls *.xlsm *.ods *.csv);;Word (*.docx *.doc *.odt *.rtf *.txt);;"
-    "PowerPoint (*.pptx *.ppt *.odp);;PDF / bản vẽ (*.pdf *.odg)";
+    "PowerPoint (*.pptx *.ppt *.odp);;PDF / bản vẽ (*.pdf *.odg);;Thiết kế (*.dungdesign);;Ảnh (*.png *.jpg *.jpeg *.webp *.bmp *.gif)";
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setWindowTitle(installedBuildLabel());
@@ -771,6 +771,8 @@ void MainWindow::showPalette() {
     add("close", tr("Đóng tài liệu"), QStringLiteral("Ctrl+W"));
     add("templates", tr("Kho mẫu"));
     add("tools", tr("Công cụ"));
+    add("design",tr("Dũng Design · Thiết kế đồ họa"));add("diagram",tr("Dũng Diagram · Sơ đồ"));
+    add("image",tr("Dũng Image · Chỉnh sửa ảnh"));add("data",tr("Dũng Data · Phân tích dữ liệu"));
     add("donate",tr("Ủng hộ tự nguyện · VietQR"));
     add("work",tr("Ghi chú"));add("calendar",tr("Quản lý công việc"));add("contacts",tr("Danh bạ liên hệ"));
     add("drive",tr("Google Drive · thư mục đồng bộ"));
@@ -790,6 +792,10 @@ void MainWindow::runCommand(const QString& id) {
     else if (id == QLatin1String("docs")) showDocuments();
     else if (id == QLatin1String("templates")) showTemplates();
     else if (id == QLatin1String("tools")) showToolbox();
+    else if(id==QLatin1String("design"))showDesign(false);
+    else if(id==QLatin1String("diagram"))showDesign(true);
+    else if(id==QLatin1String("image"))showImage();
+    else if(id==QLatin1String("data"))showData();
     else if (id == QLatin1String("donate")) showDonate();
     else if (id == QLatin1String("work")) showWork(0);
     else if (id == QLatin1String("calendar")) showWork(1);
@@ -1536,6 +1542,13 @@ void MainWindow::refreshStatus() {
 }
 
 void MainWindow::onAppAction(const QString& id) {
+    auto* active=m_stack->currentWidget();
+    auto* design=active==m_design?m_design:active==m_diagram?m_diagram:nullptr;
+    if(design){
+        if(id==QLatin1String("save")||id==QLatin1String("saveAs")){design->saveFile(id==QLatin1String("saveAs"));return;}
+        if(id==QLatin1String("newWorkbook")){design->newDocument(design->isDiagram());return;}
+        if(id==QLatin1String("exportPdf")){design->exportPdf();return;}
+    }
     auto* t = current();
     const bool docVisible = t && m_stack->currentWidget() == m_docArea;
     if (id == QLatin1String("toggleRibbon")) {if(docVisible)m_ribbon->toggleCollapsed();}
