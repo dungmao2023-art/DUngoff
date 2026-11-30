@@ -858,7 +858,9 @@ bool Document::saveRecoveryCopy(const fs::path& dest, std::string* error, bool f
     fs::path stage = m_workDir / fs::u8path("~rec-" + randomToken() + "." + ext);
     const std::string url = toFileUrl(stage);
     const bool morph=std::any_of(m_featureLoss.begin(),m_featureLoss.end(),[](const auto& risk){return risk.id=="pptx-morph";});
-    const bool verbatim=!forceEngineExport&&ext=="pptx"&&(morph||m_nativePatchedPresentation)&&canSaveImportedPptx();
+    // Preserve every unchanged imported PPTX, including unknown extension
+    // metadata; a caller must not need to register Morph risks to keep bytes.
+    const bool verbatim=!forceEngineExport&&ext=="pptx"&&canSaveImportedPptx();
     if(!forceEngineExport&&ext=="pptx"&&!verbatim&&morph)
         return fail("Chưa thể tự lưu phục hồi mà giữ Morph sau khi chỉnh trực tiếp qua engine. Bản phục hồi trước được giữ nguyên.");
     const bool ok=verbatim?
@@ -1307,8 +1309,7 @@ SaveResult Document::saveAs(const fs::path& target, const SaveOptions& opts) {
             return r;
         }
     }
-    const bool morph=std::any_of(m_featureLoss.begin(),m_featureLoss.end(),[](const auto& risk){return risk.id=="pptx-morph";});
-    const bool verbatim=ext=="pptx"&&(opts.requireVerbatimPptx||morph||m_nativePatchedPresentation)&&canSaveImportedPptx();
+        const bool verbatim=ext=="pptx"&&canSaveImportedPptx();
     if(opts.requireVerbatimPptx&&!verbatim){
         r.message="Bản PPTX không còn đồng bộ với gói gốc; chưa lưu để tránh mất hiệu ứng.";return r;
     }
