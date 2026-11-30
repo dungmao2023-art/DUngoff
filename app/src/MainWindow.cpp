@@ -4,6 +4,7 @@
 #include "design/DesignPage.h"
 #include "graphics/ImagePage.h"
 #include "data/DataPage.h"
+#include "shell/IdleWarmup.h"
 #include <LibreOfficeKit/LibreOfficeKitEnums.h>
 #include <functional>
 #include "ppt/PptActions.h"
@@ -401,6 +402,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     m_home->setEngineStatus(tr("Đang khởi động engine tài liệu…"));
     m_top->setReadyText(tr("Đang khởi động…"));
     showHome();
+    startCreativeWarmup();
 
     // Khởi động engine sau khi cửa sổ đã hiện (màn hình Home xuất hiện ngay).
     if (qEnvironmentVariableIsSet("DUNG_NO_ENGINE")) return; // chế độ chụp giao diện: không cần engine
@@ -663,6 +665,7 @@ bool MainWindow::eventFilter(QObject* watched,QEvent* event){
 }
 
 MainWindow::~MainWindow() {
+    if(m_creativeWarmup)m_creativeWarmup->stop();
     delete m_floatMenu;
 }
 
@@ -840,13 +843,51 @@ void MainWindow::showTemplates() {
     refreshStatus();
 }
 
-void MainWindow::showDesign(bool diagram){
-    auto*& page=diagram?m_diagram:m_design;
-    if(!page){
-        page=new dung::design::DesignPage(m_stack);
-        m_stack->addWidget(page);
-        if(diagram)page->newDocument(true);
+QWidget* MainWindow::ensureCreativePage(int index){
+    QWidget* page=nullptr;bool created=false;QElapsedTimer elapsed;elapsed.start();
+    if(index==0||index==1){
+        auto*& design=index==1?m_diagram:m_design;
+        if(!design){design=new dung::design::DesignPage(m_stack);m_stack->addWidget(design);
+            if(index==1)design->newDocument(true);created=true;}
+        page=design;
+    }else if(index==2){
+        if(!m_image){m_image=new dung::graphics::ImagePage(m_stack);m_stack->addWidget(m_image);created=true;}
+        page=m_image;
+    }else if(index==3){
+        if(!m_data){
+            m_data=new dung::data::DataPage(m_stack);
+            m_data->setExcelSelection([this]{
+                auto* tab=current();
+                if(!tab||tab->kind()!=dung::DocKind::Spreadsheet)return QString();
+                return QString::fromStdString(dataassist::bridgeSelectedText(*tab->document()));
+            });
+            m_stack->addWidget(m_data);created=true;
+        }
+        page=m_data;
     }
+    if(created&&page){
+        page->ensurePolished();
+        if(page->layout())page->layout()->activate();
+        page->setProperty("creationMs",elapsed.elapsed());
+    }
+    return page;
+}
+void MainWindow::startCreativeWarmup(){
+    if(m_creativeWarmup||qEnvironmentVariableIsSet("DUNG_DISABLE_WARMUP")||qEnvironmentVariableIsSet("DUNG_NO_ENGINE"))return;
+    m_creativeWarmup=new shell::IdleWarmup(this,[this]{
+        return isVisible()&&!isMinimized()&&isActiveWindow()&&m_stack->currentWidget()==m_home&&
+            QApplication::mouseButtons()==Qt::NoButton&&!QApplication::activeModalWidget()&&
+            !QApplication::activePopupWidget()&&!QApplication::overrideCursor();
+    },[this]{
+        if(!m_design)ensureCreativePage(0);
+        else if(!m_diagram)ensureCreativePage(1);
+        else if(!m_image)ensureCreativePage(2);
+        else if(!m_data)ensureCreativePage(3);
+        return m_design&&m_diagram&&m_image&&m_data;
+    });
+}
+void MainWindow::showDesign(bool diagram){
+    auto* page=ensureCreativePage(diagram?1:0);
     m_stack->setCurrentWidget(page);
     if(auto* side=qobject_cast<QWidget*>(property("sidebar").value<QObject*>()))
         if(auto* button=qobject_cast<QPushButton*>(side->property(diagram?"diagramBtn":"designBtn").value<QObject*>()))
@@ -854,24 +895,14 @@ void MainWindow::showDesign(bool diagram){
     refreshStatus();
 }
 void MainWindow::showImage(){
-    if(!m_image){m_image=new dung::graphics::ImagePage(m_stack);m_stack->addWidget(m_image);}
-    m_stack->setCurrentWidget(m_image);
+    m_stack->setCurrentWidget(ensureCreativePage(2));
     if(auto* side=qobject_cast<QWidget*>(property("sidebar").value<QObject*>()))
         if(auto* button=qobject_cast<QPushButton*>(side->property("imageBtn").value<QObject*>()))
             button->setChecked(true);
     refreshStatus();
 }
 void MainWindow::showData(){
-    if(!m_data){
-        m_data=new dung::data::DataPage(m_stack);
-        m_data->setExcelSelection([this]{
-            auto* tab=current();
-            if(!tab||tab->kind()!=dung::DocKind::Spreadsheet)return QString();
-            return QString::fromStdString(dataassist::bridgeSelectedText(*tab->document()));
-        });
-        m_stack->addWidget(m_data);
-    }
-    m_stack->setCurrentWidget(m_data);
+    m_stack->setCurrentWidget(ensureCreativePage(3));
     if(auto* side=qobject_cast<QWidget*>(property("sidebar").value<QObject*>()))
         if(auto* button=qobject_cast<QPushButton*>(side->property("dataBtn").value<QObject*>()))
             button->setChecked(true);
