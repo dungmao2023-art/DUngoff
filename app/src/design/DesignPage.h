@@ -153,9 +153,10 @@ protected:
         qreal width=qBound(qreal(12),initialSize.width()+delta.x(),qreal(32768));
         qreal height=qBound(qreal(12),initialSize.height()+delta.y(),qreal(32768));
         if(node.kind=="image"||e->modifiers().testFlag(Qt::ShiftModifier)){
-            const qreal factor=qBound(qMax(12./initialSize.width(),12./initialSize.height()),
-                qMax(width/initialSize.width(),height/initialSize.height()),
-                qMin(32768./initialSize.width(),32768./initialSize.height()));
+            const qreal maxFactor=qMin(32768./initialSize.width(),32768./initialSize.height());
+            const qreal minFactor=qMin(maxFactor,qMax(4./initialSize.width(),4./initialSize.height()));
+            const qreal fx=width/initialSize.width(),fy=height/initialSize.height();
+            const qreal factor=qBound(minFactor,qAbs(fx-1)>qAbs(fy-1)?fx:fy,maxFactor);
             width=initialSize.width()*factor;height=initialSize.height()*factor;
         }
         prepareGeometryChange();node.bounds.setSize(QSizeF(width,height));
