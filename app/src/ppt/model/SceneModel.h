@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: MPL-2.0
+#pragma once
+#include "PresentationModel.h"
+#include <QColor>
+#include <QRectF>
+#include <QDir>
+#include <QSet>
+#include <QImageReader>
+#include <QImage>
+#include <QBuffer>
+#include <cmath>
+
+namespace dung::pptmodel {
+// A renderer-facing snapshot, independent of the editable XML bytes.
+// Unsupported features are explicit diagnostics, not fabricated fidelity.
+struct SceneNode {
+    unsigned id=0;
+    QString kind,name,text,geometry,mediaPart;
+    QRectF bounds;
+    qreal rotation=0;
+    bool flipH=false,flipV=false,hidden=false;
+    QColor fill,stroke,textColor;
+    qreal fontPt=0;
+    bool bold=false,hasTransform=false;
+};
+struct SlideScene {
+    QSizeF pageEmu;
+    QColor background=Qt::white;
+    QVector<SceneNode> nodes;
+    QStringList warnings;
+};
+inline bool readScene(const PresentationModel& model,int index,SlideScene* out,QString* error=nullptr){
+    auto fail=[&](const QString& why){if(error)*error=why;return false;};
+    if(!out)return fail("Missing scene output.");
+    QByteArray xml;
+    if(!model.slideXml(index,&xml,error))return false;
+    const QString p="http://schemas.openxmlformats.org/presentationml/2006/main",
+        a="http://schemas.openxmlformats.org/drawingml/2006/main",
+        rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+        pr="http://schemas.openxmlformats.org/package/2006/relationships";
+    SlideScene scene;scene.pageEmu=model.pageEmu();
+    auto warn=[&](const QString& value){if(!scene.warnings.contains(value))scene.warnings.append(value);};
+    QHash<QString,QString> media;
+    const QFileInfo slide(model.slidePart(index));
+    QByteArray relationships;
+    if(model.readPart(slide.path()+"/_rels/"+slide.fileName()+".rels",&relationships,nullptr,4LL*1024*1024)){
+        QXmlStreamReader rr(relationships);
+        while(!rr.atEnd()){
+            rr.readNext();
+            if(rr.isDTD())return fail("DTD in relationships.");
+            if(!rr.isStartElement()||rr.namespaceUri()!=pr||rr.name()!=QStringLiteral("Relationship"))continue;
+            const auto attrs=rr.attributes();
+            if(attrs.value("Type")!=rel+"/image")continue;
+            if(attrs.value("TargetMode")==QStringLiteral("External")){warn("External image not loaded");continue;}
+            const auto raw=attrs.value("Target").toString(),id=attrs.value("Id").toString();
+            if(raw.contains(':')||raw.contains('\\')||raw.contains('%')||raw.contains('?')||raw.contains('#')||id.isEmpty())continue;
+            const auto path=QDir::cleanPath(raw.startsWith('/')?raw.mid(1):slide.path()+"/"+raw);
+            if(!path.startsWith("ppt/media/"))continue;
+            if(media.contains(id))return fail("Duplicate image relationship.");
+            media.insert(id,path);
+        }
+        if(rr.hasError())return fail(rr.errorString());
+    }
+    QXmlStreamReader r(xml);
+    int depth=0,tree=0,obj=0,props=0,xf=0,paragraph=0,textDepth=0,fillDepth=0,lineDepth=0,bg=0,bgProps=0,textProps=0;
+    bool root=false,off=false,ext=false;
+    SceneNode node;
+    QSet<unsigned> ids;
+    auto num=[](const QXmlStreamAttributes& at,const QString& key,qreal* n){
+        bool ok=false;const qreal v=at.value(key).toDouble(&ok);
+        if(!ok||!std::isfinite(v)||qAbs(v)>1e9)return false;*n=v;return true;
+    };
+    auto color=[](const QString& val){return val.size()==6?QColor("#"+val):QColor();};
+    while(!r.atEnd()){
+        r.readNext();
+        if(r.isDTD())return fail("DTD in slide.");
+        if(r.isStartElement()){
+            if(++depth>96)return fail("Slide XML nesting limit.");
+            const auto ns=r.namespaceUri(),name=r.name();const auto at=r.attributes();
+            if(depth==1){root=ns==p&&name==QStringLiteral("sld");if(!root)return fail("Not a slide.");}
+            if(depth==3&&ns==p&&name==QStringLiteral("bg"))bg=depth;
+            if(bg&&ns==p&&name==QStringLiteral("bgPr"))bgProps=depth;
+            if(bgProps&&ns==a&&name==QStringLiteral("srgbClr")&&depth==bgProps+2){
+                const auto c=color(at.value("val").toString());if(c.isValid())scene.background=c;
+            }
+            if(bg&&ns==a&&(name==QStringLiteral("schemeClr")||name==QStringLiteral("gradFill")||name==QStringLiteral("blipFill")))warn("Background requires theme or fill resolution");
+            if(depth==3&&ns==p&&name==QStringLiteral("spTree"))tree=depth;
+            if(tree&&depth==tree+1&&ns==p){
+                if(name==QStringLiteral("sp")||name==QStringLiteral("pic")||name==QStringLiteral("cxnSp")||name==QStringLiteral("grpSp")||name==QStringLiteral("graphicFrame")){
+                    if(scene.nodes.size()>=4096)return fail("Slide object limit.");
+                    obj=depth;node={};node.kind=name.toString();off=ext=false;
+                    if(node.kind=="grpSp"||node.kind=="graphicFrame")warn("Group or graphic frame requires extended renderer");
+                }
+            }
+            if(!obj)continue;
+            if(depth==obj+2&&ns==p&&name==QStringLiteral("cNvPr")){
+                bool ok=false;node.id=at.value("id").toUInt(&ok);
+                if(!ok||!node.id||ids.contains(node.id))return fail("Invalid or duplicate shape ID.");
+                node.name=at.value("name").toString();
+                node.hidden=at.value("hidden")==QStringLiteral("1")||at.value("hidden")==QStringLiteral("true");
+            }
+            if(depth==obj+1&&ns==p&&(name==QStringLiteral("spPr")||name==QStringLiteral("grpSpPr")))props=depth;
+            if((props&&depth==props+1&&ns==a&&name==QStringLiteral("xfrm"))||(depth==obj+1&&ns==p&&name==QStringLiteral("xfrm"))){
+                xf=depth;
+                if(at.hasAttribute("rot")){qreal v;if(!num(at,"rot",&v))return fail("Invalid rotation.");node.rotation=v/60000.;}
+                node.flipH=at.value("flipH")==QStringLiteral("1")||at.value("flipH")==QStringLiteral("true");
+                node.flipV=at.value("flipV")==QStringLiteral("1")||at.value("flipV")==QStringLiteral("true");
+            }
+            if(xf&&depth==xf+1&&ns==a){
+                qreal x,y;
+                if(name==QStringLiteral("off")){if(!num(at,"x",&x)||!num(at,"y",&y))return fail("Invalid offset.");node.bounds.moveTopLeft({x,y});off=true;}
+                if(name==QStringLiteral("ext")){if(!num(at,"cx",&x)||!num(at,"cy",&y)||x<0||y<0)return fail("Invalid extent.");node.bounds.setSize({x,y});ext=true;}
+            }
+            if(props&&depth==props+1&&ns==a){
+                if(name==QStringLiteral("prstGeom"))node.geometry=at.value("prst").toString();
+                if(name==QStringLiteral("custGeom"))warn("Custom geometry not resolved");
+                if(name==QStringLiteral("solidFill"))fillDepth=depth;
+                if(name==QStringLiteral("ln"))lineDepth=depth;
+                if(name==QStringLiteral("gradFill")||name==QStringLiteral("pattFill"))warn("Complex shape fill not resolved");
+            }
+            if(ns==a&&name==QStringLiteral("srgbClr")){
+                const auto c=color(at.value("val").toString());
+                if(fillDepth&&depth==fillDepth+1)node.fill=c;
+                if(lineDepth&&depth==lineDepth+2)node.stroke=c;
+                if(textProps&&depth==textProps+2&&!node.textColor.isValid())node.textColor=c;
+            }
+            if(ns==a&&name==QStringLiteral("schemeClr"))warn("Theme color not resolved");
+            if(node.kind=="pic"&&ns==a&&name==QStringLiteral("blip")&&node.mediaPart.isEmpty())
+                node.mediaPart=media.value(at.value(rel,"embed").toString());
+            if(node.kind=="sp"&&ns==a&&name==QStringLiteral("p")){
+                paragraph=depth;if(!node.text.isEmpty())node.text+='\n';
+            }
+            if(paragraph&&ns==a&&name==QStringLiteral("rPr")){
+                textProps=depth;
+                if(node.fontPt==0){bool ok=false;const auto size=at.value("sz").toDouble(&ok);if(ok&&size>0&&size<=40000)node.fontPt=size/100.;node.bold=at.value("b")==QStringLiteral("1");}
+            }
+            if(paragraph&&ns==a&&name==QStringLiteral("t"))textDepth=depth;
+            if(paragraph&&ns==a&&name==QStringLiteral("br"))node.text+='\n';
+        }else if(r.isCharacters()&&textDepth){
+            if(node.text.size()+r.text().size()>1024*1024)return fail("Shape text limit.");
+            node.text+=r.text().toString();
+        }else if(r.isEndElement()){
+            if(depth==textDepth)textDepth=0;if(depth==textProps)textProps=0;
+            if(depth==paragraph)paragraph=0;if(depth==xf)xf=0;if(depth==props)props=0;
+            if(depth==fillDepth)fillDepth=0;if(depth==lineDepth)lineDepth=0;
+            if(depth==bgProps)bgProps=0;if(depth==bg)bg=0;
+            if(depth==obj){
+                if(!node.id)return fail("Missing shape ID.");
+                ids.insert(node.id);node.hasTransform=off&&ext;
+                if(!node.hasTransform)warn("Object requires inherited layout geometry");
+                if(node.kind=="pic"&&node.mediaPart.isEmpty())warn("Embedded picture unavailable");
+                scene.nodes.append(std::move(node));obj=0;
+            }
+            if(depth==tree)tree=0;--depth;
+        }
+    }
+    if(!root||r.hasError())return fail(r.errorString());
+    *out=std::move(scene);if(error)error->clear();return true;
+}
+inline QImage decodeSceneImage(const PresentationModel& model,const QString& part,QSize target){
+    if(!part.startsWith("ppt/media/")||target.isEmpty())return {};
+    QByteArray bytes;
+    if(!model.readPart(part,&bytes,nullptr,64LL*1024*1024))return {};
+    QBuffer buffer(&bytes);if(!buffer.open(QIODevice::ReadOnly))return {};
+    QImageReader reader(&buffer);const auto format=reader.format().toLower();
+    if(format!="png"&&format!="jpeg"&&format!="bmp"&&format!="webp"&&format!="gif")return {};
+    const auto size=reader.size();
+    if(size.isEmpty()||qint64(size.width())*size.height()>40000000)return {};
+    target=target.boundedTo(QSize(2048,2048));
+    if(size.width()>target.width()||size.height()>target.height())
+        reader.setScaledSize(size.scaled(target,Qt::KeepAspectRatio));
+    return reader.read();
+}
+}
