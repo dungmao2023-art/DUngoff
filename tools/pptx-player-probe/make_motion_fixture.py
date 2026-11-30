@@ -83,4 +83,20 @@ with TemporaryDirectory() as td:
                 fb=ET.SubElement(ac,"{"+MC+"}Fallback")
                 ET.SubElement(ET.SubElement(fb,"{"+P+"}transition"),"{"+P+"}fade")
                 data=ET.tostring(root,encoding="UTF-8",xml_declaration=True,standalone=True)
+            if "--entrance-fixture" in sys.argv[2:] and entry.filename in ("ppt/slides/slide1.xml","ppt/slides/slide2.xml"):
+                root=ET.fromstring(data)
+                prop=root.find(".//{"+P+"}sp/{"+P+"}nvSpPr/{"+P+"}cNvPr")
+                sid=prop.get("id")
+                # Native main sequence, with Fade on slide 1 and Wipe on slide 2.
+                filt="fade" if entry.filename.endswith("slide1.xml") else "wipe(left)"
+                timing=f"""<p:timing xmlns:p="{P}"><p:tnLst><p:par><p:cTn id="1" nodeType="tmRoot"><p:childTnLst><p:seq><p:cTn id="2" nodeType="mainSeq"><p:childTnLst>
+                <p:par><p:cTn id="3"><p:stCondLst><p:cond delay="indefinite"/><p:cond evt="onBegin" delay="0"><p:tn val="2"/></p:cond></p:stCondLst><p:childTnLst>
+                <p:par><p:cTn id="4"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>
+                <p:par><p:cTn id="5" nodeType="withEffect" presetClass="entr" fill="hold"><p:childTnLst>
+                <p:set><p:cBhvr><p:cTn id="6" dur="1"/><p:tgtEl><p:spTgt spid="{sid}"/></p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>
+                <p:animEffect transition="in" filter="{filt}"><p:cBhvr><p:cTn id="7" dur="1000"/><p:tgtEl><p:spTgt spid="{sid}"/></p:tgtEl></p:cBhvr></p:animEffect>
+                </p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>
+                </p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>"""
+                root.append(ET.fromstring(timing.encode()))
+                data=ET.tostring(root,encoding="UTF-8",xml_declaration=True,standalone=True)
             dst.writestr(entry,data)
