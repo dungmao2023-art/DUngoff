@@ -114,16 +114,20 @@ inline QRectF flippedMorphRect(QRectF rect,bool h,bool v){
     return rect;
 }
 inline MorphTexturePair prepareMorphTexturePair(const MorphSprite& a,const MorphSprite& b,
-                                                bool ah,bool av,bool bh,bool bv){
-    if(!a.valid()||!b.valid())return {};
+                                                bool ah,bool av,bool bh,bool bv,int maxPixels=1024*1024){
+    if(!a.valid()||!b.valid()||maxPixels<1)return {};
     const auto ar=flippedMorphRect(a.localRect,ah,av),br=flippedMorphRect(b.localRect,bh,bv);
     const auto extent=ar.united(br);
     if(!extent.isValid()||!std::isfinite(extent.width())||!std::isfinite(extent.height()))return {};
     const double rw=qMax(double(a.image.width())/ar.width(),double(b.image.width())/br.width())*extent.width();
     const double rh=qMax(double(a.image.height())/ar.height(),double(b.image.height())/br.height())*extent.height();
     if(!std::isfinite(rw)||!std::isfinite(rh)||rw<=0||rh<=0)return {};
-    const double scale=qMin(1.0,1024.0/qMax(rw,rh));
-    const QSize size(qBound(1,qRound(rw*scale),1024),qBound(1,qRound(rh*scale),1024));
+    const double scale=qMin(qMin(1.0,1024.0/qMax(rw,rh)),std::sqrt(double(maxPixels)/rw/rh));
+    int w=qBound(1,int(std::floor(rw*scale)),1024),h=qBound(1,int(std::floor(rh*scale)),1024);
+    // Thin connectors can round their minor axis up to 1. Clamp again
+    // to the actual budget even in that degenerate case.
+    if(w*h>maxPixels){if(w>=h)w=qMax(1,maxPixels/h);else h=qMax(1,maxPixels/w);}
+    const QSize size(w,h);
     auto normalize=[&](const MorphSprite& sprite,const QRectF& rect,bool h,bool v){
         QImage image(size,QImage::Format_ARGB32_Premultiplied);
         if(image.isNull())return MorphSprite{};
@@ -179,7 +183,17 @@ inline MorphPaintPlan prepareMorphPaint(const MorphScene& from,const MorphScene&
     MorphPaintPlan plan;
     if(!from.valid()||!to.valid()||from.pageEmu!=to.pageEmu)return plan;
     QSet<int> usedFrom,usedTo;
-    qint64 blendBytes=0;
+    // Divide a hard intermediate texture budget between visible changed
+    // pairs. Previously the last large image could exceed the global
+    // cap and turn an otherwise valid Morph into a whole-slide Fade.
+    // Original sprites remain intact for the exact endpoints.
+    int remainingPairs=0;
+    for(const auto& pair:pairs){
+        if(pair.from>=0&&pair.from<from.objects.size()&&pair.to>=0&&pair.to<to.objects.size()&&
+           from.visible[pair.from]&&to.visible[pair.to])++remainingPairs;
+    }
+    constexpr qint64 maxBlendPixels=4LL*1024*1024; // 32 MiB for two premultiplied textures
+    qint64 remainingPixels=maxBlendPixels;
     for(const auto& pair:pairs){
         if(pair.from< -1||pair.to< -1||(pair.from<0&&pair.to<0)||
            pair.from>=from.objects.size()||pair.to>=to.objects.size())return {};
@@ -188,15 +202,18 @@ inline MorphPaintPlan prepareMorphPaint(const MorphScene& from,const MorphScene&
         if(pair.from>=0&&pair.to>=0){
             const auto& a=from.objects[pair.from];const auto& b=to.objects[pair.to];
             const auto& old=from.sprites[pair.from];const auto& next=to.sprites[pair.to];
+            const bool visible=from.visible[pair.from]&&to.visible[pair.to];
             if(old.localRect==next.localRect&&a.flipH==b.flipH&&a.flipV==b.flipV&&old.image==next.image)
                 plan.sameSpriteDestinations.insert(pair.to);
-            else if(from.visible[pair.from]&&to.visible[pair.to]){
-                auto textures=prepareMorphTexturePair(old,next,a.flipH,a.flipV,b.flipH,b.flipV);
+            else if(visible){
+                const int allowance=int(qMin<qint64>(1024*1024,remainingPixels/qMax(1,remainingPairs)));
+                auto textures=prepareMorphTexturePair(old,next,a.flipH,a.flipV,b.flipH,b.flipV,allowance);
                 if(!textures.valid())return {};
-                blendBytes+=qint64(textures.source.image.width())*textures.source.image.height()*8;
-                if(blendBytes>64LL*1024*1024)return {};
+                remainingPixels-=qint64(textures.source.image.width())*textures.source.image.height();
+                if(remainingPixels<0)return {};
                 plan.changedTextures.insert(pair.to,std::move(textures));
             }
+            if(visible)--remainingPairs;
         }
     }
     if(usedFrom.size()!=from.objects.size()||usedTo.size()!=to.objects.size())return {};
