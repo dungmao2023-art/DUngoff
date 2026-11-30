@@ -24,6 +24,7 @@ inline bool sameMorphAppearance(const SceneNode& a,const SceneNode& b){
     // Identical rendered content needs only one texture. Changed content
     // is handled by crossfading the two independently transformed nodes.
     return a.kind==b.kind&&a.geometry==b.geometry&&a.mediaPart==b.mediaPart&&
+           a.imageCrop==b.imageCrop&&
            a.text==b.text&&a.fontFamily==b.fontFamily&&a.fontPt==b.fontPt&&
            a.bold==b.bold&&a.fill==b.fill&&a.stroke==b.stroke&&a.textColor==b.textColor&&
            a.flipH==b.flipH&&a.flipV==b.flipV&&a.alignment==b.alignment&&a.anchor==b.anchor&&
