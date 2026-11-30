@@ -57,5 +57,22 @@ int main(int argc,char** argv){
             check(!page.exportSummary(workbook),"protect imported XLSX source file");
         }
     }else check(false,"XLSX fixture argument required");
+    page.setTable(t,QStringLiteral("Preset fixture"));
+    auto* second=page.findChild<QComboBox*>("DataSecondMetric");
+    auto* secondary=page.findChild<QWidget*>("DataSecondaryChart");
+    auto* dashboard=page.findChild<QWidget*>("DataDashboard");
+    check(second&&secondary&&dashboard&&secondary->isVisible(),"dual dashboard visible");
+    const auto beforeSecond=page.property("aggregationRuns").toULongLong();
+    if(second)second->setCurrentIndex(3);
+    check(page.property("aggregationRuns").toULongLong()==beforeSecond,"second chart uses cached aggregation");
+    if(filter)filter->setText("Online");
+    const auto preset=dir.filePath("report.dungdata");
+    check(page.saveConfiguration(preset),"save dashboard preset");
+    if(filter)filter->clear();if(second)second->setCurrentIndex(0);
+    check(page.loadConfiguration(preset)&&page.summary().rows==2&&second&&second->currentIndex()==3,"restore filter and secondary metric from preset");
+    const auto combined=dir.filePath("dashboard.png");
+    check(page.exportChart(combined)&&dashboard&&QImage(combined).width()>=dashboard->width(),"export combined dashboard");
+    page.setTable(injection,"Different schema");
+    check(!page.loadConfiguration(preset)&&page.summary().rows==1,"reject incompatible preset without replacing current data");
     return fail?1:0;
 }
