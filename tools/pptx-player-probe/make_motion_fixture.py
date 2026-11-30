@@ -30,7 +30,19 @@ for x in (1,9):
         outer=shapes.add_group_shape()
         inner=outer.shapes.add_group_shape()
         shapes=inner.shapes
-    if "--crop" in sys.argv[2:]:
+    if "--rich-text" in sys.argv[2:]:
+        from pptx.util import Pt
+        shape=shapes.add_textbox(Inches(1),Inches(1),Inches(10),Inches(4))
+        p=shape.text_frame.paragraphs[0]
+        for value,size,color,bold,italic in [("RED",48,(230,20,20),True,False),(" CYAN",36,(17,177,193),False,True)]:
+            run=p.add_run()
+            run.text=value
+            run.font.name="Arial"
+            run.font.size=Pt(size)
+            run.font.bold=bold
+            run.font.italic=italic
+            run.font.color.rgb=RGBColor(*color)
+    elif "--crop" in sys.argv[2:]:
         from PIL import Image, ImageDraw
         from io import BytesIO
         picture=Image.new("RGB",(400,200),(17,177,193))
