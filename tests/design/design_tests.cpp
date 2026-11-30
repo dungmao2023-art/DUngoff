@@ -240,5 +240,31 @@ int main(int argc,char** argv){
         moving->setPos(102,123);moving->snapMoved(moving);
         check(moving->pos()==QPointF(102,123)&&snapView->guides.isEmpty(),"disabled snap preserves free movement");
     }else check(false,"smart alignment fixture item exists");
+    DesignPage layerPage;layerPage.resize(1100,700);layerPage.show();app.processEvents();
+    check(layerPage.openDocument(grouped,QString()),"open grouped layer fixture");
+    auto* layerList=layerPage.findChild<QListWidget*>("DesignLayers");
+    auto* layerView=layerPage.findChild<QGraphicsView*>();
+    check(layerList&&layerList->count()==2&&layerList->item(0)->data(Qt::UserRole).toInt()==gb.id,"layer navigator top-to-bottom order");
+    auto clickLock=[&](const QString& label){for(auto* b:layerPage.findChildren<QPushButton*>())if(b->text()==label&&b->isEnabled()){b->click();app.processEvents();return true;}return false;};
+    if(layerList){
+        layerList->setCurrentRow(0);app.processEvents();
+        check(layerView->scene()->selectedItems().size()==2,"layer selection expands group");
+        check(clickLock(QStringLiteral("Khóa")),"lock group from layer navigator");
+        bool locked=true;int count=0;Document lockedDoc=grouped;
+        for(auto* raw:layerView->scene()->items())if(auto* i=dynamic_cast<Item*>(raw)){
+            ++count;locked=locked&&i->node.locked&&!i->flags().testFlag(QGraphicsItem::ItemIsMovable)&&!i->flags().testFlag(QGraphicsItem::ItemIsSelectable);
+            i->setSelected(true);for(auto& n:lockedDoc.nodes)if(n.id==i->node.id)n=i->node;
+        }
+        check(count==2&&locked&&layerView->scene()->selectedItems().isEmpty(),"locked group cannot be selected or dragged");
+        Document savedLock;
+        check(decode(encode(lockedDoc),&savedLock)&&savedLock.nodes[0].locked&&savedLock.nodes[1].locked,"persist group lock in design file");
+        auto inconsistent=lockedDoc;inconsistent.nodes[0].locked=false;check(!valid(inconsistent),"reject inconsistent group locks");
+        check(clickLock(QStringLiteral("Mở khóa"))&&layerView->scene()->selectedItems().size()==2,"unlock group restores canvas selection");
+        bool unlocked=true;for(auto* raw:layerView->scene()->items())if(auto* i=dynamic_cast<Item*>(raw))unlocked=unlocked&&!i->node.locked&&i->flags().testFlag(QGraphicsItem::ItemIsMovable);
+        check(unlocked,"unlock restores movable objects");
+        check(clickLock(QString::fromUtf8("↶")),"undo unlock");
+        bool restored=true;for(auto* raw:layerView->scene()->items())if(auto* i=dynamic_cast<Item*>(raw))restored=restored&&i->node.locked;
+        check(restored,"undo restores locked state");
+    }
     return fail?1:0;
 }
