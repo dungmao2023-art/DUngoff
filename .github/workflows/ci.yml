@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+    paths-ignore:
+      - "tools/pptx-player-probe/**"
+      - ".github/workflows/pptx-player-probe.yml"
   pull_request:
   workflow_dispatch:
     inputs:
