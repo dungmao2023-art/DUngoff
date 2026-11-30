@@ -73,7 +73,7 @@ inline QImage adjustedPicture(const Node& n){
     }
     return result;
 }
-inline void paintNode(QPainter* p,const Node& n){
+inline void paintNodeContent(QPainter* p,const Node& n){
     const QRectF r(0,0,n.bounds.width(),n.bounds.height());
     p->setRenderHint(QPainter::Antialiasing);
     p->setRenderHint(QPainter::SmoothPixmapTransform);
@@ -114,6 +114,9 @@ inline void paintNode(QPainter* p,const Node& n){
     p->save();p->setClipRect(r,Qt::IntersectClip);
     if(n.textShadow){p->setPen(QColor(0,0,0,110));const qreal offset=qMax(qreal(1),n.font/16.);p->drawText(area.translated(offset,offset),flags,n.text);}
     p->setPen(n.ink);p->drawText(area,flags,n.text);p->restore();
+}
+inline void paintNode(QPainter* p,const Node& n){
+    p->save();p->setOpacity(p->opacity()*n.opacity/100.);paintNodeContent(p,n);p->restore();
 }
 // Return the intersection with the rotated rectangular node boundary.
 inline QPointF linkAnchor(const Node& n,const QPointF& target){
@@ -362,6 +365,7 @@ public:
             auto* s=new QDoubleSpinBox(properties);s->setRange(min,max);s->setDecimals(1);form->addRow(label,s);return s;
         };
         x=spin("X",-32768,32768);y=spin("Y",-32768,32768);w=spin(tr("Rộng"),4,32768);h=spin(tr("Cao"),4,32768);
+        objectOpacity=new QSpinBox(properties);objectOpacity->setObjectName("DesignObjectOpacity");objectOpacity->setRange(0,100);objectOpacity->setSuffix("%");form->addRow(tr("Độ đậm"),objectOpacity);
         rotation=spin(tr("Xoay"),-360,360);rotation->setSuffix(QString::fromUtf8("°"));
         panel->addWidget(properties);editTools=new QWidget(inspector);auto* edit=new QVBoxLayout(editTools);edit->setContentsMargins(0,0,0,0);
         button(edit,tr("Áp dụng thuộc tính"),[this]{applyProperties();});
@@ -514,7 +518,7 @@ private:
             shapeEdit->setVisible(!picture&&n.kind!="text");
             imageEdit->setVisible(picture);fillEdit->setVisible(!picture&&n.kind!="text"&&n.kind!="arrow");
             strokeEdit->setVisible(!picture&&n.kind!="text");inkEdit->setVisible(hasText);
-            x->setValue(n.bounds.x());y->setValue(n.bounds.y());w->setValue(n.bounds.width());h->setValue(n.bounds.height());rotation->setValue(n.rotation);break;
+            x->setValue(n.bounds.x());y->setValue(n.bounds.y());w->setValue(n.bounds.width());h->setValue(n.bounds.height());rotation->setValue(n.rotation);objectOpacity->setValue(n.opacity);break;
         }
     }
     void editCanvasText(int id){
@@ -564,7 +568,7 @@ private:
             n->textAlign=horizontalAlign->currentIndex();n->verticalAlign=verticalAlign->currentIndex();
             n->letterSpacing=letterSpacing->value();n->textShadow=shadowCheck->isChecked();
         }
-        n->bounds={x->value(),y->value(),w->value(),h->value()};n->rotation=rotation->value();apply(std::move(d),id);
+        n->bounds={x->value(),y->value(),w->value(),h->value()};n->rotation=rotation->value();n->opacity=objectOpacity->value();apply(std::move(d),id);
     }
     void add(const QString& kind,QImage image={}){
         auto d=history.document();Node n;n.id=d.nextId++;n.kind=kind;n.image=std::move(image);
@@ -859,7 +863,7 @@ private:
     QCheckBox* snapCheck=nullptr;
     QComboBox* routeStyle=nullptr;QPushButton* routeButton=nullptr,*autoLayoutBtn=nullptr;
     QListWidget* layers=nullptr;QPushButton* lockBtn=nullptr;
-    QTextEdit* text=nullptr;QSpinBox* font=nullptr,*letterSpacing=nullptr;
+    QTextEdit* text=nullptr;QSpinBox* font=nullptr,*letterSpacing=nullptr,*objectOpacity=nullptr;
     QWidget* typography=nullptr;QFontComboBox* family=nullptr;QString originalFamily,displayedFamily;
     QPushButton* boldBtn=nullptr,*italicBtn=nullptr,*underlineBtn=nullptr;
     QComboBox* horizontalAlign=nullptr,*verticalAlign=nullptr;QCheckBox* shadowCheck=nullptr;
