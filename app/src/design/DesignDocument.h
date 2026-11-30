@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: MPL-2.0
+#pragma once
+#include <QColor>
+#include <QImage>
+#include <QImageReader>
+#include <QBuffer>
+#include <QFile>
+#include <QSaveFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRectF>
+#include <QSet>
+#include <QVector>
+#include <QtMath>
+#include <cmath>
+
+namespace dung::design {
+struct Node {
+    int id=0;
+    QString kind="rect",text;
+    QRectF bounds{0,0,200,100};
+    QColor fill="#DDE8FA",stroke="#315B98",ink="#17294D";
+    qreal rotation=0;
+    int font=28;
+    QImage image;
+};
+struct Document {
+    QSize page{1280,720};
+    QColor background=Qt::white;
+    QVector<Node> nodes; // bottom to top
+    int nextId=1;
+    bool diagram=false;
+};
+inline bool valid(const Document& d){
+    if(d.page.width()<100||d.page.height()<100||d.page.width()>4096||d.page.height()>4096||
+       !d.background.isValid()||d.nodes.size()>256||d.nextId<1||d.nextId>=1000000000)return false;
+    QSet<int> ids;qint64 pixels=0;
+    for(const auto& n:d.nodes){
+        if(n.id<=0||n.id>=d.nextId||ids.contains(n.id)||n.text.size()>16000||
+           !n.fill.isValid()||!n.stroke.isValid()||!n.ink.isValid()||n.font<6||n.font>256||
+           !std::isfinite(n.rotation)||qAbs(n.rotation)>36000||
+           (n.kind!="rect"&&n.kind!="ellipse"&&n.kind!="text"&&n.kind!="image"&&n.kind!="arrow"&&n.kind!="diamond"))return false;
+        for(qreal v:{n.bounds.x(),n.bounds.y(),n.bounds.width(),n.bounds.height()})
+            if(!std::isfinite(v)||qAbs(v)>32768)return false;
+        if(n.bounds.width()<4||n.bounds.height()<4)return false;
+        if(n.kind=="image"){
+            if(n.image.isNull()||n.image.width()>2048||n.image.height()>2048)return false;
+            pixels+=qint64(n.image.width())*n.image.height();
+            if(pixels>16000000)return false;
+        }else if(!n.image.isNull())return false;
+        ids.insert(n.id);
+    }
+    return true;
+}
+inline QImage readImage(QIODevice* device){
+    QImageReader r(device);r.setAutoTransform(true);
+    const auto s=r.size();
+    if(s.isEmpty()||qint64(s.width())*s.height()>40000000)return {};
+    if(s.width()>2048||s.height()>2048)r.setScaledSize(s.scaled(QSize(2048,2048),Qt::KeepAspectRatio));
+    const auto image=r.read();
+    return image.width()<=2048&&image.height()<=2048?image:QImage();
+}
+inline QByteArray encode(const Document& d){
+    if(!valid(d))return {};
+    QJsonArray list;
+    for(const auto& n:d.nodes){
+        QJsonObject o{{"id",n.id},{"kind",n.kind},{"text",n.text},{"x",n.bounds.x()},{"y",n.bounds.y()},
+          {"w",n.bounds.width()},{"h",n.bounds.height()},{"rotation",n.rotation},{"font",n.font},
+          {"fill",n.fill.name(QColor::HexArgb)},{"stroke",n.stroke.name(QColor::HexArgb)},{"ink",n.ink.name(QColor::HexArgb)}};
+        if(!n.image.isNull()){
+            QByteArray bytes;QBuffer buffer(&bytes);buffer.open(QIODevice::WriteOnly);
+            if(!n.image.save(&buffer,"PNG"))return {};
+            o.insert("png",QString::fromLatin1(bytes.toBase64()));
+        }
+        list.append(o);
+    }
+    const auto result=QJsonDocument(QJsonObject{{"format","dung-design"},{"version",1},{"width",d.page.width()},
+      {"height",d.page.height()},{"background",d.background.name(QColor::HexArgb)},{"diagram",d.diagram},
+      {"nextId",d.nextId},{"nodes",list}}).toJson(QJsonDocument::Compact);
+    return result.size()<=96LL*1024*1024?result:QByteArray();
+}
+inline bool decode(const QByteArray& bytes,Document* out){
+    if(!out||bytes.isEmpty()||bytes.size()>96LL*1024*1024)return false;
+    QJsonParseError error;const auto json=QJsonDocument::fromJson(bytes,&error);
+    if(error.error!=QJsonParseError::NoError||!json.isObject())return false;
+    const auto o=json.object();
+    if(o.value("format").toString()!="dung-design"||o.value("version").toInt()!=1||!o.value("nodes").isArray())return false;
+    Document d;d.page={o.value("width").toInt(),o.value("height").toInt()};
+    d.background=QColor(o.value("background").toString());d.diagram=o.value("diagram").toBool();d.nextId=o.value("nextId").toInt();
+    const auto list=o.value("nodes").toArray();if(list.size()>256)return false;
+    qint64 total=0;
+    for(const auto& item:list){
+        if(!item.isObject())return false;
+        const auto v=item.toObject();
+        for(const auto* key:{"id","x","y","w","h","rotation","font"})if(!v.value(key).isDouble())return false;
+        Node n;n.id=v.value("id").toInt();n.kind=v.value("kind").toString();n.text=v.value("text").toString();
+        n.bounds={v.value("x").toDouble(),v.value("y").toDouble(),v.value("w").toDouble(),v.value("h").toDouble()};
+        n.rotation=v.value("rotation").toDouble();n.font=v.value("font").toInt();
+        n.fill=QColor(v.value("fill").toString());n.stroke=QColor(v.value("stroke").toString());n.ink=QColor(v.value("ink").toString());
+        if(n.kind=="image"){
+            const auto data=v.value("png").toString().toLatin1();
+            if(data.size()>24LL*1024*1024)return false;
+            QByteArray decoded=QByteArray::fromBase64(data);
+            QBuffer b(&decoded);b.open(QIODevice::ReadOnly);n.image=readImage(&b);
+            if(n.image.isNull())return false;
+            total+=qint64(n.image.width())*n.image.height();if(total>16000000)return false;
+        }
+        d.nodes.append(std::move(n));
+    }
+    if(!valid(d))return false;*out=std::move(d);return true;
+}
+inline bool save(const Document& d,const QString& path){
+    const auto bytes=encode(d);if(bytes.isEmpty())return false;
+    QSaveFile file(path);file.setDirectWriteFallback(false);
+    return file.open(QIODevice::WriteOnly)&&file.write(bytes)==bytes.size()&&file.commit();
+}
+inline bool load(const QString& path,Document* out){
+    QFile file(path);if(!file.open(QIODevice::ReadOnly)||file.size()>96LL*1024*1024)return false;
+    return decode(file.readAll(),out);
+}
+// Document snapshots share image buffers; cap history and retained pixels.
+class History {
+public:
+    const Document& document()const{return current;}
+    bool dirty()const{return revision!=saved;}
+    void markSaved(){saved=revision;}
+    bool canUndo()const{return !past.isEmpty();}
+    bool canRedo()const{return !future.isEmpty();}
+    void reset(Document d){current=std::move(d);past.clear();future.clear();revision=++serial;saved=revision;}
+    bool apply(Document d){
+        if(!valid(d))return false;
+        past.append({current,revision});future.clear();current=std::move(d);revision=++serial;
+        trim(past);return true;
+    }
+    bool undo(){if(past.isEmpty())return false;future.append({current,revision});auto s=past.takeLast();current=std::move(s.doc);revision=s.rev;trim(future);return true;}
+    bool redo(){if(future.isEmpty())return false;past.append({current,revision});auto s=future.takeLast();current=std::move(s.doc);revision=s.rev;trim(past);return true;}
+private:
+    struct State{Document doc;quint64 rev;};
+    static void trim(QVector<State>& states){
+        qint64 pixels=0;int keep=0;
+        QSet<qint64> images;
+        for(int i=int(states.size())-1;i>=0&&keep<24;--i){
+            for(const auto& n:states[i].doc.nodes)if(!n.image.isNull()&&!images.contains(n.image.cacheKey())){
+                images.insert(n.image.cacheKey());pixels+=qint64(n.image.width())*n.image.height();
+            }
+            if(pixels>24000000)break;++keep;
+        }
+        if(states.size()>keep)states.remove(0,states.size()-keep);
+    }
+    Document current;QVector<State> past,future;quint64 serial=0,revision=0,saved=0;
+};
+}
