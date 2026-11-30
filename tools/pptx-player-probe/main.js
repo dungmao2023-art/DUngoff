@@ -1,7 +1,9 @@
 import {createPptxViewer} from "pptx-vanilla-viewer";
 import "pptx-vanilla-viewer/styles.css";
+import {prepareNativePlayback} from "./native-compat.js";
 const fileInput=document.querySelector("#file"), status=document.querySelector("#status"), present=document.querySelector("#present");
 let loaded=false, started=0, generation=0;
+let compatibility={mode:"not-run",stats:null,error:null};
 const host=document.querySelector("#host");
 const fromStart=document.querySelector("#fromStart"),fullMotion=document.querySelector("#fullMotion");
 const motionNotice=document.querySelector("#motionNotice"),effectCount=document.querySelector("#effectCount");
@@ -42,7 +44,10 @@ function effectSummary(){
 }
 function updateEffectCount(){
   const s=effectSummary();
-  effectCount.textContent=`Player đọc: ${s.transitions} Transition · ${s.morphs} Morph · ${s.nativeAnimations} mục Animation gốc (chưa xác nhận phát đúng)`;
+  const stats=compatibility.stats;
+  const detail=stats?` · OOXML gốc: ${stats.morphs} Morph, ${stats.entrances} Entrance; chuẩn hóa ${stats.automaticGroups} nhóm tự chạy, ${stats.identityNames} định danh`:
+    compatibility.mode==="fallback"?" · Không chuẩn hóa được; đang phát bản gốc":"";
+  effectCount.textContent=`Player đọc: ${s.transitions} Transition · ${s.morphs} Morph · ${s.nativeAnimations} mục Animation gốc (chưa xác nhận phát đúng)${detail}`;
 }
 
 const setStatus=(message,error=false)=>{status.textContent=message;status.dataset.error=String(error);};
@@ -58,7 +63,25 @@ async function openFile(file,initialSlide=0){
   const request=++generation;loaded=false;present.disabled=true;fromStart.disabled=true;effectCount.textContent="";fileInput.disabled=true;started=performance.now();
   host.dataset.slideCount="0";
   setStatus("Đang đọc PPTX từ bộ nhớ cục bộ…");
-  try{await viewer.loadFile(file);if(loaded&&initialSlide>0)viewer.goToSlide(Math.min(initialSlide,viewer.getSlideCount()-1));}catch(err){if(request===generation)setStatus(String(err),true);}
+  try{
+    compatibility={mode:"disabled",stats:null,error:null};
+    let playbackFile=file;
+    // Local playback copy only. Use nativeCompat=0 for an unmodified A/B comparison.
+    if(new URLSearchParams(location.search).get("nativeCompat")!=="0"){
+      try{
+        const prepared=await prepareNativePlayback(file);
+        if(request!==generation)return;
+        playbackFile=prepared.file;
+        compatibility={mode:playbackFile===file?"unchanged":"normalized",stats:prepared.stats,error:null};
+      }catch(err){
+        if(request!==generation)return;
+        compatibility={mode:"fallback",stats:null,error:String(err)};
+      }
+    }
+    if(request!==generation)return;
+    await viewer.loadFile(playbackFile);
+    if(request===generation&&loaded&&initialSlide>0)viewer.goToSlide(Math.min(initialSlide,viewer.getSlideCount()-1));
+  }catch(err){if(request===generation)setStatus(String(err),true);}
   finally{if(request===generation)fileInput.disabled=false;}
 }
 fileInput.addEventListener("change",()=>openFile(fileInput.files?.[0]));
@@ -92,5 +115,5 @@ window.addEventListener("pagehide",()=>viewer.destroy(),{once:true});
 
 // Local smoke harness reads only counters, never document bytes or contents.
 if(new URLSearchParams(location.search).has("qa")){
-  window.dungProbe=Object.freeze({state:()=>({slideCount:viewer.getSlideCount(),slideIndex:viewer.getCurrentSlide(),mode:viewer.getMode(),effects:effectSummary()}),go:(index)=>viewer.goToSlide(index),next:()=>viewer.next(),prev:()=>viewer.prev(),exit:()=>viewer.exitPresentation()});
+  window.dungProbe=Object.freeze({state:()=>({slideCount:viewer.getSlideCount(),slideIndex:viewer.getCurrentSlide(),mode:viewer.getMode(),effects:effectSummary(),compatibility:{...compatibility}}),go:(index)=>viewer.goToSlide(index),next:()=>viewer.next(),prev:()=>viewer.prev(),exit:()=>viewer.exitPresentation()});
 }
