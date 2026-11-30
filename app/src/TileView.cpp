@@ -20,6 +20,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPainter>
+#include <QTransform>
 #include <QRegion>
 #include <QScrollBar>
 #include <QWheelEvent>
@@ -892,9 +893,39 @@ void TileView::flushDragMove() {
 
 void TileView::mouseMoveEvent(QMouseEvent* e) {
     if(m_graphicDrag){
-        m_graphicEnd=toTwips(e->position().toPoint());
-        m_graphicDragMoved=m_graphicDragMoved||(m_graphicEnd-m_graphicStart).manhattanLength()>twipsPerPx()*3;
-        viewport()->update();e->accept();return;
+        const QPoint end=toTwips(e->position().toPoint());
+        if(end==m_graphicEnd){e->accept();return;}
+        // This gesture is only a local outline until release. Invalidate the
+        // old and new outline bounds, not every tile in the viewport.
+        auto previewDamage=[this](const QPoint& position)->QRect{
+            QRect rect=toView(m_graphicDragBounds);
+            const QPoint delta=toView(QRect(position,QSize(1,1))).topLeft()-
+                               toView(QRect(m_graphicStart,QSize(1,1))).topLeft();
+            const int h=m_graphicDrag;
+            if(h==9){
+                const QPoint a=m_graphicStart-m_graphicDragBounds.center(),
+                             b=position-m_graphicDragBounds.center();
+                const double angle=(std::atan2(double(b.y()),double(b.x()))-
+                                    std::atan2(double(a.y()),double(a.x())))*180.0/3.141592653589793;
+                QTransform rotation;
+                rotation.translate(rect.center().x(),rect.center().y());
+                rotation.rotate(angle);
+                rotation.translate(-rect.center().x(),-rect.center().y());
+                rect=rotation.mapRect(QRectF(rect)).toAlignedRect();
+            }else if(h==10)rect.translate(delta);
+            else{
+                if(h==1||h==4||h==6)rect.setLeft(rect.left()+delta.x());
+                if(h==3||h==5||h==8)rect.setRight(rect.right()+delta.x());
+                if(h==1||h==2||h==3)rect.setTop(rect.top()+delta.y());
+                if(h==6||h==7||h==8)rect.setBottom(rect.bottom()+delta.y());
+            }
+            return rect.normalized().adjusted(-4,-4,4,4).intersected(viewport()->rect());
+        };
+        const QRect old=m_graphicDragMoved?previewDamage(m_graphicEnd):QRect();
+        m_graphicEnd=end;
+        m_graphicDragMoved=m_graphicDragMoved||(end-m_graphicStart).manhattanLength()>twipsPerPx()*3;
+        if(m_graphicDragMoved)viewport()->update(QRegion(old)|QRegion(previewDamage(end)));
+        e->accept();return;
     }
     if(e->buttons()==Qt::NoButton){
         flushDragMove();
