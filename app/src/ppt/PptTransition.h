@@ -196,6 +196,14 @@ Result readAnimationSequence(const QString& source,int slide1,QList<AnimationOpt
 // Explicit replacement: remove old timing only in a temporary working copy, then validate the new sequence.
 Result replaceAnimationSequenceXml(const QByteArray& xml,const QList<AnimationOptions>& effects,QByteArray* output);
 Result createReplaceAnimationSequenceCopy(const QString& source,const QString& destination,int slide1,const QList<AnimationOptions>& effects,const QByteArray& expectedSource = {});
+// Insert an editable DrawingML object without rewriting existing objects,
+// timing or relationships. Coordinates are absolute EMU.
+struct NativeShapeOptions {
+    QString kind=QStringLiteral("text"),text,fill=QStringLiteral("E8E0CD"),ink=QStringLiteral("292524");
+    qint64 x=0,y=0,w=0,h=0;int fontSize=2400;
+};
+Result patchNativeShapeXml(const QByteArray& xml,const NativeShapeOptions& options,QByteArray* output);
+Result createNativeShapeCopy(const QString& source,const QString& destination,int slide1,const NativeShapeOptions& options,const QByteArray& expectedSource={});
 // Generate editable shapes only in a verified blank slide of a saved copy.
 Result patchDiagramXml(const QByteArray& xml,qint64 width,qint64 height,const pptdiagram::Options& options,QByteArray* output);
 Result createDiagramCopy(const QString& source,const QString& destination,int slide1,const pptdiagram::Options& options,const QByteArray& expectedSource={});
