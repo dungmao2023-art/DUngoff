@@ -2,6 +2,7 @@
 #define LOK_USE_UNSTABLE_API
 #include "MainWindow.h"
 #include "design/DesignPage.h"
+#include "graphics/ImagePage.h"
 #include <LibreOfficeKit/LibreOfficeKitEnums.h>
 #include <functional>
 #include "ppt/PptActions.h"
@@ -544,6 +545,9 @@ QWidget* MainWindow::buildSidebar() {
     side->setProperty("diagramBtn",QVariant::fromValue<QObject*>(diagram));
     connect(design,&QPushButton::clicked,this,[this]{showDesign(false);});
     connect(diagram,&QPushButton::clicked,this,[this]{showDesign(true);});
+    auto* image=make(tr("Dũng Image"),app(QStringLiteral("I"),QColor("#25856E")),true);
+    side->setProperty("imageBtn",QVariant::fromValue<QObject*>(image));
+    connect(image,&QPushButton::clicked,this,&MainWindow::showImage);
     section(tr("TẬP TIN & CÔNG CỤ"));
     auto* tmpl = make(tr("Kho mẫu"), sym("templates"), true);
     auto* tools = make(tr("Công cụ"), sym("tools"), true);
@@ -845,6 +849,14 @@ void MainWindow::showDesign(bool diagram){
             button->setChecked(true);
     refreshStatus();
 }
+void MainWindow::showImage(){
+    if(!m_image){m_image=new dung::graphics::ImagePage(m_stack);m_stack->addWidget(m_image);}
+    m_stack->setCurrentWidget(m_image);
+    if(auto* side=qobject_cast<QWidget*>(property("sidebar").value<QObject*>()))
+        if(auto* button=qobject_cast<QPushButton*>(side->property("imageBtn").value<QObject*>()))
+            button->setChecked(true);
+    refreshStatus();
+}
 void MainWindow::showToolbox() {
     m_toolbox->reload();
     m_stack->setCurrentWidget(m_toolbox);
@@ -1120,6 +1132,9 @@ void MainWindow::openFiles(const QStringList& paths) {
 
 void MainWindow::openPath(const QString& path) {
     if (path.isEmpty()) return;
+    if(QStringList{"png","jpg","jpeg","webp","bmp","gif"}.contains(QFileInfo(path).suffix().toLower())){
+        showImage();m_image->openFile(path);return;
+    }
     if(path.endsWith(QLatin1String(".dungdesign"),Qt::CaseInsensitive)){
         dung::design::Document doc;
         if(!dung::design::load(path,&doc)){
@@ -1442,7 +1457,7 @@ void MainWindow::refreshStatus() {
         } else if (m_stack->currentWidget() != m_home) k.clear();
         m_top->setActive(k);
     }
-    const QString status=docs ? t->statusText() : (m_stack->currentWidget() == m_donate ? tr("Ủng hộ tự nguyện") : m_stack->currentWidget() == m_templates ? tr("Thư viện mẫu") : m_stack->currentWidget() == m_toolbox ? tr("Công cụ") : m_stack->currentWidget() == m_feedback ? tr("Góp ý") : m_stack->currentWidget()==m_design ? tr("Dũng Design") : m_stack->currentWidget()==m_diagram ? tr("Dũng Diagram") : tr("Trang chủ"));
+    const QString status=docs ? t->statusText() : (m_stack->currentWidget() == m_donate ? tr("Ủng hộ tự nguyện") : m_stack->currentWidget() == m_templates ? tr("Thư viện mẫu") : m_stack->currentWidget() == m_toolbox ? tr("Công cụ") : m_stack->currentWidget() == m_feedback ? tr("Góp ý") : m_stack->currentWidget()==m_design ? tr("Dũng Design") : m_stack->currentWidget()==m_diagram ? tr("Dũng Diagram") : m_stack->currentWidget()==m_image ? tr("Dũng Image") : tr("Trang chủ"));
     if(m_status->text()!=status)m_status->setText(status);
     m_toolLabel->setVisible(docs);
     m_saveLabel->setVisible(docs);
@@ -1589,6 +1604,7 @@ void MainWindow::showAbout() {
 }
 
 void MainWindow::closeEvent(QCloseEvent* e) {
+    if(m_image&&!m_image->confirmDiscard()){e->ignore();showImage();return;}
     for(auto* page:{m_design,m_diagram})if(page&&!page->confirmDiscard()){
         e->ignore();m_stack->setCurrentWidget(page);refreshStatus();return;
     }
