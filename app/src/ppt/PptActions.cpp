@@ -25,6 +25,7 @@
 #include <QCheckBox>
 #include <QLabel>
 #include <QFileInfo>
+#include <QFile>
 #include <QDir>
 #include <QVBoxLayout>
 #include <LibreOfficeKit/LibreOfficeKitEnums.h>
@@ -605,6 +606,58 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         const auto result=ppttransition::createMorphPairCopy(source,dest,page->value(),a[x],b[y],options,fingerprint);
         if(!result.ok)QMessageBox::warning(tab,QObject::tr("Ghép đối tượng Morph"),result.error);
         else emit tab->applyPresentationRequested(dest,page->value(),0);
+        return true;
+    }
+    if(id==QLatin1String("ppt.nativePictureReplace")){
+        if(!d||tab->readOnly()||tab->pptMasterMode()||tab->pptNotesMode())return true;
+        if(tab->hasPendingNativeTextDrafts()||tab->hasPendingNativeTimingDrafts()){
+            QMessageBox::information(tab,QObject::tr("Thay ảnh giữ Morph"),QObject::tr("Áp dụng hoặc bỏ bản nháp trước khi thay ảnh."));return true;
+        }
+        const auto source=choosePptxSource(tab,snapshot);
+        if(source.isEmpty())return true;
+        const int part=d->currentPart();
+        const auto fingerprint=ppttransition::sourceFingerprint(source);
+        QString error;ft::ZipReader zip;QByteArray xml;
+        const auto entries=ppttransition::slideEntries(source,&error);
+        if(fingerprint.isEmpty()||part<0||part>=entries.size()||!zip.open(source,&error))return true;
+        const auto* entry=zip.find(entries[part]);
+        QList<ppttransition::NativeGeometry> geometry;
+        if(!entry||!zip.read(*entry,&xml,&error,32LL*1024*1024)||!ppttransition::nativeGeometry(xml,&geometry).ok)return true;
+        QStringList names,media;QList<unsigned> ids;
+        int selected=0;
+        const auto bounds=pptintent::graphicBounds(QString::fromStdString(d->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)));
+        const int match=bounds.isValid()?ppttransition::suggestNativeGeometry(geometry,bounds.x(),bounds.y(),bounds.width(),bounds.height(),true):-1;
+        for(int i=0;i<geometry.size();++i){
+            const auto& o=geometry[i];if(o.kind!=QLatin1String("pic"))continue;
+            QString target;
+            if(!ppttransition::nativePictureMedia(source,part+1,o.shapeId,&target).ok)continue;
+            if(i==match)selected=names.size();
+            names.append(QStringLiteral("%1 (#%2)").arg(o.name).arg(o.shapeId));ids.append(o.shapeId);media.append(target);
+        }
+        if(names.isEmpty()){
+            QMessageBox::information(tab,QObject::tr("Thay ảnh giữ Morph"),QObject::tr("Slide không có ảnh PNG/JPEG nhúng được hỗ trợ."));return true;
+        }
+        bool ok=false;
+        const auto name=QInputDialog::getItem(tab,QObject::tr("Thay ảnh giữ Morph"),QObject::tr("Chọn ảnh trên slide:"),names,selected,false,&ok);
+        const int index=names.indexOf(name);if(!ok||index<0)return true;
+        const bool png=media[index].endsWith(QLatin1String(".png"),Qt::CaseInsensitive);
+        const auto filename=QFileDialog::getOpenFileName(tab,QObject::tr("Chọn ảnh mới"),QString(),
+            png?QObject::tr("PNG (*.png)"):QObject::tr("JPEG (*.jpg *.jpeg)"));
+        if(filename.isEmpty())return true;
+        QFile file(filename);
+        if(!file.open(QIODevice::ReadOnly)||file.size()>32LL*1024*1024){
+            QMessageBox::warning(tab,QObject::tr("Thay ảnh"),QObject::tr("Không đọc được ảnh hoặc ảnh vượt 32 MB."));return true;
+        }
+        const auto bytes=file.readAll();file.close();
+        if(QMessageBox::question(tab,QObject::tr("Thay ảnh giữ Morph"),
+            QObject::tr("Giữ kích thước, vị trí, crop, góc xoay, Morph và Animation. Mọi đối tượng dùng chung ảnh nhúng này (kể cả slide khác) sẽ cùng đổi ảnh. Tiếp tục?"),
+            QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return true;
+        if(tab->document()!=d||d->currentPart()!=part||(!snapshot&&!d->canSaveImportedPptx()))return true;
+        QTemporaryDir output;if(!output.isValid())return true;
+        const auto dest=output.filePath(QStringLiteral("picture.pptx"));
+        const auto changed=ppttransition::createNativePictureCopy(source,dest,part+1,ids[index],media[index],bytes,fingerprint);
+        if(!changed.ok)QMessageBox::warning(tab,QObject::tr("Thay ảnh giữ Morph"),changed.error);
+        else emit tab->applyPresentationRequested(dest,part,0);
         return true;
     }
     if(id==QLatin1String("ppt.nativeGeometryEdit")){
