@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 #include "TimingModel.h"
+#include <cmath>
 #include "../PptxAutomaticPlayback.h"
 namespace dung::pptmodel {
 struct ScheduledEffect {
     unsigned shapeId=0;
     int startMs=0,durationMs=1;
-    bool exit=false,turnAndGrow=false;
+    bool exit=false,turnAndGrow=false,emphasis=false,hold=true,autoReverse=false;
+    qreal rotationBy=0,scaleX=1,scaleY=1;
     slideshow::TransitionKind kind=slideshow::TransitionKind::Cut;
     int dx=0,dy=0;
 };
@@ -18,16 +20,16 @@ inline bool simpleDelay(const TimingNode& node,int* ms){
     if(!c||list->children.size()!=1||!c->children.isEmpty()||!c->attr("evt").isEmpty())return false;
     return slideshow::native_timing::number(c->attr("delay"),ms,0,30000);
 }
-inline bool plainTiming(const TimingNode& n){
+inline bool plainTiming(const TimingNode& n,bool allowAutoReverse=false){
     for(const auto* k:{"repeatCount","repeatDur","autoRev","accel","decel","endSync"})
-        if(n.attributes.contains(k))return false;
+        if(n.attributes.contains(k)&&!(allowAutoReverse&&QString::fromLatin1(k)=="autoRev"))return false;
     return !n.first("endCondLst");
 }
 inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* out){
     if(!plainTiming(n))return false;
     const auto cls=n.attr("presetClass"),type=n.attr("nodeType");
-    if((cls!="entr"&&cls!="exit")||(type!="clickEffect"&&type!="withEffect"&&type!="afterEffect"))return false;
-    ScheduledEffect e;e.exit=cls=="exit";int extra=0;
+    if((cls!="entr"&&cls!="exit"&&cls!="emph")||(type!="clickEffect"&&type!="withEffect"&&type!="afterEffect"))return false;
+    ScheduledEffect e;e.exit=cls=="exit";e.emphasis=cls=="emph";int extra=0;
     if(!simpleDelay(n,&extra)||base+extra>30000)return false;
     e.startMs=base+extra;
     const auto* leaves=n.first("childTnLst");if(!leaves||leaves->children.isEmpty())return false;
@@ -38,7 +40,7 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
         const auto* t=common?common->first("cTn"):nullptr;
         const auto* target=common?common->first("tgtEl"):nullptr;
         const auto* shape=target?target->first("spTgt"):nullptr;
-        if(!t||!shape||!shape->children.isEmpty()||!plainTiming(*t))return false;
+        if(!t||!shape||!shape->children.isEmpty()||!plainTiming(*t,e.emphasis))return false;
         bool ok=false;const auto id=shape->attr("spid").toUInt(&ok);
         int duration=0,delay=0;
         if(!ok||!id||(e.shapeId&&e.shapeId!=id)||
@@ -47,7 +49,33 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
         const auto* attrs=common->first("attrNameLst");
         const auto* prop=attrs?attrs->first("attrName"):nullptr;
         const auto property=prop?prop->text.trimmed():QString();
-        if(leaf.name=="set"){
+        if(e.emphasis){
+            // Bounded first subset: a single relative spin or scale behaviour.
+            // No additive compound effects, repeats or unsupported timing.
+            if(leaves->children.size()!=1||delay||leaf.first("from")||leaf.first("to"))return false;
+            const auto fill=t->attr("fill");
+            if(!fill.isEmpty()&&fill!="hold"&&fill!="freeze"&&fill!="remove")return false;
+            e.hold=fill=="hold"||fill=="freeze"||(fill.isEmpty()&&n.attr("fill")=="hold");
+            const auto rev=t->attr("autoRev");
+            if(!rev.isEmpty()&&rev!="0"&&rev!="1"&&rev!="true"&&rev!="false")return false;
+            e.autoReverse=rev=="1"||rev=="true";
+            e.durationMs=duration*(e.autoReverse?2:1);
+            if(leaf.name=="animRot"){
+                if(!leaf.attr("from").isEmpty()||!leaf.attr("to").isEmpty())return false;
+                bool angleOk=false;const auto angle=leaf.attr("by").toLongLong(&angleOk);
+                if(!angleOk||angle< -216000000LL||angle>216000000LL)return false;
+                e.rotationBy=angle/60000.0;
+            }else if(leaf.name=="animScale"){
+                const auto* by=leaf.first("by");if(!by)return false;
+                auto percent=[](QString value,qreal* factor){
+                    const bool suffix=value.endsWith('%');if(suffix)value.chop(1);
+                    bool ok=false;const auto v=value.toDouble(&ok)/(suffix?100.:100000.);
+                    if(!ok||!std::isfinite(v)||v<0||v>10)return false;
+                    *factor=v;return true;
+                };
+                if(!percent(by->attr("x"),&e.scaleX)||!percent(by->attr("y"),&e.scaleY))return false;
+            }else return false;
+        }else if(leaf.name=="set"){
             const auto* to=leaf.first("to");const auto* val=to?to->first("strVal"):nullptr;
             if(visibility||duration!=1||property!="style.visibility"||!val||
                 val->attr("val")!=(e.exit?"hidden":"visible"))return false;
@@ -77,6 +105,7 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
             grow.insert(property);durations.append(duration);
         }else return false;
     }
+    if(e.emphasis){*out=e;return true;}
     if(!visibility||visibilityDelay!=(e.exit&&filter?e.durationMs:0))return false;
     if(!grow.isEmpty()){
         if(grow.size()!=3||e.kind!=slideshow::TransitionKind::Fade)return false;
