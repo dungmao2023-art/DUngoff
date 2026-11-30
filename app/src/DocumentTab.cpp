@@ -1691,10 +1691,13 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 }else resizeBox->setProperty("graphic",QString());
                 // Do not reopen a deliberately collapsed pane or interrupt a
                 // manually locked Animation/Transition workflow.
-                if(host->isHidden()||!follow->isChecked()||group<0||group>=category->count())return;
+                if(host->isHidden()||!follow->isChecked()||group>=category->count())return;
                 // Keep the user's search and explicitly chosen inspector tab intact.
                 if(!handle->isChecked()||!search->text().trimmed().isEmpty())return;
-                if(category->currentIndex()!=group)category->setCurrentIndex(group);
+                // With no identified selection, show slide tools rather than
+                // leaving stale object-specific controls in follow mode.
+                const int target=group<0?7:group;
+                if(target<category->count()&&category->currentIndex()!=target)category->setCurrentIndex(target);
             });
             connect(pptLibraryToggle,&QPushButton::toggled,this,[this](bool open){if(open&&m_pptIntentRefresh)m_pptIntentRefresh->start();});
             connect(m_view,&TileView::canvasSelectionFinished,this,[this]{
