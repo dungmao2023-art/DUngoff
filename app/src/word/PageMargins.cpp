@@ -482,8 +482,19 @@ bool replaceZipEntry(const QString& src, const QString& dst, const QString& entr
 bool replaceZipEntries(const QString& src,const QString& dst,const QHash<QString,QByteArray>& changes,QString* error) {
     return extendZipEntries(src,dst,changes,{},error);
 }
+static bool subsetZipEntriesImpl(const QString& src,const QString& dst,const QHash<QString,QByteArray>& changes,
+                      const QHash<QString,QByteArray>& additions,const QSet<QString>& keep,QString* error);
 bool extendZipEntries(const QString& src,const QString& dst,const QHash<QString,QByteArray>& changes,
                       const QHash<QString,QByteArray>& additions,QString* error) {
+    return subsetZipEntriesImpl(src,dst,changes,additions,{},error);
+}
+bool subsetZipEntries(const QString& src,const QString& dst,const QHash<QString,QByteArray>& changes,
+                      const QSet<QString>& keep,QString* error){
+    if(keep.isEmpty()){if(error)*error=QStringLiteral("Danh sách ZIP rỗng");return false;}
+    return subsetZipEntriesImpl(src,dst,changes,{},keep,error);
+}
+static bool subsetZipEntriesImpl(const QString& src,const QString& dst,const QHash<QString,QByteArray>& changes,
+                      const QHash<QString,QByteArray>& additions,const QSet<QString>& keep,QString* error){
     auto fail = [&](const QString& m) { if (error) *error = m; return false; };
     if((changes.isEmpty()&&additions.isEmpty())||changes.size()+additions.size()>1024)
         return fail(QStringLiteral("số mục ZIP cần sửa không hợp lệ"));
@@ -555,6 +566,12 @@ bool extendZipEntries(const QString& src,const QString& dst,const QHash<QString,
         p += r.len;
     }
     if (targets.size()!=changes.size()) return fail(QStringLiteral("không đủ mục ZIP cần sửa trong gói"));
+    if(!keep.isEmpty()){
+        QSet<QString> found;
+        for(const auto& r:recs)if(keep.contains(r.name)){if(found.contains(r.name))return fail(QStringLiteral("Mục ZIP trùng"));found.insert(r.name);}
+        if(found!=keep)return fail(QStringLiteral("Thiếu mục ZIP cần giữ"));
+        for(const auto& name:targets)if(!keep.contains(name))return fail(QStringLiteral("Mục sửa không thuộc danh sách giữ"));
+    }
 
     QVector<int> order(recs.size());
     for (int i = 0; i < order.size(); ++i) order[i] = i;
@@ -590,6 +607,7 @@ bool extendZipEntries(const QString& src,const QString& dst,const QHash<QString,
     for (int oi = 0; oi < order.size(); ++oi) {
         const int idx = order[oi];
         const CdRec& r = recs[idx];
+        if(!keep.isEmpty()&&!keep.contains(r.name))continue;
         if(out.pos()<0||out.pos()>=0xFFFFFFFFLL)return bail(QStringLiteral("ZIP đầu ra vượt giới hạn"));
         newOff[idx] = quint32(out.pos());
         const auto replacement=replacements.constFind(r.name);
@@ -648,6 +666,7 @@ bool extendZipEntries(const QString& src,const QString& dst,const QHash<QString,
     if(out.pos()<0||out.pos()>=0xFFFFFFFFLL)return bail(QStringLiteral("ZIP đầu ra vượt giới hạn"));
     const quint32 newCdOff = quint32(out.pos());
     for (int i = 0; i < recs.size(); ++i) {
+        if(!keep.isEmpty()&&!keep.contains(recs[i].name))continue;
         QByteArray rec = cd.mid(recs[i].cdOff, recs[i].len);
         set32(rec, 42, newOff[i]);
         const auto replacement=replacements.constFind(recs[i].name);
@@ -668,7 +687,7 @@ bool extendZipEntries(const QString& src,const QString& dst,const QHash<QString,
     QByteArray eo;
     put32(eo, 0x06054b50u);
     put16(eo, 0); put16(eo, 0);
-    const quint16 newCount=quint16(count+additions.size());
+    const quint16 newCount=quint16((keep.isEmpty()?count:keep.size())+additions.size());
     put16(eo,newCount);put16(eo,newCount);
     put32(eo, newCdSize);
     put32(eo, newCdOff);
