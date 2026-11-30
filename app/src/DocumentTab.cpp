@@ -530,7 +530,12 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                     m_slideRefresh->start(int(qBound(qint64(180),qint64(elapsed*2),qint64(1200))));
             });
             connect(m_slides->verticalScrollBar(),&QScrollBar::valueChanged,this,[this](int){
-                if(m_slideRefresh&&!m_pendingThumbnails.isEmpty())m_slideRefresh->start(200);
+                if(!m_slideRefresh||m_pendingThumbnails.isEmpty())return;
+                // Scrolling must not bypass the adaptive delay after a costly
+                // synchronous thumbnail render. Restart only after scrolling settles.
+                const qint64 lastRenderMs=property("pptThumbnailRenderMs").toLongLong();
+                const int delay=int(qBound(qint64(250),lastRenderMs*2,qint64(1200)));
+                m_slideRefresh->start(delay);
             });
         }
         m_slides->setStyleSheet(QStringLiteral("QListWidget{background:#EEF2F7;border:none;border-right:1px solid #D9E1EC;}"
