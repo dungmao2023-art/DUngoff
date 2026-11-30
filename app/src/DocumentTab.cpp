@@ -2308,6 +2308,44 @@ void DocumentTab::showPptIntent(int group){
 
 void DocumentTab::restorePptWorkspaceFrom(const DocumentTab* previous){
     if(!previous||previous==this||kind()!=DocKind::Presentation||previous->kind()!=DocKind::Presentation)return;
+    // Reuse rendered thumbnails only when both immutable packages have
+    // identical slide order and every non-slide part is unchanged. A changed
+    // image, layout, master, theme or relationship invalidates the entire
+    // reuse attempt. Never copy a pending/stale thumbnail.
+    if(m_slides&&previous->m_slides&&m_doc->importSnapshotCurrent()&&
+       previous->m_doc->importSnapshotCurrent()&&!m_pptNotes&&!m_pptMaster&&
+       !previous->m_pptNotes&&!previous->m_pptMaster&&m_slides->count()==previous->m_slides->count()){
+        const auto before=qs(dung::toUtf8(previous->m_doc->workingCopy()));
+        const auto after=qs(dung::toUtf8(m_doc->workingCopy()));
+        QString error;
+        const auto order=ppttransition::slideEntries(before,&error);
+        if(order.size()==m_slides->count()&&order==ppttransition::slideEntries(after,&error)){
+            ft::ZipReader oldZip,newZip;
+            if(oldZip.open(before,&error)&&newZip.open(after,&error)&&oldZip.entries().size()==newZip.entries().size()){
+                const QSet<QString> slideParts(order.cbegin(),order.cend());
+                QSet<QString> changed;
+                bool reusable=true;
+                for(const auto& old:oldZip.entries()){
+                    const auto* now=newZip.find(old.name);
+                    if(!now){reusable=false;break;}
+                    if(old.crc==now->crc&&old.usize==now->usize&&old.csize==now->csize&&old.method==now->method)continue;
+                    if(!slideParts.contains(old.name)){reusable=false;break;}
+                    changed.insert(old.name);
+                }
+                if(reusable){
+                    int reused=0;
+                    for(int i=0;i<order.size();++i){
+                        if(changed.contains(order[i])||previous->m_pendingThumbnails.contains(i))continue;
+                        const auto* item=previous->m_slides->item(i);
+                        if(!item||item->icon().isNull())continue;
+                        m_slides->item(i)->setIcon(item->icon());
+                        m_pendingThumbnails.remove(i);++reused;
+                    }
+                    setProperty("pptReusedThumbnails",reused);
+                }
+            }
+        }
+    }
     // Reopening a validated package replaces the document, not the user's
     // workspace. Copy UI preferences only; never reuse old object/selection IDs.
     const QStringList handles{QStringLiteral("PptLibraryPanelHandle"),QStringLiteral("PptFormatPanelHandle"),
