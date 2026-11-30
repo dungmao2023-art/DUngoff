@@ -42,6 +42,15 @@ for x in (1,9):
             run.font.bold=bold
             run.font.italic=italic
             run.font.color.rgb=RGBColor(*color)
+    elif "--picture-effects" in sys.argv[2:]:
+        from PIL import Image, ImageDraw
+        from io import BytesIO
+        picture=Image.new("RGB",(400,200),(255,255,255))
+        ImageDraw.Draw(picture).rectangle((0,0,199,199), fill=(0,0,0))
+        stream=BytesIO()
+        picture.save(stream,format="PNG")
+        stream.seek(0)
+        shape=shapes.add_picture(stream,Inches(x),Inches(2),Inches(2),Inches(2))
     elif "--crop" in sys.argv[2:]:
         from PIL import Image, ImageDraw
         from io import BytesIO
@@ -82,6 +91,18 @@ with TemporaryDirectory() as td:
                 ET.SubElement(tr,"{"+P159+"}morph",option="byObject")
                 fb=ET.SubElement(ac,"{"+MC+"}Fallback")
                 ET.SubElement(ET.SubElement(fb,"{"+P+"}transition"),"{"+P+"}fade")
+                data=ET.tostring(root,encoding="UTF-8",xml_declaration=True,standalone=True)
+            if "--picture-effects" in sys.argv[2:] and entry.filename in ("ppt/slides/slide1.xml","ppt/slides/slide2.xml"):
+                root=ET.fromstring(data)
+                blip=root.find(".//{"+A+"}blip")
+                duo=ET.SubElement(blip,"{"+A+"}duotone")
+                dark=ET.SubElement(duo,"{"+A+"}srgbClr",val="F0F0F0")
+                ET.SubElement(dark,"{"+A+"}shade",val="45000")
+                ET.SubElement(dark,"{"+A+"}satMod",val="135000")
+                ET.SubElement(duo,"{"+A+"}prstClr",val="white")
+                ET.SubElement(blip,"{"+A+"}grayscl")
+                if entry.filename.endswith("slide1.xml"):
+                    ET.SubElement(blip,"{"+A+"}alphaModFix",amt="50000")
                 data=ET.tostring(root,encoding="UTF-8",xml_declaration=True,standalone=True)
             if "--entrance-fixture" in sys.argv[2:] and entry.filename in ("ppt/slides/slide1.xml","ppt/slides/slide2.xml"):
                 root=ET.fromstring(data)
