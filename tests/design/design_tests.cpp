@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "../../app/src/design/DesignPage.h"
+#include "../../app/src/graphics/ImagePage.h"
 #include <QApplication>
 #include <QTemporaryDir>
 #include <QDebug>
@@ -142,5 +143,30 @@ int main(int argc,char** argv){
         if(button->text()==QString::fromUtf8("Màu hình"))visibleFill=button->isVisible();
     }
     check(visiblePhotoTools&&!visibleFill,"contextual image tools hide irrelevant fill action");
+    using namespace dung::graphics;
+    QImage source(80,40,QImage::Format_ARGB32);source.fill(QColor(255,0,0,128));
+    for(int yy=0;yy<40;++yy)for(int xx=40;xx<80;++xx)source.setPixelColor(xx,yy,QColor(0,0,255,255));
+    const auto sourceFile=dir.filePath("original.png");check(source.save(sourceFile),"standalone image source");
+    QFile originalFile(sourceFile);originalFile.open(QIODevice::ReadOnly);const auto beforeBytes=originalFile.readAll();originalFile.close();
+    PhotoSettings settings;settings.left=50;settings.quarterTurns=1;settings.adjust.gray=true;
+    const auto rendered=processPhoto(source,settings);
+    check(rendered.size()==QSize(40,40)&&qAbs(rendered.pixelColor(10,10).red()-29)<=1,"standalone crop rotate grayscale");
+    ImagePage imagePage;imagePage.resize(1100,700);imagePage.show();app.processEvents();
+    check(imagePage.openFile(sourceFile),"open standalone image workspace");
+    check(imagePage.apply(settings)&&imagePage.settings().key()==settings.key(),"apply image history");
+    check(imagePage.undo()&&imagePage.settings().key()==PhotoSettings{}.key(),"standalone image undo");
+    check(imagePage.redo()&&imagePage.settings().key()==settings.key(),"standalone image redo");
+    const auto pngPath=dir.filePath("edited.png");
+    check(imagePage.exportTo(pngPath,QSize(32,24),"png"),"export resized PNG");
+    const QImage png(pngPath);
+    check(png.size()==QSize(32,24)&&qAbs(png.pixelColor(8,8).red()-29)<=1,"export PNG exact dimensions and adjusted pixels");
+    check(!imagePage.exportTo(sourceFile,QSize(40,40),"png"),"refuse overwriting source image");
+    originalFile.open(QIODevice::ReadOnly);check(originalFile.readAll()==beforeBytes,"original file byte-identical");
+    if(QImageWriter::supportedImageFormats().contains("jpeg")){
+        const auto jpg=dir.filePath("edited.jpg");
+        check(imagePage.exportTo(jpg,QSize(20,20),"jpeg",90)&&QImage(jpg).size()==QSize(20,20),"export JPEG with selected dimensions");
+    }
+    check(!imagePage.exportTo(dir.filePath("huge.png"),QSize(8192,8192),"png"),"reject excessive image allocation");
+    check(!imagePage.grab().isNull(),"standalone image workspace rendered");
     return fail?1:0;
 }
