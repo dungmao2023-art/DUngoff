@@ -116,11 +116,12 @@ Copy-Item (Join-Path $root "LICENSE") $app
 Copy-Item (Join-Path $root "THIRD_PARTY_NOTICES.md") $app
 Copy-Item (Join-Path $root "third_party\miniz\LICENSE") (Join-Path $app "LICENSE-miniz.txt")
 Copy-Item (Join-Path $root "third_party\levenshtein\LICENSE") (Join-Path $app "LICENSE-levenshtein.txt")
+Copy-Item (Join-Path $root "third_party\tinyxml2\LICENSE.txt") (Join-Path $app "LICENSE-tinyxml2.txt")
 
 # The Basic Windows CI requires PDF preview and qpdf. Fail before producing
 # an installer if packaging omitted a required component.
 if ($env:GITHUB_ACTIONS -eq "true") {
-  foreach ($relative in "DungOffice.exe","Qt6Core.dll","Qt6Widgets.dll","Qt6PrintSupport.dll","Qt6Pdf.dll","platforms\qwindows.dll","engine\program\mergedlo.dll","qpdf\qpdf.exe","LICENSE","THIRD_PARTY_NOTICES.md","LICENSE-miniz.txt","LICENSE-levenshtein.txt") {
+  foreach ($relative in "DungOffice.exe","Qt6Core.dll","Qt6Widgets.dll","Qt6PrintSupport.dll","Qt6Pdf.dll","platforms\qwindows.dll","engine\program\mergedlo.dll","qpdf\qpdf.exe","LICENSE","THIRD_PARTY_NOTICES.md","LICENSE-miniz.txt","LICENSE-levenshtein.txt","LICENSE-tinyxml2.txt") {
     $path = Join-Path $app $relative
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Thiếu thành phần Basic: $relative" }
   }
