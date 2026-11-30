@@ -236,7 +236,8 @@ public:
         cropBtn=button(bar,tr("Cắt bằng chuột"),[this]{cropDialog();});
         watermarkBtn=button(bar,tr("Watermark"),[this]{watermarkDialog();});
         original=new QCheckBox(tr("Xem ảnh gốc"),this);bar->addWidget(original);bar->addStretch();
-        exportBtn=button(bar,tr("Xuất ảnh"),[this]{exportDialog();});root->addLayout(bar);
+        exportBtn=button(bar,tr("Xuất ảnh"),[this]{exportDialog();});
+        sendOffice=button(bar,tr("Sang Office"),[this]{if(officeImageTarget)officeImageTarget(renderForOffice());});sendOffice->setObjectName("ImageSendOffice");sendOffice->setToolTip(tr("Chèn ảnh đã chỉnh sửa vào tài liệu Office đang mở"));root->addLayout(bar);
         auto* body=new QHBoxLayout;root->addLayout(body,1);
         preview=new QLabel(tr("Mở ảnh để bắt đầu chỉnh sửa"),this);preview->setObjectName("ImagePreview");
         preview->setAlignment(Qt::AlignCenter);preview->setMinimumSize(180,160);preview->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
@@ -283,6 +284,13 @@ public:
     bool undo(){if(past.isEmpty())return false;future.append(current);current=past.takeLast();sync();refresh();return true;}
     bool redo(){if(future.isEmpty())return false;past.append(current);current=future.takeLast();sync();refresh();return true;}
     PhotoSettings settings()const{return current;}
+    QImage renderForOffice()const{
+        if(source.isNull())return {};
+        const auto s=draft();if(!s.valid())return {};
+        const QImage bounded=source.width()>3840||source.height()>3840?source.scaled(QSize(3840,3840),Qt::KeepAspectRatio,Qt::SmoothTransformation):source;
+        return processPhoto(bounded,s);
+    }
+    void setOfficeImageTarget(std::function<void(const QImage&)> target){officeImageTarget=std::move(target);refresh();}
     bool exportTo(const QString& path,const QSize& size,const QByteArray& format,int quality=90){
         if(source.isNull()||path.isEmpty())return false;
         const QFileInfo input(sourcePath),output(path);
@@ -312,13 +320,13 @@ private:
         gray->setChecked(current.adjust.gray);flipH->setChecked(current.adjust.flipH);flipV->setChecked(current.adjust.flipV);rotation->setCurrentIndex(current.quarterTurns);syncing=false;
     }
     void refresh(){
-        const bool ready=!source.isNull();panel->setEnabled(ready);exportBtn->setEnabled(ready);
+        const bool ready=!source.isNull();panel->setEnabled(ready);exportBtn->setEnabled(ready);sendOffice->setEnabled(ready&&bool(officeImageTarget)&&draft().valid());
         undoBtn->setEnabled(!past.isEmpty());redoBtn->setEnabled(!future.isEmpty());resetBtn->setEnabled(ready);original->setEnabled(ready);cropBtn->setEnabled(ready);watermarkBtn->setEnabled(ready);
         refreshPreview();
     }
     void refreshPreview(){
         if(source.isNull()){status->setText(tr("Chưa có ảnh"));return;}
-        const auto s=draft();applyBtn->setEnabled(s.valid());exportBtn->setEnabled(s.valid());
+        const auto s=draft();applyBtn->setEnabled(s.valid());exportBtn->setEnabled(s.valid());sendOffice->setEnabled(s.valid()&&bool(officeImageTarget));
         status->setText(tr("%1 × %2 px · %3").arg(source.width()).arg(source.height()).arg(s.key()==exported?tr("Ảnh nguồn được giữ nguyên"):tr("Chưa xuất")));
         if(!s.valid()){preview->setText(tr("Vùng cắt không hợp lệ"));return;}
         const auto image=original->isChecked()?small:processPhoto(small,s);
@@ -481,6 +489,8 @@ private:
         if(path.isEmpty())return;if(!path.endsWith("."+suffix,Qt::CaseInsensitive))path+="."+suffix;
         if(!exportTo(path,QSize(width->value(),height->value()),f,quality->value()))QMessageBox::warning(this,tr("Xuất ảnh"),tr("Không xuất được ảnh. Chọn tệp khác ảnh gốc và kiểm tra kích thước."));
     }
+    std::function<void(const QImage&)> officeImageTarget;
+    QPushButton* sendOffice=nullptr;
     QImage source,small;QString sourcePath,exported;PhotoSettings current;QVector<PhotoSettings> past,future;
     bool syncing=false;QTimer* timer=nullptr;QLabel* preview=nullptr,*status=nullptr;
     QScrollArea* panel=nullptr;QPushButton* undoBtn=nullptr,*redoBtn=nullptr,*resetBtn=nullptr,*exportBtn=nullptr,*applyBtn=nullptr,*cropBtn=nullptr,*watermarkBtn=nullptr;
