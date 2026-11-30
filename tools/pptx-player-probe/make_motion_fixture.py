@@ -15,6 +15,9 @@ MC="http://schemas.openxmlformats.org/markup-compatibility/2006"
 P14="http://schemas.microsoft.com/office/powerpoint/2010/main"
 P159="http://schemas.microsoft.com/office/powerpoint/2015/09/main"
 out=Path(sys.argv[1])
+creation_id_only="--creation-id" in sys.argv[2:]
+A="http://schemas.openxmlformats.org/drawingml/2006/main"
+A16="http://schemas.microsoft.com/office/drawing/2014/main"
 prs=Presentation()
 prs.slide_width=Inches(12)
 prs.slide_height=Inches(6.75)
@@ -23,7 +26,7 @@ for x in (1,9):
     slide.background.fill.solid()
     slide.background.fill.fore_color.rgb=RGBColor(255,255,255)
     shape=slide.shapes.add_shape(MSO_SHAPE.RECTANGLE,Inches(x),Inches(2),Inches(2),Inches(2))
-    shape.name="!!DungMorphProbe"
+    shape.name=f"Rectangle {x}" if creation_id_only else "!!DungMorphProbe"
     shape.fill.solid()
     shape.fill.fore_color.rgb=RGBColor(17,177,193)
     shape.line.fill.background()
@@ -33,6 +36,13 @@ with TemporaryDirectory() as td:
     with ZipFile(source) as src, ZipFile(out,"w") as dst:
         for entry in src.infolist():
             data=src.read(entry)
+            if creation_id_only and entry.filename in ("ppt/slides/slide1.xml","ppt/slides/slide2.xml"):
+                root=ET.fromstring(data)
+                for prop in root.findall(".//{"+P+"}sp/{"+P+"}nvSpPr/{"+P+"}cNvPr"):
+                    ext_list=ET.SubElement(prop,"{"+A+"}extLst")
+                    ext=ET.SubElement(ext_list,"{"+A+"}ext",uri="{FF2B5EF4-FFF2-40B4-BE49-F238E27FC236}")
+                    ET.SubElement(ext,"{"+A16+"}creationId",nsmap={"a16":A16},id="{00B10100-0000-4000-8000-000000000001}")
+                data=ET.tostring(root,encoding="UTF-8",xml_declaration=True,standalone=True)
             if entry.filename=="ppt/slides/slide2.xml":
                 root=ET.fromstring(data)
                 ac=ET.SubElement(root,"{"+MC+"}AlternateContent",nsmap={"mc":MC,"p14":P14,"p159":P159})
