@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 #include "CsvModel.h"
+#include "../tableutil/XlsxSource.h"
+#include <QInputDialog>
 #include <QWidget>
 #include <QAbstractTableModel>
 #include <QTableView>
@@ -90,7 +92,7 @@ public:
         auto* root=new QVBoxLayout(this);root->setContentsMargins(14,12,14,12);root->setSpacing(8);
         auto* heading=new QLabel(QStringLiteral("Dũng Data · Phân tích dữ liệu"),this);heading->setStyleSheet("font-size:21px;font-weight:700;");root->addWidget(heading);
         auto* top=new QHBoxLayout;
-        auto* open=new QPushButton(QStringLiteral("Mở CSV / TSV"),this);top->addWidget(open);
+        auto* open=new QPushButton(QStringLiteral("Mở XLSX / CSV"),this);top->addWidget(open);
         delimiter=new QComboBox(this);delimiter->addItem(QStringLiteral("Dấu phẩy (,)"),",");delimiter->addItem(QStringLiteral("Chấm phẩy (;)"),";");delimiter->addItem("Tab","\t");top->addWidget(delimiter);
         auto* sample=new QPushButton(QStringLiteral("Dữ liệu mẫu"),this);top->addWidget(sample);
         excelBtn=new QPushButton(QStringLiteral("Vùng Excel đang chọn"),this);excelBtn->hide();top->addWidget(excelBtn);top->addStretch();
@@ -119,7 +121,7 @@ public:
         connect(filter,&QLineEdit::textChanged,this,[this]{timer->start();});
         for(auto* combo:{group,number,locale})connect(combo,&QComboBox::currentIndexChanged,this,[this]{refresh();});
         connect(open,&QPushButton::clicked,this,[this]{
-            const auto path=QFileDialog::getOpenFileName(this,QStringLiteral("Mở dữ liệu UTF-8"),{},QStringLiteral("CSV / TSV (*.csv *.tsv *.txt)"));if(!path.isEmpty())openFile(path);
+            const auto path=QFileDialog::getOpenFileName(this,QStringLiteral("Mở dữ liệu"),{},QStringLiteral("Bảng dữ liệu (*.xlsx *.csv *.tsv *.txt)"));if(!path.isEmpty())openFile(path);
         });
         connect(sample,&QPushButton::clicked,this,[this]{
             Table t;QString why;
@@ -140,13 +142,36 @@ public:
         refresh();
     }
     void setExcelSelection(std::function<QString()> fn){excelSelection=std::move(fn);excelBtn->setVisible(bool(excelSelection));}
+    bool importWorksheet(const QString& path,const tbl::XlsxSheet& sheet,QString* why=nullptr){
+        tbl::Table source;QString error;
+        if(!tbl::readXlsxTable(path,sheet,source,error)){
+            if(why)*why=error;return false;
+        }
+        if(source.rows.isEmpty()||source.header.size()>128||qint64(source.rows.size()+1)*source.header.size()>2000000){
+            if(why)*why=QStringLiteral("Cần bảng có dữ liệu, tối đa 128 cột và 2 triệu ô.");return false;
+        }
+        Table t;t.headers=std::move(source.header);t.rows=std::move(source.rows);
+        {QSignalBlocker block(locale);locale->setCurrentIndex(1);}
+        setTable(std::move(t),QFileInfo(path).fileName()+QStringLiteral(" · ")+sheet.name);
+        sourcePath=path;rawXlsx=true;refresh();return true;
+    }
     bool openFile(const QString& path){
+        if(path.endsWith(".xlsx",Qt::CaseInsensitive)){
+            QList<tbl::XlsxSheet> sheets;QString why;
+            if(!tbl::xlsxSheets(path,sheets,why)){QMessageBox::warning(this,QStringLiteral("Mở XLSX"),why);return false;}
+            QStringList names;for(const auto& s:sheets)names.append(s.name);
+            bool ok=true;QString selected=names.first();
+            if(names.size()>1)selected=QInputDialog::getItem(this,QStringLiteral("Chọn worksheet"),QStringLiteral("Sheet dữ liệu (hàng 1 là tiêu đề)"),names,0,false,&ok);
+            if(!ok)return false;
+            if(!importWorksheet(path,sheets[names.indexOf(selected)],&why)){QMessageBox::warning(this,QStringLiteral("Mở XLSX"),why);return false;}
+            return true;
+        }
         Table t;QString why;const auto sep=path.endsWith(".tsv",Qt::CaseInsensitive)?QChar('\t'):delimiter->currentData().toString().at(0);
         if(!readCsv(path,sep,&t,&why)){QMessageBox::warning(this,QStringLiteral("Mở dữ liệu"),why);return false;}
         setTable(std::move(t),QFileInfo(path).fileName());sourcePath=path;return true;
     }
     void setTable(Table t,const QString& name){
-        data=std::move(t);sourcePath.clear();fileLabel->setText(name);
+        data=std::move(t);sourcePath.clear();rawXlsx=false;fileLabel->setText(name);
         {QSignalBlocker a(group),b(number),c(filter);group->clear();number->clear();filter->clear();
             number->addItem(QStringLiteral("Đếm số dòng"),-1);
             for(int i=0;i<data.headers.size();++i){
@@ -189,10 +214,13 @@ private:
         groupsLabel->setText(QStringLiteral("Nhóm: %1").arg(s.groups.size()));
         sumLabel->setText(num<0?QStringLiteral("Chỉ tiêu: Đếm"):QStringLiteral("Tổng: %1").arg(QLocale(QLocale::Vietnamese).toString(s.sum,'g',12)));
         skippedLabel->setText(QStringLiteral("Bỏ qua: %1").arg(s.skipped));
-        warning->setText(!s.ok&&!data.rows.isEmpty()?QStringLiteral("Không thể tổng hợp: dữ liệu không đều hoặc quá 10.000 nhóm."):
-            s.skipped?QStringLiteral("Bỏ qua %1 ô trống, không phải số hoặc số mơ hồ. Chọn đúng kiểu số Việt/Anh và kiểm tra dữ liệu.").arg(s.skipped):QString());
+        QString message=!s.ok&&!data.rows.isEmpty()?QStringLiteral("Không thể tổng hợp: dữ liệu không đều hoặc quá 10.000 nhóm."):
+            s.skipped?QStringLiteral("Bỏ qua %1 ô trống, không phải số hoặc số mơ hồ. Chọn đúng kiểu số Việt/Anh và kiểm tra dữ liệu.").arg(s.skipped):QString();
+        if(rawXlsx)message+=QStringLiteral(" · XLSX: đọc giá trị lưu trong ô, không áp dụng định dạng ngày/tiền tệ hoặc tính công thức. Số mơ hồ vẫn bị bỏ qua.");
+        warning->setText(message);
         chart->setSummary(s,num<0);exportBtn->setEnabled(s.ok);model->setSummary(std::move(s));
     }
+    bool rawXlsx=false;
     Table data;QString sourcePath;GroupModel* model=nullptr;Bars* chart=nullptr;
     QComboBox* delimiter=nullptr,*group=nullptr,*number=nullptr,*locale=nullptr;
     QLineEdit* filter=nullptr;QTimer* timer=nullptr;QLabel* fileLabel=nullptr,*rowsLabel=nullptr,*groupsLabel=nullptr,*sumLabel=nullptr,*skippedLabel=nullptr,*warning=nullptr;
