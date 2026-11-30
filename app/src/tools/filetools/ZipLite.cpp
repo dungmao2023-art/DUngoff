@@ -2,205 +2,54 @@
 #include "ZipLite.h"
 #include <QFile>
 #include <QObject>
-#include <vector>
+#include <array>
+#include <limits>
+#include <utility>
+#include "miniz.h"
 
 namespace ft {
 
 quint32 zipCrc32(const QByteArray& data)
 {
-    static quint32 table[256];
-    static bool init = false;
-    if (!init) {
+    static const auto table=[]{
+        std::array<quint32,256> values{};
         for (quint32 n = 0; n < 256; ++n) {
             quint32 c = n;
             for (int k = 0; k < 8; ++k) c = (c & 1) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
-            table[n] = c;
+            values[n] = c;
         }
-        init = true;
-    }
+        return values;
+    }();
     quint32 c = 0xFFFFFFFFu;
     for (char ch : data) c = table[(c ^ quint8(ch)) & 0xFF] ^ (c >> 8);
     return c ^ 0xFFFFFFFFu;
 }
 
-// ---------------- inflate (thuật toán chuẩn RFC 1951, viết lại theo mô tả; không dùng mã của bên thứ ba) ----------------
-namespace {
-constexpr int kMaxBits = 15;
-struct Huff { short count[kMaxBits + 1]; short symbol[288]; };
-struct St {
-    const uchar* in = nullptr; qint64 inlen = 0, incnt = 0;
-    quint32 bitbuf = 0; int bitcnt = 0;
-    QByteArray* out = nullptr; qint64 limit = 0;
-    bool bad = false; QString err;
-};
-void fail(St& s, const QString& m) { if (!s.bad) { s.bad = true; s.err = m; } }
-
-int getbits(St& s, int need)
-{
-    if (need == 0) return 0;
-    qint64 val = s.bitbuf;
-    while (s.bitcnt < need) {
-        if (s.incnt >= s.inlen) { fail(s, QObject::tr("dữ liệu nén bị cụt")); return 0; }
-        val |= qint64(s.in[s.incnt++]) << s.bitcnt;
-        s.bitcnt += 8;
-    }
-    s.bitbuf = quint32(val >> need);
-    s.bitcnt -= need;
-    return int(val & ((qint64(1) << need) - 1));
-}
-int decodeSym(St& s, const Huff& h)
-{
-    int code = 0, first = 0, index = 0;
-    for (int len = 1; len <= kMaxBits; ++len) {
-        code |= getbits(s, 1);
-        if (s.bad) return -1;
-        const int count = h.count[len];
-        if (code - count < first) return h.symbol[index + (code - first)];
-        index += count; first += count; first <<= 1; code <<= 1;
-    }
-    fail(s, QObject::tr("mã Huffman không hợp lệ"));
-    return -1;
-}
-int construct(Huff& h, const short* length, int n)
-{
-    short offs[kMaxBits + 1];
-    for (int len = 0; len <= kMaxBits; ++len) h.count[len] = 0;
-    for (int sym = 0; sym < n; ++sym) h.count[length[sym]]++;
-    if (h.count[0] == n) return 0;
-    int left = 1;
-    for (int len = 1; len <= kMaxBits; ++len) { left <<= 1; left -= h.count[len]; if (left < 0) return left; }
-    offs[1] = 0;
-    for (int len = 1; len < kMaxBits; ++len) offs[len + 1] = offs[len] + h.count[len];
-    for (int sym = 0; sym < n; ++sym) if (length[sym] != 0) h.symbol[offs[length[sym]]++] = short(sym);
-    return left;
-}
-void put(St& s, char c)
-{
-    if (s.out->size() >= s.limit) { fail(s, QObject::tr("dữ liệu giải nén vượt kích thước khai báo")); return; }
-    s.out->append(c);
-}
-void codes(St& s, const Huff& lc, const Huff& dc)
-{
-    static const short lens[29] = {3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258};
-    static const short lext[29] = {0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0};
-    static const short dists[30] = {1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577};
-    static const short dext[30] = {0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13};
-    int sym;
-    do {
-        sym = decodeSym(s, lc);
-        if (s.bad) return;
-        if (sym < 256) { put(s, char(sym)); }
-        else if (sym > 256) {
-            sym -= 257;
-            if (sym >= 29) { fail(s, QObject::tr("mã độ dài sai")); return; }
-            const int len = lens[sym] + getbits(s, lext[sym]);
-            const int ds = decodeSym(s, dc);
-            if (s.bad) return;
-            if (ds >= 30) { fail(s, QObject::tr("mã khoảng cách sai")); return; }
-            const qint64 dist = dists[ds] + getbits(s, dext[ds]);
-            if (s.bad) return;
-            if (dist > s.out->size()) { fail(s, QObject::tr("khoảng cách vượt quá dữ liệu đã giải nén")); return; }
-            for (int i = 0; i < len; ++i) {
-                const char c = s.out->at(s.out->size() - dist);
-                put(s, c);
-                if (s.bad) return;
-            }
-        }
-        if (s.bad) return;
-    } while (sym != 256);
-}
-void stored(St& s)
-{
-    s.bitbuf = 0; s.bitcnt = 0;
-    if (s.incnt + 4 > s.inlen) { fail(s, QObject::tr("khối lưu nguyên bị cụt")); return; }
-    const int len = s.in[s.incnt] | (s.in[s.incnt + 1] << 8);
-    const int nlen = s.in[s.incnt + 2] | (s.in[s.incnt + 3] << 8);
-    s.incnt += 4;
-    if (len != (~nlen & 0xFFFF)) { fail(s, QObject::tr("khối lưu nguyên hỏng")); return; }
-    if (s.incnt + len > s.inlen) { fail(s, QObject::tr("khối lưu nguyên bị cụt")); return; }
-    if (s.out->size() + len > s.limit) { fail(s, QObject::tr("dữ liệu giải nén vượt kích thước khai báo")); return; }
-    s.out->append(reinterpret_cast<const char*>(s.in + s.incnt), len);
-    s.incnt += len;
-}
-void fixedBlock(St& s)
-{
-    static Huff lc, dc;
-    static bool init = false;
-    if (!init) {
-        short l[288];
-        int i = 0;
-        for (; i < 144; ++i) l[i] = 8;
-        for (; i < 256; ++i) l[i] = 9;
-        for (; i < 280; ++i) l[i] = 7;
-        for (; i < 288; ++i) l[i] = 8;
-        construct(lc, l, 288);
-        for (i = 0; i < 30; ++i) l[i] = 5;
-        construct(dc, l, 30);
-        init = true;
-    }
-    codes(s, lc, dc);
-}
-void dynamicBlock(St& s)
-{
-    static const short order[19] = {16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15};
-    const int nlen = getbits(s, 5) + 257, ndist = getbits(s, 5) + 1, ncode = getbits(s, 4) + 4;
-    if (s.bad) return;
-    if (nlen > 286 || ndist > 30) { fail(s, QObject::tr("bảng Huffman sai")); return; }
-    short lengths[320];
-    int idx = 0;
-    for (; idx < ncode; ++idx) lengths[order[idx]] = short(getbits(s, 3));
-    for (; idx < 19; ++idx) lengths[order[idx]] = 0;
-    if (s.bad) return;
-    Huff lc, dc;
-    if (construct(lc, lengths, 19) != 0) { fail(s, QObject::tr("bảng mã độ dài chưa đầy đủ")); return; }
-    idx = 0;
-    while (idx < nlen + ndist) {
-        int sym = decodeSym(s, lc);
-        if (s.bad) return;
-        if (sym < 16) lengths[idx++] = short(sym);
-        else {
-            int len = 0, rep;
-            if (sym == 16) {
-                if (idx == 0) { fail(s, QObject::tr("lặp độ dài không có giá trị trước")); return; }
-                len = lengths[idx - 1]; rep = 3 + getbits(s, 2);
-            } else if (sym == 17) rep = 3 + getbits(s, 3);
-            else rep = 11 + getbits(s, 7);
-            if (s.bad) return;
-            if (idx + rep > nlen + ndist) { fail(s, QObject::tr("quá nhiều độ dài mã")); return; }
-            while (rep--) lengths[idx++] = short(len);
-        }
-    }
-    if (lengths[256] == 0) { fail(s, QObject::tr("thiếu mã kết thúc khối")); return; }
-    int err = construct(lc, lengths, nlen);
-    if (err && (err < 0 || nlen != lc.count[0] + lc.count[1])) { fail(s, QObject::tr("bảng mã literal sai")); return; }
-    err = construct(dc, lengths + nlen, ndist);
-    if (err && (err < 0 || ndist != dc.count[0] + dc.count[1])) { fail(s, QObject::tr("bảng mã khoảng cách sai")); return; }
-    codes(s, lc, dc);
-}
-} // namespace
-
+// Raw DEFLATE, using the vendored MIT-licensed miniz decoder.
+// The archive's declared output size is only a bound, never trusted as
+// evidence of a successful decode. No auto-growing allocation is used.
 bool inflateRaw(const QByteArray& in, qint64 expectedSize, qint64 maxSize, QByteArray* out, QString* err)
 {
-    if (expectedSize < 0 || expectedSize > maxSize) { if (err) *err = QObject::tr("kích thước giải nén %1 vượt giới hạn %2").arg(expectedSize).arg(maxSize); return false; }
-    St s;
-    s.in = reinterpret_cast<const uchar*>(in.constData());
-    s.inlen = in.size();
+    if(!out) return false;
     out->clear();
-    out->reserve(int(qMin<qint64>(expectedSize, 1 << 26)));
-    s.out = out;
-    s.limit = expectedSize;
-    int last;
-    do {
-        last = getbits(s, 1);
-        const int type = getbits(s, 2);
-        if (s.bad) break;
-        if (type == 0) stored(s);
-        else if (type == 1) fixedBlock(s);
-        else if (type == 2) dynamicBlock(s);
-        else fail(s, QObject::tr("loại khối không hợp lệ"));
-    } while (!last && !s.bad);
-    if (!s.bad && out->size() != expectedSize) fail(s, QObject::tr("kích thước giải nén (%1) khác khai báo (%2)").arg(out->size()).arg(expectedSize));
-    if (s.bad) { out->clear(); if (err) *err = s.err; return false; }
+    auto bad=[&](const QString& message){if(err)*err=message;return false;};
+    if(expectedSize<0||expectedSize>maxSize||expectedSize>=std::numeric_limits<qsizetype>::max())
+        return bad(QObject::tr("kích thước giải nén %1 vượt giới hạn %2").arg(expectedSize).arg(maxSize));
+    if(in.isEmpty())return bad(QObject::tr("dữ liệu nén bị cụt"));
+    // One sentinel byte lets the decoder read the end-of-block marker even
+    // when the legitimate output exactly fills the buffer (including empty).
+    QByteArray decoded;
+    decoded.resize(qsizetype(expectedSize)+1);
+    tinfl_decompressor decoder;
+    tinfl_init(&decoder);
+    size_t consumed=size_t(in.size()),produced=size_t(decoded.size());
+    auto* dest=reinterpret_cast<mz_uint8*>(decoded.data());
+    const auto status=tinfl_decompress(&decoder,reinterpret_cast<const mz_uint8*>(in.constData()),
+        &consumed,dest,dest,&produced,TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);
+    if(status!=TINFL_STATUS_DONE||produced!=size_t(expectedSize)||consumed!=size_t(in.size()))
+        return bad(QObject::tr("dữ liệu DEFLATE hỏng, dư hoặc sai kích thước khai báo"));
+    decoded.resize(qsizetype(expectedSize));
+    *out=std::move(decoded);
     return true;
 }
 
