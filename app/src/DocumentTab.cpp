@@ -2171,6 +2171,35 @@ void DocumentTab::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
     if(m_pptIntentRefresh)m_pptIntentRefresh->start();
     scheduleAnimationPaneRefresh();
+    // Let the first slide paint before reading optional inspector metadata.
+    // Only the current immutable PPTX is warmed; no engine/export call while hidden.
+    if(m_animationPane&&!animationPaneOpen()&&!m_animationPane->property("warmScheduled").toBool()){
+        m_animationPane->setProperty("warmScheduled",true);
+        QTimer::singleShot(900,this,[this]{
+            m_animationPane->setProperty("warmScheduled",false);
+            if(!isVisible()||animationPaneOpen()||m_pptMaster||m_pptNotes||m_rebuildingParts||
+               property("pptActionBusy").toBool()||QApplication::activeModalWidget()||
+               !m_view||m_view->interactionActive()||!m_doc->inputIdleFor(250)||
+               !m_doc->importSnapshotCurrent()||!m_slides)return;
+            const auto source=QString::fromStdString(dung::toUtf8(m_doc->workingCopy()));
+            const QFileInfo file(source);
+            const int part=m_slides->currentRow();
+            if(part<0||!file.isFile()||!source.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive)||
+               file.size()<=0||file.size()>64LL*1024*1024)return;
+            const auto key=QByteArray("native:")+source.toUtf8()+':'+QByteArray::number(file.size())+':'+
+                QByteArray::number(file.lastModified().toMSecsSinceEpoch())+':'+QByteArray::number(part);
+            if(key==m_animationInventoryKey||key==m_animationPane->property("warmNativeKey").toByteArray())return;
+            QString error;ft::ZipReader zip;QByteArray xml;
+            QElapsedTimer timer;timer.start();
+            const auto entries=ppttransition::slideEntries(source,&error);
+            if(part>=entries.size()||!zip.open(source,&error))return;
+            const auto* entry=zip.find(entries[part]);
+            if(!entry||!zip.read(*entry,&xml,&error,4LL*1024*1024))return;
+            m_animationPane->setProperty("warmNativeKey",key);
+            m_animationPane->setProperty("warmNativeXml",xml);
+            m_animationPane->setProperty("warmNativeMs",timer.elapsed());
+        });
+    }
     if(m_rangeRefresh&&m_rangeTools&&m_rangeTools->isVisible())m_rangeRefresh->start();
     if(m_slideRefresh&&!m_pptNotes&&!m_pptMaster&&!m_pendingThumbnails.isEmpty())m_slideRefresh->start(40);
     // Re-evaluate the latest page after the stacked document becomes visible.
@@ -2451,19 +2480,24 @@ void DocumentTab::refreshAnimationPane(){
                 return;
             }
             if(m_animationPane->property("nativeTimingMiss").toByteArray()!=nativeKey){
-                QString error;ft::ZipReader zip;QByteArray xml;
-                const auto entries=ppttransition::slideEntries(source,&error);
-                if(part>=0&&part<entries.size()&&zip.open(source,&error)){
-                    const auto* entry=zip.find(entries[part]);
-                    if(entry&&zip.read(*entry,&xml,&error,32LL*1024*1024)){
-                        inventory=pptpane::inspectAutomaticXml(xml);
-                        if(inventory.available){
-                            QList<ppttransition::AnimationOptions> editable;
-                            // Only enable structural editing for a tree the
-                            // writer can reproduce exactly; foreign timing
-                            // keeps the non-destructive duration editor.
-                            authorable=ppttransition::readAnimationSequenceXml(xml,&editable).ok;
-                        }
+                QString error;QByteArray xml;
+                const bool warmHit=m_animationPane->property("warmNativeKey").toByteArray()==nativeKey;
+                if(warmHit)xml=m_animationPane->property("warmNativeXml").toByteArray();
+                m_animationPane->setProperty("warmCacheHit",warmHit&&!xml.isEmpty());
+                if(xml.isEmpty()){
+                    ft::ZipReader zip;
+                    const auto entries=ppttransition::slideEntries(source,&error);
+                    if(part>=0&&part<entries.size()&&zip.open(source,&error)){
+                        const auto* entry=zip.find(entries[part]);
+                        if(entry&&!zip.read(*entry,&xml,&error,32LL*1024*1024))xml.clear();
+                    }
+                }
+                if(!xml.isEmpty()){
+                    inventory=pptpane::inspectAutomaticXml(xml);
+                    if(inventory.available){
+                        QList<ppttransition::AnimationOptions> editable;
+                        // Structural editing only for a tree the writer can reproduce.
+                        authorable=ppttransition::readAnimationSequenceXml(xml,&editable).ok;
                     }
                 }
                 if(inventory.available){automatic=true;key=nativeKey;}
