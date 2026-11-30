@@ -29,13 +29,13 @@ try{
     const result=[];
     const colors=[[210,35,40],[30,80,210],[20,150,60]];
     for(let index=0;index<3;index++){
-      const c=colors[index];let area=0,solid=0,lo=png.width,hi=-1,top=png.height,bottom=-1;
+      const [r,g,b]=colors[index].map(t=>255-t),norm=r*r+g*g+b*b;
+      let area=0,solid=0,lo=png.width,hi=-1,top=png.height,bottom=-1;
       for(let y=0;y<png.height;y++)for(let x=0;x<png.width;x++){
-        const k=4*(y*png.width+x),v=[png.data[k],png.data[k+1],png.data[k+2]];
+        const k=4*(y*png.width+x),dr=255-png.data[k],dg=255-png.data[k+1],db=255-png.data[k+2];
         // Match the direction of the color from white, including translucent pixels.
-        const direction=c.map(t=>255-t),delta=v.map(t=>255-t);
-        const alpha=delta.reduce((s,t,i)=>s+t*direction[i],0)/direction.reduce((s,t)=>s+t*t,0);
-        if(alpha<.18||alpha>1.08||delta.some((t,i)=>Math.abs(t-alpha*direction[i])>15))continue;
+        const alpha=(dr*r+dg*g+db*b)/norm;
+        if(alpha<.18||alpha>1.08||Math.abs(dr-alpha*r)>15||Math.abs(dg-alpha*g)>15||Math.abs(db-alpha*b)>15)continue;
         area++;if(alpha>.9)solid++;lo=Math.min(lo,x);hi=Math.max(hi,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
       }
       result.push({area,solid,width:area?hi-lo+1:0,height:area?bottom-top+1:0});
