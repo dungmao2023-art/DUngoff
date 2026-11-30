@@ -963,7 +963,9 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         QVector<slideshow::PptxEntrance> plans;
         if(part>=0&&part<entries.size()&&zip.open(source,&error)){
             const auto* entry=zip.find(entries[part]);
-            if(entry&&zip.read(*entry,&xml,&error,32LL*1024*1024)&&slideshow::pptxAutomaticEntrances(xml,&plans)){
+            QList<ppttransition::AnimationOptions> authorable;
+            if(entry&&zip.read(*entry,&xml,&error,32LL*1024*1024)&&slideshow::pptxAutomaticEntrances(xml,&plans)&&
+               (nativeEditSelected||!ppttransition::readAnimationSequenceXml(xml,&authorable).ok)){
                 const auto fingerprint=ppttransition::sourceFingerprint(source);
                 if(fingerprint.isEmpty())return true;
                 QDialog dialog(tab);dialog.setWindowTitle(QObject::tr("Chỉnh Animation tự chạy · Slide %1").arg(part+1));
@@ -2449,7 +2451,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             }
             appendPending=true;
             list->setCurrentRow(-1);
-            trigger->setCurrentIndex(0);
+            trigger->setCurrentIndex(!effects.isEmpty()&&effects.first().trigger==ppttransition::AnimationTrigger::SlideStart?1:0);
             updateEditMode(-1);
             bb->button(QDialogButtonBox::Ok)->setText(QObject::tr("Thêm và áp dụng"));
             note->setText(QObject::tr("Chọn đối tượng, hiệu ứng rồi thêm vào danh sách hoặc áp dụng ngay."));
@@ -2571,6 +2573,8 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             dialog.accept();
         }); QObject::connect(bb,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         refresh(editing&&!appendMode?0:-1);
+        if(appendMode&&!effects.isEmpty()&&effects.first().trigger==ppttransition::AnimationTrigger::SlideStart)
+            trigger->setCurrentIndex(int(ppttransition::AnimationTrigger::WithPrevious));
         if (appendPending){
             bb->button(QDialogButtonBox::Ok)->setText(QObject::tr("Thêm và áp dụng"));
             note->setText(QObject::tr("Chọn đối tượng và hiệu ứng, rồi bấm Thêm và áp dụng; hoặc + Thêm để soạn nhiều hiệu ứng. Chọn một dòng để chỉnh sửa."));
