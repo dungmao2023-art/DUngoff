@@ -43,6 +43,7 @@ jobs:
         run: |
           python -m pip install python-pptx lxml pillow
           python tools/pptx-player-probe/make_motion_fixture.py native-motion.pptx
+          python tools/pptx-player-probe/make_motion_fixture.py native-static.pptx --no-morph
           python tools/pptx-player-probe/make_motion_fixture.py native-creation.pptx --creation-id
       - name: Verify model and rendered Morph geometry
         env:
@@ -50,8 +51,9 @@ jobs:
         run: |
           set -o pipefail
           result=0
-          sha256sum native-motion.pptx native-creation.pptx > native-before.sha256
+          sha256sum native-motion.pptx native-creation.pptx native-static.pptx > native-before.sha256
           xvfb-run -a native-build/dung-ppttransitiontest native-motion.pptx 2>&1 | tee native-model.log || result=1
+          xvfb-run -a native-build/dung-ppttransitiontest native-static.pptx 2>&1 | tee native-static.log || result=1
           xvfb-run -a native-build/dung-pptnativeprobe native-motion.pptx --qa-morph 2>&1 | tee native-morph.log || result=1
           xvfb-run -a native-build/dung-pptnativeprobe native-creation.pptx --qa-morph 2>&1 | tee native-creation.log || result=1
           sha256sum -c native-before.sha256 || result=1
