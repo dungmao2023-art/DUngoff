@@ -20,10 +20,12 @@ jobs:
       - name: Compile and test shared ZIP backend
         run: |
           cmake -S . -B component-build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build component-build --target dung-filetest dung-ppttransitiontest --parallel 2
+          cmake --build component-build --target dung-filetest dung-filesearchtest dung-dataassisttest dung-ppttransitiontest --parallel 2
           mkdir -p component-report
           set -o pipefail
           ./component-build/app/dung-filetest | tee component-report/zip.log
+          ./component-build/app/dung-filesearchtest | tee component-report/search.log
+          ./component-build/app/dung-dataassisttest | tee component-report/dataassist.log
           QT_QPA_PLATFORM=offscreen ./component-build/app/dung-ppttransitiontest | tee component-report/ppt.log
       - uses: actions/setup-dotnet@v4
         with:
