@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 #include "PresentationModel.h"
+#include "ThemeModel.h"
 #include <QColor>
 #include <QRectF>
 #include <QDir>
@@ -15,7 +16,7 @@ namespace dung::pptmodel {
 // Unsupported features are explicit diagnostics, not fabricated fidelity.
 struct SceneNode {
     unsigned id=0;
-    QString kind,name,text,geometry,mediaPart;
+    QString kind,name,text,geometry,mediaPart,fontFamily;
     QRectF bounds;
     qreal rotation=0;
     bool flipH=false,flipV=false,hidden=false;
@@ -39,6 +40,7 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
         rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships",
         pr="http://schemas.openxmlformats.org/package/2006/relationships";
     SlideScene scene;scene.pageEmu=model.pageEmu();
+    const auto theme=loadTheme(model,index);
     auto warn=[&](const QString& value){if(!scene.warnings.contains(value))scene.warnings.append(value);};
     QHash<QString,QString> media;
     const QFileInfo slide(model.slidePart(index));
@@ -80,10 +82,12 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
             if(depth==1){root=ns==p&&name==QStringLiteral("sld");if(!root)return fail("Not a slide.");}
             if(depth==3&&ns==p&&name==QStringLiteral("bg"))bg=depth;
             if(bg&&ns==p&&name==QStringLiteral("bgPr"))bgProps=depth;
-            if(bgProps&&ns==a&&name==QStringLiteral("srgbClr")&&depth==bgProps+2){
-                const auto c=color(at.value("val").toString());if(c.isValid())scene.background=c;
+            if(bgProps&&ns==a&&(name==QStringLiteral("srgbClr")||name==QStringLiteral("schemeClr"))&&depth==bgProps+2){
+                const auto value=at.value("val").toString();
+                const auto c=name==QStringLiteral("srgbClr")?color(value):theme.color(value);
+                if(c.isValid())scene.background=c;else warn("Background color not resolved");
             }
-            if(bg&&ns==a&&(name==QStringLiteral("schemeClr")||name==QStringLiteral("gradFill")||name==QStringLiteral("blipFill")))warn("Background requires theme or fill resolution");
+            if(bg&&ns==a&&(name==QStringLiteral("gradFill")||name==QStringLiteral("blipFill")))warn("Background requires theme or fill resolution");
             if(depth==3&&ns==p&&name==QStringLiteral("spTree"))tree=depth;
             if(tree&&depth==tree+1&&ns==p){
                 if(name==QStringLiteral("sp")||name==QStringLiteral("pic")||name==QStringLiteral("cxnSp")||name==QStringLiteral("grpSp")||name==QStringLiteral("graphicFrame")){
@@ -118,13 +122,18 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
                 if(name==QStringLiteral("ln"))lineDepth=depth;
                 if(name==QStringLiteral("gradFill")||name==QStringLiteral("pattFill"))warn("Complex shape fill not resolved");
             }
-            if(ns==a&&name==QStringLiteral("srgbClr")){
-                const auto c=color(at.value("val").toString());
+            if(ns==a&&(name==QStringLiteral("srgbClr")||name==QStringLiteral("schemeClr"))){
+                const auto value=at.value("val").toString();
+                const auto c=name==QStringLiteral("srgbClr")?color(value):theme.color(value);
+                if(!c.isValid())warn("Color not resolved");
                 if(fillDepth&&depth==fillDepth+1)node.fill=c;
                 if(lineDepth&&depth==lineDepth+2)node.stroke=c;
                 if(textProps&&depth==textProps+2&&!node.textColor.isValid())node.textColor=c;
             }
-            if(ns==a&&name==QStringLiteral("schemeClr"))warn("Theme color not resolved");
+            if(ns==a&&(name==QStringLiteral("tint")||name==QStringLiteral("shade")||name==QStringLiteral("lumMod")||name==QStringLiteral("lumOff")||name==QStringLiteral("alpha")))warn("Color transform not resolved");
+            if(textProps&&depth==textProps+1&&ns==a&&name==QStringLiteral("latin")&&node.fontFamily.isEmpty()){
+                node.fontFamily=theme.font(at.value("typeface").toString());
+            }
             if(node.kind=="pic"&&ns==a&&name==QStringLiteral("blip")&&node.mediaPart.isEmpty())
                 node.mediaPart=media.value(at.value(rel,"embed").toString());
             if(node.kind=="sp"&&ns==a&&name==QStringLiteral("p")){
@@ -149,6 +158,7 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
                 ids.insert(node.id);node.hasTransform=off&&ext;
                 if(!node.hasTransform)warn("Object requires inherited layout geometry");
                 if(node.kind=="pic"&&node.mediaPart.isEmpty())warn("Embedded picture unavailable");
+                if(node.fontFamily.isEmpty())node.fontFamily=theme.minorLatin;
                 scene.nodes.append(std::move(node));obj=0;
             }
             if(depth==tree)tree=0;--depth;
