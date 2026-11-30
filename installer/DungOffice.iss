@@ -42,6 +42,10 @@ AppPublisherURL=https://github.com/dungmao2023-art/DUngoff
 MinVersion=10.0
 ; Báo cho Explorer biết liên kết tệp đã đổi
 ChangesAssociations=yes
+; Ask users to close the running application before replacing binaries.
+CloseApplications=yes
+RestartApplications=no
+SetupLogging=yes
 
 [Types]
 ; Mặc định "Cài đầy đủ" = mọi thành phần được chọn sẵn; chọn "Tuỳ chọn" để bỏ từng thành phần.
@@ -130,7 +134,7 @@ Root: HKCU; Subkey: "Software\Classes\.pdf\OpenWithProgids"; ValueType: string; 
 Root: HKCU; Subkey: "Software\Classes\.pdf"; ValueType: string; ValueData: "DungOffice.pdf"; Flags: createvalueifdoesntexist uninsdeletekeyifempty; Tasks: assoc_pdf
 
 [Run]
-Filename: "{app}\DungOffice.exe"; Description: "Mở Dũng Office"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\DungOffice.exe"; Description: "Mở Dũng Office"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 // Đuôi đã có phần mềm khác mở? (lựa chọn của người dùng trong Windows, hoặc giá trị mặc định ở HKCR)
