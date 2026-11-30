@@ -88,7 +88,8 @@ inline QPointF linkAnchor(const Node& n,const QPointF& target){
     const auto center=n.bounds.center();QTransform t;t.translate(center.x(),center.y());t.rotate(n.rotation);
     const QPointF local=t.inverted().map(target);
     const qreal hw=n.bounds.width()/2,hh=n.bounds.height()/2;
-    const qreal scale=qMax(qAbs(local.x())/hw,qAbs(local.y())/hh);
+    const qreal dx=local.x()/hw,dy=local.y()/hh;
+    const qreal scale=n.kind=="ellipse"?std::hypot(dx,dy):n.kind=="diamond"?qAbs(dx)+qAbs(dy):qMax(qAbs(dx),qAbs(dy));
     if(scale<1e-9)return center;
     return t.map(local/scale);
 }
@@ -277,6 +278,8 @@ public:
         button(multi,tr("Căn trên"),[this]{alignSelected(true,false);});
         button(multi,tr("Căn giữa ngang"),[this]{alignSelected(false,true);});
         button(multi,tr("Căn giữa dọc"),[this]{alignSelected(true,true);});
+        distributeH=button(multi,tr("Phân bố đều ngang"),[this]{distributeSelected(false);});
+        distributeV=button(multi,tr("Phân bố đều dọc"),[this]{distributeSelected(true);});
         button(multi,tr("Xóa các đối tượng"),[this]{removeSelected();});
         panel->addWidget(multiTools);panel->addStretch();
         auto* scroll=new QScrollArea(this);scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);scroll->setWidget(inspector);scroll->setFixedWidth(240);body->addWidget(scroll);
@@ -350,11 +353,11 @@ private:
         undoButton->setEnabled(history.canUndo());redoButton->setEnabled(history.canRedo());
     }
     void rebuild(int selected=0){
-        rebuilding=true;items.clear();edgeItems.clear();scene->clear();
+        rebuilding=true;items.clear();edgeItems.clear();incidentEdges.clear();scene->clear();
         const auto& d=history.document();scene->setSceneRect(QRectF(QPointF(0,0),QSizeF(d.page)));
         auto* paper=scene->addRect(scene->sceneRect(),Qt::NoPen,QBrush(d.background));paper->setZValue(-2);
-        int z=0;for(const auto& n:d.nodes){auto* i=new Item(n);scene->addItem(i);i->setZValue(z++);items.insert(n.id,i);i->moved=[this]{refreshLinks();};if(n.id==selected)i->setSelected(true);}
-        for(const auto& e:d.links){auto* edge=scene->addPath(QPainterPath(),QPen(e.color,3,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));edge->setZValue(-1);edgeItems.append(edge);}
+        int z=0;for(const auto& n:d.nodes){auto* i=new Item(n);scene->addItem(i);i->setZValue(z++);items.insert(n.id,i);i->moved=[this,id=n.id]{if(!rebuilding)refreshLinks(id);};if(n.id==selected)i->setSelected(true);}
+        for(const auto& e:d.links){auto* edge=scene->addPath(QPainterPath(),QPen(e.color,3,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));edge->setZValue(-1);incidentEdges[e.from].append(edgeItems.size());incidentEdges[e.to].append(edgeItems.size());edgeItems.append(edge);}
         refreshLinks();
         rebuilding=false;refreshInspector();updateStatus();
     }
@@ -376,6 +379,7 @@ private:
         properties->setVisible(id!=0);editTools->setVisible(id!=0);multiTools->setVisible(ids.size()>1);
         linkButton->setVisible(d.diagram);unlinkButton->setVisible(d.diagram);
         linkButton->setEnabled(ids.size()==2);unlinkButton->setEnabled(ids.size()==2);
+        distributeH->setEnabled(ids.size()>=3);distributeV->setEnabled(ids.size()>=3);
         selection->setText(ids.isEmpty()?tr("Chọn đối tượng để chỉnh sửa"):ids.size()>1?tr("Đang chọn %1 đối tượng · kéo để di chuyển").arg(ids.size()):tr("Thuộc tính đối tượng"));
         if(!id)return;
         for(const auto& n:d.nodes)if(n.id==id){
@@ -478,14 +482,17 @@ private:
         for(int i=int(d.links.size())-1;i>=0;--i)if(ids.contains(d.links[i].from)||ids.contains(d.links[i].to))d.links.removeAt(i);
         apply(std::move(d));
     }
-    void refreshLinks(){
+    void refreshLinks(int nodeId=0){
         const auto& links=history.document().links;
-        for(int i=0;i<links.size()&&i<edgeItems.size();++i){
+        auto update=[&](qsizetype i){
+            if(i<0||i>=links.size()||i>=edgeItems.size())return;
             const auto& e=links[i];const auto* a=items.value(e.from);const auto* b=items.value(e.to);
-            if(!a||!b)continue;
+            if(!a||!b)return;
             Node from=a->node,to=b->node;from.bounds.moveTopLeft(a->pos());to.bounds.moveTopLeft(b->pos());
             edgeItems[i]->setPath(linkPath(from,to));
-        }
+        };
+        if(nodeId){const auto it=incidentEdges.constFind(nodeId);if(it!=incidentEdges.constEnd())for(auto i:it.value())update(i);}
+        else for(qsizetype i=0;i<links.size();++i)update(i);
     }
     void connectSelected(){
         commitMovement();
@@ -514,6 +521,23 @@ private:
         }
         apply(std::move(d));
         for(int id:ids)if(auto* i=items.value(id))i->setSelected(true);
+    }
+    void distributeSelected(bool vertical){
+        commitMovement();
+        const auto ids=selectedIds();if(ids.size()<3)return;
+        auto d=history.document();QVector<Node*> nodes;
+        for(auto& n:d.nodes)if(ids.contains(n.id))nodes.append(&n);
+        auto start=[&](const Node* n){return vertical?n->bounds.top():n->bounds.left();};
+        auto extent=[&](const Node* n){return vertical?n->bounds.height():n->bounds.width();};
+        std::stable_sort(nodes.begin(),nodes.end(),[&](const Node* a,const Node* b){return start(a)<start(b);});
+        qreal total=0;for(const auto* n:nodes)total+=extent(n);
+        const qreal gap=(start(nodes.last())+extent(nodes.last())-start(nodes.first())-total)/(nodes.size()-1);
+        qreal pos=start(nodes.first())+extent(nodes.first())+gap;
+        for(qsizetype i=1;i<nodes.size()-1;++i){
+            if(vertical)nodes[i]->bounds.moveTop(pos);else nodes[i]->bounds.moveLeft(pos);
+            pos+=extent(nodes[i])+gap;
+        }
+        apply(std::move(d));for(int id:ids)if(auto* i=items.value(id))i->setSelected(true);
     }
     void chooseTemplate(){
         QDialog dialog(this);dialog.setWindowTitle(tr("Kho mẫu offline"));dialog.resize(680,480);
@@ -550,9 +574,10 @@ private:
     QLabel* title=nullptr,*status=nullptr,*selection=nullptr;
     QPushButton* undoButton=nullptr,*redoButton=nullptr;
     QWidget* properties=nullptr,*editTools=nullptr,*multiTools=nullptr;
-    QPushButton* linkButton=nullptr,*unlinkButton=nullptr;
+    QPushButton* linkButton=nullptr,*unlinkButton=nullptr,*distributeH=nullptr,*distributeV=nullptr;
     QPushButton* imageEdit=nullptr,*fillEdit=nullptr,*strokeEdit=nullptr,*inkEdit=nullptr;
     QHash<int,Item*> items;QVector<QGraphicsPathItem*> edgeItems;
+    QHash<int,QVector<qsizetype>> incidentEdges;
     QTextEdit* text=nullptr;QSpinBox* font=nullptr;
     QDoubleSpinBox* x=nullptr,*y=nullptr,*w=nullptr,*h=nullptr,*rotation=nullptr;
 };
