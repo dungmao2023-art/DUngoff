@@ -394,6 +394,38 @@ public:
         qInfo()<<"DECK_RENDER_QA"<<ok<<"slides"<<m_model.slideCount()<<"elapsedMs"<<total.elapsed();
         return ok;
     }
+    bool runEntranceQa(){
+        using K=slideshow::TransitionKind;
+        if(m_model.slideCount()!=2)return false;
+        for(int index=0;index<2;++index){
+            if(!showSlide(index)||m_groups.size()!=1||!m_groups.first().automatic||
+               m_groups.first().effects.size()!=1)return false;
+            m_animationTimer.stop();
+            const auto& effect=m_groups.first().effects.first();
+            const auto kind=index==0?K::Fade:K::Wipe;
+            if(effect.kind!=kind||effect.durationMs!=1000)return false;
+            const auto v=m_visuals.value(effect.shapeId);
+            if(!v.root)return false;
+            const auto a=v.root->mapToScene(QPointF()),b=v.root->mapToScene(QPointF(v.size.width(),v.size.height()));
+            auto sample=[&](int ms){
+                applyGroupFrame(0,ms);
+                const auto image=grabWindow();
+                const auto dpr=image.devicePixelRatio();
+                const QRect region=QRectF(a*dpr,b*dpr).toAlignedRect().adjusted(3,3,-3,-3).intersected(image.rect());
+                qint64 strength=0;int count=0;
+                for(int y=region.top();y<=region.bottom();++y)for(int x=region.left();x<=region.right();++x){
+                    const auto color=image.pixelColor(x,y);
+                    strength+=255-color.red();++count;
+                }
+                return count?double(strength)/count:0.;
+            };
+            const double start=sample(0),middle=sample(500),end=sample(1000);
+            const bool pass=start<5&&end>210&&middle/end>.42&&middle/end<.58;
+            qInfo()<<"ENTRANCE_QA"<<index+1<<pass<<"strength"<<start<<middle<<end;
+            if(!pass)return false;
+        }
+        return true;
+    }
     bool runTextQa(){
         if(m_currentScene.nodes.size()!=1)return false;
         const auto& node=m_currentScene.nodes.first();
@@ -780,14 +812,15 @@ int main(int argc,char** argv){
     const bool cropQa=args.contains("--qa-crop");
     const bool groupQa=args.contains("--qa-group")||cropQa;
     const bool textQa=args.contains("--qa-text");
+    const bool entranceQa=args.contains("--qa-entrance");
     const int deckArg=args.indexOf("--render-deck");
     const bool deckQa=deckArg>=0;
     if(deckQa&&args.value(deckArg+1).isEmpty())return 2;
-    const bool qa=args.contains("--qa-morph")||groupQa||textQa||deckQa;
+    const bool qa=args.contains("--qa-morph")||groupQa||textQa||deckQa||entranceQa;
     Preview window;
     if(!window.open(args[1],ok?index:0))return 1;
     if(!qa&&args.contains("--fullscreen"))window.showFullScreen();else window.show();
-    if(qa)QTimer::singleShot(400,&window,[&]{app.exit((deckQa?window.runDeckQa(args.value(deckArg+1)):textQa?window.runTextQa():groupQa?window.runGroupQa(cropQa):window.runMorphQa())?0:1);});
+    if(qa)QTimer::singleShot(400,&window,[&]{app.exit((deckQa?window.runDeckQa(args.value(deckArg+1)):entranceQa?window.runEntranceQa():textQa?window.runTextQa():groupQa?window.runGroupQa(cropQa):window.runMorphQa())?0:1);});
     else QTimer::singleShot(0,&window,[&window]{window.playAnimations();});
     return app.exec();
 }
