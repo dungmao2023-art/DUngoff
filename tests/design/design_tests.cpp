@@ -496,5 +496,16 @@ int main(int argc,char** argv){
     check(routedLink(routingStart,routingEnd,1,routingObstacles,routingPage)==directRoute,"unblocked connector keeps direct route");
     check(routedLink(routingStart,routingEnd,2,routingObstacles,routingPage)==linkPath(routingStart,routingEnd,2),"curved connector unaffected by orthogonal routing");
     check(!renderDocument(routingDoc).isNull(),"obstacle routing renders in design export");
+    QImage officeDesign;
+    canvasEditPage.setOfficeImageTarget([&](const QImage& img){officeDesign=img;});
+    auto* designSend=canvasEditPage.findChild<QPushButton*>("DesignSendOffice");
+    check(designSend&&designSend->isEnabled(),"design Office transfer command enabled");
+    if(designSend)designSend->click();
+    check(!officeDesign.isNull()&&officeDesign.size()==editDoc.page,"design transfers rendered document without UI chrome");
+    QImage officePhoto;
+    imagePage.setOfficeImageTarget([&](const QImage& img){officePhoto=img;});
+    auto* photoSend=imagePage.findChild<QPushButton*>("ImageSendOffice");
+    if(photoSend)photoSend->click();
+    check(!officePhoto.isNull()&&officePhoto==imagePage.renderForOffice(),"photo transfer uses current edited image");
     return fail?1:0;
 }
