@@ -91,3 +91,65 @@ jobs:
               description: result === 'success' ? 'Independent QA passed' : 'Independent QA did not pass',
               target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
             });
+
+  windows-launcher:
+    needs: smoke
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+          cache: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: pptx-player-probe-web
+          path: player-portable/web
+      - name: Compile only lightweight native launcher
+        run: |
+          cmake -S tools/pptx-player-probe/launcher -B player-build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build player-build
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item player-build/DungPptPlayer.exe player-portable/
+          windeployqt --release --no-translations player-portable/DungPptPlayer.exe
+          if ($LASTEXITCODE) { exit 1 }
+          $env:GITHUB_SHA | Set-Content -Encoding ASCII player-portable/BUILD-COMMIT.txt
+          Copy-Item tools/pptx-player-probe/README.md player-portable/README.md
+          Copy-Item LICENSE player-portable/LICENSE
+      - name: Verify portable launcher loopback and all web assets
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $report = Join-Path $PWD 'player-url.txt'
+          $proc = Start-Process -FilePath (Join-Path $PWD 'player-portable/DungPptPlayer.exe') -ArgumentList @('--qa-url-file', $report) -PassThru
+          try {
+            for ($i=0; $i -lt 80 -and !(Test-Path $report); $i++) { Start-Sleep -Milliseconds 250 }
+            if (!(Test-Path $report)) { throw 'Launcher did not start' }
+            $url = (Get-Content $report -Raw).Trim()
+            if ($url -notmatch '^http://127\.0\.0\.1:[0-9]+/[a-f0-9]{32}/$') { throw 'Unexpected local URL' }
+            $root = (Resolve-Path player-portable/web).Path
+            $count = 0
+            foreach ($file in Get-ChildItem $root -Recurse -File) {
+              $rel = $file.FullName.Substring($root.Length+1).Replace('\','/')
+              $response = Invoke-WebRequest -Uri ($url+$rel) -UseBasicParsing -TimeoutSec 20
+              if ($response.StatusCode -ne 200 -or $response.RawContentLength -ne $file.Length) { throw "Incorrect asset: $rel" }
+              $count++
+            }
+            $bad = Invoke-WebRequest -Uri ($url+'../index.html') -UseBasicParsing -SkipHttpErrorCheck
+            if ($bad.StatusCode -notin 403,404) { throw 'Unscoped URL was served' }
+            Write-Host "PASS local native launcher, $count static assets, unscoped URL refused"
+          } finally {
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            Remove-Item $report -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: DungPptPlayer-Windows-QA
+          path: player-portable/
+          if-no-files-found: error
