@@ -507,5 +507,17 @@ int main(int argc,char** argv){
     auto* photoSend=imagePage.findChild<QPushButton*>("ImageSendOffice");
     if(photoSend)photoSend->click();
     check(!officePhoto.isNull()&&officePhoto==imagePage.renderForOffice(),"photo transfer uses current edited image");
+    QImage clipboardFixture(120,80,QImage::Format_ARGB32_Premultiplied);clipboardFixture.fill(QColor(10,90,180,128));
+    QApplication::clipboard()->setImage(clipboardFixture);
+    DesignPage clipboardDesign;clipboardDesign.resize(1100,700);clipboardDesign.show();app.processEvents();
+    check(clipboardDesign.pasteClipboardImage(),"paste actual clipboard image into Design");
+    auto* clipboardScene=clipboardDesign.findChild<QGraphicsView*>()->scene();
+    bool clipboardNode=false;for(auto* raw:clipboardScene->items())if(auto* i=dynamic_cast<Item*>(raw))clipboardNode=i->node.kind=="image"&&i->node.image.size()==clipboardFixture.size()&&i->node.image.pixelColor(0,0).alpha()==128;
+    check(clipboardNode,"Design clipboard preserves image dimensions and alpha");
+    ImagePage clipboardPhoto;clipboardPhoto.resize(1100,700);clipboardPhoto.show();app.processEvents();
+    check(clipboardPhoto.pasteClipboardImage()&&clipboardPhoto.renderForOffice().size()==clipboardFixture.size(),"open actual clipboard image in Image");
+    check(clipboardPhoto.exportTo(dir.filePath("clipboard-export.png"),clipboardFixture.size(),"png",90),"clipboard image exports without a source path");
+    QApplication::clipboard()->setText("not an image");
+    check(!clipboardDesign.pasteClipboardImage()&&!clipboardPhoto.pasteClipboardImage(),"nonimage clipboard rejected");
     return fail?1:0;
 }
