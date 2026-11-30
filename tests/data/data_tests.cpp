@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: MPL-2.0
+#include "../../app/src/data/DataPage.h"
+#include <QApplication>
+#include <QTemporaryDir>
+#include <QDebug>
+using namespace dung::data;
+int main(int argc,char** argv){
+    QApplication app(argc,argv);
+    int fail=0;
+    auto check=[&](bool ok,const char* name){qInfo()<<(ok?"PASS":"FAIL")<<name;if(!ok)++fail;};
+    Table t;QString why;
+    check(parseCsv(QStringLiteral("Kênh;Doanh thu\r\nOnline;100\r\nOnline;200\r\nCửa hàng;-50\r\nCửa hàng;1.234\r\n"),';',&t,&why),"parse Vietnamese UTF-8 delimited table");
+    auto s=summarize(t,0,1,true);
+    check(s.ok&&s.rows==4&&s.groups.size()==2&&s.numeric==3&&s.skipped==1&&s.sum==250,"aggregate with ambiguous number excluded");
+    check(s.groups.size()==2&&s.groups[0].sum==300&&s.groups[0].min==100&&s.groups[0].max==200&&s.groups[1].sum==-50,"exact grouped totals including negative values");
+    s=summarize(t,0,-1,true,"Online");
+    check(s.ok&&s.rows==2&&s.groups.size()==1&&s.groups[0].rows==2,"filtered row counts");
+    Table quoted;
+    check(parseCsv(QStringLiteral("A,B\r\n\"multi\nline\",\"say \"\"hi\"\"\"\r\n"),',',&quoted,&why)&&quoted.rows.size()==1&&quoted.rows[0][0]=="multi\nline"&&quoted.rows[0][1]=="say \"hi\"","quoted embedded newline and escaped quote");
+    check(!parseCsv("A,B\n1,2,3",',',&quoted,&why),"reject irregular column count");
+    check(!parseCsv("A,B\n\"unclosed,2",',',&quoted,&why),"reject malformed quoted input");
+    check(parseCsv("A\tB\n001\t10\n", '\t',&quoted,&why)&&quoted.rows[0][0]=="001","TSV preserves leading zeros");
+    DataPage page;page.resize(1100,760);page.show();app.processEvents();
+    page.setTable(t,"QA");
+    check(page.summary().ok&&page.summary().sum==250,"actual dashboard default grouping");
+    auto* table=page.findChild<QTableView*>();
+    check(table&&table->model()->rowCount()==2&&table->model()->columnCount()==7,"virtualized grouped view");
+    auto* filter=page.findChild<QLineEdit*>();if(filter)filter->setText("Online");
+    QTemporaryDir dir;const auto result=dir.filePath("summary.csv");
+    check(page.exportSummary(result)&&page.summary().rows==2,"export flushes pending filter");
+    QFile f(result);
+    check(f.open(QIODevice::ReadOnly)&&f.readAll().contains("Online,")==false,"summary labels quoted");
+    f.close();Table roundtrip;
+    check(readCsv(result,',',&roundtrip,&why)&&roundtrip.rows.size()==1&&roundtrip.rows[0][0]=="Online"&&roundtrip.rows[0][3]=="300","summary export has exact filtered values");
+    Table injection;
+    check(parseCsv("Name,Value\n=1+1,20",',',&injection,&why),"read formula-looking text without execution");
+    page.setTable(injection,"QA");
+    const auto safe=dir.filePath("safe.csv");
+    check(page.exportSummary(safe)&&readCsv(safe,',',&roundtrip,&why)&&roundtrip.rows[0][0]=="'=1+1","CSV export escapes formula-like labels");
+    check(!page.grab().isNull(),"dashboard paints real table and chart");
+    return fail?1:0;
+}
