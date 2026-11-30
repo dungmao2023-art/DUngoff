@@ -26,6 +26,8 @@
 #include <QLabel>
 #include <QFileInfo>
 #include <QFile>
+#include <QImageReader>
+#include <QBuffer>
 #include <QDir>
 #include <QVBoxLayout>
 #include <LibreOfficeKit/LibreOfficeKitEnums.h>
@@ -537,6 +539,41 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
     }
     std::unique_ptr<QTemporaryDir> snapshot;
     if(id==QLatin1String("ppt.intent")){tab->showPptIntent();return true;}
+    if(id==QLatin1String("ppt.nativeInsertPicture")){
+        if(!d||tab->readOnly()||tab->pptNotesMode()||tab->pptMasterMode())return true;
+        if(tab->hasPendingNativeTextDrafts()||tab->hasPendingNativeTimingDrafts()){
+            QMessageBox::information(tab,QObject::tr("Chèn ảnh giữ Morph"),QObject::tr("Áp dụng hoặc bỏ bản nháp trước khi chèn."));return true;
+        }
+        const auto source=choosePptxSource(tab,snapshot);if(source.isEmpty())return true;
+        const int part=d->currentPart();const auto fingerprint=ppttransition::sourceFingerprint(source);
+        if(fingerprint.isEmpty())return true;
+        const auto path=QFileDialog::getOpenFileName(tab,QObject::tr("Chèn ảnh giữ Morph"),QString(),QObject::tr("Ảnh (*.png *.jpg *.jpeg)"));
+        if(path.isEmpty())return true;
+        QFile file(path);
+        if(!file.open(QIODevice::ReadOnly)||file.size()>32LL*1024*1024){
+            QMessageBox::warning(tab,QObject::tr("Chèn ảnh"),QObject::tr("Không đọc được ảnh hoặc ảnh vượt 32 MB."));return true;
+        }
+        const auto bytes=file.readAll();file.close();
+        QBuffer buffer;buffer.setData(bytes);buffer.open(QIODevice::ReadOnly);
+        QImageReader reader(&buffer);reader.setDecideFormatFromContent(true);const auto imageSize=reader.size();
+        long width=0,height=0;d->documentSize(width,height);
+        if(imageSize.isEmpty()||width<=0||height<=0||width>1000000||height>1000000){
+            QMessageBox::warning(tab,QObject::tr("Chèn ảnh"),QObject::tr("Không xác định được kích thước ảnh hoặc slide."));return true;
+        }
+        // Fit the new picture to the central 70% of the slide, preserving ratio.
+        // The existing native geometry editor can adjust its size and position.
+        const double scale=qMin(width*.7*635.0/imageSize.width(),height*.7*635.0/imageSize.height());
+        ppttransition::NativeShapeOptions o;
+        o.w=qMax<qint64>(1,qRound64(imageSize.width()*scale));o.h=qMax<qint64>(1,qRound64(imageSize.height()*scale));
+        o.x=(qint64(width)*635-o.w)/2;o.y=(qint64(height)*635-o.h)/2;
+        if(d->currentPart()!=part||(!snapshot&&!d->canSaveImportedPptx()))return true;
+        QTemporaryDir output;if(!output.isValid())return true;
+        const auto dest=output.filePath("insert-picture.pptx");
+        const auto result=ppttransition::createNativeInsertPictureCopy(source,dest,part+1,o,bytes,fingerprint);
+        if(!result.ok)QMessageBox::warning(tab,QObject::tr("Chèn ảnh giữ Morph"),result.error);
+        else emit tab->applyPresentationRequested(dest,part,0);
+        return true;
+    }
     if(id==QLatin1String("ppt.nativeInsertShape")){
         if(!d||tab->readOnly()||tab->pptNotesMode()||tab->pptMasterMode())return true;
         if(tab->hasPendingNativeTextDrafts()||tab->hasPendingNativeTimingDrafts()){
