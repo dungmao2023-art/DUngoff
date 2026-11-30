@@ -70,3 +70,6 @@
 - Upstream: https://github.com/richgel999/miniz/tree/3.1.2, version 3.1.2, MIT license. Copyright Rich Geldreich, Tenacious Software LLC, RAD Game Tools and Valve Software (full upstream license: `third_party/miniz/LICENSE`).
 - Vendored upstream decoder and headers; only `miniz_tinfl.c` is compiled into the app and its tests. Generated static export header supplied locally. No network or additional DLL needed at runtime. Archive parsing, size limits and CRC verification remain in Dũng Office.
 - Include upstream license in distribution; sources remain available in this repository.
+
+## levenshtein.c (MIT)
+- Titus Wormer, https://github.com/wooorm/levenshtein.c. Upstream blobs `76490df123346866bce6936e472aaf841ee9c7d6` (C) and `2b3fb2ca7944d123277233a92eb6d97419c20073` (header). Local changes: allocation failure guard and pointer/length equality check. Used for bounded ASCII-folded Vietnamese formula intent typo suggestions; no runtime service. License: `third_party/levenshtein/LICENSE`.
