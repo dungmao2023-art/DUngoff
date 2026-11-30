@@ -95,8 +95,9 @@ if(DUNG_BUILD_APP OR DUNG_BUILD_DESIGN_TESTS)
   find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets)
   add_executable(dung-designtest tests/design/design_tests.cpp)
   target_link_libraries(dung-designtest PRIVATE Qt6::Widgets)
-  add_executable(dung-datatest tests/data/data_tests.cpp app/src/tools/dataassist/DataChecks.cpp)
-  target_link_libraries(dung-datatest PRIVATE Qt6::Widgets)
+  add_executable(dung-datatest tests/data/data_tests.cpp app/src/tools/dataassist/DataChecks.cpp
+    app/src/tableutil/XlsxSource.cpp app/src/tools/filetools/ZipLite.cpp)
+  target_link_libraries(dung-datatest PRIVATE Qt6::Widgets dung-miniz)
 endif()
 
 # Công cụ Word (nguồn thêm vào dung-smoketest và DungOffice)
