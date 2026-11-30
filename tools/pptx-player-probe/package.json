@@ -5,15 +5,17 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --strictPort",
     "build": "vite build",
-    "preview": "vite preview --host 127.0.0.1 --strictPort"
+    "preview": "vite preview --host 127.0.0.1 --strictPort",
+    "test": "node smoke.mjs"
   },
   "engines": {
     "node": ">=22.12.0"
   },
   "dependencies": {
-    "pptx-vanilla-viewer": "4.5.0"
+    "pptx-vanilla-viewer": "4.3.0"
   },
   "devDependencies": {
-    "vite": "^7.0.0"
+    "vite": "7.3.1",
+    "playwright": "1.55.0"
   }
 }
