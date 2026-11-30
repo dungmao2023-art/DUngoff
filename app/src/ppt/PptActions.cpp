@@ -70,6 +70,8 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QTemporaryDir>
+#include <QProcess>
+#include <QCoreApplication>
 #include <QStandardPaths>
 #include <memory>
 #include <filesystem>
@@ -496,7 +498,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
     dung::Document* d = tab->document();
     const bool previewAction=id==QLatin1String("ppt.show")||id==QLatin1String("ppt.showHere")||
         id==QLatin1String("ppt.preview")||id==QLatin1String("ppt.previewMorph")||
-        id==QLatin1String("ppt.showTimed")||id==QLatin1String("ppt.showSignature")||id==QLatin1String("ppt.compatibility");
+        id==QLatin1String("ppt.showTimed")||id==QLatin1String("ppt.showSignature")||id==QLatin1String("ppt.compatibility")||id==QLatin1String("ppt.experimentalPlayer");
     if(previewAction&&tab->hasPendingNativeTextDrafts()){
         tab->showPptIntent(3);
         QMessageBox::information(tab,QObject::tr("Chữ chưa áp dụng"),QObject::tr("Áp dụng hoặc bỏ bản nháp chữ trước khi trình chiếu."));
@@ -506,6 +508,31 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         tab->showAnimationPane(true);
         QMessageBox::information(tab,QObject::tr("Animation chưa áp dụng"),
             QObject::tr("Áp dụng hoặc đặt lại bản nháp trong bảng Animation trước khi trình chiếu, để xem đúng thời gian hiệu ứng."));
+        return true;
+    }
+    if(id==QLatin1String("ppt.experimentalPlayer")){
+#ifdef Q_OS_WIN
+        if(!d||tab->pptMasterMode()||tab->pptNotesMode())return true;
+        d->waitInputIdle();
+        const QString source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
+        if(d->isNew()||!d->importSnapshotCurrent()||
+           !source.endsWith(".pptx",Qt::CaseInsensitive)||!QFileInfo(source).isFile()){
+            QMessageBox::information(tab,QObject::tr("Player thử nghiệm"),
+                QObject::tr("Chỉ mở bản PPTX đã đồng bộ với gói gốc. Lưu và mở lại bản chỉnh sửa trước khi thử; không tự xuất lại làm mất hiệu ứng."));
+            return true;
+        }
+        const QString root=QCoreApplication::applicationDirPath()+"/ppt-player";
+        const QString exe=root+"/DungPptPlayer.exe";
+        if(!QFileInfo(exe).isFile()||!QFileInfo(root+"/web/index.html").isFile()){
+            QMessageBox::information(tab,QObject::tr("Player thử nghiệm"),
+                QObject::tr("Chưa có player riêng. Giải nén bộ DungPptPlayer-Windows-QA vào thư mục ppt-player cạnh DungOffice.exe."));
+            return true;
+        }
+        if(!QProcess::startDetached(exe,{"--document",source,"--slide",QString::number(d->currentPart())},root))
+            QMessageBox::warning(tab,QObject::tr("Player thử nghiệm"),QObject::tr("Không khởi động được player riêng."));
+#else
+        QMessageBox::information(tab,QObject::tr("Player thử nghiệm"),QObject::tr("Bản launcher thử nghiệm hiện dành cho Windows."));
+#endif
         return true;
     }
     if(id==QLatin1String("ppt.previewMorph")){
