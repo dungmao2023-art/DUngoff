@@ -34,6 +34,14 @@ int main(int argc, char* argv[]) {
     QApplication::setFont(f);
     app.setStyleSheet(theme::styleSheet());
 
+    // Integrated creative workspace QA uses synthetic files and never starts the engine.
+    if(qEnvironmentVariableIsSet("DUNG_CREATIVE_TEST_DIR")){
+        qputenv("DUNG_NO_ENGINE","1");
+        QApplication::setOrganizationName(QStringLiteral("DungOfficeQA"));
+        QApplication::setApplicationName(QStringLiteral("DungOfficeCreativeQA"));
+        MainWindow w;return w.captureCreativeWorkspace(qEnvironmentVariable("DUNG_CREATIVE_TEST_DIR"));
+    }
+
     // Independent lifecycle regression test, no engine or real document modifications.
     if (qEnvironmentVariableIsSet("DUNG_FLOAT_TEST_DIR")) {
         qputenv("DUNG_NO_ENGINE","1");
