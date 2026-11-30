@@ -16,6 +16,7 @@
 #include <QUuid>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QVariant>
 #include <QWidget>
 
 static QByteArray mime(const QString& path){
@@ -115,6 +116,15 @@ int main(int argc,char** argv){
     });
     QObject::connect(stop,&QPushButton::clicked,&window,&QWidget::close);
     window.resize(420,160);window.show();
-    QTimer::singleShot(0,open,&QPushButton::click);
+    const auto args=app.arguments();
+    const int qa=args.indexOf("--qa-url-file");
+    if(qa>=0){
+        if(qa+1>=args.size())return 2;
+        QFile report(args[qa+1]);
+        if(!report.open(QIODevice::WriteOnly|QIODevice::NewOnly))return 2;
+        const auto value=url.toEncoded();
+        if(report.write(value)!=value.size())return 2;
+        report.close();
+    }else QTimer::singleShot(0,open,&QPushButton::click);
     return app.exec();
 }
