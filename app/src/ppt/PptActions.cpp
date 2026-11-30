@@ -538,11 +538,14 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
     if(id==QLatin1String("ppt.intent")){tab->showPptIntent();return true;}
     if(id==QLatin1String("ppt.morphPair")){
         if(!d||tab->readOnly()||tab->pptNotesMode()||tab->pptMasterMode())return true;
-        d->waitInputIdle();
-        if(!d->canSaveImportedPptx()){
-            QMessageBox::information(tab,QObject::tr("Ghép đối tượng Morph"),QObject::tr("Hãy lưu và mở lại PPTX trước khi ghép, để giữ nguyên hiệu ứng gốc."));return true;
+        if(tab->hasPendingNativeTextDrafts()||tab->hasPendingNativeTimingDrafts()){
+            QMessageBox::information(tab,QObject::tr("Ghép đối tượng Morph"),QObject::tr("Áp dụng hoặc bỏ bản nháp chữ và Animation trước khi ghép."));return true;
         }
-        const auto source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
+        // Use the same verified snapshot path as Transition and Animation.
+        // New unsaved decks can now author Morph without Save As/reopen.
+        const auto source=choosePptxSource(tab,snapshot);
+        if(source.isEmpty())return true;
+        const int sourcePartCount=d->partCount();
         const auto fingerprint=ppttransition::sourceFingerprint(source);
         QString error;ft::ZipReader zip;
         const auto entries=ppttransition::slideEntries(source,&error);
@@ -592,7 +595,10 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         reload();dialog.resize(580,300);
         if(dialog.exec()!=QDialog::Accepted)return true;
         const int x=from->currentIndex(),y=to->currentIndex();
-        if(x<0||x>=a.size()||y<0||y>=b.size()||!d->canSaveImportedPptx())return true;
+        if(x<0||x>=a.size()||y<0||y>=b.size())return true;
+        if(tab->document()!=d||d->partCount()!=sourcePartCount||(!snapshot&&!d->canSaveImportedPptx())){
+            QMessageBox::warning(tab,QObject::tr("Ghép đối tượng Morph"),QObject::tr("Bản đang soạn đã thay đổi. Chưa áp dụng."));return true;
+        }
         QTemporaryDir output;if(!output.isValid())return true;
         const auto dest=output.filePath(QStringLiteral("morph-pair.pptx"));
         ppttransition::Options options;options.effect=ppttransition::Effect::Morph;options.morphDurationMs=duration->value();
