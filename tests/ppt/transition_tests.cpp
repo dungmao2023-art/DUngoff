@@ -396,6 +396,15 @@ int main(int argc, char** argv) {
         painter.end();
         check(painted&&frame.pixelColor(5,30)==QColor(128,0,128),
               "Budgeted Morph still blends moving objects instead of dropping the transition");
+        // Nine unchanged objects must not consume any intermediate blend
+        // allowance, even if their original images are large.
+        for(int i=1;i<10;++i)heavyB.sprites[i]=heavyA.sprites[i];
+        const auto mixedPlan=slideshow::prepareMorphPaint(heavyA,heavyB,mapping);
+        const auto changed=mixedPlan.changedTextures.constFind(0);
+        check(mixedPlan.valid&&mixedPlan.sameSpriteDestinations.size()==9&&
+              mixedPlan.changedTextures.size()==1&&changed!=mixedPlan.changedTextures.cend()&&
+              changed.value().source.image.size()==QSize(1024,1024),
+              "Unchanged Morph objects do not reduce the resolution of changed textures");
     }
     // A fully off-screen sprite need not blend, but its padded or rotated
     // extent can enter the visible area before the geometry rectangle does.
