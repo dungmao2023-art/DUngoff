@@ -18,6 +18,8 @@
 #include "../tools/filetools/ZipLite.h"
 
 class QScreen;
+class QToolButton;
+class QMenu;
 
 // Trình chiếu toàn màn hình trong cửa sổ Qt: vẽ từng trang bằng paintPartTile,
 // không đổi trang hiện tại của tài liệu và không mở cửa sổ LibreOffice.
@@ -81,6 +83,13 @@ private:
     int m_morphPaintedFrames=0;
     bool m_morphPaintFailed=false;
     void chooseSlide();
+    void buildPresenterControls();
+    void showPresenterControls(bool visible);
+    void tracePlayback(const QString& event,const QString& detail={});
+    QToolButton* m_presenterControls=nullptr;
+    QMenu* m_presenterMenu=nullptr;
+    QTimer m_controlsHide;
+    QString m_playbackLog;
     void toggleHelp();
     void paintHelp(QPainter& painter);
     QRectF slideBounds() const;
