@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #define LOK_USE_UNSTABLE_API
 #include "MainWindow.h"
+#include "design/DesignPage.h"
 #include <LibreOfficeKit/LibreOfficeKitEnums.h>
 #include <functional>
 #include "ppt/PptActions.h"
@@ -536,6 +537,13 @@ QWidget* MainWindow::buildSidebar() {
     auto* excel = make(tr("Bảng tính Excel"), app(QStringLiteral("X"), theme::kExcel), false);
     auto* ppt = make(tr("PowerPoint"), app(QStringLiteral("P"), theme::kPowerPoint), false);
     auto* pdf = make(tr("Công cụ PDF"), app(QStringLiteral("PDF"), theme::kPdf), false);
+    section(tr("THIẾT KẾ & SÁNG TẠO"));
+    auto* design=make(tr("Dũng Design"),app(QStringLiteral("D"),QColor("#7656B4")),true);
+    auto* diagram=make(tr("Dũng Diagram"),app(QStringLiteral("↔"),QColor("#267B69")),true);
+    side->setProperty("designBtn",QVariant::fromValue<QObject*>(design));
+    side->setProperty("diagramBtn",QVariant::fromValue<QObject*>(diagram));
+    connect(design,&QPushButton::clicked,this,[this]{showDesign(false);});
+    connect(diagram,&QPushButton::clicked,this,[this]{showDesign(true);});
     section(tr("TẬP TIN & CÔNG CỤ"));
     auto* tmpl = make(tr("Kho mẫu"), sym("templates"), true);
     auto* tools = make(tr("Công cụ"), sym("tools"), true);
@@ -824,6 +832,19 @@ void MainWindow::showTemplates() {
     refreshStatus();
 }
 
+void MainWindow::showDesign(bool diagram){
+    auto*& page=diagram?m_diagram:m_design;
+    if(!page){
+        page=new dung::design::DesignPage(m_stack);
+        m_stack->addWidget(page);
+        if(diagram)page->newDocument(true);
+    }
+    m_stack->setCurrentWidget(page);
+    if(auto* side=qobject_cast<QWidget*>(property("sidebar").value<QObject*>()))
+        if(auto* button=qobject_cast<QPushButton*>(side->property(diagram?"diagramBtn":"designBtn").value<QObject*>()))
+            button->setChecked(true);
+    refreshStatus();
+}
 void MainWindow::showToolbox() {
     m_toolbox->reload();
     m_stack->setCurrentWidget(m_toolbox);
@@ -1099,6 +1120,17 @@ void MainWindow::openFiles(const QStringList& paths) {
 
 void MainWindow::openPath(const QString& path) {
     if (path.isEmpty()) return;
+    if(path.endsWith(QLatin1String(".dungdesign"),Qt::CaseInsensitive)){
+        dung::design::Document doc;
+        if(!dung::design::load(path,&doc)){
+            QMessageBox::warning(this,tr("Mở thiết kế"),tr("Tệp thiết kế không hợp lệ hoặc vượt giới hạn."));return;
+        }
+        const bool diagram=doc.diagram;
+        showDesign(diagram);
+        auto* page=diagram?m_diagram:m_design;
+        if(page)page->openDocument(std::move(doc),path);
+        return;
+    }
     // Đã mở rồi -> chuyển tới thẻ đó
     for (int i = 0; i < m_tabs->count(); ++i) {
         auto* t = qobject_cast<DocumentTab*>(m_tabs->widget(i));
@@ -1410,7 +1442,7 @@ void MainWindow::refreshStatus() {
         } else if (m_stack->currentWidget() != m_home) k.clear();
         m_top->setActive(k);
     }
-    const QString status=docs ? t->statusText() : (m_stack->currentWidget() == m_donate ? tr("Ủng hộ tự nguyện") : m_stack->currentWidget() == m_templates ? tr("Thư viện mẫu") : m_stack->currentWidget() == m_toolbox ? tr("Công cụ") : m_stack->currentWidget() == m_feedback ? tr("Góp ý") : tr("Trang chủ"));
+    const QString status=docs ? t->statusText() : (m_stack->currentWidget() == m_donate ? tr("Ủng hộ tự nguyện") : m_stack->currentWidget() == m_templates ? tr("Thư viện mẫu") : m_stack->currentWidget() == m_toolbox ? tr("Công cụ") : m_stack->currentWidget() == m_feedback ? tr("Góp ý") : m_stack->currentWidget()==m_design ? tr("Dũng Design") : m_stack->currentWidget()==m_diagram ? tr("Dũng Diagram") : tr("Trang chủ"));
     if(m_status->text()!=status)m_status->setText(status);
     m_toolLabel->setVisible(docs);
     m_saveLabel->setVisible(docs);
@@ -1557,6 +1589,9 @@ void MainWindow::showAbout() {
 }
 
 void MainWindow::closeEvent(QCloseEvent* e) {
+    for(auto* page:{m_design,m_diagram})if(page&&!page->confirmDiscard()){
+        e->ignore();m_stack->setCurrentWidget(page);refreshStatus();return;
+    }
     if (!m_side->flush()) {
         e->ignore();
         showWork(0);
