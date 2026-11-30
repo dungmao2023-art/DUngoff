@@ -20,6 +20,9 @@
 #include <QHBoxLayout>
 #include <QFormLayout>
 #include <QLabel>
+#include <QLineEdit>
+#include <QFontMetricsF>
+#include <QColorDialog>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QCheckBox>
@@ -37,16 +40,45 @@
 #include <functional>
 
 namespace dung::graphics {
+struct Watermark {
+    QString text;
+    QColor color=Qt::white;
+    int opacity=65,scale=5,position=8; // percent of short edge; 3x3 anchor grid
+    bool valid()const{return text.size()<=160&&!text.contains('\n')&&!text.contains('\r')&&color.isValid()&&opacity>=0&&opacity<=100&&scale>=1&&scale<=30&&position>=0&&position<=8;}
+    QString key()const{return QStringLiteral("%1:%2:%3:%4:%5:").arg(color.name(QColor::HexArgb)).arg(opacity).arg(scale).arg(position).arg(text.size())+text;}
+};
+inline bool applyWatermark(QImage& image,const Watermark& mark){
+    if(image.isNull()||!mark.valid())return false;
+    if(mark.text.isEmpty()||mark.opacity==0||mark.color.alpha()==0)return true;
+    if(image.format()!=QImage::Format_ARGB32_Premultiplied)image=image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    if(image.isNull())return false;
+    const int edge=qMin(image.width(),image.height());
+    const qreal margin=qMax(qreal(1),edge*.025);
+    const QRectF area=QRectF(image.rect()).adjusted(margin,margin,-margin,-margin);
+    if(area.width()<1||area.height()<1)return true;
+    QPainter painter(&image);painter.setRenderHint(QPainter::TextAntialiasing);
+    QFont font=painter.font();font.setBold(true);font.setPixelSize(qMax(1,qRound(edge*mark.scale/100.)));
+    QFontMetricsF metrics(font);
+    const qreal fit=qMin(area.width()/qMax(qreal(1),metrics.horizontalAdvance(mark.text)),area.height()/qMax(qreal(1),metrics.height()));
+    if(fit<1)font.setPixelSize(qMax(1,int(font.pixelSize()*fit)));
+    painter.setFont(font);painter.setClipRect(area);
+    QColor color=mark.color;color.setAlpha(qRound(color.alpha()*mark.opacity/100.));painter.setPen(color);
+    const int horizontal=mark.position%3,vertical=mark.position/3;
+    const int flags=(horizontal==0?Qt::AlignLeft:horizontal==1?Qt::AlignHCenter:Qt::AlignRight)|
+        (vertical==0?Qt::AlignTop:vertical==1?Qt::AlignVCenter:Qt::AlignBottom)|Qt::TextSingleLine;
+    painter.drawText(area,flags,mark.text);return true;
+}
 struct PhotoSettings {
     Adjustments adjust;
+    Watermark watermark;
     int left=0,top=0,right=0,bottom=0,quarterTurns=0;
     bool valid()const{
-        return adjust.valid()&&left>=0&&top>=0&&right>=0&&bottom>=0&&
+        return adjust.valid()&&watermark.valid()&&left>=0&&top>=0&&right>=0&&bottom>=0&&
             left<=99&&right<=99&&top<=99&&bottom<=99&&left+right<100&&top+bottom<100&&quarterTurns>=0&&quarterTurns<4;
     }
-    QString key()const{return adjust.key()+QStringLiteral(":%1:%2:%3:%4:%5").arg(left).arg(top).arg(right).arg(bottom).arg(quarterTurns);}
+    QString key()const{return adjust.key()+QStringLiteral(":%1:%2:%3:%4:%5").arg(left).arg(top).arg(right).arg(bottom).arg(quarterTurns)+":"+watermark.key();}
 };
-inline QImage processPhoto(const QImage& source,const PhotoSettings& s){
+inline QImage processPhoto(const QImage& source,const PhotoSettings& s,bool drawMark=true){
     if(source.isNull()||!s.valid()||qint64(source.width())*source.height()>40000000)return {};
     const QRectF crop(source.width()*s.left/100.,source.height()*s.top/100.,
         source.width()*(100-s.left-s.right)/100.,source.height()*(100-s.top-s.bottom)/100.);
@@ -54,6 +86,7 @@ inline QImage processPhoto(const QImage& source,const PhotoSettings& s){
     if(rect.isEmpty())return {};
     auto result=adjustImage(rect==source.rect()?source:source.copy(rect),s.adjust);
     if(s.quarterTurns){QTransform transform;transform.rotate(s.quarterTurns*90);result=result.transformed(transform);}
+    if(drawMark&&!applyWatermark(result,s.watermark))return {};
     return result;
 }
 inline QImage readPhoto(const QString& path){
@@ -69,10 +102,10 @@ inline bool exportPhoto(const QImage& source,const PhotoSettings& settings,const
     if(size.isEmpty()||size.width()>8192||size.height()>8192||qint64(size.width())*size.height()>40000000||
        (format!="png"&&format!="jpeg"&&format!="webp")||quality<0||quality>100)return false;
     if(!QImageWriter::supportedImageFormats().contains(format))return false;
-    auto result=processPhoto(source,settings);
+    auto result=processPhoto(source,settings,false);
     if(result.isNull())return false;
     if(result.size()!=size)result=result.scaled(size,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
-    if(result.isNull())return false;
+    if(result.isNull()||!applyWatermark(result,settings.watermark))return false;
     if(format=="jpeg"&&result.hasAlphaChannel()){
         QImage flattened(result.size(),QImage::Format_RGB32);if(flattened.isNull())return false;
         flattened.fill(Qt::white);QPainter painter(&flattened);painter.drawImage(0,0,result);painter.end();result=std::move(flattened);
@@ -190,6 +223,7 @@ public:
         undoBtn=button(bar,tr("Hoàn tác"),[this]{undo();});redoBtn=button(bar,tr("Làm lại"),[this]{redo();});
         resetBtn=button(bar,tr("Khôi phục"),[this]{apply(PhotoSettings{});});
         cropBtn=button(bar,tr("Cắt bằng chuột"),[this]{cropDialog();});
+        watermarkBtn=button(bar,tr("Watermark"),[this]{watermarkDialog();});
         original=new QCheckBox(tr("Xem ảnh gốc"),this);bar->addWidget(original);bar->addStretch();
         exportBtn=button(bar,tr("Xuất ảnh"),[this]{exportDialog();});root->addLayout(bar);
         auto* body=new QHBoxLayout;root->addLayout(body,1);
@@ -256,7 +290,7 @@ protected:
     void resizeEvent(QResizeEvent* event)override{QWidget::resizeEvent(event);if(timer)timer->start();}
 private:
     PhotoSettings draft()const{
-        PhotoSettings s;
+        PhotoSettings s;s.watermark=current.watermark;
         s.adjust={brightness->value(),contrast->value(),saturation->value(),opacity->value(),gray->isChecked(),flipH->isChecked(),flipV->isChecked()};
         s.left=left->value();s.top=top->value();s.right=right->value();s.bottom=bottom->value();s.quarterTurns=rotation->currentIndex();return s;
     }
@@ -268,7 +302,7 @@ private:
     }
     void refresh(){
         const bool ready=!source.isNull();panel->setEnabled(ready);exportBtn->setEnabled(ready);
-        undoBtn->setEnabled(!past.isEmpty());redoBtn->setEnabled(!future.isEmpty());resetBtn->setEnabled(ready);original->setEnabled(ready);cropBtn->setEnabled(ready);
+        undoBtn->setEnabled(!past.isEmpty());redoBtn->setEnabled(!future.isEmpty());resetBtn->setEnabled(ready);original->setEnabled(ready);cropBtn->setEnabled(ready);watermarkBtn->setEnabled(ready);
         refreshPreview();
     }
     void refreshPreview(){
@@ -278,6 +312,37 @@ private:
         if(!s.valid()){preview->setText(tr("Vùng cắt không hợp lệ"));return;}
         const auto image=original->isChecked()?small:processPhoto(small,s);
         preview->setPixmap(QPixmap::fromImage(image.scaled(preview->size()-QSize(16,16),Qt::KeepAspectRatio,Qt::SmoothTransformation)));
+    }
+    bool editWatermark(Watermark& mark,const QImage& sample){
+        QDialog dialog(this);dialog.setWindowTitle(tr("Watermark chữ"));dialog.resize(520,460);
+        auto* root=new QVBoxLayout(&dialog);
+        auto* preview=new QLabel(&dialog);preview->setAlignment(Qt::AlignCenter);preview->setMinimumHeight(160);root->addWidget(preview);
+        auto* form=new QFormLayout;root->addLayout(form);
+        Watermark candidate=mark;
+        auto* text=new QLineEdit(mark.text,&dialog);text->setMaxLength(160);form->addRow(tr("Nội dung"),text);
+        auto* position=new QComboBox(&dialog);position->addItems({tr("Trên trái"),tr("Trên giữa"),tr("Trên phải"),tr("Giữa trái"),tr("Chính giữa"),tr("Giữa phải"),tr("Dưới trái"),tr("Dưới giữa"),tr("Dưới phải")});position->setCurrentIndex(mark.position);form->addRow(tr("Vị trí"),position);
+        auto* opacity=new QSpinBox(&dialog);opacity->setRange(0,100);opacity->setValue(mark.opacity);opacity->setSuffix("%");form->addRow(tr("Độ đậm"),opacity);
+        auto* scale=new QSpinBox(&dialog);scale->setRange(1,30);scale->setValue(mark.scale);scale->setSuffix("%");form->addRow(tr("Cỡ chữ theo ảnh"),scale);
+        auto* color=new QPushButton(candidate.color.name(QColor::HexArgb),&dialog);form->addRow(tr("Màu chữ"),color);
+        const QImage base=sample.scaled(QSize(460,200),Qt::KeepAspectRatio,Qt::SmoothTransformation);
+        auto update=[&]{candidate.text=text->text();candidate.position=position->currentIndex();candidate.opacity=opacity->value();candidate.scale=scale->value();
+            auto img=base.copy();if(applyWatermark(img,candidate))preview->setPixmap(QPixmap::fromImage(img));
+        };
+        connect(text,&QLineEdit::textChanged,&dialog,[&]{update();});
+        connect(position,&QComboBox::currentIndexChanged,&dialog,[&]{update();});
+        for(auto* s:{opacity,scale})connect(s,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&]{update();});
+        connect(color,&QPushButton::clicked,&dialog,[&]{auto c=QColorDialog::getColor(candidate.color,&dialog,tr("Màu watermark"),QColorDialog::ShowAlphaChannel);if(c.isValid()){candidate.color=c;color->setText(c.name(QColor::HexArgb));update();}});
+        auto* note=new QLabel(tr("Để trống nội dung để bỏ watermark. Dấu được vẽ sau crop, xoay và resize."),&dialog);note->setWordWrap(true);root->addWidget(note);
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);root->addWidget(buttons);
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        update();if(dialog.exec()!=QDialog::Accepted||!candidate.valid())return false;
+        mark=candidate;return true;
+    }
+    void watermarkDialog(){
+        if(source.isNull())return;
+        auto s=draft();if(!s.valid())return;
+        const auto sample=processPhoto(small,s,false);
+        if(editWatermark(s.watermark,sample)&&apply(s)){original->setChecked(false);refreshPreview();}
     }
     void cropDialog(){
         if(source.isNull())return;
@@ -312,6 +377,9 @@ private:
         auto* quality=new QSpinBox(&dialog);quality->setRange(1,100);quality->setValue(85);form->addRow(tr("Chất lượng JPG/WebP"),quality);
         auto* useCurrent=new QCheckBox(tr("Áp dụng chỉnh màu/crop/xoay hiện tại"),&dialog);
         useCurrent->setEnabled(!source.isNull()&&draft().valid());form->addRow(useCurrent);
+        Watermark batchMark;
+        auto* markButton=new QPushButton(tr("Watermark hàng loạt…"),&dialog);form->addRow(markButton);
+        connect(markButton,&QPushButton::clicked,&dialog,[&]{QImage sample(640,360,QImage::Format_RGB32);sample.fill(QColor("#64748B"));if(editWatermark(batchMark,sample))markButton->setText(batchMark.text.isEmpty()?tr("Watermark hàng loạt…"):tr("Watermark đã chọn"));});
         auto* note=new QLabel(tr("Không ghi đè ảnh cũ. Ảnh động chỉ lấy khung hình đầu; JPG có nền trắng."),&dialog);note->setWordWrap(true);form->addRow(note);
         auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);form->addRow(buttons);
         connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
@@ -320,6 +388,7 @@ private:
         BatchOptions options;options.format=format->currentData().toByteArray();options.limit={width->value(),height->value()};
         options.resize=resize->isChecked();options.allowUpscale=upscale->isChecked();options.quality=quality->value();
         if(useCurrent->isChecked())options.settings=draft();
+        if(!batchMark.text.isEmpty())options.settings.watermark=batchMark;
         // Work in a single worker, one full-size image at a time. Cancel between files.
         // Keep the modal window visible after a stop request until the worker finishes.
         // This prevents another batch or closing the editor while a file is being written.
@@ -387,7 +456,7 @@ private:
     }
     QImage source,small;QString sourcePath,exported;PhotoSettings current;QVector<PhotoSettings> past,future;
     bool syncing=false;QTimer* timer=nullptr;QLabel* preview=nullptr,*status=nullptr;
-    QScrollArea* panel=nullptr;QPushButton* undoBtn=nullptr,*redoBtn=nullptr,*resetBtn=nullptr,*exportBtn=nullptr,*applyBtn=nullptr,*cropBtn=nullptr;
+    QScrollArea* panel=nullptr;QPushButton* undoBtn=nullptr,*redoBtn=nullptr,*resetBtn=nullptr,*exportBtn=nullptr,*applyBtn=nullptr,*cropBtn=nullptr,*watermarkBtn=nullptr;
     QSpinBox* brightness=nullptr,*contrast=nullptr,*saturation=nullptr,*opacity=nullptr,*left=nullptr,*top=nullptr,*right=nullptr,*bottom=nullptr;
     QCheckBox* gray=nullptr,*flipH=nullptr,*flipV=nullptr,*original=nullptr;QComboBox* rotation=nullptr;
 };
