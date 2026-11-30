@@ -115,11 +115,12 @@ if ($LASTEXITCODE) { throw "Không tạo được mẫu bố cục Word" }
 Copy-Item (Join-Path $root "LICENSE") $app
 Copy-Item (Join-Path $root "THIRD_PARTY_NOTICES.md") $app
 Copy-Item (Join-Path $root "third_party\miniz\LICENSE") (Join-Path $app "LICENSE-miniz.txt")
+Copy-Item (Join-Path $root "third_party\levenshtein\LICENSE") (Join-Path $app "LICENSE-levenshtein.txt")
 
 # The Basic Windows CI requires PDF preview and qpdf. Fail before producing
 # an installer if packaging omitted a required component.
 if ($env:GITHUB_ACTIONS -eq "true") {
-  foreach ($relative in "DungOffice.exe","Qt6Core.dll","Qt6Widgets.dll","Qt6PrintSupport.dll","Qt6Pdf.dll","platforms\qwindows.dll","engine\program\mergedlo.dll","qpdf\qpdf.exe","LICENSE","THIRD_PARTY_NOTICES.md","LICENSE-miniz.txt") {
+  foreach ($relative in "DungOffice.exe","Qt6Core.dll","Qt6Widgets.dll","Qt6PrintSupport.dll","Qt6Pdf.dll","platforms\qwindows.dll","engine\program\mergedlo.dll","qpdf\qpdf.exe","LICENSE","THIRD_PARTY_NOTICES.md","LICENSE-miniz.txt","LICENSE-levenshtein.txt") {
     $path = Join-Path $app $relative
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Thiếu thành phần Basic: $relative" }
   }
