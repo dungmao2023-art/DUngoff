@@ -161,6 +161,7 @@ public:
     }
     Node node;
     std::function<void()> moved;
+    std::function<void(Item*)> snapMoved;
 protected:
     void mousePressEvent(QGraphicsSceneMouseEvent* e)override{
         if(e->button()==Qt::LeftButton&&isSelected()&&scene()->selectedItems().size()==1&&resizeHandle().contains(e->pos())){
@@ -170,7 +171,7 @@ protected:
         QGraphicsItem::mousePressEvent(e);
     }
     void mouseMoveEvent(QGraphicsSceneMouseEvent* e)override{
-        if(!resizing){QGraphicsItem::mouseMoveEvent(e);return;}
+        if(!resizing){QGraphicsItem::mouseMoveEvent(e);if(snapMoved&&e->buttons().testFlag(Qt::LeftButton))snapMoved(this);return;}
         QTransform rot;rot.rotate(node.rotation);
         const auto delta=rot.inverted().map(e->scenePos()-initialMouse);
         qreal width=qBound(qreal(12),initialSize.width()+delta.x(),qreal(32768));
@@ -204,6 +205,12 @@ public:
     using QGraphicsView::QGraphicsView;
     std::function<void()> committed;
     std::function<void()> expandGroups;
+    QVector<QLineF> guides;
+    void clearGuides(){if(!guides.isEmpty()){guides.clear();viewport()->update();}}
+    void drawForeground(QPainter* p,const QRectF&)override{
+        QPen pen(QColor("#DB2777"),1,Qt::DashLine);pen.setCosmetic(true);p->setPen(pen);
+        for(const auto& line:guides)p->drawLine(line);
+    }
     void fitPage(){if(scene()&&!scene()->sceneRect().isEmpty())fitInView(scene()->sceneRect().adjusted(-24,-24,24,24),Qt::KeepAspectRatio);}
 protected:
     void mousePressEvent(QMouseEvent* e)override{
@@ -217,7 +224,7 @@ protected:
         }
     }
     void mouseReleaseEvent(QMouseEvent* e)override{
-        QGraphicsView::mouseReleaseEvent(e);if(expandGroups)expandGroups();if(committed)committed();
+        QGraphicsView::mouseReleaseEvent(e);clearGuides();if(expandGroups)expandGroups();if(committed)committed();
     }
     void resizeEvent(QResizeEvent* e)override{QGraphicsView::resizeEvent(e);fitPage();}
 };
@@ -244,6 +251,7 @@ public:
         button(bar,tr("Xuất PDF"),[this]{exportPdf();});
         undoButton=button(bar,tr("↶"),[this]{undo();});undoButton->setToolTip(tr("Hoàn tác"));
         redoButton=button(bar,tr("↷"),[this]{redo();});redoButton->setToolTip(tr("Làm lại"));
+        snapCheck=new QCheckBox(tr("Căn thông minh"),this);snapCheck->setChecked(true);bar->addWidget(snapCheck);
         bar->addStretch();button(bar,tr("Vừa khít"),[this]{view->fitPage();});root->addLayout(bar);
         auto* body=new QHBoxLayout;body->setSpacing(8);root->addLayout(body,1);
         auto* insert=new QVBoxLayout;insert->addWidget(new QLabel(tr("THÊM ĐỐI TƯỢNG"),this));
@@ -372,7 +380,7 @@ private:
         rebuilding=true;items.clear();edgeItems.clear();incidentEdges.clear();scene->clear();
         const auto& d=history.document();scene->setSceneRect(QRectF(QPointF(0,0),QSizeF(d.page)));
         auto* paper=scene->addRect(scene->sceneRect(),Qt::NoPen,QBrush(d.background));paper->setZValue(-2);
-        int z=0;for(const auto& n:d.nodes){auto* i=new Item(n);scene->addItem(i);i->setZValue(z++);items.insert(n.id,i);i->moved=[this,id=n.id]{if(!rebuilding)refreshLinks(id);};if(n.id==selected)i->setSelected(true);}
+        int z=0;for(const auto& n:d.nodes){auto* i=new Item(n);scene->addItem(i);i->setZValue(z++);items.insert(n.id,i);i->moved=[this,id=n.id]{if(!rebuilding)refreshLinks(id);};i->snapMoved=[this](Item* item){snapItem(item);};if(n.id==selected)i->setSelected(true);}
         for(const auto& e:d.links){auto* edge=scene->addPath(QPainterPath(),QPen(e.color,3,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));edge->setZValue(-1);incidentEdges[e.from].append(edgeItems.size());incidentEdges[e.to].append(edgeItems.size());edgeItems.append(edge);}
         refreshLinks();
         rebuilding=false;refreshInspector();updateStatus();
@@ -490,6 +498,27 @@ private:
         auto d=history.document();int id=selectedId();for(int i=0;i<d.nodes.size();++i)if(d.nodes[i].id==id){
             int dest=i+(up?1:-1);if(dest>=0&&dest<d.nodes.size()){d.nodes.move(i,dest);apply(std::move(d),id);}return;
         }
+    }
+    void snapItem(Item* item){
+        view->clearGuides();
+        if(!snapCheck->isChecked()||!item||!item->isSelected()||item->node.group||scene->selectedItems().size()!=1||
+           QApplication::keyboardModifiers().testFlag(Qt::AltModifier))return;
+        const qreal threshold=6./qMax(qreal(.01),qAbs(view->transform().m11()));
+        const auto rect=item->sceneBoundingRect().adjusted(2,2,-2,-2);
+        const auto page=scene->sceneRect();
+        qreal dx=0,dy=0,bestX=threshold,bestY=threshold,gx=0,gy=0;bool foundX=false,foundY=false;
+        auto consider=[&](const QRectF& target){
+            for(qreal a:{rect.left(),rect.center().x(),rect.right()})for(qreal b:{target.left(),target.center().x(),target.right()})
+                if(qAbs(b-a)<bestX){bestX=qAbs(b-a);dx=b-a;gx=b;foundX=true;}
+            for(qreal a:{rect.top(),rect.center().y(),rect.bottom()})for(qreal b:{target.top(),target.center().y(),target.bottom()})
+                if(qAbs(b-a)<bestY){bestY=qAbs(b-a);dy=b-a;gy=b;foundY=true;}
+        };
+        consider(page);
+        for(auto* other:items)if(other!=item)consider(other->sceneBoundingRect().adjusted(2,2,-2,-2));
+        if(foundX||foundY)item->moveBy(dx,dy);
+        if(foundX)view->guides.append(QLineF(gx,page.top(),gx,page.bottom()));
+        if(foundY)view->guides.append(QLineF(page.left(),gy,page.right(),gy));
+        if(foundX||foundY)view->viewport()->update();
     }
     void expandGroupSelection(){
         QSet<int> groups;for(auto* raw:scene->selectedItems())if(auto* i=dynamic_cast<Item*>(raw);i&&i->node.group)groups.insert(i->node.group);
@@ -614,6 +643,7 @@ private:
     QPushButton* imageEdit=nullptr,*fillEdit=nullptr,*strokeEdit=nullptr,*inkEdit=nullptr;
     QHash<int,Item*> items;QVector<QGraphicsPathItem*> edgeItems;
     QHash<int,QVector<qsizetype>> incidentEdges;
+    QCheckBox* snapCheck=nullptr;
     QTextEdit* text=nullptr;QSpinBox* font=nullptr;
     QDoubleSpinBox* x=nullptr,*y=nullptr,*w=nullptr,*h=nullptr,*rotation=nullptr;
 };
