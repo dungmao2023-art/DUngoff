@@ -1,0 +1,68 @@
+name: Office component QA
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/office-component-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  components:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qt6-base-dev qt6-base-private-dev cmake ninja-build libgl-dev
+      - name: Compile and test shared ZIP backend
+        run: |
+          cmake -S . -B component-build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build component-build --target dung-filetest dung-ppttransitiontest --parallel 2
+          mkdir -p component-report
+          set -o pipefail
+          ./component-build/app/dung-filetest | tee component-report/zip.log
+          QT_QPA_PLATFORM=offscreen ./component-build/app/dung-ppttransitiontest | tee component-report/ppt.log
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate OOXML SDK read-only and regression detection
+        run: |
+          mkdir -p component-report
+          dotnet build tools/ooxml-validate -c Release
+          python -m pip install python-docx openpyxl python-pptx
+          python tests/fixtures/make_fixtures.py component-fixtures
+          set -o pipefail
+          for f in component-fixtures/mau-van-ban.docx component-fixtures/mau-doanh-thu.xlsx component-fixtures/mau-trinh-chieu.pptx; do
+            test -f "$f"
+            dotnet run --project tools/ooxml-validate -c Release --no-build -- "$f" "$f" | tee -a component-report/ooxml.log
+          done
+          python - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          p=Path("component-fixtures/mau-van-ban.docx")
+          with ZipFile(p) as src, ZipFile("invalid.docx","w") as dst:
+              for e in src.infolist():
+                  data=src.read(e)
+                  if e.filename=="word/document.xml":
+                      data=data.replace(b"</w:body>",b"<w:invalid-test-element/></w:body>")
+                  dst.writestr(e,data)
+          PY
+          set +e
+          dotnet run --project tools/ooxml-validate -c Release --no-build -- invalid.docx component-fixtures/mau-van-ban.docx > component-report/ooxml-negative.log
+          code=$?
+          set -e
+          test "$code" -eq 1
+      - name: Record build identity
+        if: always()
+        run: mkdir -p component-report && echo "$GITHUB_SHA" > component-report/BUILD-COMMIT.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: office-component-qa-report
+          path: component-report/
