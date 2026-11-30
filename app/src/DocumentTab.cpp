@@ -623,6 +623,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             if(m_pptIntentRefresh)m_pptIntentRefresh->stop();
             m_doc->setPart(row);
             m_view->resetForPartChange();
+            // Refresh even if the engine does not emit a new context event.
+            if(m_pptIntentRefresh)m_pptIntentRefresh->start();
             refreshPdfComparison();
             scheduleAnimationPaneRefresh();
             emit statusChanged();
@@ -1660,7 +1662,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 // No engine query or focus steal is needed to apply cached context.
                 const int group=m_pptIntentGroup;
                 status->setText(group>=0&&group<category->count()?tr("Đang chọn: %1").arg(category->itemText(group)):
-                    tr("Chưa xác định được loại đối tượng · chọn nhóm thủ công"));
+                    tr("Chưa xác định đối tượng · công cụ Slide hoặc chọn nhóm thủ công"));
                 const auto graphic=QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION));
                 const auto bounds=(group==4||group==5)?pptintent::graphicBounds(graphic):QRect();
                 const bool showGeometry=(category->currentIndex()==0||category->currentIndex()==4||
