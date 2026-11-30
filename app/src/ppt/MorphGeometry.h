@@ -8,6 +8,9 @@
 #include <QString>
 #include <QImage>
 #include <QSize>
+#include <QStringList>
+#include <QCryptographicHash>
+#include <algorithm>
 #include <cmath>
 namespace slideshow {
 // Metadata from the original OOXML, not the engine's process-local pointers.
@@ -24,6 +27,7 @@ struct MorphObject {
     unsigned shapeId=0;
     bool hidden=false;
     MorphMediaPreview mediaPreview;
+    QString shapeStyleKey;
 };
 struct MorphPair {int from=-1,to=-1;};
 inline bool morphObjects(const QByteArray& xml,QVector<MorphObject>* result,
@@ -40,6 +44,13 @@ inline bool morphObjects(const QByteArray& xml,QVector<MorphObject>* result,
     int depth=0,tree=0,object=0,props=0,xfrm=0,nv=0,textDepth=0;
     bool root=false,offset=false,extent=false;
     MorphObject current;
+    int styleDepth=0;
+    bool styleSafe=true,styleGeometry=false;
+    QByteArray styleBytes;
+    auto styleToken=[&](const QString& v){
+        const auto b=v.toUtf8();styleBytes+=QByteArray::number(b.size())+':'+b;
+        if(styleBytes.size()>65536)styleSafe=false;
+    };
     auto number=[](const QXmlStreamAttributes& attr,const QString& key,qreal* value){
         bool ok=false;const qreal n=attr.value(key).toDouble(&ok);
         if(!ok||!std::isfinite(n)||qAbs(n)>1e9)return false;
@@ -59,6 +70,7 @@ inline bool morphObjects(const QByteArray& xml,QVector<MorphObject>* result,
                 name==QLatin1String("cxnSp")||name==QLatin1String("graphicFrame"))){
                 if(items.size()>=256)return false;
                 object=depth;current={};current.kind=name.toString();offset=false;extent=false;
+                styleDepth=0;styleSafe=true;styleGeometry=false;styleBytes.clear();
             }
             if(!object)continue;
             if(depth==object+1&&ns==p&&(name==QLatin1String("spPr")||name==QLatin1String("grpSpPr")))props=depth;
@@ -91,6 +103,27 @@ inline bool morphObjects(const QByteArray& xml,QVector<MorphObject>* result,
                     current.bounds.setSize(QSizeF(w,h));extent=true;
                 }
             }
+            // A recreated simple shape can have a new ID and name. Record
+            // the exact non-transform visual properties, not its position.
+            if(current.kind=="sp"&&depth==object+1&&ns==p&&
+               (name==QLatin1String("spPr")||name==QLatin1String("style")))styleDepth=depth;
+            if(styleDepth&&!xfrm&&styleSafe){
+                if(ns!=a&&ns!=p)styleSafe=false;
+                if(ns==a&&name==QLatin1String("prstGeom"))styleGeometry=true;
+                if(name==QLatin1String("blipFill")||name==QLatin1String("extLst")||
+                   name==QLatin1String("custGeom"))styleSafe=false;
+                if(styleSafe){
+                    styleToken("+");styleToken(ns.toString());styleToken(name.toString());
+                    QStringList keys;
+                    for(const auto& at:attr){
+                        if(!at.namespaceUri().isEmpty()){styleSafe=false;break;}
+                        keys.append(at.name().toString());
+                    }
+                    keys.sort();
+                    for(const auto& k:keys){styleToken(k);styleToken(attr.value(k).toString());}
+                    styleToken(";");
+                }
+            }
             if(ns==a&&name==QLatin1String("t"))textDepth=depth;
             // Office picture adjustments can re-encode a different PNG while
             // retaining the same immutable JPEG XR original in imgLayer.
@@ -105,10 +138,13 @@ inline bool morphObjects(const QByteArray& xml,QVector<MorphObject>* result,
                 current.mediaPreview=previews.value(id);
             }
         }else if(r.isCharacters()&&object){
+            if(styleDepth&&!xfrm&&!r.isWhitespace()&&styleSafe){styleToken("text");styleToken(r.text().toString());}
             if(textDepth){if(current.text.size()+r.text().size()>65536)return false;current.text+=r.text().toString();}
         }else if(r.isEndElement()){
             if(depth==textDepth){textDepth=0;current.text+=QLatin1Char(' ');}
             if(depth==nv)nv=0;
+            if(styleDepth&&!xfrm&&styleSafe){styleToken("-");styleToken(r.name().toString());}
+            if(depth==styleDepth)styleDepth=0;
             if(depth==xfrm)xfrm=0;
             if(depth==props)props=0;
             if(depth==object){
@@ -118,6 +154,11 @@ inline bool morphObjects(const QByteArray& xml,QVector<MorphObject>* result,
                 current.bounds.setWidth(qMax(qreal(1),current.bounds.width()));
                 current.bounds.setHeight(qMax(qreal(1),current.bounds.height()));
                 current.text=current.text.simplified();
+                if(styleSafe&&styleGeometry&&!styleBytes.isEmpty()&&current.text.isEmpty()){
+                    styleToken(QString::number(current.bounds.width(),'g',17));
+                    styleToken(QString::number(current.bounds.height(),'g',17));
+                    if(styleSafe)current.shapeStyleKey=QString::fromLatin1(QCryptographicHash::hash(styleBytes,QCryptographicHash::Sha256).toHex());
+                }
                 items.append(current);object=0;
             }
             if(depth==tree)tree=0;
@@ -181,6 +222,9 @@ inline QVector<MorphPair> matchMorphObjects(const QVector<MorphObject>& from,con
     match([](const MorphObject& o){return o.mediaKey.isEmpty()?QString():o.kind+":"+o.mediaKey;});
     match([](const MorphObject& o){return o.originalMediaKey.isEmpty()?QString():o.kind+":"+o.originalMediaKey;});
     match([](const MorphObject& o){return o.text.isEmpty()?QString():o.kind+":"+o.text;});
+    // Only match a unique, same-size empty preset shape with an identical
+    // style. Explicit names, creation IDs and text/media identity win first.
+    match([](const MorphObject& o){return o.shapeStyleKey;});
     // Last resort: exactly one reciprocal candidate among unmatched pictures.
     // Never override a stable ID or an explicit !! name.
     QHash<int,QVector<int>> nearFrom,nearTo;
