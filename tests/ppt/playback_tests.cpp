@@ -8,6 +8,8 @@
 #include <QXmlStreamReader>
 #include <QSet>
 #include <QApplication>
+#include <QAction>
+#include <QToolButton>
 #include <QCoreApplication>
 #include <QTemporaryDir>
 #include <QKeyEvent>
@@ -85,6 +87,13 @@ void key(QWidget* widget,int code){
     QCoreApplication::sendEvent(widget,&ev);
     QApplication::processEvents();
 }
+// Exercise the real menu action connections, not only the keyboard path.
+bool presenterAction(QWidget* widget,int code){
+    auto* button=widget->findChild<QToolButton*>("PptPresenterControls");
+    auto* action=button?button->findChild<QAction*>(QStringLiteral("PptPresenterAction_%1").arg(code)):nullptr;
+    if(!action||!action->isEnabled())return false;
+    action->trigger();QApplication::processEvents();return true;
+}
 int bluePixels(const QImage& img){
     int count=0;
     for(int y=0;y<img.height();++y)for(int x=0;x<img.width();++x){
@@ -112,6 +121,7 @@ int main(int argc,char** argv){
         if(!temp.isValid()||!QDir().mkpath(args[4]))return 2;
         const auto originalFingerprint=ppttransition::sourceFingerprint(args[3]);
         if(originalFingerprint.size()!=32)return 2;
+        const bool exactReference=originalFingerprint==QByteArray::fromHex("508315d8018266f8ec9028d30b4c2a67ce03bc1ad5ff6c13a2bc0ab40eb41b13");
         QString error;ft::ZipReader zip;
         const auto entries=ppttransition::slideEntries(args[3],&error);
         if(entries.size()!=11||!zip.open(args[3],&error))return 2;
@@ -480,6 +490,13 @@ int main(int argc,char** argv){
                     if(!live->property("nativeMorphActive").toBool()||!save(slide,"morph-start")){
                         std::cerr<<"FAIL Morph fallback on slide "<<slide<<std::endl;if(live)delete live.data();return 1;
                     }
+                    const int moving=live->property("nativeMorphMovingPairs").toInt();
+                    // The exact reference has visibly matched geometric
+                    // changes entering slides 2–10, independently confirmed
+                    // from its original creation IDs and transform records.
+                    if(exactReference&&slide<=10&&moving<1){
+                        std::cerr<<"FAIL no geometric Morph pair on slide "<<slide<<std::endl;delete live.data();return 1;
+                    }
                     const auto before=live->grab().toImage();
                     pump(expectedMorph[slide-1]/2);
                     const auto middle=live->grab().toImage();
@@ -494,7 +511,7 @@ int main(int argc,char** argv){
                         if(live)std::cerr<<" "<<live->property("nativeMorphFailure").toString().toStdString();
                         std::cerr<<std::endl;if(live)delete live.data();return 1;
                     }
-                    std::cout<<"PASS Morph intermediate frames slide "<<slide<<": "<<rendered<<std::endl;
+                    std::cout<<"PASS Morph intermediate frames slide "<<slide<<": "<<rendered<<" moving pairs="<<moving<<std::endl;
                     ++morphPassed;
                 }
                 if(expectedEffects[slide-1]){
@@ -888,7 +905,7 @@ int main(int argc,char** argv){
     auto* show=new SlideShow(doc.get(),0,nullptr,false);
     QApplication::processEvents();
     const auto before=show->grab().toImage();
-    key(show,Qt::Key_F1);
+    if(!presenterAction(show,Qt::Key_F1)){std::cerr<<"FAIL help menu action"<<std::endl;return 1;}
     const auto help=show->grab().toImage();
     key(show,Qt::Key_Right); // help must consume navigation keys
     if(show->grab().toImage()!=help){std::cerr<<"FAIL help consumed navigation"<<std::endl;return 1;}
@@ -900,7 +917,7 @@ int main(int argc,char** argv){
     std::cout<<"Before click: "<<before.width()<<"x"<<before.height()<<" blue="<<bluePixels(before)<<" red="<<redPixels(before)<<std::endl;
     QPointer<SlideShow> safe(show);
     // Laser is a transient overlay, never a document operation or an animation click.
-    key(show,Qt::Key_L);
+    if(!presenterAction(show,Qt::Key_L)){std::cerr<<"FAIL laser menu action"<<std::endl;return 1;}
     const QPointF center=QRectF(show->rect()).center();
     const QPointF global=show->mapToGlobal(center.toPoint());
     QMouseEvent move(QEvent::MouseMove,center,global,Qt::NoButton,Qt::NoButton,Qt::NoModifier);
@@ -911,12 +928,12 @@ int main(int argc,char** argv){
     const bool stillShowing=safe&&safe->isVisible();
     if(!stillShowing){std::cerr<<"FAIL laser click closed show"<<std::endl;std::_Exit(1);}
     const auto afterLaserClick=show->grab().toImage();
-    key(show,Qt::Key_L);
+    if(!presenterAction(show,Qt::Key_L))return 1;
     const bool laserOk=!before.isNull()&&withLaser.size()==before.size()&&withLaser!=before&&
         withLaser==afterLaserClick&&show->grab().toImage()==before&&doc->currentPart()==originalPart;
     std::cout<<(laserOk?"PASS":"FAIL")<<" laser overlay visible, click does not advance, toggle restores original pixels"<<std::endl;
     if(!laserOk)std::_Exit(1);
-    key(show,Qt::Key_I);
+    if(!presenterAction(show,Qt::Key_I))return 1;
     const QPointF end=center+QPointF(45,15);
     QMouseEvent penPress(QEvent::MouseButtonPress,center,global,Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
     QCoreApplication::sendEvent(show,&penPress);
@@ -925,14 +942,14 @@ int main(int argc,char** argv){
     QMouseEvent penRelease(QEvent::MouseButtonRelease,end,show->mapToGlobal(end.toPoint()),Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
     QCoreApplication::sendEvent(show,&penRelease);
     const bool drawn=safe&&safe->isVisible()&&show->grab().toImage()!=before;
-    key(show,Qt::Key_U);
+    if(!presenterAction(show,Qt::Key_U))return 1;
     const bool undoInk=show->grab().toImage()==before;
     QCoreApplication::sendEvent(show,&penPress);QCoreApplication::sendEvent(show,&penRelease);
-    key(show,Qt::Key_E);key(show,Qt::Key_I);
+    if(!presenterAction(show,Qt::Key_E)||!presenterAction(show,Qt::Key_I))return 1;
     const bool inkOk=drawn&&undoInk&&show->grab().toImage()==before&&doc->currentPart()==originalPart;
     std::cout<<(inkOk?"PASS":"FAIL")<<" temporary ink drawing, undo, clear and unchanged slide"<<std::endl;
     if(!inkOk)std::_Exit(1);
-    key(show,Qt::Key_Right);
+    if(!presenterAction(show,Qt::Key_Right))return 1;
     // Older system engines without the layer ABI must still render an intact
     // static show and navigate normally, never claim animation support.
     if(!supported){
@@ -944,7 +961,7 @@ int main(int argc,char** argv){
     // A static fallback would close a one-slide show instead of showing an effect.
     if(!safe||!safe->isVisible()){std::cerr<<"FAIL click advanced instead of playing effect"<<std::endl;std::_Exit(1);}
     const auto after=show->grab().toImage();
-    key(show,Qt::Key_Left);
+    if(!presenterAction(show,Qt::Key_Left))return 1;
     const auto undone=show->grab().toImage();
     const int b=bluePixels(before),a=bluePixels(after),r0=redPixels(before),r1=redPixels(after);
     std::cout<<"Native pixels blue before/after "<<b<<"/"<<a<<", red "<<r0<<"/"<<r1<<std::endl;
@@ -1126,7 +1143,7 @@ int main(int argc,char** argv){
     const bool nativeStarted=createdShow->property("nativeMorphActive").toBool();
     pump(550);const auto authorMiddle=createdShow->grab().toImage();
     pump(1200);const auto authorFinal=createdShow->grab().toImage();
-    const bool createdOk=previewStarted&&nativeStarted&&createdShow->property("nativeMorphCompleted").toBool()&&
+    const bool createdOk=previewStarted&&nativeStarted&&createdShow->property("nativeMorphMovingPairs").toInt()>0&&createdShow->property("nativeMorphCompleted").toBool()&&
         authorInitial!=authorMiddle&&authorMiddle!=authorFinal&&createdShow->property("nativeMorphPaintedFrames").toInt()>0;
     std::cout<<(createdOk?"PASS":"FAIL")<<" author duplicate slide, edit geometry, pair and play native Morph"<<std::endl;
     delete createdShow;if(!createdOk)std::_Exit(1);
