@@ -1148,6 +1148,9 @@ std::string Document::selectionAs(const std::string& mime) {
 bool Document::paste(const std::string& mime, const std::string& data) {
     if (m_readOnly) return false;
     waitInputIdle(); // phím vừa gõ có thể còn nằm trong hàng đợi engine: đợi xử lý xong rồi mới dán để không lẫn thứ tự
+    // Paste changes document content. In particular, do not let native PPT
+    // playback reuse an original snapshot after pasting a creative image.
+    m_importSnapshotStale = true;
     const bool ok = onEngine([&] { return m_doc->paste(mime.c_str(), data.c_str(), data.size()); });
     emitSynthetic();
     return ok;
