@@ -857,7 +857,7 @@ bool Document::saveRecoveryCopy(const fs::path& dest, std::string* error, bool f
     const bool wasModified = m_modified;
     fs::path stage = m_workDir / fs::u8path("~rec-" + randomToken() + "." + ext);
     const std::string url = toFileUrl(stage);
-    const bool morph=std::any_of(m_featureLoss.begin(),m_featureLoss.end(),[](const auto& risk){return risk.id=="pptx-morph";});
+    const bool morph=std::any_of(m_featureLoss.begin(),m_featureLoss.end(),[](const auto& risk){return risk.id=="pptx-morph"||risk.id=="pptx-timing-unverified";});
     // Preserve every unchanged imported PPTX, including unknown extension
     // metadata; a caller must not need to register Morph risks to keep bytes.
     const bool verbatim=!forceEngineExport&&ext=="pptx"&&canSaveImportedPptx();
