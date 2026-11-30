@@ -15,6 +15,9 @@ struct Result { bool ok = false; QString error; };
 QByteArray sourceFingerprint(const QString& source);
 // Slide order is from presentation.xml and its relationships, NOT slide file names.
 QStringList slideEntries(const QString& source, QString* error);
+// Duplicate a simple slide without an engine roundtrip; original notes stay
+// attached to the original slide. Unsupported dependent parts are rejected.
+Result createDuplicateSlideCopy(const QString& source,const QString& destination,int slide1,const QByteArray& expectedSource={});
 Result patchXml(const QByteArray& xml, const Options& options, QByteArray* output);
 Result createCopy(const QString& source, const QString& destination, int slide1, const Options& options, const QByteArray& expectedSource = {});
 // Inclusive 1-based slide range, resolved using presentation relationships.
