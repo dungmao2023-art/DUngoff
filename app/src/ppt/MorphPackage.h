@@ -40,12 +40,27 @@ inline QHash<QString,QString> morphMediaKeys(ft::ZipReader& zip,const QString& s
             const auto id=a.value(QLatin1String("Id")).toString();
             if(id.isEmpty()||seen.contains(id))return {};
             seen.insert(id);
-            if(a.value(QLatin1String("Type"))!=imageType||
+            const auto type=a.value(QLatin1String("Type"));
+            const bool originalPhoto=type==QLatin1String("http://schemas.microsoft.com/office/2007/relationships/hdphoto");
+            if((type!=imageType&&!originalPhoto)||
                a.value(QLatin1String("TargetMode"))==QLatin1String("External"))continue;
             const auto raw=a.value(QLatin1String("Target")).toString();
             if(raw.contains(QLatin1Char('\\'))||raw.contains(QLatin1Char(':')))continue;
             const auto target=QDir::cleanPath(raw.startsWith('/')?raw.mid(1):info.path()+"/"+raw);
-            if(!target.startsWith(QLatin1String("ppt/media/")))continue;
+            if(!target.startsWith(QLatin1String("ppt/media/"))||
+               (originalPhoto&&QFileInfo(target).suffix().compare("wdp",Qt::CaseInsensitive)!=0))continue;
+            if(originalPhoto){
+                // Original photo is used only as a stable identity. Do not
+                // decode JPEG XR or replace the engine's rendered PNG pixels.
+                if(!digestCache.contains(target)){
+                    const auto* media=zip.find(target);QByteArray bytes;
+                    if(!media||media->usize>32ULL*1024*1024||uncachedBytes+qint64(media->usize)>128LL*1024*1024||
+                       !zip.read(*media,&bytes,&error,32LL*1024*1024))continue;
+                    uncachedBytes+=qint64(media->usize);
+                    digestCache.insert(target,QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex()));
+                }
+                result.insert(id,digestCache.value(target));continue;
+            }
             if(!digestCache.contains(target)||(previews&&(!previewCache||!previewCache->contains(target)))){
                 const auto* media=zip.find(target);
                 if(!media||media->usize>32ULL*1024*1024||uncachedBytes+qint64(media->usize)>128LL*1024*1024)continue;
