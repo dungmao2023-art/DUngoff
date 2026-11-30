@@ -13,6 +13,14 @@ int main(int argc,char** argv){
     d.nodes.append(node);
     Node pic;pic.id=d.nextId++;pic.kind="image";pic.image=QImage(48,32,QImage::Format_ARGB32);pic.image.fill(QColor("#0B7F93"));
     pic.bounds={300,50,144,96};d.nodes.append(pic);
+    d.links.append({node.id,pic.id,QColor("#315B98")});
+    const auto originalLink=linkPath(d.nodes[0],d.nodes[1]);
+    auto shifted=d;shifted.nodes[1].bounds.translate(80,50);
+    check(originalLink!=linkPath(shifted.nodes[0],shifted.nodes[1]),"connector follows moved endpoint");
+    auto dangling=d;dangling.links[0].to=999;
+    check(!valid(dangling),"reject dangling connector");
+    auto duplicate=d;duplicate.links.append(d.links[0]);
+    check(!valid(duplicate),"reject duplicate connector");
     check(history.apply(d)&&history.dirty(),"native model mutation");
     history.markSaved();check(!history.dirty(),"saved revision");
     auto moved=d;moved.nodes[0].bounds.translate(100,20);
@@ -23,7 +31,7 @@ int main(int argc,char** argv){
     check(dir.isValid()&&save(d,path),"atomic save");
     Document reopened;check(load(path,&reopened)&&reopened.diagram&&reopened.nodes.size()==2&&
         reopened.nodes[0].text==node.text&&reopened.nodes[0].bounds==node.bounds&&
-        reopened.nodes[1].image.pixelColor(0,0)==QColor("#0B7F93"),"round-trip text geometry embedded image and mode");
+        reopened.nodes[1].image.pixelColor(0,0)==QColor("#0B7F93")&&reopened.links==d.links,"round-trip text geometry embedded image and mode");
     auto bad=d;bad.nodes[1].id=bad.nodes[0].id;
     check(!history.apply(bad)&&!valid(bad),"reject duplicate IDs");
     check(!decode(QByteArray("{\"format\":\"dung-design\",\"version\":99}"),&reopened),"reject unknown format");
@@ -36,5 +44,27 @@ int main(int argc,char** argv){
     check(click(QString::fromUtf8("↶"))&&view&&view->scene()->items().size()==2,"undo actual canvas edit");
     check(click(QString::fromUtf8("↷"))&&view&&view->scene()->items().size()==3,"redo actual canvas edit");
     const auto screenshot=page.grab();check(!screenshot.isNull(),"render workspace");
+    DesignPage diagram;diagram.resize(1100,700);diagram.show();app.processEvents();
+    check(diagram.openDocument(d,path),"open real diagram workspace");
+    auto* dv=diagram.findChild<QGraphicsView*>();
+    QVector<Item*> shapes;QGraphicsPathItem* edge=nullptr;
+    for(auto* raw:dv->scene()->items()){
+        if(auto* item=dynamic_cast<Item*>(raw))shapes.append(item);
+        if(auto* item=dynamic_cast<QGraphicsPathItem*>(raw))edge=item;
+    }
+    check(shapes.size()==2&&edge,"connector rendered as retained path");
+    if(shapes.size()==2&&edge){
+        const auto before=edge->path();shapes[0]->moveBy(40,60);app.processEvents();
+        check(before!=edge->path(),"live connector follows drag before commit");
+        for(auto* item:shapes)item->setSelected(true);
+        auto* align=static_cast<QPushButton*>(nullptr);
+        for(auto* button:diagram.findChildren<QPushButton*>())if(button->text()==QString::fromUtf8("Căn trái"))align=button;
+        check(align&&align->isVisible(),"multi-selection shows alignment");
+        if(align){dv->scene()->clearSelection();for(auto* item:shapes)item->setSelected(true);align->click();app.processEvents();
+            QVector<qreal> xs;for(auto* raw:dv->scene()->items())if(auto* item=dynamic_cast<Item*>(raw))xs.append(item->pos().x());
+            check(xs.size()==2&&qAbs(xs[0]-xs[1])<.01,"align real canvas shapes");
+        }
+    }
+
     return fail?1:0;
 }
