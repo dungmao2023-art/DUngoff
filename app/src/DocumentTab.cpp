@@ -598,7 +598,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 collapse->setToolTip(closed?tr("Mở danh sách slide"):tr("Thu gọn danh sách slide"));
                 if(m_slideRefresh){
                     if(closed)m_slideRefresh->stop();
-                    else if(isVisible()&&!m_pptNotes&&!m_pptMaster&&!m_pendingThumbnails.isEmpty())m_slideRefresh->start(40);
+                    else if(isVisible()&&!m_pptNotes&&!m_pptMaster&&!m_pendingThumbnails.isEmpty())m_slideRefresh->start(int(qBound(qint64(250),property("pptThumbnailRenderMs").toLongLong()*2,qint64(1200))));
                 }
                 if(m_view)m_view->setFocus();
             });
@@ -2206,7 +2206,7 @@ void DocumentTab::showEvent(QShowEvent* event) {
         });
     }
     if(m_rangeRefresh&&m_rangeTools&&m_rangeTools->isVisible())m_rangeRefresh->start();
-    if(m_slideRefresh&&!m_pptNotes&&!m_pptMaster&&!m_pendingThumbnails.isEmpty())m_slideRefresh->start(40);
+    if(m_slideRefresh&&!m_pptNotes&&!m_pptMaster&&!m_pendingThumbnails.isEmpty())m_slideRefresh->start(int(qBound(qint64(250),property("pptThumbnailRenderMs").toLongLong()*2,qint64(1200))));
     // Re-evaluate the latest page after the stacked document becomes visible.
     if(m_pdfComparison&&!m_pdfComparison->isHidden())
         QTimer::singleShot(0,this,[this]{refreshPdfComparison();});
@@ -2238,7 +2238,7 @@ void DocumentTab::rebuildParts() {
         const bool normal=!m_pptMaster&&!m_pptNotes&&!m_doc->readOnly()&&cur>=0&&cur<n;
         if(m_pptAddSlide)m_pptAddSlide->setEnabled(normal);
         if(m_pptDuplicateSlide)m_pptDuplicateSlide->setEnabled(normal);
-        if(m_slideRefresh&&isVisible()&&m_slides->isVisible()&&!m_pendingThumbnails.isEmpty())m_slideRefresh->start(40);
+        if(m_slideRefresh&&isVisible()&&m_slides->isVisible()&&!m_pendingThumbnails.isEmpty())m_slideRefresh->start(int(qBound(qint64(250),property("pptThumbnailRenderMs").toLongLong()*2,qint64(1200))));
     }
     m_rebuildingParts = false;
 }
