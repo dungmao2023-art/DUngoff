@@ -2237,10 +2237,12 @@ bool DocumentTab::showNativeTextSelection(bool browseSlide){
     const auto bounds=pptintent::graphicBounds(graphic);
     if(!browseSlide&&!bounds.isValid())return false;
     const auto source=QString::fromStdString(dung::toUtf8(m_doc->workingCopy()));
-    const auto fingerprint=ppttransition::sourceFingerprint(source);
+    // The working copy is immutable while importSnapshotCurrent is true.
+    // Inspect the selected object before hashing the entire large PPTX.
+    // Image/shape selections do not enter the text draft editor at all.
     QString error;ft::ZipReader zip;QByteArray xml;
     const auto entries=ppttransition::slideEntries(source,&error);
-    if(fingerprint.isEmpty()||part<0||part>=entries.size()||!zip.open(source,&error))return false;
+    if(part<0||part>=entries.size()||!zip.open(source,&error))return false;
     const auto* entry=zip.find(entries[part]);
     if(!entry||!zip.read(*entry,&xml,&error,32LL*1024*1024))return false;
     QList<ppttransition::NativeGeometry> objects;QList<ppttransition::NativeTextRun> runs;
@@ -2264,6 +2266,8 @@ bool DocumentTab::showNativeTextSelection(bool browseSlide){
     }
     if(part!=m_doc->currentPart()||!m_doc->canSaveImportedPptx()||
        (!browseSlide&&graphic!=QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION))))return false;
+    const auto fingerprint=ppttransition::sourceFingerprint(source);
+    if(fingerprint.isEmpty())return false;
     showPptIntent(3);
     box->setProperty("part",part);box->setProperty("graphic",graphic);box->setProperty("fingerprint",fingerprint);box->setProperty("browseSlide",browseSlide);
     if(auto* title=box->findChild<QLabel*>(QStringLiteral("PptInlineNativeTextTitle")))
