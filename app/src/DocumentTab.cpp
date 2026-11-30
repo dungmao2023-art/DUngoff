@@ -28,6 +28,7 @@
 #include <QSplitter>
 #include <QTabWidget>
 #include "ppt/SlideThumbs.h"
+#include <QElapsedTimer>
 #include "ppt/PptEffectVerification.h"
 #include "ppt/AnimationPaneModel.h"
 #include "ppt/PptTransition.h"
@@ -516,9 +517,17 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 }
                 if(part<0)return;
                 m_pendingThumbnails.remove(part);
-                if(part>=0&&part<m_slides->count()&&part<m_doc->partCount())
+                QElapsedTimer thumbClock;thumbClock.start();
+                if(part>=0&&part<m_slides->count()&&part<m_doc->partCount()){
                     pptSetThumbnail(m_slides->item(part),m_doc.get(),part);
-                if(!m_pendingThumbnails.isEmpty())m_slideRefresh->start(180);
+                    setProperty("pptThumbnailRenderCount",property("pptThumbnailRenderCount").toInt()+1);
+                }
+                const auto elapsed=thumbClock.elapsed();
+                setProperty("pptThumbnailRenderMs",elapsed);
+                // Expensive decks must leave more idle time between synchronous
+                // engine calls; do not immediately queue the next expensive tile.
+                if(!m_pendingThumbnails.isEmpty())
+                    m_slideRefresh->start(int(qBound<qint64>(180,elapsed*2,1200)));
             });
             connect(m_slides->verticalScrollBar(),&QScrollBar::valueChanged,this,[this](int){
                 if(m_slideRefresh&&!m_pendingThumbnails.isEmpty())m_slideRefresh->start(200);
@@ -2595,8 +2604,11 @@ void DocumentTab::onEngineEvent(int type, const QString& payload) {
          type == LOK_CALLBACK_CELL_FORMULA || type == LOK_CALLBACK_SET_PART))
         m_rangeRefresh->start();
     if(type==LOK_CALLBACK_INVALIDATE_TILES && m_slideRefresh && !m_pptNotes&&!m_pptMaster) {
-        m_pendingThumbnails.insert(m_slides->currentRow());
-        if(isVisible())m_slideRefresh->start(250);
+        const int row=m_slides->currentRow();
+        if(row>=0&&row<m_slides->count()){
+            m_pendingThumbnails.insert(row);
+            if(isVisible())m_slideRefresh->start(250);
+        }
     }
     const bool modified = m_doc->modified();
     // The first invalidation can arrive before ModifiedStatus=true.
@@ -2658,8 +2670,13 @@ void DocumentTab::onEngineEvent(int type, const QString& payload) {
                 m_slides->setCurrentRow(part);
                 m_rebuildingParts=false;
                 if(m_slideRefresh&&!m_pptNotes&&!m_pptMaster) {
-                    for(int i=0;i<count;++i)m_pendingThumbnails.insert(i);
-                    if(isVisible())m_slideRefresh->start(40);
+                    // Pure navigation in an immutable imported deck does not
+                    // change the thumbnail contents. Keep already rendered icons.
+                    // For an edited deck, same-count reorder can change every
+                    // index, so retain the conservative invalidation.
+                    if(!m_doc->importSnapshotCurrent())
+                        for(int i=0;i<count;++i)m_pendingThumbnails.insert(i);
+                    if(isVisible()&&!m_pendingThumbnails.isEmpty())m_slideRefresh->start(250);
                 }
             } else rebuildParts();
             m_view->resetForPartChange();
