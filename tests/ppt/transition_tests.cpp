@@ -23,6 +23,17 @@ int main(int argc, char** argv) {
     auto check = [&](bool ok, const char* msg) { std::cout << (ok ? "PASS " : "FAIL ") << msg << '\n'; if (!ok) ++errors; };
     check(slideshow::visibleSlideIndices({true,false,true,false,true})==QVector<int>({0,2,4})&&
           slideshow::visibleSlideIndices({false,false}).isEmpty(),"slide chooser excludes hidden slides");
+    const QByteArray pictureXml=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:cSld><p:spTree><p:pic><p:nvPicPr><p:cNvPr id="42" name="Picture"/></p:nvPicPr><p:blipFill><a:blip r:embed="rId9"/></p:blipFill></p:pic></p:spTree></p:cSld></p:sld>)XML";
+    QString pictureRelation;
+    check(nativePictureRelationship(pictureXml,42,&pictureRelation).ok&&pictureRelation=="rId9",
+          "Native picture edit identifies the embedded relationship by shape ID");
+    auto linkedPicture=pictureXml;linkedPicture.replace("r:embed","r:link");
+    check(!nativePictureRelationship(linkedPicture,42,&pictureRelation).ok&&
+          !nativePictureRelationship(pictureXml,43,&pictureRelation).ok,
+          "Native picture edit rejects external links and missing IDs");
+    auto svgPicture=pictureXml;svgPicture.replace("<a:blip r:embed=\"rId9\"/>","<a:blip r:embed=\"rId9\"><a:svgBlip/></a:blip>");
+    check(!nativePictureRelationship(svgPicture,42,&pictureRelation).ok,
+          "Native picture edit rejects SVG fallback replacement");
     const QList<Shape> presetShapes{{1,"Title"},{2,"Text"},{3,"Picture"}};
     QList<Shape> selectedPreset;
     check(selectPresetShapes(presetShapes,{3,1},&selectedPreset).ok&&selectedPreset.size()==2&&
