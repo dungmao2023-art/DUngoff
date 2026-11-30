@@ -16,6 +16,8 @@
 #include <functional>
 #include <algorithm>
 #include <QRegularExpression>
+#include <QBuffer>
+#include <QImageReader>
 
 namespace ppttransition {
 namespace {
@@ -864,6 +866,96 @@ static Result createPatchedCopy(const QString& source, const QString& destinatio
     const auto slides=slideEntries(source,&error);
     if (slide1<1 || slide1>slides.size()) return fail(error.isEmpty()?QStringLiteral("Slide không tồn tại."):error);
     return createPatchedEntryCopy(source,destination,slides.at(slide1-1),patch,expected);
+}
+Result nativePictureRelationship(const QByteArray& xml,unsigned shapeId,QString* relationship){
+    if(!relationship||!shapeId||xml.size()>32LL*1024*1024)return fail(QStringLiteral("Ảnh không hợp lệ."));
+    const QString drawing=QStringLiteral("http://schemas.openxmlformats.org/drawingml/2006/main");
+    QXmlStreamReader reader(xml);QStringList path;QString found,current;
+    unsigned id=0;int matches=0,blips=0;
+    bool picture=false,invalid=false;
+    while(!reader.atEnd()){
+        reader.readNext();if(reader.isDTD())return fail(QStringLiteral("Không hỗ trợ DTD."));
+        if(reader.isStartElement()){
+            path.append(reader.name().toString());
+            const auto ns=reader.namespaceUri();
+            if(path.size()>64)return fail(QStringLiteral("XML lồng quá sâu."));
+            if(path.size()==1&&(ns!=P||path.first()!=QLatin1String("sld")))return fail(QStringLiteral("Không phải slide."));
+            if(path.size()==4&&path[1]==QLatin1String("cSld")&&path[2]==QLatin1String("spTree")&&
+               ns==P&&path[3]==QLatin1String("pic")){
+                picture=true;id=0;current.clear();blips=0;invalid=false;
+            }
+            if(picture&&path.size()==6&&path[4]==QLatin1String("nvPicPr")&&
+               path[5]==QLatin1String("cNvPr")&&ns==P){
+                bool ok=false;const auto value=reader.attributes().value(QLatin1String("id")).toUInt(&ok);
+                if(!ok||!value||id)invalid=true;else id=value;
+            }
+            if(picture&&path.size()==6&&path[4]==QLatin1String("blipFill")&&path[5]==QLatin1String("blip")&&ns==drawing){
+                ++blips;current=reader.attributes().value(R,QStringLiteral("embed")).toString();
+                if(reader.attributes().hasAttribute(R,QStringLiteral("link")))invalid=true;
+            }
+            // An SVG extension can override the embedded fallback raster.
+            if(picture&&reader.name()==QLatin1String("svgBlip"))invalid=true;
+        }else if(reader.isEndElement()){
+            if(picture&&path.size()==4){
+                if(id==shapeId){
+                    if(++matches!=1||invalid||blips!=1||current.isEmpty())
+                        return fail(QStringLiteral("Ảnh liên kết hoặc cấu trúc ảnh chưa hỗ trợ."));
+                    found=current;
+                }
+                picture=false;
+            }
+            if(!path.isEmpty())path.removeLast();
+        }
+    }
+    if(reader.hasError()||matches!=1)return fail(QStringLiteral("Không xác định được ảnh nhúng."));
+    *relationship=found;return {true,{}};
+}
+Result nativePictureMedia(const QString& source,int slide1,unsigned shapeId,QString* media){
+    if(!media)return fail(QStringLiteral("Thiếu đường dẫn ảnh."));
+    QString error;const auto slides=slideEntries(source,&error);
+    if(slide1<1||slide1>slides.size())return fail(error.isEmpty()?QStringLiteral("Slide không tồn tại."):error);
+    ft::ZipReader zip;QByteArray slide,rels;
+    const auto entry=slides[slide1-1];const QFileInfo info(entry);
+    if(!zip.open(source,&error)||!read(zip,entry,&slide,&error)||
+       !read(zip,info.path()+QStringLiteral("/_rels/")+info.fileName()+QStringLiteral(".rels"),&rels,&error))return fail(error);
+    QString relation;const auto result=nativePictureRelationship(slide,shapeId,&relation);
+    if(!result.ok)return result;
+    QXmlStreamReader reader(rels);QString target;int matches=0;
+    while(!reader.atEnd()){
+        reader.readNext();if(reader.isDTD())return fail(QStringLiteral("Không hỗ trợ DTD."));
+        if(!reader.isStartElement()||reader.namespaceUri()!=PR||reader.name()!=QLatin1String("Relationship"))continue;
+        const auto attrs=reader.attributes();
+        if(attrs.value(QLatin1String("Id"))!=relation)continue;
+        if(++matches!=1||attrs.value(QLatin1String("Type"))!=R+QStringLiteral("/image")||
+           attrs.value(QLatin1String("TargetMode"))==QLatin1String("External"))return fail(QStringLiteral("Quan hệ ảnh không hợp lệ."));
+        const auto raw=attrs.value(QLatin1String("Target")).toString();
+        if(raw.contains(QLatin1Char('\\'))||raw.contains(QLatin1Char(':'))||raw.contains(QLatin1Char('%'))||
+           raw.contains(QLatin1Char('#'))||raw.contains(QLatin1Char('?')))return fail(QStringLiteral("Đường dẫn ảnh chưa hỗ trợ."));
+        target=QDir::cleanPath(raw.startsWith('/')?raw.mid(1):info.path()+QStringLiteral("/")+raw);
+    }
+    const auto ext=QFileInfo(target).suffix().toLower();
+    if(reader.hasError()||matches!=1||!target.startsWith(QLatin1String("ppt/media/"))||!zip.find(target)||
+       (ext!="png"&&ext!="jpg"&&ext!="jpeg"))return fail(QStringLiteral("Chỉ hỗ trợ ảnh PNG hoặc JPEG nhúng trong PPTX."));
+    *media=target;return {true,{}};
+}
+Result createNativePictureCopy(const QString& source,const QString& destination,int slide1,unsigned shapeId,
+                               const QString& expectedMedia,const QByteArray& replacement,const QByteArray& expectedSource){
+    const auto fingerprint=expectedSource.isEmpty()?sourceFingerprint(source):expectedSource;
+    if(!unchanged(source,fingerprint))return staleSource();
+    QString media;const auto resolved=nativePictureMedia(source,slide1,shapeId,&media);
+    if(!resolved.ok)return resolved;
+    if(media!=expectedMedia)return fail(QStringLiteral("Ảnh nguồn đã thay đổi."));
+    if(replacement.isEmpty()||replacement.size()>32LL*1024*1024)return fail(QStringLiteral("Ảnh tối đa 32 MB."));
+    QBuffer buffer;buffer.setData(replacement);buffer.open(QIODevice::ReadOnly);
+    QImageReader reader(&buffer);reader.setDecideFormatFromContent(true);
+    const auto format=reader.format().toLower();const auto ext=QFileInfo(media).suffix().toLower();
+    const auto size=reader.size();
+    if((ext=="png"?format!="png":format!="jpeg"&&format!="jpg")||!size.isValid()||size.isEmpty()||
+       qint64(size.width())*size.height()>40000000||reader.read().isNull())
+        return fail(QStringLiteral("Ảnh lỗi, sai định dạng gốc hoặc vượt 40 triệu pixel."));
+    return createPatchedEntryCopy(source,destination,media,[&](const QByteArray&,QByteArray* out){
+        *out=replacement;return Result{true,{}};
+    },fingerprint);
 }
 Result patchNativeAutomaticTiming(const QByteArray& xml,unsigned shapeId,int expectedDelay,int expectedDuration,int delay,int duration,QByteArray* output){
     if(!output||!shapeId||delay<0||delay>30000||duration<100||duration>10000)
