@@ -390,7 +390,7 @@ void SlideShow::startEffectClock(){
 }
 void SlideShow::syncEffectHold(){
     if(!m_transitionTimer.isActive())return;
-    const bool hold=m_effectUserPaused||m_help||m_blank||m_inkMode||m_menuOpen||m_pickerOpen;
+    const bool hold=m_effectUserPaused||m_help||m_blank||m_inkMode||m_menuOpen||m_pickerOpen||!m_digits.isEmpty();
     if(hold&&m_effectPauseAt<0){
         m_effectPauseAt=m_transitionClock.elapsed();m_advance.stop();
     }else if(!hold&&m_effectPauseAt>=0){
@@ -1153,6 +1153,7 @@ void SlideShow::keyPressEvent(QKeyEvent* e) {
         !(e->modifiers() & (Qt::ControlModifier|Qt::AltModifier|Qt::MetaModifier))) {
         if (m_digits.size()<9) m_digits+=QChar(ushort('0'+e->key()-Qt::Key_0));
         m_advance.stop();
+        syncEffectHold();
         e->accept();
         return;
     }
@@ -1161,13 +1162,14 @@ void SlideShow::keyPressEvent(QKeyEvent* e) {
         m_digits.clear();
         if(target>=0){m_part=target;m_blank=0;render();update();}
         else QToolTip::showText(QCursor::pos(),tr("Slide không tồn tại hoặc đã ẩn."),this);
+        syncEffectHold();
         restartAdvance();
         e->accept();
         return;
     }
     const bool wasEntering=!m_digits.isEmpty();
     m_digits.clear();
-    if(wasEntering) restartAdvance();
+    if(wasEntering){syncEffectHold();restartAdvance();}
     if (e->key()==Qt::Key_T &&
         !(e->modifiers() & (Qt::ControlModifier|Qt::AltModifier|Qt::MetaModifier))) {
         if(!e->isAutoRepeat()){
