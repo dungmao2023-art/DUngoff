@@ -2,6 +2,7 @@
 #include "../../app/src/design/DesignPage.h"
 #include "../../app/src/graphics/ImagePage.h"
 #include <QApplication>
+#include <QMap>
 #include <QEventLoop>
 #include "../../app/src/shell/IdleWarmup.h"
 #include <QTemporaryDir>
@@ -180,5 +181,23 @@ int main(int argc,char** argv){
     pump(10);check(warmed==0,"warmup defers after user input");
     pump(250);check(warmed==3&&warmer.finished(),"warmup completes one step per idle slice");
     pump(100);check(warmed==3,"warmup timer stops after completing all work");
+    Node oval;oval.bounds={0,0,200,100};oval.kind="ellipse";
+    const QPointF endpoint=linkAnchor(oval,QPointF(200,100));
+    const QPointF local=endpoint-oval.bounds.center();
+    check(qAbs(local.x()*local.x()/10000.+local.y()*local.y()/2500.-1.)<1e-8,"ellipse link anchors on actual outline");
+    oval.kind="diamond";const QPointF diamond=linkAnchor(oval,QPointF(200,100))-oval.bounds.center();
+    check(qAbs(qAbs(diamond.x())/100.+qAbs(diamond.y())/50.-1.)<1e-8,"diamond link anchors on actual outline");
+    Document distributeDoc;
+    for(int i=0;i<3;++i){Node n;n.id=distributeDoc.nextId++;n.bounds={qreal(i==0?10:i==1?100:500),qreal(100+i*50),qreal(60+i*20),80};distributeDoc.nodes.append(n);}
+    DesignPage distributePage;distributePage.resize(1100,700);distributePage.show();app.processEvents();
+    check(distributePage.openDocument(distributeDoc,QString()),"open distribution fixture");
+    auto* distView=distributePage.findChild<QGraphicsView*>();
+    for(auto* raw:distView->scene()->items())if(auto* i=dynamic_cast<Item*>(raw))i->setSelected(true);
+    QPushButton* distributeButton=nullptr;for(auto* b:distributePage.findChildren<QPushButton*>())if(b->text()==QString::fromUtf8("Phân bố đều ngang"))distributeButton=b;
+    check(distributeButton&&distributeButton->isEnabled(),"three selected shapes expose distribution tool");
+    if(distributeButton)distributeButton->click();
+    QMap<int,QRectF> distributed;
+    for(auto* raw:distView->scene()->items())if(auto* i=dynamic_cast<Item*>(raw))distributed.insert(i->node.id,QRectF(i->pos(),i->node.bounds.size()));
+    check(distributed.size()==3&&qAbs((distributed[2].left()-distributed[1].right())-(distributed[3].left()-distributed[2].right()))<.01&&distributed[1].left()==10&&distributed[3].left()==500,"equal gaps preserve outer endpoints and different widths");
     return fail?1:0;
 }
