@@ -133,6 +133,7 @@ public:
             for(auto* child:m_oldChildren)if(child->z()<0)child->setZ(-2);
         }else for(auto* child:children)delete child;
         m_visuals.clear();m_entrances.clear();m_groups.clear();m_group=-1;m_span=0;
+        m_motionPaths.clear();
         m_currentScene=scene;
         m_index=index;const qreal s=kWidth/scene.pageEmu.width();
         m_page->setSize(QSizeF(kWidth,scene.pageEmu.height()*s));
@@ -181,6 +182,7 @@ public:
             for(const auto& group:m_groups)for(const auto& item:group.effects)
                 if(!m_visuals.contains(item.shapeId))compiled=false;
             if(!compiled)m_groups.clear();
+            else prepareMotionPaths();
             QVector<slideshow::PptxEntrance> plans;
             bool supported=slideshow::pptxAutomaticEntrances(xml,&plans);
             for(const auto& plan:plans)if(!m_visuals.contains(plan.shapeId))supported=false;
@@ -396,6 +398,17 @@ private:
     FramePose basePose(const Visual& v)const{
         FramePose p;p.position=v.position;p.rotation=v.rotation;p.clip=QRectF(QPointF(),v.size);return p;
     }
+    struct PreparedMotion {QPainterPath path;qreal length=0;};
+    void prepareMotionPaths(){
+        m_motionPaths.clear();
+        QTransform transform;transform.scale(m_page->width(),m_page->height());
+        for(const auto& group:m_groups)for(const auto& effect:group.effects){
+            if(!effect.motion)continue;
+            PreparedMotion prepared;prepared.path=transform.map(effect.motionPath);
+            prepared.length=prepared.path.length();
+            m_motionPaths.insert(&effect,std::move(prepared));
+        }
+    }
     void applyGroupFrame(int active,int elapsed){
         // Evaluate into plain values first; only commit one final pose per
         // animated item. Static objects never receive per-frame writes.
@@ -418,7 +431,13 @@ private:
                     const bool removed=!e.hold&&progress>=1;
                     if(removed)progress=0;
                     if(e.autoReverse)progress=1-qAbs(2*progress-1);
-                    if(e.motion&&!removed)p.position+=sampleMotionPath(e.motionPath,m_page->size(),progress);
+                    if(e.motion&&!removed){
+                        const auto found=m_motionPaths.constFind(&e);
+                        if(found!=m_motionPaths.cend()&&found->length>0){
+                            const auto& path=found->path;
+                            p.position+=path.pointAtPercent(path.percentAtLength(found->length*progress));
+                        }
+                    }
                     p.rotation+=e.rotationBy*progress;
                     p.factors.setWidth(qBound(qreal(.0001),p.factors.width()*(1+(e.scaleX-1)*progress),qreal(100)));
                     p.factors.setHeight(qBound(qreal(.0001),p.factors.height()*(1+(e.scaleY-1)*progress),qreal(100)));
@@ -503,6 +522,7 @@ private:
     QHash<unsigned,Visual> m_visuals;
     QVector<slideshow::PptxEntrance> m_entrances;
     QVector<AnimationGroup> m_groups;int m_group=-1;
+    QHash<const ScheduledEffect*,PreparedMotion> m_motionPaths;
     QElapsedTimer m_animationClock;
     QTimer m_animationTimer;
     int m_span=0;
