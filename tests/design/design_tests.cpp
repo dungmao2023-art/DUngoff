@@ -82,5 +82,35 @@ int main(int argc,char** argv){
     auto* canvas=fresh.findChild<QGraphicsView*>();
     check(canvas&&canvas->scene()->items().size()==makeTemplate("banner").nodes.size()+1,"template actual canvas items");
     check(!fresh.useTemplate("flow"),"reject template from wrong workspace");
+    const auto pdfPath=dir.filePath("diagram.pdf");
+    check(writePdf(makeTemplate("flow"),pdfPath),"export vector diagram PDF");
+    QFile pdf(pdfPath);
+    check(pdf.open(QIODevice::ReadOnly)&&pdf.size()>1000&&pdf.read(5)=="%PDF-","PDF output header and content");
+    DesignPage resizePage;resizePage.resize(1100,700);resizePage.show();app.processEvents();
+    Document resizeDoc;Node rect;rect.id=resizeDoc.nextId++;rect.bounds={200,150,240,140};rect.rotation=20;resizeDoc.nodes.append(rect);
+    check(resizePage.openDocument(resizeDoc,QString()),"open rotated resize fixture");
+    auto* rv=resizePage.findChild<QGraphicsView*>();app.processEvents();
+    auto itemOf=[&]()->Item*{for(auto* raw:rv->scene()->items())if(auto* i=dynamic_cast<Item*>(raw))return i;return nullptr;};
+    auto* ri=itemOf();
+    if(ri){
+        ri->setSelected(true);app.processEvents();
+        const auto anchor=ri->mapToScene(QPointF(0,0));
+        const auto start=rv->mapFromScene(ri->mapToScene(ri->resizeHandle().center()));
+        const auto end=rv->mapFromScene(ri->mapToScene(ri->resizeHandle().center()+QPointF(100,60)));
+        auto send=[&](QEvent::Type type,QPoint point,Qt::MouseButton button,Qt::MouseButtons buttons){
+            QMouseEvent ev(type,QPointF(point),QPointF(rv->viewport()->mapToGlobal(point)),button,buttons,Qt::NoModifier);
+            QApplication::sendEvent(rv->viewport(),&ev);app.processEvents();
+        };
+        send(QEvent::MouseButtonPress,start,Qt::LeftButton,Qt::LeftButton);
+        send(QEvent::MouseMove,end,Qt::NoButton,Qt::LeftButton);
+        send(QEvent::MouseButtonRelease,end,Qt::LeftButton,Qt::NoButton);
+        ri=itemOf();
+        check(ri&&qAbs(ri->node.bounds.width()-340)<8&&qAbs(ri->node.bounds.height()-200)<8,"drag actual corner handle resizes rotated object");
+        check(ri&&QLineF(anchor,ri->mapToScene(QPointF(0,0))).length()<1,"resize keeps rotated opposite corner fixed");
+        for(auto* button:resizePage.findChildren<QPushButton*>())if(button->text()==QString::fromUtf8("↶")){button->click();break;}
+        ri=itemOf();check(ri&&ri->node.bounds.size()==rect.bounds.size(),"undo committed resize");
+        for(auto* button:resizePage.findChildren<QPushButton*>())if(button->text()==QString::fromUtf8("↷")){button->click();break;}
+        ri=itemOf();check(ri&&ri->node.bounds.width()>300,"redo committed resize");
+    }else check(false,"resize fixture item exists");
     return fail?1:0;
 }
