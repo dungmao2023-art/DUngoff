@@ -14,6 +14,8 @@
 #include <QDir>
 #include <QTransform>
 #include <QPainter>
+#include <QPainterPath>
+#include <QMouseEvent>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QFormLayout>
@@ -118,6 +120,59 @@ inline BatchResult convertBatchPhoto(const QString& source,const QDir& output,co
     }
     result.error=QStringLiteral("Quá nhiều tệp trùng tên.");return result;
 }
+// Crop coordinates always refer to the unrotated, EXIF-corrected source.
+class CropCanvas final:public QWidget {
+public:
+    CropCanvas(QImage image,const PhotoSettings& settings,QWidget* parent=nullptr)
+        :QWidget(parent),image_(std::move(image)),crop_(settings.left,settings.top,100-settings.left-settings.right,100-settings.top-settings.bottom){
+        setMinimumSize(280,200);setCursor(Qt::CrossCursor);setFocusPolicy(Qt::StrongFocus);
+    }
+    QRect selection()const{return crop_;}
+    QRectF imageRect()const{
+        if(image_.isNull())return {};
+        QSizeF sz=image_.size();sz.scale(QSizeF(qMax(1,width()-20),qMax(1,height()-20)),Qt::KeepAspectRatio);
+        return QRectF(QPointF((width()-sz.width())/2,(height()-sz.height())/2),sz);
+    }
+    void reset(){crop_=QRect(0,0,100,100);update();if(changed)changed();}
+    std::function<void()> changed;
+protected:
+    void paintEvent(QPaintEvent*)override{
+        QPainter p(this);p.fillRect(rect(),QColor("#1F2937"));p.setRenderHint(QPainter::SmoothPixmapTransform);
+        const auto area=imageRect();if(area.isEmpty())return;
+        p.drawImage(area,image_);
+        const QRectF cut(area.left()+area.width()*crop_.x()/100.,area.top()+area.height()*crop_.y()/100.,
+            area.width()*crop_.width()/100.,area.height()*crop_.height()/100.);
+        QPainterPath mask;mask.addRect(area);mask.addRect(cut);mask.setFillRule(Qt::OddEvenFill);
+        p.fillPath(mask,QColor(0,0,0,150));
+        QPen line(Qt::white,1);line.setCosmetic(true);p.setPen(line);p.setBrush(Qt::NoBrush);p.drawRect(cut);
+        line.setColor(QColor(255,255,255,150));line.setStyle(Qt::DashLine);p.setPen(line);
+        for(int i=1;i<=2;++i){
+            const qreal x=cut.left()+cut.width()*i/3,y=cut.top()+cut.height()*i/3;
+            p.drawLine(QPointF(x,cut.top()),QPointF(x,cut.bottom()));p.drawLine(QPointF(cut.left(),y),QPointF(cut.right(),y));
+        }
+    }
+    void mousePressEvent(QMouseEvent* e)override{
+        if(e->button()!=Qt::LeftButton||!imageRect().contains(e->position()))return;
+        anchor_=percent(e->position());dragging_=true;e->accept();
+    }
+    void mouseMoveEvent(QMouseEvent* e)override{if(dragging_){select(percent(e->position()));e->accept();}}
+    void mouseReleaseEvent(QMouseEvent* e)override{
+        if(dragging_&&e->button()==Qt::LeftButton){dragging_=false;select(percent(e->position()));e->accept();}
+    }
+private:
+    QPoint percent(const QPointF& point)const{
+        const auto area=imageRect();if(area.isEmpty())return {};
+        return {qBound(0,qRound((point.x()-area.left())*100/area.width()),100),
+                qBound(0,qRound((point.y()-area.top())*100/area.height()),100)};
+    }
+    void select(const QPoint& end){
+        const int x=qMin(anchor_.x(),end.x()),y=qMin(anchor_.y(),end.y());
+        const int w=qAbs(anchor_.x()-end.x()),h=qAbs(anchor_.y()-end.y());
+        if(!w||!h)return;
+        crop_=QRect(x,y,w,h);update();if(changed)changed();
+    }
+    QImage image_;QRect crop_;QPoint anchor_;bool dragging_=false;
+};
 class ImagePage final:public QWidget {
 public:
     explicit ImagePage(QWidget* parent=nullptr):QWidget(parent){
@@ -134,6 +189,7 @@ public:
         button(bar,tr("Xử lý hàng loạt"),[this]{batchDialog();});
         undoBtn=button(bar,tr("Hoàn tác"),[this]{undo();});redoBtn=button(bar,tr("Làm lại"),[this]{redo();});
         resetBtn=button(bar,tr("Khôi phục"),[this]{apply(PhotoSettings{});});
+        cropBtn=button(bar,tr("Cắt bằng chuột"),[this]{cropDialog();});
         original=new QCheckBox(tr("Xem ảnh gốc"),this);bar->addWidget(original);bar->addStretch();
         exportBtn=button(bar,tr("Xuất ảnh"),[this]{exportDialog();});root->addLayout(bar);
         auto* body=new QHBoxLayout;root->addLayout(body,1);
@@ -212,7 +268,7 @@ private:
     }
     void refresh(){
         const bool ready=!source.isNull();panel->setEnabled(ready);exportBtn->setEnabled(ready);
-        undoBtn->setEnabled(!past.isEmpty());redoBtn->setEnabled(!future.isEmpty());resetBtn->setEnabled(ready);original->setEnabled(ready);
+        undoBtn->setEnabled(!past.isEmpty());redoBtn->setEnabled(!future.isEmpty());resetBtn->setEnabled(ready);original->setEnabled(ready);cropBtn->setEnabled(ready);
         refreshPreview();
     }
     void refreshPreview(){
@@ -222,6 +278,23 @@ private:
         if(!s.valid()){preview->setText(tr("Vùng cắt không hợp lệ"));return;}
         const auto image=original->isChecked()?small:processPhoto(small,s);
         preview->setPixmap(QPixmap::fromImage(image.scaled(preview->size()-QSize(16,16),Qt::KeepAspectRatio,Qt::SmoothTransformation)));
+    }
+    void cropDialog(){
+        if(source.isNull())return;
+        auto s=draft();if(!s.valid()){s.left=s.top=s.right=s.bottom=0;}
+        QDialog dialog(this);dialog.setWindowTitle(tr("Cắt ảnh trực quan"));dialog.resize(820,600);
+        auto* root=new QVBoxLayout(&dialog);
+        auto* info=new QLabel(tr("Kéo chuột để chọn vùng giữ lại trên ảnh gốc. Xoay/lật và màu sắc được áp dụng sau khi cắt."),&dialog);info->setWordWrap(true);root->addWidget(info);
+        auto* canvas=new CropCanvas(small,s,&dialog);canvas->setObjectName("ImageCropCanvas");root->addWidget(canvas,1);
+        auto* row=new QHBoxLayout;auto* dimensions=new QLabel(&dialog);row->addWidget(dimensions,1);
+        auto* reset=new QPushButton(tr("Chọn toàn ảnh"),&dialog);row->addWidget(reset);root->addLayout(row);
+        auto update=[&]{const auto r=canvas->selection();dimensions->setText(tr("Vùng giữ lại: %1% × %2% · khoảng %3 × %4 px").arg(r.width()).arg(r.height()).arg(qRound(source.width()*r.width()/100.)).arg(qRound(source.height()*r.height()/100.)));};
+        canvas->changed=update;connect(reset,&QPushButton::clicked,canvas,[canvas]{canvas->reset();});update();
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);root->addWidget(buttons);
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        if(dialog.exec()!=QDialog::Accepted)return;
+        const auto r=canvas->selection();s.left=r.x();s.top=r.y();s.right=100-r.x()-r.width();s.bottom=100-r.y()-r.height();
+        if(apply(s)){original->setChecked(false);refreshPreview();}
     }
     void batchDialog(){
         const auto paths=QFileDialog::getOpenFileNames(this,tr("Chọn ảnh xử lý hàng loạt"),{},tr("Ảnh (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"));
@@ -307,7 +380,7 @@ private:
     }
     QImage source,small;QString sourcePath,exported;PhotoSettings current;QVector<PhotoSettings> past,future;
     bool syncing=false;QTimer* timer=nullptr;QLabel* preview=nullptr,*status=nullptr;
-    QScrollArea* panel=nullptr;QPushButton* undoBtn=nullptr,*redoBtn=nullptr,*resetBtn=nullptr,*exportBtn=nullptr,*applyBtn=nullptr;
+    QScrollArea* panel=nullptr;QPushButton* undoBtn=nullptr,*redoBtn=nullptr,*resetBtn=nullptr,*exportBtn=nullptr,*applyBtn=nullptr,*cropBtn=nullptr;
     QSpinBox* brightness=nullptr,*contrast=nullptr,*saturation=nullptr,*opacity=nullptr,*left=nullptr,*top=nullptr,*right=nullptr,*bottom=nullptr;
     QCheckBox* gray=nullptr,*flipH=nullptr,*flipV=nullptr,*original=nullptr;QComboBox* rotation=nullptr;
 };
