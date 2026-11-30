@@ -315,6 +315,10 @@ void TileView::paintEvent(QPaintEvent* ev) {
     frameBudget.start();
     int rendered=0;
     const bool interactive=interactionActive()||!m_doc->inputIdleFor(32);
+    // A local graphic outline gesture does not edit the engine until release.
+    // Reuse existing pixels during that gesture; release/cancel repaints the
+    // viewport, including every dirty tile, using the normal budget.
+    const bool holdLocalPreview=m_graphicDrag!=0;
     const int tileBudget=interactive?1:4;
     const int timeBudget=interactive?5:12;
     QRegion deferred;
@@ -333,7 +337,10 @@ void TileView::paintEvent(QPaintEvent* ev) {
             const quint64 key = (quint64(tx) << 32) | quint64(ty);
             auto it = m_tiles.find(key);
             if(it==m_tiles.end() || m_dirtyTiles.contains(key)) {
-                if(rendered>0&&(rendered>=tileBudget||frameBudget.elapsed()>=timeBudget)) {
+                if(holdLocalPreview&&it!=m_tiles.end()){
+                    // Leave the dirty flag intact. Do not schedule a timer
+                    // that would continuously retry these tiles during drag.
+                } else if(rendered>0&&(rendered>=tileBudget||frameBudget.elapsed()>=timeBudget)) {
                     deferred |= QRegion(target.intersected(content));
                 } else {
                     QImage img(kTilePx,kTilePx,QImage::Format_ARGB32_Premultiplied);
