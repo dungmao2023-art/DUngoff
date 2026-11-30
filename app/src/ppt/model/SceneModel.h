@@ -2,6 +2,7 @@
 #pragma once
 #include "PresentationModel.h"
 #include "ThemeModel.h"
+#include "PlaceholderModel.h"
 #include <QColor>
 #include <QRectF>
 #include <QDir>
@@ -22,7 +23,10 @@ struct SceneNode {
     bool flipH=false,flipV=false,hidden=false;
     QColor fill,stroke,textColor;
     qreal fontPt=0;
-    bool bold=false,hasTransform=false;
+    bool bold=false,hasTransform=false,inheritedTransform=false;
+    PlaceholderKey placeholder;
+    QString alignment="l",anchor="t";
+    qreal insetLeft=91440,insetRight=91440,insetTop=45720,insetBottom=45720;
 };
 struct SlideScene {
     QSizeF pageEmu;
@@ -41,6 +45,10 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
         pr="http://schemas.openxmlformats.org/package/2006/relationships";
     SlideScene scene;scene.pageEmu=model.pageEmu();
     const auto theme=loadTheme(model,index);
+    QByteArray inheritedXml;
+    QVector<PlaceholderPose> layoutPoses,masterPoses;
+    if(!theme.layout.isEmpty()&&model.readPart(theme.layout,&inheritedXml))layoutPoses=placeholderPoses(inheritedXml);
+    if(!theme.master.isEmpty()&&model.readPart(theme.master,&inheritedXml))masterPoses=placeholderPoses(inheritedXml);
     auto warn=[&](const QString& value){if(!scene.warnings.contains(value))scene.warnings.append(value);};
     QHash<QString,QString> media;
     const QFileInfo slide(model.slidePart(index));
@@ -103,6 +111,7 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
                 node.name=at.value("name").toString();
                 node.hidden=at.value("hidden")==QStringLiteral("1")||at.value("hidden")==QStringLiteral("true");
             }
+            if(depth==obj+3&&ns==p&&name==QStringLiteral("ph"))node.placeholder=placeholderKey(at);
             if(depth==obj+1&&ns==p&&(name==QStringLiteral("spPr")||name==QStringLiteral("grpSpPr")))props=depth;
             if((props&&depth==props+1&&ns==a&&name==QStringLiteral("xfrm"))||(depth==obj+1&&ns==p&&name==QStringLiteral("xfrm"))){
                 xf=depth;
@@ -136,9 +145,15 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
             }
             if(node.kind=="pic"&&ns==a&&name==QStringLiteral("blip")&&node.mediaPart.isEmpty())
                 node.mediaPart=media.value(at.value(rel,"embed").toString());
+            if(node.kind=="sp"&&ns==a&&name==QStringLiteral("bodyPr")&&depth==obj+2){
+                if(at.hasAttribute("anchor"))node.anchor=at.value("anchor").toString();
+                auto inset=[&](const QString& key,qreal& value){qreal v=0;if(at.hasAttribute(key)&&num(at,key,&v)&&v>=0)value=v;};
+                inset("lIns",node.insetLeft);inset("rIns",node.insetRight);inset("tIns",node.insetTop);inset("bIns",node.insetBottom);
+            }
             if(node.kind=="sp"&&ns==a&&name==QStringLiteral("p")){
                 paragraph=depth;if(!node.text.isEmpty())node.text+='\n';
             }
+            if(paragraph&&depth==paragraph+1&&ns==a&&name==QStringLiteral("pPr")&&node.text.isEmpty()&&at.hasAttribute("algn"))node.alignment=at.value("algn").toString();
             if(paragraph&&ns==a&&name==QStringLiteral("rPr")){
                 textProps=depth;
                 if(node.fontPt==0){bool ok=false;const auto size=at.value("sz").toDouble(&ok);if(ok&&size>0&&size<=40000)node.fontPt=size/100.;node.bold=at.value("b")==QStringLiteral("1");}
@@ -156,6 +171,12 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
             if(depth==obj){
                 if(!node.id)return fail("Missing shape ID.");
                 ids.insert(node.id);node.hasTransform=off&&ext;
+                if(!node.hasTransform&&node.placeholder.present&&!off&&!ext){
+                    const auto inherited=inheritedPose(layoutPoses,masterPoses,node.placeholder);
+                    if(inherited.valid){node.bounds=inherited.bounds;node.rotation=inherited.rotation;
+                        node.flipH=inherited.flipH;node.flipV=inherited.flipV;
+                        node.hasTransform=true;node.inheritedTransform=true;}
+                }
                 if(!node.hasTransform)warn("Object requires inherited layout geometry");
                 if(node.kind=="pic"&&node.mediaPart.isEmpty())warn("Embedded picture unavailable");
                 if(node.fontFamily.isEmpty())node.fontFamily=theme.minorLatin;
