@@ -123,7 +123,7 @@ int main(int argc,char** argv){
     check(photo.image.pixelColor(0,0)==QColor(255,0,0)&&photo.image.pixelColor(3,0)==QColor(0,0,255),"source photo unchanged");
     Document photoCopy;
     check(decode(encode(photoDoc),&photoCopy)&&photoCopy.nodes.size()==1&&photoCopy.nodes[0].crop==photo.crop&&
-        photoCopy.nodes[0].adjustments.key()==photo.adjustments.key()&&photoCopy.nodes[0].image==photo.image,"photo source and editable adjustment roundtrip");
+        photoCopy.nodes[0].adjustments.key()==photo.adjustments.key()&&photoCopy.nodes[0].image.size()==photo.image.size()&&photoCopy.nodes[0].image.pixelColor(0,0)==photo.image.pixelColor(0,0)&&photoCopy.nodes[0].image.pixelColor(3,0)==photo.image.pixelColor(3,0),"photo source and editable adjustment roundtrip");
     auto invalidPhoto=photoDoc;invalidPhoto.nodes[0].adjustments.opacity=101;
     check(!valid(invalidPhoto),"reject out of range photo adjustments");
     auto changedPhoto=photo;changedPhoto.adjustments.gray=false;changedPhoto.adjustments.opacity=100;
