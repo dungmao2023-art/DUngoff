@@ -45,6 +45,7 @@ jobs:
           python tools/pptx-player-probe/make_motion_fixture.py native-motion.pptx
           python tools/pptx-player-probe/make_motion_fixture.py native-static.pptx --no-morph
           python tools/pptx-player-probe/make_motion_fixture.py native-group.pptx --no-morph --group
+          python tools/pptx-player-probe/make_motion_fixture.py native-crop.pptx --no-morph --crop
           python tools/pptx-player-probe/make_motion_fixture.py native-creation.pptx --creation-id
       - name: Verify model and rendered Morph geometry
         env:
@@ -52,7 +53,7 @@ jobs:
         run: |
           set -o pipefail
           result=0
-          sha256sum native-motion.pptx native-creation.pptx native-static.pptx native-group.pptx > native-before.sha256
+          sha256sum native-motion.pptx native-creation.pptx native-static.pptx native-group.pptx native-crop.pptx > native-before.sha256
           xvfb-run -a native-build/dung-ppttransitiontest native-motion.pptx 2>&1 | tee native-model.log || result=1
           xvfb-run -a native-build/dung-ppttransitiontest native-static.pptx 2>&1 | tee native-static.log || result=1
           xvfb-run -a native-build/dung-pptnativeprobe native-motion.pptx --qa-morph 2>&1 | tee native-morph.log || result=1
@@ -60,6 +61,7 @@ jobs:
           xvfb-run -a native-build/dung-pptnativeprobe native-group.pptx --qa-group 2>&1 | tee native-group.log || result=1
           xvfb-run -a native-build/dung-pptnativeprobe native-group.pptx --audit > native-group-audit.json || result=1
           python -c 'import json; d=json.load(open("native-group-audit.json")); assert d["slideCount"]==2 and all(s["groups"]==2 and s["nestedObjects"]==2 and s["unresolvedGroups"]==0 for s in d["slides"])' || result=1
+          xvfb-run -a native-build/dung-pptnativeprobe native-crop.pptx --qa-crop 2>&1 | tee native-crop.log || result=1
           sha256sum -c native-before.sha256 || result=1
           exit "$result"
       - uses: actions/upload-artifact@v4
