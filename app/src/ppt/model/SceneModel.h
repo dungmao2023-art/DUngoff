@@ -19,6 +19,7 @@ struct SceneNode {
     unsigned id=0;
     QString kind,name,text,geometry,mediaPart,fontFamily,creationId;
     QRectF bounds,groupChildBounds;
+    QRectF imageCrop{0,0,1,1};
     QVector<SceneNode> children;
     qreal rotation=0;
     qreal strokeEmu=9525,connectorBend=.5;
@@ -170,6 +171,20 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
             if(ns==a&&(name==QStringLiteral("tint")||name==QStringLiteral("shade")||name==QStringLiteral("lumMod")||name==QStringLiteral("lumOff")||name==QStringLiteral("alpha")))warn("Color transform not resolved");
             if(textProps&&depth==textProps+1&&ns==a&&name==QStringLiteral("latin")&&node.fontFamily.isEmpty()){
                 node.fontFamily=theme.font(at.value("typeface").toString());
+            }
+            if(node.kind=="pic"&&depth==obj+2&&ns==a&&name==QStringLiteral("srcRect")){
+                auto fraction=[&](const QString& key,qreal* out){
+                    *out=0;if(!at.hasAttribute(key))return true;
+                    QString raw=at.value(key).toString();const bool percent=raw.endsWith('%');
+                    if(percent)raw.chop(1);
+                    bool ok=false;const auto value=raw.toDouble(&ok)/(percent?100.:100000.);
+                    if(!ok||!std::isfinite(value)||value<0||value>=1)return false;
+                    *out=value;return true;
+                };
+                qreal l,t,right,b;
+                if(fraction("l",&l)&&fraction("t",&t)&&fraction("r",&right)&&fraction("b",&b)&&l+right<1&&t+b<1)
+                    node.imageCrop=QRectF(l,t,1-l-right,1-t-b);
+                else warn("Picture crop requires unsupported outsets or invalid rectangle");
             }
             if(node.kind=="pic"&&ns==a&&name==QStringLiteral("blip")&&node.mediaPart.isEmpty())
                 node.mediaPart=media.value(at.value(rel,"embed").toString());
