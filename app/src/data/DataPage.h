@@ -235,6 +235,8 @@ public:
         pdfExport=new QPushButton(QStringLiteral("Xuất PDF"),this);footer->addWidget(pdfExport);
         sendOffice=new QPushButton(QStringLiteral("Sang Office"),this);sendOffice->setObjectName("DataSendOffice");sendOffice->setToolTip(QStringLiteral("Chèn biểu đồ hiện tại vào tài liệu Office"));footer->addWidget(sendOffice);
         connect(sendOffice,&QPushButton::clicked,this,[this]{if(officeImageTarget)officeImageTarget(renderForOffice());});
+        sendTable=new QPushButton(QStringLiteral("Bảng → Excel"),this);sendTable->setObjectName("DataSendTable");sendTable->setToolTip(QStringLiteral("Tạo bảng tính mới chứa bảng tổng hợp có thể chỉnh sửa"));footer->addWidget(sendTable);
+        connect(sendTable,&QPushButton::clicked,this,[this]{if(officeTableTarget)officeTableTarget(summaryHtml());});
         exportBtn=new QPushButton(QStringLiteral("Xuất bảng tổng hợp CSV"),this);footer->addWidget(exportBtn);root->addLayout(footer);
         timer=new QTimer(this);timer->setSingleShot(true);timer->setInterval(180);
         connect(timer,&QTimer::timeout,this,[this]{refresh();});
@@ -336,6 +338,25 @@ public:
         }
         return f.commit();
     }
+    QString summaryHtml(){
+        timer->stop();refresh();if(!model->summary.ok)return {};
+        // HTML cells are escaped; formula-like group labels are prefixed with
+        // an apostrophe rather than passed as executable spreadsheet input.
+        QString result=QStringLiteral("<html><body><table border=\"1\"><tr>");
+        for(int i=0;i<7;++i)result+=QStringLiteral("<th>")+model->headerData(i,Qt::Horizontal,Qt::DisplayRole).toString().toHtmlEscaped()+QStringLiteral("</th>");
+        result+=QStringLiteral("</tr>");
+        for(const auto& g:model->summary.groups){
+            QString label=g.label.simplified();
+            if(!label.isEmpty()&&QStringLiteral("=+-@").contains(label.front()))label.prepend(QChar(0x27));
+            result+=QStringLiteral("<tr><td>")+label.toHtmlEscaped()+QStringLiteral("</td><td>")+QString::number(g.rows)+QStringLiteral("</td><td>")+QString::number(g.numeric)+QStringLiteral("</td>");
+            for(double v:{g.sum,g.numeric?g.sum/g.numeric:0.,g.min,g.max})
+                result+=QStringLiteral("<td>")+(g.numeric?QString::number(v,'g',15):QString())+QStringLiteral("</td>");
+            result+=QStringLiteral("</tr>");
+            if(result.size()>8*1024*1024)return {};
+        }
+        return result+QStringLiteral("</table></body></html>");
+    }
+    void setOfficeTableTarget(std::function<void(const QString&)> target){officeTableTarget=std::move(target);refresh();}
     QImage renderForOffice(){
         timer->stop();refresh();
         if(!model->summary.ok||model->summary.groups.isEmpty())return {};
@@ -470,7 +491,7 @@ private:
         secondChart->setSummary(s,num<0?0:secondMetric->currentIndex(),secondaryType->currentIndex());
         secondaryType->setEnabled(dualChart->isChecked());
         secondChart->setVisible(dualChart->isChecked());secondMetric->setEnabled(dualChart->isChecked()&&num>=0);
-        chartExport->setEnabled(s.ok&&!s.groups.isEmpty());exportBtn->setEnabled(s.ok);pdfExport->setEnabled(s.ok);sendOffice->setEnabled(s.ok&&!s.groups.isEmpty()&&bool(officeImageTarget));
+        chartExport->setEnabled(s.ok&&!s.groups.isEmpty());exportBtn->setEnabled(s.ok);pdfExport->setEnabled(s.ok);sendOffice->setEnabled(s.ok&&!s.groups.isEmpty()&&bool(officeImageTarget));sendTable->setEnabled(s.ok&&bool(officeTableTarget));
     }
     bool rawXlsx=false;
     quint64 dataRevision=0,lastRevision=~quint64(0),aggregationRuns=0;
@@ -481,6 +502,6 @@ private:
     QLineEdit* filter=nullptr;QTimer* timer=nullptr;QLabel* fileLabel=nullptr,*rowsLabel=nullptr,*groupsLabel=nullptr,*sumLabel=nullptr,*skippedLabel=nullptr,*warning=nullptr;
     QPushButton* exportBtn=nullptr,*excelBtn=nullptr,*chartExport=nullptr,*pdfExport=nullptr;
     std::function<QString()> excelSelection;
-    std::function<void(const QImage&)> officeImageTarget;QPushButton* sendOffice=nullptr;
+    std::function<void(const QImage&)> officeImageTarget;std::function<void(const QString&)> officeTableTarget;QPushButton* sendOffice=nullptr,*sendTable=nullptr;
 };
 }
