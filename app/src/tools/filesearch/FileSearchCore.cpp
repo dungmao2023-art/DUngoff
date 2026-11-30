@@ -25,6 +25,9 @@
 #include <QPdfSelection>
 #endif
 #include <algorithm>
+#include <array>
+#include <limits>
+#include "miniz.h"
 
 namespace filesearch {
 
@@ -151,182 +154,59 @@ Query parseQuery(const QString &text, QStringList *warnings)
     return q;
 }
 
-// ======================= CRC32 và giải nén deflate (không phụ thuộc thư viện ngoài) =======================
+// ======================= CRC32 and miniz streaming raw DEFLATE =======================
 quint32 crc32(const QByteArray &data)
 {
-    static quint32 table[256];
-    static bool init = false;
-    if (!init) {
-        for (quint32 i = 0; i < 256; ++i) {
-            quint32 c = i;
-            for (int k = 0; k < 8; ++k) c = (c & 1) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
-            table[i] = c;
+    // Function-local static initialization is thread-safe.
+    static const auto table=[]{
+        std::array<quint32,256> t{};
+        for(quint32 i=0;i<256;++i){
+            quint32 c=i;
+            for(int k=0;k<8;++k)c=(c&1)?(0xEDB88320u^(c>>1)):(c>>1);
+            t[i]=c;
         }
-        init = true;
-    }
-    quint32 c = 0xFFFFFFFFu;
-    for (char b : data) c = table[(c ^ quint8(b)) & 0xFF] ^ (c >> 8);
-    return c ^ 0xFFFFFFFFu;
+        return t;
+    }();
+    quint32 c=0xFFFFFFFFu;
+    for(char b:data)c=table[(c^quint8(b))&0xFF]^(c>>8);
+    return c^0xFFFFFFFFu;
 }
 
-namespace {
-struct Huff { short count[16]; short symbol[288]; };
-struct Inflater {
-    const quint8 *in; qint64 inLen, inPos = 0;
-    quint32 bitBuf = 0; int bitCnt = 0;
-    QByteArray *out; qint64 maxOut; bool truncated = false;
-    bool eof = false;
-
-    int bits(int need)
-    {
-        quint32 val = bitBuf;
-        while (bitCnt < need) {
-            if (inPos >= inLen) { eof = true; return 0; }
-            val |= quint32(in[inPos++]) << bitCnt;
-            bitCnt += 8;
-        }
-        bitBuf = val >> need;
-        bitCnt -= need;
-        return int(val & ((1u << need) - 1));
-    }
-};
-int construct(Huff *h, const short *length, int n)
+QByteArray inflateRaw(const QByteArray &deflated,qint64 maxOut,int *status)
 {
-    for (int l = 0; l <= 15; ++l) h->count[l] = 0;
-    for (int s = 0; s < n; ++s) h->count[length[s]]++;
-    if (h->count[0] == n) return 0;
-    int left = 1;
-    for (int l = 1; l <= 15; ++l) { left <<= 1; left -= h->count[l]; if (left < 0) return left; }
-    short offs[16];
-    offs[1] = 0;
-    for (int l = 1; l < 15; ++l) offs[l + 1] = offs[l] + h->count[l];
-    for (int s = 0; s < n; ++s) if (length[s] != 0) h->symbol[offs[length[s]]++] = short(s);
-    return left;
-}
-int decode(Inflater &s, const Huff &h)
-{
-    int code = 0, first = 0, index = 0;
-    for (int len = 1; len <= 15; ++len) {
-        code |= s.bits(1);
-        if (s.eof) return -1;
-        const int count = h.count[len];
-        if (code - count < first) return h.symbol[index + (code - first)];
-        index += count; first += count; first <<= 1; code <<= 1;
-    }
-    return -10;
-}
-// 0 = xong khối, 1 = cắt bớt (đủ trần), <0 = lỗi
-int codes(Inflater &s, const Huff &lencode, const Huff &distcode)
-{
-    static const short lens[29] = {3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258};
-    static const short lext[29] = {0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0};
-    static const short dists[30] = {1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577};
-    static const short dext[30] = {0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13};
-    for (;;) {
-        int sym = decode(s, lencode);
-        if (sym < 0) return -1;
-        if (sym < 256) {
-            if (s.out->size() >= s.maxOut) { s.truncated = true; return 1; }
-            s.out->append(char(sym));
-        } else if (sym == 256) {
-            return 0;
-        } else {
-            sym -= 257;
-            if (sym >= 29) return -2;
-            int len = lens[sym] + s.bits(lext[sym]);
-            const int ds = decode(s, distcode);
-            if (ds < 0 || ds >= 30) return -3;
-            const qint64 dist = dists[ds] + s.bits(dext[ds]);
-            if (s.eof) return -1;
-            if (dist > s.out->size()) return -4;
-            if (s.out->size() + len > s.maxOut) { len = int(s.maxOut - s.out->size()); s.truncated = true; }
-            qint64 from = s.out->size() - dist;
-            for (int i = 0; i < len; ++i) s.out->append(s.out->at(from + i));
-            if (s.truncated) return 1;
-        }
-    }
-}
-} // namespace
-
-QByteArray inflateRaw(const QByteArray &deflated, qint64 maxOut, int *status)
-{
+    if(status)*status=-1;
+    if(maxOut<0||maxOut>std::numeric_limits<qsizetype>::max()||deflated.isEmpty())return {};
     QByteArray out;
-    Inflater s;
-    s.in = reinterpret_cast<const quint8 *>(deflated.constData());
-    s.inLen = deflated.size();
-    s.out = &out;
-    s.maxOut = maxOut;
-    int st = 0;
-    int last;
-    do {
-        last = s.bits(1);
-        const int type = s.bits(2);
-        if (s.eof) { st = -1; break; }
-        if (type == 0) {
-            s.bitBuf = 0; s.bitCnt = 0;
-            if (s.inPos + 4 > s.inLen) { st = -1; break; }
-            const int len = s.in[s.inPos] | (s.in[s.inPos + 1] << 8);
-            const int nlen = s.in[s.inPos + 2] | (s.in[s.inPos + 3] << 8);
-            s.inPos += 4;
-            if (len != (~nlen & 0xFFFF)) { st = -2; break; }
-            if (s.inPos + len > s.inLen) { st = -1; break; }
-            qint64 take = len;
-            if (out.size() + take > maxOut) { take = maxOut - out.size(); s.truncated = true; }
-            out.append(reinterpret_cast<const char *>(s.in + s.inPos), int(take));
-            s.inPos += len;
-            if (s.truncated) { st = 1; break; }
-        } else if (type == 1 || type == 2) {
-            Huff lencode, distcode;
-            if (type == 1) {
-                short lengths[288];
-                int sym = 0;
-                for (; sym < 144; ++sym) lengths[sym] = 8;
-                for (; sym < 256; ++sym) lengths[sym] = 9;
-                for (; sym < 280; ++sym) lengths[sym] = 7;
-                for (; sym < 288; ++sym) lengths[sym] = 8;
-                construct(&lencode, lengths, 288);
-                for (sym = 0; sym < 30; ++sym) lengths[sym] = 5;
-                construct(&distcode, lengths, 30);
-            } else {
-                static const short order[19] = {16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15};
-                short lengths[320];
-                const int nlen = s.bits(5) + 257, ndist = s.bits(5) + 1, ncode = s.bits(4) + 4;
-                if (s.eof || nlen > 286 || ndist > 30) { st = -3; break; }
-                int index = 0;
-                for (; index < ncode; ++index) lengths[order[index]] = short(s.bits(3));
-                for (; index < 19; ++index) lengths[order[index]] = 0;
-                if (s.eof) { st = -1; break; }
-                Huff lc;
-                if (construct(&lc, lengths, 19) != 0) { st = -4; break; }
-                index = 0;
-                bool bad = false;
-                while (index < nlen + ndist) {
-                    int sym = decode(s, lc);
-                    if (sym < 0) { bad = true; break; }
-                    if (sym < 16) { lengths[index++] = short(sym); continue; }
-                    int len = 0;
-                    if (sym == 16) {
-                        if (index == 0) { bad = true; break; }
-                        len = lengths[index - 1];
-                        sym = 3 + s.bits(2);
-                    } else if (sym == 17) sym = 3 + s.bits(3);
-                    else sym = 11 + s.bits(7);
-                    if (index + sym > nlen + ndist) { bad = true; break; }
-                    while (sym--) lengths[index++] = short(len);
-                }
-                if (bad || s.eof) { st = -5; break; }
-                if (lengths[256] == 0) { st = -6; break; }
-                int err = construct(&lencode, lengths, nlen);
-                if (err && (err < 0 || nlen != lencode.count[0] + lencode.count[1])) { st = -7; break; }
-                err = construct(&distcode, lengths + nlen, ndist);
-                if (err && (err < 0 || ndist != distcode.count[0] + distcode.count[1])) { st = -8; break; }
-            }
-            const int r = codes(s, lencode, distcode);
-            if (r != 0) { st = r; break; }
-        } else { st = -9; break; }
-    } while (!last);
-    if (status) *status = st;
-    return out;
+    // A fixed 32 KiB circular dictionary avoids allocating the user's entire
+    // search budget for each small XML part. Only actual decoded bytes grow
+    // the result, and exceeding the cap returns an explicitly marked prefix.
+    std::array<mz_uint8,TINFL_LZ_DICT_SIZE> ring{};
+    tinfl_decompressor decoder;
+    tinfl_init(&decoder);
+    size_t inputOffset=0,dictOffset=0;
+    const auto* input=reinterpret_cast<const mz_uint8*>(deflated.constData());
+    for(;;){
+        size_t consumed=size_t(deflated.size())-inputOffset;
+        size_t produced=ring.size()-dictOffset;
+        const auto result=tinfl_decompress(&decoder,input+inputOffset,&consumed,
+            ring.data(),ring.data()+dictOffset,&produced,0);
+        if(result<0)return {};
+        inputOffset+=consumed;
+        const auto room=maxOut-out.size();
+        const auto take=qMin<qint64>(room,qint64(produced));
+        if(take>0)out.append(reinterpret_cast<const char*>(ring.data()+dictOffset),qsizetype(take));
+        if(qint64(produced)>room){
+            if(status)*status=1;
+            return out;
+        }
+        if(result==TINFL_STATUS_DONE){
+            if(inputOffset!=size_t(deflated.size()))return {};
+            if(status)*status=0;
+            return out;
+        }
+        if(result!=TINFL_STATUS_HAS_MORE_OUTPUT||(!consumed&&!produced))return {};
+        dictOffset=(dictOffset+produced)&(ring.size()-1);
+    }
 }
 
 // ======================= Đọc zip tối thiểu =======================
@@ -403,7 +283,12 @@ public:
         f.seek(dataOff);
         const qint64 compCap = en.method == 0 ? qMin<qint64>(qint64(en.comp), maxOut) : qint64(en.comp);
         if (en.method == 8 && qint64(en.comp) > 128LL * 1024 * 1024) { *err = QObject::tr("mục %1 quá lớn").arg(en.name); return {}; }
+        if(maxOut<0||dataOff<0||dataOff>f.size()||qint64(en.comp)>f.size()-dataOff||
+           (en.method==0&&en.comp!=en.uncomp)){
+            *err=QObject::tr("zip hỏng (kích thước mục sai)");return {};
+        }
         const QByteArray comp = f.read(compCap);
+        if(comp.size()!=compCap){*err=QObject::tr("zip hỏng (không đọc đủ dữ liệu nén)");return {};}
         QByteArray out;
         bool truncated = false;
         if (en.method == 0) {
@@ -415,7 +300,11 @@ public:
             if (st == 1) truncated = true;
             else if (st < 0) { *err = QObject::tr("giải nén %1 lỗi (mã %2) — tệp có thể hỏng").arg(en.name).arg(st); return {}; }
         }
-        if (!truncated && qint64(en.uncomp) == out.size() && crc32(out) != en.crc) {
+        if ((!truncated && qint64(en.uncomp)!=out.size())||
+            (truncated && qint64(en.uncomp)<=out.size())){
+            *err=QObject::tr("mục %1 sai kích thước khai báo").arg(en.name);return {};
+        }
+        if (!truncated && crc32(out) != en.crc) {
             *err = QObject::tr("mục %1 sai mã kiểm tra CRC — tệp hỏng").arg(en.name);
             return {};
         }
