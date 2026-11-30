@@ -472,7 +472,8 @@ public:
         // Don't steal text editor Undo or Delete while typing into the inspector.
         shortcut(QKeySequence::Undo,[this]{if(view->hasFocus())undo();else if(text->hasFocus())text->undo();});
         shortcut(QKeySequence::Redo,[this]{if(view->hasFocus())redo();else if(text->hasFocus())text->redo();});
-        shortcut(QKeySequence::Paste,[this]{if(view->hasFocus())pasteClipboardImage();else if(text->hasFocus())text->paste();});
+        auto* pasteShortcut=new QShortcut(QKeySequence::Paste,view);pasteShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pasteShortcut,&QShortcut::activated,this,[this]{pasteClipboardImage();});
         shortcut(QKeySequence(Qt::Key_F2),[this]{if(view->hasFocus())editCanvasText(selectedId());});
         rebuild();
     }
