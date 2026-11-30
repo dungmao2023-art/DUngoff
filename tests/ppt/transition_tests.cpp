@@ -142,6 +142,21 @@ int main(int argc, char** argv) {
     imageB.mediaPreview.thumbnail.fill(Qt::black);
     check(slideshow::matchMorphObjects({imageA},{imageB}).size()==2,
           "Morph does not match unrelated image content");
+    imageA.originalMediaKey=imageB.originalMediaKey="shared-jpeg-xr";
+    check(slideshow::matchMorphObjects({imageA},{imageB}).size()==1,
+          "Morph keeps shared original photo matched when corrected raster differs");
+    check(slideshow::matchMorphObjects({imageA},{imageB,imageB}).size()==3,
+          "Morph original photo matching rejects ambiguous duplicate copies");
+    imageA.originalMediaKey.clear();imageB.originalMediaKey.clear();
+    QImage cutoutA(64,64,QImage::Format_RGBA8888_Premultiplied),cutoutB(64,64,QImage::Format_RGBA8888_Premultiplied);
+    cutoutA.fill(Qt::transparent);cutoutB.fill(Qt::transparent);
+    for(int y=8;y<56;++y)for(int x=12;x<52;++x){
+        cutoutA.setPixelColor(x,y,QColor(80,100,120));
+        cutoutB.setPixelColor(x,y,QColor(88,108,128));
+    }
+    imageA.mediaPreview.thumbnail=cutoutA;imageB.mediaPreview.thumbnail=cutoutB;
+    check(slideshow::matchMorphObjects({imageA},{imageB}).size()==1,
+          "Morph matches small brightness correction on unique transparent cutout");
     QVector<slideshow::MorphObject> scratchObjects;
     slideshow::MorphScratch scratch;
     const bool scratchOk=slideshow::morphObjects(morphSource,&scratchObjects)&&
@@ -160,6 +175,18 @@ int main(int argc, char** argv) {
         check(slideshow::morphScratchPresentation(pres,scratch.canvasEmu,&resized)&&resized.contains("cx=\"1300\"")&&resized.contains("cy=\"780\""),
               "Morph scratch enlarges only the temporary presentation canvas");
     }
+    // Real decks often place a very tall picture off-slide. Isolate it
+    // separately so small text retains the original page-scale resolution.
+    QByteArray largeAndSmall=morphSource;
+    largeAndSmall.replace("</p:spTree>",R"XML(<p:pic><p:nvPicPr><p:cNvPr id="3" name="Oversized"/></p:nvPicPr><p:spPr><a:xfrm><a:off x="200" y="650"/><a:ext cx="800" cy="1800"/></a:xfrm></p:spPr></p:pic></p:spTree>)XML");
+    QVector<slideshow::MorphObject> mixedObjects;slideshow::MorphScratch smallBatch,largeBatch;
+    bool mixedOk=slideshow::morphObjects(largeAndSmall,&mixedObjects)&&
+        slideshow::morphScratchSlide(largeAndSmall,mixedObjects,QSizeF(1000,600),&smallBatch,QSet<unsigned>{2})&&
+        slideshow::morphScratchSlide(largeAndSmall,mixedObjects,QSizeF(1000,600),&largeBatch,QSet<unsigned>{3});
+    check(mixedOk&&smallBatch.shapeIds==QVector<unsigned>{2}&&largeBatch.shapeIds==QVector<unsigned>{3}&&
+          smallBatch.canvasEmu.height()==780&&largeBatch.canvasEmu.height()==2340&&
+          !smallBatch.slideXml.contains("Oversized")&&!largeBatch.slideXml.contains("Title"),
+          "Morph isolates oversized art from smaller text without changing original object scale");
     // The scratch copy must not reroute independently centered connectors.
     const QByteArray connected(R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:cxnSp><p:nvCxnSpPr><p:cNvPr id="8" name="Elbow"/><p:cNvCxnSpPr><a:stCxn id="2" idx="2"/><a:endCxn id="3" idx="0"/></p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr><p:spPr><a:xfrm><a:off x="40" y="50"/><a:ext cx="80" cy="200"/></a:xfrm><a:prstGeom prst="bentConnector3"><a:avLst><a:gd name="adj1" fmla="val 45000"/></a:avLst></a:prstGeom></p:spPr></p:cxnSp></p:spTree></p:cSld></p:sld>)XML");
     QVector<slideshow::MorphObject> connectorObjects;slideshow::MorphScratch connectorScratch;
