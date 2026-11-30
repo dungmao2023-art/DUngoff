@@ -11,14 +11,30 @@ const viewer=createPptxViewer(host,{
   onLoad:({slideCount})=>{host.dataset.slideCount=String(slideCount);loaded=true;present.disabled=false;setStatus(`Đã đọc ${slideCount} slide · ${Math.round(performance.now()-started)} ms. Chưa nghiệm thu Morph.`);},
   onError:(message)=>{loaded=false;present.disabled=true;setStatus(String(message),true);}
 });
-fileInput.addEventListener("change",async()=>{
-  const file=fileInput.files?.[0];if(!file)return;
+async function openFile(file,initialSlide=0){
+  if(!file)return;
   const request=++generation;loaded=false;present.disabled=true;fileInput.disabled=true;started=performance.now();
   host.dataset.slideCount="0";
   setStatus("Đang đọc PPTX từ bộ nhớ cục bộ…");
-  try{await viewer.loadFile(file);}catch(err){if(request===generation)setStatus(String(err),true);}
+  try{await viewer.loadFile(file);if(loaded&&initialSlide>0)viewer.goToSlide(Math.min(initialSlide,viewer.getSlideCount()-1));}catch(err){if(request===generation)setStatus(String(err),true);}
   finally{if(request===generation)fileInput.disabled=false;}
-});
+}
+fileInput.addEventListener("change",()=>openFile(fileInput.files?.[0]));
+const params=new URLSearchParams(location.search);
+if(params.get("autoload")==="1"){
+  fileInput.disabled=true;
+  setStatus("Đang nhận bản PPTX từ Dũng Office…");
+  (async()=>{
+    try{
+      const response=await fetch(new URL("document.pptx",location.href),{cache:"no-store",credentials:"same-origin",redirect:"error"});
+      if(!response.ok)throw Error("Không nhận được bản PPTX nội bộ.");
+      const bytes=await response.blob();
+      if(!bytes.size||bytes.size>128*1024*1024)throw Error("Bản PPTX vượt giới hạn.");
+      const slide=Math.max(0,Number.parseInt(params.get("slide")||"0",10)||0);
+      await openFile(new File([bytes],"DungOffice.pptx",{type:bytes.type}),slide);
+    }catch(error){setStatus(String(error),true);fileInput.disabled=false;}
+  })();
+}
 present.addEventListener("click",async()=>{if(!loaded)return;try{await viewer.enterPresentation();}catch(err){setStatus(String(err),true);}});
 window.addEventListener("pagehide",()=>viewer.destroy(),{once:true});
 
