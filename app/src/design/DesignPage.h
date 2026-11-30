@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: MPL-2.0
+#pragma once
+#include "DesignDocument.h"
+#include <QWidget>
+#include <QGraphicsView>
+#include <QGraphicsScene>
+#include <QGraphicsItem>
+#include <QPainter>
+#include <QPainterPath>
+#include <QVBoxLayout>
+#include <QHBoxLayout>
+#include <QFormLayout>
+#include <QScrollArea>
+#include <QPushButton>
+#include <QLabel>
+#include <QLineEdit>
+#include <QTextEdit>
+#include <QSpinBox>
+#include <QDoubleSpinBox>
+#include <QColorDialog>
+#include <QFileDialog>
+#include <QMessageBox>
+#include <QInputDialog>
+#include <QShortcut>
+#include <QSignalBlocker>
+#include <QMouseEvent>
+#include <QResizeEvent>
+#include <QFileInfo>
+#include <functional>
+
+namespace dung::design {
+inline void paintNode(QPainter* p,const Node& n){
+    const QRectF r(0,0,n.bounds.width(),n.bounds.height());
+    p->setRenderHint(QPainter::Antialiasing);
+    p->setRenderHint(QPainter::SmoothPixmapTransform);
+    p->setPen(QPen(n.stroke,2));p->setBrush(n.fill);
+    if(n.kind=="image"){p->drawImage(r,n.image);return;}
+    if(n.kind=="ellipse")p->drawEllipse(r);
+    else if(n.kind=="diamond"){
+        QPolygonF poly;poly<<QPointF(r.center().x(),0)<<QPointF(r.right(),r.center().y())
+            <<QPointF(r.center().x(),r.bottom())<<QPointF(0,r.center().y());p->drawPolygon(poly);
+    }else if(n.kind=="arrow"){
+        const qreal h=r.height(),w=r.width();
+        QPolygonF poly;poly<<QPointF(0,h*.42)<<QPointF(w*.78,h*.42)<<QPointF(w*.78,h*.15)
+            <<QPointF(w,h*.5)<<QPointF(w*.78,h*.85)<<QPointF(w*.78,h*.58)<<QPointF(0,h*.58);
+        p->setPen(Qt::NoPen);p->setBrush(n.stroke);p->drawPolygon(poly);return;
+    }else if(n.kind!="text")p->drawRoundedRect(r,8,8);
+    QFont f=p->font();f.setPixelSize(n.font);p->setFont(f);p->setPen(n.ink);
+    p->drawText(r.adjusted(10,6,-10,-6),Qt::AlignCenter|Qt::TextWordWrap,n.text);
+}
+class Item final:public QGraphicsItem {
+public:
+    explicit Item(Node n):node(std::move(n)){
+        setFlags(ItemIsSelectable|ItemIsMovable);
+        setPos(node.bounds.topLeft());setTransformOriginPoint(boundingRect().center());setRotation(node.rotation);
+    }
+    QRectF boundingRect()const override{return QRectF(0,0,node.bounds.width(),node.bounds.height()).adjusted(-2,-2,2,2);}
+    void paint(QPainter* p,const QStyleOptionGraphicsItem*,QWidget*)override{
+        paintNode(p,node);
+        if(isSelected()){
+            QPen pen(QColor("#2563EB"),1,Qt::DashLine);pen.setCosmetic(true);p->setPen(pen);p->setBrush(Qt::NoBrush);
+            p->drawRect(boundingRect());
+        }
+    }
+    Node node;
+};
+class Canvas final:public QGraphicsView {
+public:
+    using QGraphicsView::QGraphicsView;
+    std::function<void()> committed;
+    void fitPage(){if(scene()&&!scene()->sceneRect().isEmpty())fitInView(scene()->sceneRect().adjusted(-24,-24,24,24),Qt::KeepAspectRatio);}
+protected:
+    void mouseReleaseEvent(QMouseEvent* e)override{QGraphicsView::mouseReleaseEvent(e);if(committed)committed();}
+    void resizeEvent(QResizeEvent* e)override{QGraphicsView::resizeEvent(e);fitPage();}
+};
+
+class DesignPage final:public QWidget {
+public:
+    explicit DesignPage(QWidget* parent=nullptr):QWidget(parent){
+        setObjectName("DungDesignPage");
+        auto* root=new QVBoxLayout(this);root->setContentsMargins(12,10,12,10);root->setSpacing(8);
+        auto* heading=new QHBoxLayout;
+        title=new QLabel(this);title->setStyleSheet("font-size:19px;font-weight:700;color:#24344C;");
+        status=new QLabel(this);status->setTextFormat(Qt::PlainText);
+        heading->addWidget(title);heading->addStretch();heading->addWidget(status);root->addLayout(heading);
+        auto* bar=new QHBoxLayout;bar->setSpacing(4);
+        auto button=[this](QBoxLayout* row,const QString& label,std::function<void()> fn){
+            auto* b=new QPushButton(label,this);b->setMinimumHeight(30);row->addWidget(b);
+            connect(b,&QPushButton::clicked,this,[fn=std::move(fn)]{fn();});return b;
+        };
+        button(bar,tr("Mới"),[this]{newDocument(history.document().diagram);});
+        button(bar,tr("Mở"),[this]{const auto p=QFileDialog::getOpenFileName(this,tr("Mở thiết kế"),{},tr("Dũng Design (*.dungdesign)"));if(!p.isEmpty())openFile(p);});
+        button(bar,tr("Lưu"),[this]{saveFile();});
+        button(bar,tr("Xuất PNG"),[this]{exportPng();});
+        undoButton=button(bar,tr("↶"),[this]{undo();});undoButton->setToolTip(tr("Hoàn tác"));
+        redoButton=button(bar,tr("↷"),[this]{redo();});redoButton->setToolTip(tr("Làm lại"));
+        bar->addStretch();button(bar,tr("Vừa khít"),[this]{view->fitPage();});root->addLayout(bar);
+        auto* body=new QHBoxLayout;body->setSpacing(8);root->addLayout(body,1);
+        auto* insert=new QVBoxLayout;insert->addWidget(new QLabel(tr("THÊM ĐỐI TƯỢNG"),this));
+        button(insert,tr("Văn bản"),[this]{add("text");});
+        button(insert,tr("Hình chữ nhật"),[this]{add("rect");});
+        button(insert,tr("Hình tròn"),[this]{add("ellipse");});
+        button(insert,tr("Hình thoi"),[this]{add("diamond");});
+        button(insert,tr("Mũi tên"),[this]{add("arrow");});
+        button(insert,tr("Hình ảnh"),[this]{insertImage();});
+        insert->addSpacing(10);
+        button(insert,tr("Màu nền"),[this]{
+            auto d=history.document();const auto color=QColorDialog::getColor(d.background,this,tr("Màu nền"));
+            if(color.isValid()){d.background=color;apply(std::move(d));}
+        });
+        button(insert,tr("Khổ thiết kế"),[this]{changePage();});insert->addStretch();
+        auto* left=new QWidget(this);left->setLayout(insert);left->setMaximumWidth(160);body->addWidget(left);
+        scene=new QGraphicsScene(this);view=new Canvas(scene,this);view->setBackgroundBrush(QColor("#DCE2EB"));
+        view->setRenderHints(QPainter::Antialiasing|QPainter::SmoothPixmapTransform);
+        view->setDragMode(QGraphicsView::RubberBandDrag);view->setViewportUpdateMode(QGraphicsView::MinimalViewportUpdate);
+        view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);view->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        view->committed=[this]{commitMovement();};body->addWidget(view,1);
+        auto* inspector=new QWidget(this);inspector->setMinimumWidth(190);inspector->setMaximumWidth(235);
+        auto* panel=new QVBoxLayout(inspector);panel->setContentsMargins(5,0,5,0);
+        selection=new QLabel(tr("Chọn đối tượng"),inspector);selection->setWordWrap(true);panel->addWidget(selection);
+        properties=new QWidget(inspector);auto* form=new QFormLayout(properties);form->setContentsMargins(0,0,0,0);
+        text=new QTextEdit(properties);text->setMaximumHeight(80);text->setAcceptRichText(false);form->addRow(tr("Nội dung"),text);
+        font=new QSpinBox(properties);font->setRange(6,256);form->addRow(tr("Cỡ chữ"),font);
+        auto spin=[&](const QString& label,qreal min,qreal max){
+            auto* s=new QDoubleSpinBox(properties);s->setRange(min,max);s->setDecimals(1);form->addRow(label,s);return s;
+        };
+        x=spin("X",-32768,32768);y=spin("Y",-32768,32768);w=spin(tr("Rộng"),4,32768);h=spin(tr("Cao"),4,32768);
+        rotation=spin(tr("Xoay"),-360,360);rotation->setSuffix(QString::fromUtf8("°"));
+        panel->addWidget(properties);editTools=new QWidget(inspector);auto* edit=new QVBoxLayout(editTools);edit->setContentsMargins(0,0,0,0);
+        button(edit,tr("Áp dụng thuộc tính"),[this]{applyProperties();});
+        button(edit,tr("Màu hình"),[this]{changeColor(0);});button(edit,tr("Màu viền"),[this]{changeColor(1);});
+        button(edit,tr("Màu chữ"),[this]{changeColor(2);});button(edit,tr("Lên trên"),[this]{layer(true);});button(edit,tr("Xuống dưới"),[this]{layer(false);});
+        button(edit,tr("Nhân bản"),[this]{duplicate();});button(edit,tr("Xóa đối tượng"),[this]{removeSelected();});
+        panel->addWidget(editTools);panel->addStretch();
+        auto* scroll=new QScrollArea(this);scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);scroll->setWidget(inspector);scroll->setFixedWidth(240);body->addWidget(scroll);
+        connect(scene,&QGraphicsScene::selectionChanged,this,[this]{if(!rebuilding)refreshInspector();});
+        auto shortcut=[this](const QKeySequence& key,std::function<void()> fn){auto* s=new QShortcut(key,this);s->setContext(Qt::WidgetWithChildrenShortcut);connect(s,&QShortcut::activated,this,[fn=std::move(fn)]{fn();});};
+        shortcut(QKeySequence::Save,[this]{saveFile();});
+        // Don't steal text editor Undo or Delete while typing into the inspector.
+        shortcut(QKeySequence::Undo,[this]{if(view->hasFocus())undo();else if(text->hasFocus())text->undo();});
+        shortcut(QKeySequence::Redo,[this]{if(view->hasFocus())redo();else if(text->hasFocus())text->redo();});
+        rebuild();
+    }
+    bool confirmDiscard(){
+        commitMovement();
+        if(!history.dirty())return true;
+        const auto choice=QMessageBox::warning(this,tr("Thiết kế chưa lưu"),tr("Bạn có muốn lưu thiết kế trước khi tiếp tục?"),QMessageBox::Save|QMessageBox::Discard|QMessageBox::Cancel,QMessageBox::Save);
+        return choice==QMessageBox::Discard||(choice==QMessageBox::Save&&saveFile());
+    }
+    bool openFile(const QString& path){
+        Document d;if(!load(path,&d)){QMessageBox::warning(this,tr("Mở thiết kế"),tr("Tệp thiết kế không hợp lệ hoặc vượt giới hạn."));return false;}
+        if(!confirmDiscard())return false;
+        history.reset(std::move(d));filePath=path;rebuild();view->fitPage();return true;
+    }
+    void newDocument(bool diagram){
+        if(!confirmDiscard())return;
+        Document d;d.diagram=diagram;history.reset(d);filePath.clear();rebuild();view->fitPage();
+    }
+    bool isDiagram()const{return history.document().diagram;}
+    bool saveFile(){
+        commitMovement();
+        auto path=filePath;
+        if(path.isEmpty())path=QFileDialog::getSaveFileName(this,tr("Lưu thiết kế"),{},tr("Dũng Design (*.dungdesign)"));
+        if(path.isEmpty())return false;
+        if(!path.endsWith(".dungdesign",Qt::CaseInsensitive))path+=".dungdesign";
+        if(!save(history.document(),path)){QMessageBox::warning(this,tr("Lưu thiết kế"),tr("Không ghi được tệp. Bản cũ vẫn được giữ."));return false;}
+        filePath=path;history.markSaved();updateStatus();return true;
+    }
+    void exportPng(){
+        commitMovement();const auto& d=history.document();
+        auto path=QFileDialog::getSaveFileName(this,tr("Xuất ảnh"),{},tr("PNG (*.png)"));if(path.isEmpty())return;
+        if(!path.endsWith(".png",Qt::CaseInsensitive))path+=".png";
+        QImage image(d.page,QImage::Format_ARGB32_Premultiplied);image.fill(d.background);
+        QPainter p(&image);
+        for(const auto& n:d.nodes){
+            p.save();p.translate(n.bounds.topLeft());p.translate(n.bounds.width()/2,n.bounds.height()/2);
+            p.rotate(n.rotation);p.translate(-n.bounds.width()/2,-n.bounds.height()/2);paintNode(&p,n);p.restore();
+        }
+        p.end();QSaveFile f(path);f.setDirectWriteFallback(false);
+        if(!f.open(QIODevice::WriteOnly)||!image.save(&f,"PNG")||!f.commit())QMessageBox::warning(this,tr("Xuất PNG"),tr("Không ghi được ảnh."));
+    }
+private:
+    QVector<int> selectedIds()const{
+        QVector<int> ids;for(auto* i:scene->selectedItems())if(auto* item=dynamic_cast<Item*>(i))ids.append(item->node.id);return ids;
+    }
+    int selectedId()const{const auto ids=selectedIds();return ids.size()==1?ids.first():0;}
+    static Node* find(Document& d,int id){for(auto& n:d.nodes)if(n.id==id)return &n;return nullptr;}
+    void updateStatus(){
+        const auto& d=history.document();title->setText(d.diagram?tr("Dũng Diagram"):tr("Dũng Design"));
+        status->setText(tr("%1 × %2 px · %3 đối tượng · %4").arg(d.page.width()).arg(d.page.height()).arg(d.nodes.size()).arg(history.dirty()?tr("Chưa lưu"):tr("Đã lưu")));
+        undoButton->setEnabled(history.canUndo());redoButton->setEnabled(history.canRedo());
+    }
+    void rebuild(int selected=0){
+        rebuilding=true;scene->clear();
+        const auto& d=history.document();scene->setSceneRect(QRectF(QPointF(0,0),QSizeF(d.page)));
+        auto* paper=scene->addRect(scene->sceneRect(),Qt::NoPen,QBrush(d.background));paper->setZValue(-1);
+        int z=0;for(const auto& n:d.nodes){auto* i=new Item(n);scene->addItem(i);i->setZValue(z++);if(n.id==selected)i->setSelected(true);}
+        rebuilding=false;refreshInspector();updateStatus();
+    }
+    void apply(Document d,int selected=0){
+        if(!history.apply(std::move(d))){QMessageBox::warning(this,tr("Thiết kế"),tr("Vượt giới hạn kích thước, số đối tượng hoặc bộ nhớ ảnh."));rebuild(selected);return;}
+        rebuild(selected);
+    }
+    void commitMovement(){
+        auto d=history.document();bool changed=false;
+        for(auto* raw:scene->items())if(auto* i=dynamic_cast<Item*>(raw)){
+            if(auto* n=find(d,i->node.id);n&&n->bounds.topLeft()!=i->pos()){n->bounds.moveTopLeft(i->pos());changed=true;}
+        }
+        if(changed){if(!history.apply(std::move(d)))rebuild();else{updateStatus();refreshInspector();}}
+    }
+    void refreshInspector(){
+        const auto ids=selectedIds();const auto id=selectedId();const auto& d=history.document();
+        properties->setVisible(id!=0);editTools->setVisible(id!=0);
+        selection->setText(ids.isEmpty()?tr("Chọn đối tượng để chỉnh sửa"):ids.size()>1?tr("Đang chọn %1 đối tượng · kéo để di chuyển").arg(ids.size()):tr("Thuộc tính đối tượng"));
+        if(!id)return;
+        for(const auto& n:d.nodes)if(n.id==id){
+            text->setPlainText(n.text);text->setEnabled(n.kind!="image"&&n.kind!="arrow");font->setEnabled(text->isEnabled());font->setValue(n.font);
+            x->setValue(n.bounds.x());y->setValue(n.bounds.y());w->setValue(n.bounds.width());h->setValue(n.bounds.height());rotation->setValue(n.rotation);break;
+        }
+    }
+    void applyProperties(){
+        auto d=history.document();const int id=selectedId();auto* n=find(d,id);if(!n)return;
+        n->text=text->toPlainText();n->font=font->value();n->bounds={x->value(),y->value(),w->value(),h->value()};n->rotation=rotation->value();apply(std::move(d),id);
+    }
+    void add(const QString& kind,QImage image={}){
+        auto d=history.document();Node n;n.id=d.nextId++;n.kind=kind;n.image=std::move(image);
+        n.bounds.moveTopLeft(QPointF(d.page.width()*.35+(d.nodes.size()%6)*12,d.page.height()*.30+(d.nodes.size()%6)*12));
+        if(kind=="text"){n.text=tr("Nhập nội dung");n.bounds.setSize({320,100});}
+        else if(kind=="rect"||kind=="ellipse"||kind=="diamond"){if(d.diagram)n.text=tr("Nội dung");}
+        if(kind=="image")n.bounds.setSize(QSizeF(n.image.size().scaled(QSize(480,360),Qt::KeepAspectRatio)));
+        d.nodes.append(n);apply(std::move(d),n.id);
+    }
+    void insertImage(){
+        const auto path=QFileDialog::getOpenFileName(this,tr("Chèn ảnh"),{},tr("Hình ảnh (*.png *.jpg *.jpeg *.webp *.bmp)"));
+        if(path.isEmpty())return;QFile f(path);
+        if(!f.open(QIODevice::ReadOnly)||f.size()>64LL*1024*1024){QMessageBox::warning(this,tr("Ảnh"),tr("Không đọc được ảnh."));return;}
+        auto image=readImage(&f);if(image.isNull()){QMessageBox::warning(this,tr("Ảnh"),tr("Ảnh không hợp lệ hoặc quá lớn."));return;}
+        add("image",std::move(image));
+    }
+    void changeColor(int field){
+        auto d=history.document();int id=selectedId();auto* n=find(d,id);if(!n)return;
+        QColor* color=field==0?&n->fill:field==1?&n->stroke:&n->ink;
+        const auto value=QColorDialog::getColor(*color,this,tr("Chọn màu"),QColorDialog::ShowAlphaChannel);
+        if(value.isValid()){*color=value;apply(std::move(d),id);}
+    }
+    void layer(bool up){
+        auto d=history.document();int id=selectedId();for(int i=0;i<d.nodes.size();++i)if(d.nodes[i].id==id){
+            int dest=i+(up?1:-1);if(dest>=0&&dest<d.nodes.size()){d.nodes.move(i,dest);apply(std::move(d),id);}return;
+        }
+    }
+    void duplicate(){
+        auto d=history.document();auto* n=find(d,selectedId());if(!n)return;Node copy=*n;copy.id=d.nextId++;copy.bounds.translate(20,20);
+        d.nodes.append(copy);apply(std::move(d),copy.id);
+    }
+    void removeSelected(){
+        auto d=history.document();const auto ids=selectedIds();if(ids.isEmpty())return;
+        for(int i=int(d.nodes.size())-1;i>=0;--i)if(ids.contains(d.nodes[i].id))d.nodes.removeAt(i);
+        apply(std::move(d));
+    }
+    void changePage(){
+        bool ok=false;const QString choice=QInputDialog::getItem(this,tr("Khổ thiết kế"),tr("Kích thước"),{tr("1280 × 720 · 16:9"),tr("1080 × 1080 · Vuông"),tr("1080 × 1920 · Dọc"),tr("794 × 1123 · A4")},0,false,&ok);if(!ok)return;
+        auto d=history.document();d.page=choice.startsWith("1280")?QSize(1280,720):choice.startsWith("1080 × 1080")?QSize(1080,1080):choice.startsWith("1080")?QSize(1080,1920):QSize(794,1123);apply(std::move(d));view->fitPage();
+    }
+    void undo(){commitMovement();if(history.undo()){rebuild();view->fitPage();}}
+    void redo(){if(history.redo()){rebuild();view->fitPage();}}
+    History history;QString filePath;bool rebuilding=false;
+    QGraphicsScene* scene=nullptr;Canvas* view=nullptr;
+    QLabel* title=nullptr,*status=nullptr,*selection=nullptr;
+    QPushButton* undoButton=nullptr,*redoButton=nullptr;
+    QWidget* properties=nullptr,*editTools=nullptr;
+    QTextEdit* text=nullptr;QSpinBox* font=nullptr;
+    QDoubleSpinBox* x=nullptr,*y=nullptr,*w=nullptr,*h=nullptr,*rotation=nullptr;
+};
+}
