@@ -47,7 +47,7 @@ public:
             else if(m_node.geometry=="roundRect")p->drawRoundedRect(rect,8,8);
             else p->drawRect(rect);
             if(!m_node.text.isEmpty()){
-                QFont font("Sans Serif");
+                QFont font(m_node.fontFamily.isEmpty()?QStringLiteral("Sans Serif"):m_node.fontFamily);
                 const qreal pt=m_node.fontPt>0?m_node.fontPt:18;
                 font.setPixelSize(qBound(1,qRound(pt*12700*m_emuScale),512));
                 font.setBold(m_node.bold);p->setFont(font);
@@ -94,7 +94,7 @@ public:
             const QRectF b(node.bounds.topLeft()*s,QSizeF(node.bounds.width()*s,node.bounds.height()*s));
             if(b.width()<=0||b.height()<=0||b.width()>16384||b.height()>16384){++omitted;continue;}
             const QSize pixels(qMax(1,qCeil(b.width())),qMax(1,qCeil(b.height())));
-            const QSize tex=pixels.scaled(pixels.boundedTo(QSize(2048,2048)),Qt::KeepAspectRatio);
+            const QSize tex=pixels.scaled(pixels.boundedTo(QSize(2048,2048)),Qt::KeepAspectRatio).expandedTo(QSize(1,1));
             const qint64 cost=qint64(tex.width())*tex.height()*4;
             if(cost>textureBudget){++omitted;continue;}
             textureBudget-=cost;
