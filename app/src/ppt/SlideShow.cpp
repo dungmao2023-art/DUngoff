@@ -335,12 +335,16 @@ bool SlideShow::prepareMorph(int previousPart,const QImage& previous){
         const bool ok=slideshow::paintMorph(painter,QRectF(QPointF(0,0),QSizeF(testSize)),from,to,paintPlan,progress);
         painter.end();
         if(!ok||reference.isNull())return false;
-        const auto expected=reference.scaled(testSize,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
+        const auto expected=reference.scaled(testSize,Qt::IgnoreAspectRatio,Qt::SmoothTransformation).convertToFormat(QImage::Format_ARGB32_Premultiplied);
         qint64 total=0;int severe=0;
-        for(int y=0;y<testSize.height();++y)for(int x=0;x<testSize.width();++x){
-            const auto a=composed.pixelColor(x,y),b=expected.pixelColor(x,y);
-            const int d=qMax(qAbs(a.red()-b.red()),qMax(qAbs(a.green()-b.green()),qAbs(a.blue()-b.blue())));
-            total+=d;if(d>64)++severe;
+        for(int y=0;y<testSize.height();++y){
+            const auto* a=reinterpret_cast<const QRgb*>(composed.constScanLine(y));
+            const auto* b=reinterpret_cast<const QRgb*>(expected.constScanLine(y));
+            for(int x=0;x<testSize.width();++x){
+                if(a[x]==b[x])continue;
+                const int d=qMax(qAbs(qRed(a[x])-qRed(b[x])),qMax(qAbs(qGreen(a[x])-qGreen(b[x])),qAbs(qBlue(a[x])-qBlue(b[x]))));
+                total+=d;if(d>64)++severe;
+            }
         }
         const int count=testSize.width()*testSize.height();
         return total<=12LL*count&&severe*10<=count;
