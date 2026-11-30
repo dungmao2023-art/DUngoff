@@ -76,6 +76,17 @@ if(DUNG_BUILD_PPT_NATIVE_PROBE)
     app/src/tools/filetools/ZipLite.cpp)
   target_include_directories(dung-pptnativeprobe PRIVATE app/src/ppt)
   target_link_libraries(dung-pptnativeprobe PRIVATE Qt6::Core Qt6::Gui Qt6::Quick dung-miniz)
+  # Allow pure native QA with DUNG_BUILD_APP=OFF; no office modules or LOK.
+  if(NOT TARGET dung-ppttransitiontest)
+    add_executable(dung-ppttransitiontest
+      tests/ppt/transition_tests.cpp
+      app/src/ppt/PptTransition.cpp
+      app/src/word/PageMargins.cpp
+      app/src/tools/filetools/ZipLite.cpp)
+    target_include_directories(dung-ppttransitiontest PRIVATE app/src/ppt)
+    target_link_libraries(dung-ppttransitiontest PRIVATE Qt6::Core Qt6::Gui dung-miniz)
+    set_target_properties(dung-ppttransitiontest PROPERTIES AUTOMOC OFF)
+  endif()
 endif()
 
 # Công cụ Word (nguồn thêm vào dung-smoketest và DungOffice)
