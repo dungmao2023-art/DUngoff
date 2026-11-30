@@ -2,6 +2,9 @@
 #pragma once
 #include "ImagePixels.h"
 #include <QWidget>
+#include <QApplication>
+#include <QClipboard>
+#include <QMimeData>
 #include <QImageReader>
 #include <QImageWriter>
 #include <QSaveFile>
@@ -230,6 +233,7 @@ public:
         };
         auto* bar=new QHBoxLayout;
         button(bar,tr("Mở ảnh"),[this]{const auto path=QFileDialog::getOpenFileName(this,tr("Mở ảnh"),{},tr("Ảnh (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"));if(!path.isEmpty())openFile(path);});
+        auto* pasteImage=button(bar,tr("Dán ảnh"),[this]{if(!pasteClipboardImage()&&QApplication::clipboard()->image().isNull())QMessageBox::information(this,tr("Dán ảnh"),tr("Clipboard chưa có ảnh hợp lệ."));});pasteImage->setObjectName("ImagePasteClipboard");
         button(bar,tr("Xử lý hàng loạt"),[this]{batchDialog();});
         undoBtn=button(bar,tr("Hoàn tác"),[this]{undo();});redoBtn=button(bar,tr("Làm lại"),[this]{redo();});
         resetBtn=button(bar,tr("Khôi phục"),[this]{apply(PhotoSettings{});});
@@ -267,9 +271,17 @@ public:
     bool openFile(const QString& path){
         const auto loaded=readPhoto(path);
         if(loaded.isNull()){QMessageBox::warning(this,tr("Mở ảnh"),tr("Ảnh không hợp lệ hoặc vượt giới hạn 40 triệu pixel."));return false;}
+        return openImage(loaded,path);
+    }
+    bool pasteClipboardImage(){
+        const auto* mime=QApplication::clipboard()->mimeData();if(!mime||!mime->hasImage())return false;
+        return openImage(QApplication::clipboard()->image(),QString());
+    }
+    bool openImage(const QImage& loaded,const QString& path={}){
+        if(loaded.isNull()||qint64(loaded.width())*loaded.height()>40000000)return false;
         if(!confirmDiscard())return false;
         source=loaded;sourcePath=path;small=source.scaled(QSize(1000,1000),Qt::KeepAspectRatio,Qt::SmoothTransformation);
-        current={};past.clear();future.clear();exported=current.key();sync();refresh();return true;
+        current={};past.clear();future.clear();exported=path.isEmpty()?QString():current.key();sync();refresh();return true;
     }
     bool confirmDiscard(){
         if(source.isNull()||(draft().key()==exported&&current.key()==exported))return true;
@@ -293,6 +305,7 @@ public:
     void setOfficeImageTarget(std::function<void(const QImage&)> target){officeImageTarget=std::move(target);refresh();}
     bool exportTo(const QString& path,const QSize& size,const QByteArray& format,int quality=90){
         if(source.isNull()||path.isEmpty())return false;
+        if(!sourcePath.isEmpty()){
         const QFileInfo input(sourcePath),output(path);
         const auto inputPath=input.canonicalFilePath(),outputPath=output.canonicalFilePath();
         // Explicitly protect original file, including symlink aliases.
@@ -302,6 +315,7 @@ public:
 #else
         if(input.absoluteFilePath()==output.absoluteFilePath())return false;
 #endif
+        }
         const auto s=draft();if(!s.valid()||!exportPhoto(source,s,size,path,format,quality))return false;
         apply(s);exported=current.key();refresh();return true;
     }
@@ -484,7 +498,7 @@ private:
         connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         if(dialog.exec()!=QDialog::Accepted)return;
         const auto f=format->currentData().toByteArray();const auto suffix=f=="jpeg"?QString("jpg"):QString::fromLatin1(f);
-        auto path=QFileDialog::getSaveFileName(this,tr("Lưu ảnh mới"),QFileInfo(sourcePath).absolutePath()+"/"+QFileInfo(sourcePath).completeBaseName()+"-edited."+suffix,
+        auto path=QFileDialog::getSaveFileName(this,tr("Lưu ảnh mới"),sourcePath.isEmpty()?QStringLiteral("clipboard-edited.")+suffix:QFileInfo(sourcePath).absolutePath()+"/"+QFileInfo(sourcePath).completeBaseName()+"-edited."+suffix,
              tr("Ảnh (*.%1)").arg(suffix));
         if(path.isEmpty())return;if(!path.endsWith("."+suffix,Qt::CaseInsensitive))path+="."+suffix;
         if(!exportTo(path,QSize(width->value(),height->value()),f,quality->value()))QMessageBox::warning(this,tr("Xuất ảnh"),tr("Không xuất được ảnh. Chọn tệp khác ảnh gốc và kiểm tra kích thước."));
