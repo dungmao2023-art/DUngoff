@@ -129,7 +129,20 @@ public:
         dualChart=new QCheckBox(QStringLiteral("Hai biểu đồ"),this);dualChart->setChecked(true);dashboardTools->addWidget(dualChart);
         secondMetric=new QComboBox(this);secondMetric->setObjectName("DataSecondMetric");
         secondMetric->addItems({QStringLiteral("Biểu đồ 2: Số dòng"),QStringLiteral("Tổng"),QStringLiteral("Trung bình"),QStringLiteral("Nhỏ nhất"),QStringLiteral("Lớn nhất")});dashboardTools->addWidget(secondMetric);
-        dashboardTools->addStretch();root->addLayout(dashboardTools);
+        dashboardTools->addStretch();
+        auto* saveConfig=new QPushButton(QStringLiteral("Lưu cấu hình"),this);dashboardTools->addWidget(saveConfig);
+        auto* loadConfig=new QPushButton(QStringLiteral("Mở cấu hình"),this);dashboardTools->addWidget(loadConfig);
+        root->addLayout(dashboardTools);
+        connect(saveConfig,&QPushButton::clicked,this,[this]{
+            auto path=QFileDialog::getSaveFileName(this,QStringLiteral("Lưu cấu hình phân tích"),{},QStringLiteral("Dũng Data (*.dungdata)"));
+            if(path.isEmpty())return;if(!path.endsWith(".dungdata",Qt::CaseInsensitive))path+=".dungdata";
+            if(!saveConfiguration(path))QMessageBox::warning(this,QStringLiteral("Cấu hình"),QStringLiteral("Hãy mở dữ liệu trước và chọn tệp khác nguồn."));
+        });
+        connect(loadConfig,&QPushButton::clicked,this,[this]{
+            auto path=QFileDialog::getOpenFileName(this,QStringLiteral("Mở cấu hình phân tích"),{},QStringLiteral("Dũng Data (*.dungdata)"));
+            if(path.isEmpty())return;
+            if(!loadConfiguration(path))QMessageBox::warning(this,QStringLiteral("Cấu hình"),QStringLiteral("Cấu hình không hợp lệ hoặc tiêu đề cột không khớp. Hãy mở bảng dữ liệu tương ứng trước."));
+        });
         dashboard=new QWidget(this);dashboard->setObjectName("DataDashboard");
         auto* charts=new QHBoxLayout(dashboard);charts->setContentsMargins(0,0,0,0);charts->setSpacing(8);
         chart=new Bars(dashboard);chart->setObjectName("DataPrimaryChart");charts->addWidget(chart,1);
@@ -245,6 +258,34 @@ public:
         if(!sourcePath.isEmpty()&&(QFileInfo(sourcePath).absoluteFilePath().compare(QFileInfo(path).absoluteFilePath(),Qt::CaseInsensitive)==0||
            (!QFileInfo(sourcePath).canonicalFilePath().isEmpty()&&QFileInfo(sourcePath).canonicalFilePath()==QFileInfo(path).canonicalFilePath())))return false;
         QSaveFile f(path);f.setDirectWriteFallback(false);return f.open(QIODevice::WriteOnly)&&dashboard->grab().save(&f,"PNG")&&f.commit();
+    }
+    bool saveConfiguration(const QString& path){
+        if(data.headers.isEmpty()||path.isEmpty()||filter->text().size()>4096)return false;
+        if(!sourcePath.isEmpty()&&(QFileInfo(sourcePath).absoluteFilePath().compare(QFileInfo(path).absoluteFilePath(),Qt::CaseInsensitive)==0||
+            (!QFileInfo(sourcePath).canonicalFilePath().isEmpty()&&QFileInfo(sourcePath).canonicalFilePath()==QFileInfo(path).canonicalFilePath())))return false;
+        QJsonArray headers;for(const auto& h:data.headers)headers.append(h);
+        const auto bytes=QJsonDocument(QJsonObject{{"format","dung-data"},{"version",1},{"headers",headers},
+            {"group",group->currentIndex()},{"number",number->currentIndex()},{"locale",locale->currentIndex()},
+            {"metric",metric->currentIndex()},{"secondMetric",secondMetric->currentIndex()},{"dual",dualChart->isChecked()},{"filter",filter->text()}}).toJson(QJsonDocument::Compact);
+        if(bytes.size()>1024*1024)return false;
+        QSaveFile f(path);f.setDirectWriteFallback(false);return f.open(QIODevice::WriteOnly)&&f.write(bytes)==bytes.size()&&f.commit();
+    }
+    bool loadConfiguration(const QString& path){
+        QFile f(path);if(data.headers.isEmpty()||!f.open(QIODevice::ReadOnly)||f.size()>1024*1024)return false;
+        QJsonParseError error;const auto json=QJsonDocument::fromJson(f.readAll(),&error);
+        if(error.error!=QJsonParseError::NoError||!json.isObject())return false;
+        const auto o=json.object();if(o.value("format").toString()!="dung-data"||o.value("version").toInt()!=1||!o.value("headers").isArray())return false;
+        const auto headers=o.value("headers").toArray();if(headers.size()!=data.headers.size())return false;
+        for(qsizetype i=0;i<headers.size();++i)if(!headers[i].isString()||headers[i].toString()!=data.headers[i])return false;
+        auto index=[&](const char* key,QComboBox* box){const int n=o.value(key).toInt(-1);return n>=0&&n<box->count()?n:-1;};
+        const int g=index("group",group),n=index("number",number),l=index("locale",locale),m=index("metric",metric),s=index("secondMetric",secondMetric);
+        if(g<0||n<0||l<0||m<0||s<0||!o.value("dual").isBool()||!o.value("filter").isString()||o.value("filter").toString().size()>4096)return false;
+        timer->stop();
+        {QSignalBlocker a(group),b(number),c(locale),d(metric),e(secondMetric),v(dualChart),q(filter);
+            group->setCurrentIndex(g);number->setCurrentIndex(n);locale->setCurrentIndex(l);metric->setCurrentIndex(m);
+            secondMetric->setCurrentIndex(s);dualChart->setChecked(o.value("dual").toBool());filter->setText(o.value("filter").toString());
+        }
+        refresh();return true;
     }
     const Summary& summary()const{return model->summary;}
 private:
