@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "PptTransition.h"
 #include "model/PresentationModel.h"
+#include "model/SceneModel.h"
 #include "SlideNavigation.h"
 #include "SimpleEntrance.h"
 #include "MorphGeometry.h"
@@ -1083,6 +1084,14 @@ int main(int argc, char** argv) {
         check(modelOpened&&model.slideCount()==entries.size()&&model.pageEmu().width()>0,
               "Native presentation model reads actual PPTX slide order and page size");
         if(modelOpened){
+            dung::pptmodel::SlideScene scene;
+            const bool sceneReady=dung::pptmodel::readScene(model,0,&scene,&modelError);
+            check(sceneReady&&scene.pageEmu==model.pageEmu()&&!scene.nodes.isEmpty(),
+                  "Native scene parses slide and objects without LOK");
+            QByteArray unsafePart;
+            check(!model.readPart("../outside",&unsafePart)&&
+                  !model.readPart("https://example.invalid/a.png",&unsafePart),
+                  "Native renderer cannot read external paths");
             QByteArray originalXml;
             QList<NativeGeometry> geometry;
             const bool geometryReady=model.slideXml(0,&originalXml,&modelError)&&
@@ -1095,6 +1104,12 @@ int main(int argc, char** argv) {
                 check(changed&&model.changedPartCount()==1&&model.canUndo()&&
                       model.slideXml(0,&changedXml)&&changedXml!=originalXml&&sourceFingerprint(src)==expected,
                       "Native geometry edit modifies memory only and preserves source");
+                dung::pptmodel::SlideScene movedScene;
+                bool sceneMoved=dung::pptmodel::readScene(model,0,&movedScene,&modelError);
+                bool foundMoved=false;
+                if(sceneMoved)for(const auto& node:movedScene.nodes)
+                    if(node.id==moved.shapeId&&node.hasTransform&&node.bounds.x()==moved.x)foundMoved=true;
+                check(foundMoved,"Scene reads current in-memory geometry, not original package pixels");
                 check(model.undo(&modelError)&&model.changedPartCount()==0&&model.canRedo()&&
                       model.slideXml(0,&undone)&&undone==originalXml,
                       "Undo restores original slide bytes without a package reload");
