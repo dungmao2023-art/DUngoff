@@ -158,6 +158,16 @@ jobs:
             Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
             Remove-Item $report -ErrorAction SilentlyContinue
           }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare browser handoff acceptance
+        working-directory: tools/pptx-player-probe
+        run: |
+          npm install --no-audit --no-fund
+          if ($LASTEXITCODE) { exit 1 }
+          npm exec -- playwright install chromium
+          if ($LASTEXITCODE) { exit 1 }
       - name: Verify current document handoff without touching source
         run: |
           $ErrorActionPreference = 'Stop'
@@ -179,6 +189,11 @@ jobs:
             Invoke-WebRequest -Uri $endpoint -Headers @{'Sec-Fetch-Site'='same-origin'} -OutFile received.pptx
             if ((Get-FileHash received.pptx).Hash -ne $expected -or (Get-FileHash $fixture).Hash -ne $expected) { throw 'Document bytes differ' }
             Write-Host 'PASS explicit loopback handoff, byte identity, denied unscoped access'
+            Push-Location tools/pptx-player-probe
+            try {
+              node handoff-smoke.mjs $report
+              if ($LASTEXITCODE) { throw 'Browser handoff acceptance failed' }
+            } finally { Pop-Location }
           } finally {
             Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
             Remove-Item $report,received.pptx -ErrorAction SilentlyContinue
