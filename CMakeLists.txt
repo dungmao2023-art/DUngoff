@@ -64,7 +64,7 @@ include(app/src/word/word.cmake)
 
 # All callers of ZipLite must use the same decoder in app and tests.
 if(TARGET dung-miniz)
-  foreach(t DungOffice dung-filetest dung-tabletest dung-templatetest dung-margintest dung-ppttransitiontest dung-pptplaybacktest)
+  foreach(t DungOffice dung-filetest dung-filesearchtest dung-tabletest dung-templatetest dung-margintest dung-ppttransitiontest dung-pptplaybacktest)
     if(TARGET ${t})
       target_link_libraries(${t} PRIVATE dung-miniz)
     endif()
