@@ -455,5 +455,30 @@ int main(int argc,char** argv){
     Document alphaCopy;check(decode(encode(opacityDoc),&alphaCopy)&&alphaCopy.nodes[0].opacity==50,"object opacity persisted");
     auto hidden=opacityDoc;hidden.nodes[0].opacity=0;check(renderDocument(hidden).pixelColor(100,80)==hidden.background,"zero opacity hides painted object");
     auto invalidAlpha=opacityDoc;invalidAlpha.nodes[0].opacity=101;check(!valid(invalidAlpha),"reject invalid object opacity");
+    Document layersDoc;layersDoc.page=QSize(400,300);layersDoc.diagram=true;
+    Node bottom;bottom.id=layersDoc.nextId++;bottom.bounds={30,40,90,80};bottom.layerName="Background";
+    Node topLayer=bottom;topLayer.id=layersDoc.nextId++;topLayer.layerName="Foreground";topLayer.bounds.moveLeft(240);topLayer.hidden=true;
+    layersDoc.nodes={bottom,topLayer};layersDoc.links.append({bottom.id,topLayer.id,QColor("#315B98"),0});
+    Document layerCopy;check(decode(encode(layersDoc),&layerCopy)&&layerCopy.nodes[1].hidden&&layerCopy.nodes[1].layerName=="Foreground","layer name and visibility persist");
+    const auto hiddenRender=renderDocument(layersDoc);
+    check(hiddenRender.pixelColor(270,60)==layersDoc.background&&hiddenRender.pixelColor(180,80)==layersDoc.background,"hidden layer and incident connector excluded from render");
+    auto hiddenLayout=layersDoc;check(!layoutDiagram(hiddenLayout),"auto layout preserves hidden layers");
+    DesignPage layersPage;layersPage.resize(1200,800);layersPage.show();app.processEvents();
+    check(layersPage.openDocument(layersDoc,QString()),"open named layers document");
+    auto* layerList=layersPage.findChild<QListWidget*>("DesignLayers");auto* searchLayers=layersPage.findChild<QLineEdit*>("DesignLayerSearch");
+    auto* layerScene=layersPage.findChild<QGraphicsView*>()->scene();
+    check(layerList&&searchLayers&&layerList->count()==2,"named layer controls available");
+    if(layerList&&searchLayers){
+        searchLayers->setText("Background");
+        check(layerList->item(0)->isHidden()&&!layerList->item(1)->isHidden(),"layer search filters list");
+        searchLayers->clear();layerList->setCurrentRow(0);
+        QPushButton* showLayer=nullptr;for(auto* b:layersPage.findChildren<QPushButton*>())if(b->text()==QStringLiteral("Hiện"))showLayer=b;
+        check(showLayer&&showLayer->isEnabled(),"hidden layer accessible from list");
+        if(showLayer)showLayer->click();
+        bool visible=false;for(auto* raw:layerScene->items())if(auto* i=dynamic_cast<Item*>(raw);i&&i->node.id==topLayer.id)visible=i->isVisible()&&!i->node.hidden;
+        check(visible,"show layer restores canvas visibility");
+        for(auto* b:layersPage.findChildren<QPushButton*>())if(b->text()==QStringLiteral("Xuống cuối")){b->click();break;}
+        check(layerList->item(0)->data(Qt::UserRole).toInt()==bottom.id,"move layer to bottom updates stacking order");
+    }
     return fail?1:0;
 }
