@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "FormulaCatalog.h"
+#include "levenshtein.h"
 #include <QHash>
 #include <algorithm>
 
@@ -157,7 +158,26 @@ QVector<const FuncInfo*> search(const QString &query, int maxResults)
             if (intent.contains(w)) score += 4;
             if (desc.contains(w)) score += 2;
         }
-        if (score > 0) scored.push_back({score, &f});
+        // Exact intent matches keep their existing priority. Only suggest
+        // approximate matches for otherwise unmatched functions.
+        if(score==0 && q.size()>=4 && q.size()<=64){
+            const auto input=q.toLatin1();
+            const auto ascii=[](const QString& value){for(QChar c:value)if(c.unicode()>127)return false;return true;};
+            int best=0;
+            auto compare=[&](const QString& candidate){
+                if(candidate.size()<4||candidate.size()>64||!ascii(candidate)||!ascii(q))return;
+                const int limit=q.size()>=7?2:1;
+                if(qAbs(candidate.size()-q.size())>limit)return;
+                const auto bytes=candidate.toLatin1();
+                const auto distance=levenshtein_n(input.constData(),size_t(input.size()),bytes.constData(),size_t(bytes.size()));
+                if(distance<=size_t(limit))best=qMax(best,3-int(distance));
+            };
+            compare(name);
+            for(const auto& k:f.keywords)compare(foldVietnamese(k));
+            // Negative ranking ensures even weak exact matches are first.
+            if(best>0)score=best-4;
+        }
+        if (score != 0) scored.push_back({score, &f});
     }
     std::stable_sort(scored.begin(), scored.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
     QVector<const FuncInfo*> r;
