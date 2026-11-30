@@ -76,7 +76,7 @@ public:
                   qint64 limit=32LL*1024*1024)const{
         if(!out||limit<0||limit>64LL*1024*1024||!sourcePresent())
             return fail(error,"Invalid part request or source changed.");
-        if(name.isEmpty()||name.startsWith('/')||name.contains('\\\\')||
+        if(name.isEmpty()||name.startsWith('/')||name.contains(QLatin1Char(0x5c))||
            name.contains(':')||name.split('/').contains(".."))
             return fail(error,"Invalid internal part name.");
         const auto it=m_changes.constFind(name);
