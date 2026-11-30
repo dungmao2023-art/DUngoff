@@ -340,5 +340,29 @@ int main(int argc,char** argv){
     check(layoutButton&&layoutButton->isVisible()&&layoutButton->isEnabled(),"diagram auto layout command available");
     if(layoutButton)layoutButton->click();
     check(!graphPage.grab().isNull(),"routed layout renders in workspace");
+    Document effectDoc;effectDoc.page=QSize(320,240);
+    Node effectNode;effectNode.id=effectDoc.nextId++;effectNode.bounds=QRectF(40,30,200,120);
+    effectNode.fill=QColor("#FF0000");effectNode.fillEnd=QColor("#0000FF");effectNode.gradient=true;effectNode.gradientAngle=0;
+    effectNode.strokeWidth=0;effectNode.cornerRadius=0;effectNode.shapeShadow=true;effectNode.shadowOffset=18;
+    effectNode.shadowColor=QColor("#222222");effectDoc.nodes.append(effectNode);
+    Document effectCopy;check(decode(encode(effectDoc),&effectCopy)&&effectCopy.nodes[0].gradient&&effectCopy.nodes[0].fillEnd==effectNode.fillEnd&&
+        effectCopy.nodes[0].shapeShadow&&effectCopy.nodes[0].shadowOffset==18&&effectCopy.nodes[0].strokeWidth==0,"shape effects persist through roundtrip");
+    const auto effectImage=renderDocument(effectDoc);
+    check(!effectImage.isNull()&&effectImage.pixelColor(60,80).red()>effectImage.pixelColor(60,80).blue()&&
+        effectImage.pixelColor(220,80).blue()>effectImage.pixelColor(220,80).red(),"gradient renders two ends correctly");
+    check(effectImage.pixelColor(250,90)==effectNode.shadowColor,"shadow renders beyond object geometry");
+    auto roundedDoc=effectDoc;roundedDoc.nodes[0].cornerRadius=45;
+    check(renderDocument(roundedDoc).pixelColor(41,31)==effectDoc.background,"rounded corner clips fill");
+    auto invalidEffect=effectDoc;invalidEffect.nodes[0].strokeWidth=41;check(!valid(invalidEffect),"reject excessive outline width");
+    Item effectItem(effectNode);
+    check(effectItem.boundingRect().contains(QPointF(217,137))&&effectItem.transformOriginPoint()==QPointF(100,60),"paint bounds include shadow without shifting rotation origin");
+    DesignPage effectsPage;effectsPage.resize(1200,800);effectsPage.show();app.processEvents();
+    check(effectsPage.openDocument(effectDoc,QString()),"open styled shape workspace");
+    auto* effectView=effectsPage.findChild<QGraphicsView*>();
+    for(auto* raw:effectView->scene()->items())if(auto* i=dynamic_cast<Item*>(raw))i->setSelected(true);
+    QPushButton* effectsButton=nullptr;for(auto* button:effectsPage.findChildren<QPushButton*>())if(button->text()==QStringLiteral("Hiệu ứng hình…"))effectsButton=button;
+    check(effectsButton&&effectsButton->isVisible()&&effectsButton->isEnabled(),"contextual shape effect editor available");
+    check(!effectsPage.grab().isNull(),"styled shape workspace paints");
+    check(writePdf(effectDoc,dir.filePath("shape-effects.pdf")),"export styled shape PDF");
     return fail?1:0;
 }
