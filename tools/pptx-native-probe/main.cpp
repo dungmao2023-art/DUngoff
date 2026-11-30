@@ -729,18 +729,23 @@ private:
                     p.factors.setHeight(qBound(qreal(.0001),p.factors.height()*(1+(e.scaleY-1)*progress),qreal(100)));
                     continue;
                 }
-                p=basePose(v);
+                // An exit should start from the pose left by earlier groups,
+                // including held Spin, Grow/Shrink and Motion Path effects.
+                if(!e.exit)p=basePose(v);
+                const auto origin=p.position;
+                const auto rotation=p.rotation;
+                const auto scale=p.uniformScale;
                 const qreal t=qBound(qreal(0),qreal(ms-e.startMs)/qMax(1,e.durationMs),qreal(1));
                 const qreal f=e.exit?1-t:t;
                 p.visible=!e.exit||t<1;
                 p.opacity=e.kind==slideshow::TransitionKind::Fade?f:1;
                 if(e.kind==slideshow::TransitionKind::Fly){
-                    const qreal dx=e.dx<0?-v.size.width()-v.position.x():e.dx>0?m_page->width()-v.position.x():0;
-                    const qreal dy=e.dy<0?-v.size.height()-v.position.y():e.dy>0?m_page->height()-v.position.y():0;
-                    p.position=v.position+QPointF(dx,dy)*(1-f);
+                    const qreal dx=e.dx<0?-v.size.width()-origin.x():e.dx>0?m_page->width()-origin.x():0;
+                    const qreal dy=e.dy<0?-v.size.height()-origin.y():e.dy>0?m_page->height()-origin.y():0;
+                    p.position=origin+QPointF(dx,dy)*(1-f);
                 }
-                if(e.kind==slideshow::TransitionKind::Zoom||e.turnAndGrow)p.uniformScale=qMax(qreal(.0001),f);
-                if(e.turnAndGrow)p.rotation=v.rotation+90*(1-f);
+                if(e.kind==slideshow::TransitionKind::Zoom||e.turnAndGrow)p.uniformScale=qMax(qreal(.0001),scale*f);
+                if(e.turnAndGrow)p.rotation=rotation+90*(1-f);
                 if(e.kind==slideshow::TransitionKind::Wipe){
                     if(e.dx){p.clip.setWidth(v.size.width()*f);if((e.dx>0)!=e.exit)p.clip.moveRight(v.size.width());}
                     else{p.clip.setHeight(v.size.height()*f);if((e.dy>0)!=e.exit)p.clip.moveBottom(v.size.height());}
