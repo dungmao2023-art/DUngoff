@@ -662,7 +662,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
     if(m_doc->kind()==DocKind::Presentation){
         pptRail=new QWidget(this);
         pptRail->setObjectName(QStringLiteral("PptRightRail"));
-        pptRail->setFixedWidth(86);
+        pptRail->setFixedWidth(78);
         pptRail->setAttribute(Qt::WA_StyledBackground,true);
         pptRail->setStyleSheet(QStringLiteral("QWidget#PptRightRail{background:#F6F1EE;border-left:1px solid #E7DDD8;}"));
         pptRailActions=new QVBoxLayout(pptRail);
@@ -671,7 +671,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
     auto rightTab=[&](const QString& label,const QString& name,const QString& iconName){
         auto* button=panelHandle(pptRail,false,label,name);
         button->setIcon(dung::ui::icon(iconName,QColor("#A94728")));
-        button->setMinimumWidth(0);button->setFixedSize(80,34);
+        button->setMinimumWidth(0);button->setFixedSize(72,34);
         button->setText(label);button->setIconSize(QSize(14,14));
         button->setStyleSheet(QStringLiteral(
             "QPushButton{background:transparent;color:#80523E;border:1px solid transparent;border-radius:6px;padding:2px;font-size:10px;text-align:left;}"
@@ -693,7 +693,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             "QToolButton:hover,QToolButton:focus{background:#FCEDE6;border-color:#C45530;}"
             "QLineEdit{background:white;border:1px solid #DCE2EB;border-radius:5px;padding:7px;}"));
         auto* libLayout=new QVBoxLayout(body);libLayout->setContentsMargins(8,8,8,8);libLayout->setSpacing(5);
-        auto* title=new QLabel(tr("Tôi muốn · PowerPoint"),body);title->setMinimumHeight(24);
+        auto* title=new QLabel(tr("Công cụ theo đối tượng"),body);title->setMinimumHeight(24);
         title->setStyleSheet(QStringLiteral("font-size:14px;font-weight:700;color:#263449;"));libLayout->addWidget(title);
         auto* search=new QLineEdit(body);search->setObjectName(QStringLiteral("PptIntentSearch"));
         search->setPlaceholderText(tr("Tôi muốn… (vd: chữ bay vào)"));
@@ -703,7 +703,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             tr("Image · Hình ảnh"),tr("Shape · Hình khối"),tr("Diagram · Sơ đồ"),tr("Slide · Thiết kế"),
             tr("Trình chiếu"),tr("Table · Bảng")});
         libLayout->addWidget(category);
-        auto* follow=new QCheckBox(tr("Theo đối tượng đang chọn"),body);
+        auto* follow=new QCheckBox(tr("Tự chọn nhóm phù hợp"),body);
         follow->setToolTip(tr("Tự hiện nhóm phù hợp khi chọn đối tượng. Chọn nhóm thủ công để tạm tắt."));
         follow->setObjectName(QStringLiteral("PptIntentFollowSelection"));
         follow->setChecked(true);libLayout->addWidget(follow);
@@ -835,7 +835,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         auto* intentHint=new QLabel(body);intentHint->setObjectName(QStringLiteral("PptIntentHint"));
         intentHint->setWordWrap(true);intentHint->setStyleSheet(QStringLiteral("background:#FFF4EA;color:#80523E;border-radius:6px;padding:7px;"));
         libLayout->addWidget(intentHint);
-        auto* subtitle=new QLabel(tr("Chọn điều bạn muốn thực hiện"),body);
+        auto* subtitle=new QLabel(tr("Công cụ nhanh"),body);
         subtitle->setWordWrap(true);subtitle->setStyleSheet(QStringLiteral("color:#68768A;font-weight:600;"));libLayout->addWidget(subtitle);
         auto* categories=new QWidget(body);
         auto* categoryGrid=new QGridLayout(categories);categoryGrid->setContentsMargins(0,0,0,0);categoryGrid->setSpacing(6);
@@ -995,20 +995,23 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         QList<QToolButton*> cards;
         for(const auto& tile:tiles){
             auto* wrapper=new QWidget(body);
-            auto* cardLayout=new QVBoxLayout(wrapper);cardLayout->setContentsMargins(0,0,0,2);cardLayout->setSpacing(1);
+            auto* cardLayout=new QVBoxLayout(wrapper);cardLayout->setContentsMargins(0,0,0,0);cardLayout->setSpacing(0);
             auto* card=new QToolButton(wrapper);
             card->setObjectName(QStringLiteral("PptLibraryCard"));
             card->setText(tile.label);card->setToolTip(tile.description);card->setAccessibleName(tile.label+QStringLiteral(" · ")+tile.description);
             card->setProperty("intentGroup",tile.group);card->setProperty("intentId",tile.id);
             card->setProperty("intentSearch",dataassist::foldVietnamese(tile.label+QLatin1Char(' ')+tile.description+QLatin1Char(' ')+tile.keywords));
-            card->setIcon(dung::ui::icon(tile.icon,QColor("#B34D2D")));card->setIconSize(QSize(19,19));
+            // Reuse artwork across the entire catalog rather than repainting identical icons.
+            static QHash<QString,QIcon> intentIcons;
+            auto icon=intentIcons.value(tile.icon);
+            if(icon.isNull()){icon=dung::ui::icon(tile.icon,QColor("#B34D2D"));intentIcons.insert(tile.icon,icon);}
+            card->setIcon(icon);card->setIconSize(QSize(18,18));
             card->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
             card->setMinimumHeight(32);card->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
             card->setFocusPolicy(Qt::NoFocus);cards<<card;
             cardLayout->addWidget(card);
-            auto* explanation=new QLabel(tile.description,wrapper);explanation->setWordWrap(true);
-            explanation->setStyleSheet(QStringLiteral("color:#68768A;font-size:10px;padding-left:5px;"));
-            cardLayout->addWidget(explanation);
+            // Descriptions remain in tooltips and search; avoid a second row per command.
+            wrapper->hide();
             connect(card,&QToolButton::clicked,this,[this,id=tile.id,group=tile.group,category]{
                 if(!m_doc||(m_doc->readOnly()&&id!=QLatin1String("ppt.compatibility"))||m_pptNotes||m_pptMaster||m_rebuildingParts)return;
                 if(id==QLatin1String("design")){
@@ -1048,7 +1051,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             for(const auto& risk:m_doc->featureLoss())if(risk.id=="pptx-morph")return true;
             return false;
         };
-        auto refill=[this,cards,category,search,grid,subtitle,categories,moreTasks,intentHint,hints,hasNativeMorph]{
+        auto displayed=std::make_shared<QList<QToolButton*>>();
+        auto refill=[this,cards,category,search,grid,subtitle,categories,moreTasks,intentHint,hints,hasNativeMorph,displayed]{
             QString query=dataassist::foldVietnamese(search->text());
             query.remove(QStringLiteral("toi muon"));
             query.remove(QStringLiteral("lam cho"));
@@ -1062,10 +1066,9 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 (m_doc->canSaveImportedPptx()?tr("PPTX có Morph: dùng công cụ giữ Morph để chỉnh nội dung hoặc hình học. Chỉnh trực tiếp qua engine có thể làm mất hiệu ứng khi lưu."):
                  tr("PPTX có Morph đã bị chỉnh trực tiếp qua engine. Chưa bảo toàn được Morph khi lưu; cần quay lại bản PPTX nguyên gốc.")):
                 hints.value(group,hints.first()));
-            intentHint->setVisible(words.isEmpty());
+            intentHint->setVisible(words.isEmpty()&&(overview||(nativeMorph&&(group==3||group==4||group==5))));
             QList<QToolButton*> matched,ordered;
             for(auto* card:cards){
-                grid->removeWidget(card->parentWidget());card->parentWidget()->hide();
                 const auto hay=card->property("intentSearch").toString();
                 bool match=!overview&&(group==0||card->property("intentGroup").toInt()==group);
                 const auto id=card->property("intentId").toString();
@@ -1085,9 +1088,14 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 }
             }
             for(auto* card:matched)if(!ordered.contains(card))ordered<<card;
-            const bool compact=words.isEmpty()&&group>0&&ordered.size()>4;
+            const bool compact=ordered.size()>4;
             const int visible=compact&&!moreTasks->isChecked()?4:int(ordered.size());
-            for(int i=0;i<visible;++i){auto* wrapper=ordered[i]->parentWidget();grid->addWidget(wrapper,i,0);wrapper->show();}
+            const auto next=ordered.mid(0,visible);
+            if(*displayed!=next){
+                for(auto* card:*displayed){grid->removeWidget(card->parentWidget());card->parentWidget()->hide();}
+                for(int i=0;i<next.size();++i){auto* wrapper=next[i]->parentWidget();grid->addWidget(wrapper,i,0);wrapper->show();}
+                *displayed=next;
+            }
             moreTasks->setVisible(compact);
             moreTasks->setText(moreTasks->isChecked()?QObject::tr("Thu gọn phương án"):QObject::tr("Xem thêm %1 phương án").arg(qMax(0,int(ordered.size())-4)));
             subtitle->setText(overview?QObject::tr("Chọn nhóm hoặc nhập nhu cầu"):
@@ -1131,6 +1139,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             }
             if(m_pptIntentRefresh)m_pptIntentRefresh->start();
         });
+        category->setCurrentIndex(7); // Slide tools until a real selection context arrives.
         refill();
         libLayout->addStretch(1);library->setWidget(body);pptPanes->addWidget(library);library->hide();
         connect(pptLibraryToggle,&QPushButton::toggled,library,&QWidget::setVisible);
@@ -1605,7 +1614,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             const bool wasHidden=pptPaneHost->isHidden();
             pptPaneHost->setVisible(any);
             if(any&&wasHidden){
-                const int width=qBound(208,pptSplit->width()/4,244);
+                const int width=qBound(208,pptSplit->width()/4,260);
                 pptSplit->setSizes({qMax(200,pptSplit->width()-width),width});
             }
         });
