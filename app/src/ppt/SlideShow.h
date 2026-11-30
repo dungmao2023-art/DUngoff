@@ -110,7 +110,8 @@ private:
     QVector<slideshow::AutomaticEntrance> m_automaticPlans;
     bool m_automaticPlayback=false;
     void paintAutomaticEntrance(QPainter& painter,const QRectF& slide,int elapsedMs);
-    struct MotionLayer {QImage bitmap;int firstStep;QRect bounds;};
+    struct MotionLayer {QImage bitmap;int firstStep;QRect bounds;bool cropped=false;};
+    QSize m_motionCanvasSize;
     QVector<MotionLayer> m_motionLayers;
     void paintObjectMotion(QPainter& painter,const QRectF& slide,qreal progress);
     slideshow::SignatureStyle m_signature=slideshow::SignatureStyle::Native;
