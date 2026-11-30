@@ -73,6 +73,9 @@ bool replaceZipEntry(const QString& src, const QString& dst, const QString& entr
 // retain their original compressed bytes. Destination must not exist.
 bool replaceZipEntries(const QString& src,const QString& dst,const QHash<QString,QByteArray>& changes,
                        QString* error);
+// Explicit additions are separate from replacements, never an implicit upsert.
+bool extendZipEntries(const QString& src,const QString& dst,const QHash<QString,QByteArray>& changes,
+                      const QHash<QString,QByteArray>& additions,QString* error);
 
 // Create an actual TOC field at the beginning of a DOCX copy; update after opening.
 bool createTocXml(const QByteArray& xml,int levels,QByteArray* output,QString* error);
