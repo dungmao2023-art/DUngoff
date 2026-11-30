@@ -3,6 +3,7 @@
 #include "model/PresentationModel.h"
 #include "model/SceneModel.h"
 #include "model/TimingModel.h"
+#include "model/AnimationSchedule.h"
 #include "model/SceneMorph.h"
 #include "SlideNavigation.h"
 #include "SimpleEntrance.h"
@@ -55,6 +56,35 @@ int main(int argc, char** argv) {
           "Native timing tree preserves independent behaviour channels and shape targets");
     check(!dung::pptmodel::readTimingTree(QByteArray("<!DOCTYPE sld><sld/>"),&timingTree),
           "Native timing parser rejects DTD");
+    // Main sequence: automatic entrance, click spin, then grow with a delay.
+    const QByteArray scheduleHead=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:timing><p:tnLst><p:par><p:cTn id="1" nodeType="tmRoot"><p:childTnLst><p:seq><p:cTn id="2" nodeType="mainSeq"><p:childTnLst>)XML";
+    const QByteArray scheduleTail=R"XML(</p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing></p:sld>)XML";
+    auto groupXml=[](bool automatic,const QByteArray& effects){
+        return QByteArray("<p:par><p:cTn><p:stCondLst><p:cond delay=\"indefinite\"/>")+
+            (automatic?QByteArray("<p:cond evt=\"onBegin\" delay=\"0\"><p:tn val=\"2\"/></p:cond>"):QByteArray())+
+            "</p:stCondLst><p:childTnLst>"+effects+"</p:childTnLst></p:cTn></p:par>";
+    };
+    auto wrapEffect=[](const QByteArray& type,const QByteArray& cls,int delay,const QByteArray& leaf){
+        return QByteArray("<p:par><p:cTn><p:stCondLst><p:cond delay=\"")+QByteArray::number(delay)+
+            "\"/></p:stCondLst><p:childTnLst><p:par><p:cTn nodeType=\""+type+"\" presetClass=\""+cls+
+            "\" fill=\"hold\"><p:childTnLst>"+leaf+"</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>";
+    };
+    const QByteArray appear=R"XML(<p:set><p:cBhvr><p:cTn dur="1"/><p:tgtEl><p:spTgt spid="42"/></p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>)XML";
+    const QByteArray spin=R"XML(<p:animRot by="5400000"><p:cBhvr><p:cTn dur="500" fill="hold"/><p:tgtEl><p:spTgt spid="42"/></p:tgtEl></p:cBhvr></p:animRot>)XML";
+    const QByteArray grow=R"XML(<p:animScale><p:cBhvr><p:cTn dur="300" autoRev="1" fill="hold"/><p:tgtEl><p:spTgt spid="43"/></p:tgtEl></p:cBhvr><p:by x="150000" y="50%"/></p:animScale>)XML";
+    const auto scheduleXml=scheduleHead+groupXml(true,wrapEffect("withEffect","entr",0,appear))+
+        groupXml(false,wrapEffect("clickEffect","emph",0,spin)+wrapEffect("afterEffect","emph",500,grow))+scheduleTail;
+    dung::pptmodel::TimingTree scheduleTree;
+    QVector<dung::pptmodel::AnimationGroup> groups;
+    const bool compiledSchedule=dung::pptmodel::readTimingTree(scheduleXml,&scheduleTree)&&dung::pptmodel::compileAnimationGroups(scheduleTree,&groups);
+    check(compiledSchedule&&groups.size()==2&&groups[0].automatic&&!groups[1].automatic&&
+          groups[1].effects.size()==2&&groups[1].effects[0].rotationBy==90&&groups[1].effects[0].hold&&
+          groups[1].effects[1].scaleX==1.5&&groups[1].effects[1].scaleY==0.5&&
+          groups[1].effects[1].autoReverse&&groups[1].effects[1].durationMs==600&&groups[1].span==1100,
+          "Native schedule compiles automatic and click groups with relative Spin, Grow/Shrink and auto reverse");
+    auto badSchedule=scheduleXml;badSchedule.replace("5400000","not-a-number");
+    check(dung::pptmodel::readTimingTree(badSchedule,&scheduleTree)&&!dung::pptmodel::compileAnimationGroups(scheduleTree,&groups),
+          "Native schedule rejects invalid rotation instead of silently substituting Fade");
     check(slideshow::visibleSlideIndices({true,false,true,false,true})==QVector<int>({0,2,4})&&
           slideshow::visibleSlideIndices({false,false}).isEmpty(),"slide chooser excludes hidden slides");
     const QByteArray pictureXml=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:cSld><p:spTree><p:pic><p:nvPicPr><p:cNvPr id="42" name="Picture"/></p:nvPicPr><p:blipFill><a:blip r:embed="rId9"/></p:blipFill></p:pic></p:spTree></p:cSld></p:sld>)XML";
