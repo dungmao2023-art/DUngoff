@@ -34,6 +34,10 @@
 #include <QDialog>
 #include <QGridLayout>
 #include <QIcon>
+#include <QCache>
+#include <QCheckBox>
+#include <QDialogButtonBox>
+#include <QTimer>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QMouseEvent>
@@ -42,12 +46,30 @@
 #include <functional>
 
 namespace dung::design {
+inline QImage adjustedPicture(const Node& n){
+    if(n.image.isNull())return {};
+    if(n.adjustments.neutral()&&n.crop==QRectF(0,0,1,1))return n.image;
+    // Source image cacheKey changes on writes; all nondestructive parameters
+    // participate in the cache identity. Budget in KiB, not image count.
+    static QCache<QString,QImage> cache(32*1024);
+    const auto key=QString::number(n.image.cacheKey())+":"+n.adjustments.key()+":"+
+        QString::number(n.crop.x(),'g',16)+":"+QString::number(n.crop.y(),'g',16)+":"+
+        QString::number(n.crop.width(),'g',16)+":"+QString::number(n.crop.height(),'g',16);
+    if(const auto* hit=cache.object(key))return *hit;
+    const QRectF r(n.crop.x()*n.image.width(),n.crop.y()*n.image.height(),n.crop.width()*n.image.width(),n.crop.height()*n.image.height());
+    auto result=dung::graphics::adjustImage(n.image.copy(r.toAlignedRect().intersected(n.image.rect())),n.adjustments);
+    if(!result.isNull()){
+        const auto cost=qMax<qint64>(1,(result.sizeInBytes()+1023)/1024);
+        if(cost<=cache.maxCost())cache.insert(key,new QImage(result),qsizetype(cost));
+    }
+    return result;
+}
 inline void paintNode(QPainter* p,const Node& n){
     const QRectF r(0,0,n.bounds.width(),n.bounds.height());
     p->setRenderHint(QPainter::Antialiasing);
     p->setRenderHint(QPainter::SmoothPixmapTransform);
     p->setPen(QPen(n.stroke,2));p->setBrush(n.fill);
-    if(n.kind=="image"){p->drawImage(r,n.image);return;}
+    if(n.kind=="image"){p->drawImage(r,adjustedPicture(n));return;}
     if(n.kind=="ellipse")p->drawEllipse(r);
     else if(n.kind=="diamond"){
         QPolygonF poly;poly<<QPointF(r.center().x(),0)<<QPointF(r.right(),r.center().y())
@@ -245,8 +267,9 @@ public:
         rotation=spin(tr("Xoay"),-360,360);rotation->setSuffix(QString::fromUtf8("°"));
         panel->addWidget(properties);editTools=new QWidget(inspector);auto* edit=new QVBoxLayout(editTools);edit->setContentsMargins(0,0,0,0);
         button(edit,tr("Áp dụng thuộc tính"),[this]{applyProperties();});
-        button(edit,tr("Màu hình"),[this]{changeColor(0);});button(edit,tr("Màu viền"),[this]{changeColor(1);});
-        button(edit,tr("Màu chữ"),[this]{changeColor(2);});button(edit,tr("Lên trên"),[this]{layer(true);});button(edit,tr("Xuống dưới"),[this]{layer(false);});
+        imageEdit=button(edit,tr("Chỉnh ảnh…"),[this]{editPicture();});
+        fillEdit=button(edit,tr("Màu hình"),[this]{changeColor(0);});strokeEdit=button(edit,tr("Màu viền"),[this]{changeColor(1);});
+        inkEdit=button(edit,tr("Màu chữ"),[this]{changeColor(2);});button(edit,tr("Lên trên"),[this]{layer(true);});button(edit,tr("Xuống dưới"),[this]{layer(false);});
         button(edit,tr("Nhân bản"),[this]{duplicate();});button(edit,tr("Xóa đối tượng"),[this]{removeSelected();});
         panel->addWidget(editTools);
         multiTools=new QWidget(inspector);auto* multi=new QVBoxLayout(multiTools);multi->setContentsMargins(0,0,0,0);
@@ -356,7 +379,10 @@ private:
         selection->setText(ids.isEmpty()?tr("Chọn đối tượng để chỉnh sửa"):ids.size()>1?tr("Đang chọn %1 đối tượng · kéo để di chuyển").arg(ids.size()):tr("Thuộc tính đối tượng"));
         if(!id)return;
         for(const auto& n:d.nodes)if(n.id==id){
-            text->setPlainText(n.text);text->setEnabled(n.kind!="image"&&n.kind!="arrow");font->setEnabled(text->isEnabled());font->setValue(n.font);
+            const bool picture=n.kind=="image",hasText=!picture&&n.kind!="arrow";
+            text->setPlainText(n.text);text->setEnabled(hasText);font->setEnabled(hasText);font->setValue(n.font);
+            imageEdit->setVisible(picture);fillEdit->setVisible(!picture&&n.kind!="text"&&n.kind!="arrow");
+            strokeEdit->setVisible(!picture&&n.kind!="text");inkEdit->setVisible(hasText);
             x->setValue(n.bounds.x());y->setValue(n.bounds.y());w->setValue(n.bounds.width());h->setValue(n.bounds.height());rotation->setValue(n.rotation);break;
         }
     }
@@ -371,6 +397,57 @@ private:
         else if(kind=="rect"||kind=="ellipse"||kind=="diamond"){if(d.diagram)n.text=tr("Nội dung");}
         if(kind=="image")n.bounds.setSize(QSizeF(n.image.size().scaled(QSize(480,360),Qt::KeepAspectRatio)));
         d.nodes.append(n);apply(std::move(d),n.id);
+    }
+    void editPicture(){
+        auto d=history.document();const int id=selectedId();auto* n=find(d,id);
+        if(!n||n->kind!="image")return;
+        QDialog dialog(this);dialog.setWindowTitle(tr("Chỉnh sửa ảnh"));dialog.resize(760,520);
+        auto* root=new QVBoxLayout(&dialog);auto* row=new QHBoxLayout;root->addLayout(row,1);
+        auto* preview=new QLabel(&dialog);preview->setAlignment(Qt::AlignCenter);preview->setMinimumSize(300,260);
+        preview->setStyleSheet("background:#E2E8F0;border-radius:6px;");row->addWidget(preview,1);
+        auto* form=new QFormLayout;row->addLayout(form);
+        auto spin=[&](const QString& label,int lo,int hi,int value){
+            auto* s=new QSpinBox(&dialog);s->setRange(lo,hi);s->setValue(value);s->setSuffix("%");form->addRow(label,s);return s;
+        };
+        auto* brightness=spin(tr("Độ sáng"),-100,100,n->adjustments.brightness);
+        auto* contrast=spin(tr("Tương phản"),-100,100,n->adjustments.contrast);
+        auto* saturation=spin(tr("Bão hòa"),-100,100,n->adjustments.saturation);
+        auto* opacity=spin(tr("Độ đậm"),0,100,n->adjustments.opacity);
+        auto* left=spin(tr("Cắt trái"),0,99,qRound(n->crop.left()*100));
+        auto* top=spin(tr("Cắt trên"),0,99,qRound(n->crop.top()*100));
+        auto* right=spin(tr("Cắt phải"),0,99,qRound((1-n->crop.right())*100));
+        auto* bottom=spin(tr("Cắt dưới"),0,99,qRound((1-n->crop.bottom())*100));
+        auto check=[&](const QString& name,bool checked){auto* b=new QCheckBox(name,&dialog);b->setChecked(checked);form->addRow(b);return b;};
+        auto* gray=check(tr("Đen trắng"),n->adjustments.gray);
+        auto* horizontal=check(tr("Lật ngang"),n->adjustments.flipH);
+        auto* vertical=check(tr("Lật dọc"),n->adjustments.flipV);
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel|QDialogButtonBox::Reset,&dialog);root->addWidget(buttons);
+        auto settings=[&](Node& v){
+            v.adjustments={brightness->value(),contrast->value(),saturation->value(),opacity->value(),gray->isChecked(),horizontal->isChecked(),vertical->isChecked()};
+            if(left->value()+right->value()>=100||top->value()+bottom->value()>=100)return false;
+            v.crop={left->value()/100.,top->value()/100.,(100-left->value()-right->value())/100.,(100-top->value()-bottom->value())/100.};return true;
+        };
+        Node small=*n;small.image=n->image.scaled(QSize(480,360),Qt::KeepAspectRatio,Qt::SmoothTransformation);
+        QTimer debounce(&dialog);debounce.setSingleShot(true);debounce.setInterval(45);
+        auto update=[&]{
+            Node draft=small;const bool ok=settings(draft);
+            buttons->button(QDialogButtonBox::Ok)->setEnabled(ok);
+            if(!ok){preview->setText(tr("Vùng cắt không hợp lệ"));return;}
+            const auto image=adjustedPicture(draft);
+            preview->setPixmap(QPixmap::fromImage(image.scaled(QSize(460,360),Qt::KeepAspectRatio,Qt::SmoothTransformation)));
+        };
+        connect(&debounce,&QTimer::timeout,&dialog,update);
+        for(auto* s:{brightness,contrast,saturation,opacity,left,top,right,bottom})
+            connect(s,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&]{debounce.start();});
+        for(auto* b:{gray,horizontal,vertical})connect(b,&QCheckBox::toggled,&dialog,[&]{debounce.start();});
+        connect(buttons->button(QDialogButtonBox::Reset),&QPushButton::clicked,&dialog,[&]{
+            for(auto* s:{brightness,contrast,saturation,left,top,right,bottom})s->setValue(0);
+            opacity->setValue(100);gray->setChecked(false);horizontal->setChecked(false);vertical->setChecked(false);
+        });
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        update();
+        if(dialog.exec()==QDialog::Accepted&&settings(*n))apply(std::move(d),id);
     }
     void insertImage(){
         const auto path=QFileDialog::getOpenFileName(this,tr("Chèn ảnh"),{},tr("Hình ảnh (*.png *.jpg *.jpeg *.webp *.bmp)"));
@@ -474,6 +551,7 @@ private:
     QPushButton* undoButton=nullptr,*redoButton=nullptr;
     QWidget* properties=nullptr,*editTools=nullptr,*multiTools=nullptr;
     QPushButton* linkButton=nullptr,*unlinkButton=nullptr;
+    QPushButton* imageEdit=nullptr,*fillEdit=nullptr,*strokeEdit=nullptr,*inkEdit=nullptr;
     QHash<int,Item*> items;QVector<QGraphicsPathItem*> edgeItems;
     QTextEdit* text=nullptr;QSpinBox* font=nullptr;
     QDoubleSpinBox* x=nullptr,*y=nullptr,*w=nullptr,*h=nullptr,*rotation=nullptr;
