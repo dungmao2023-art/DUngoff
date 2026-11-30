@@ -3,6 +3,7 @@
 #include "MainWindow.h"
 #include "design/DesignPage.h"
 #include "graphics/ImagePage.h"
+#include "data/DataPage.h"
 #include <LibreOfficeKit/LibreOfficeKitEnums.h>
 #include <functional>
 #include "ppt/PptActions.h"
@@ -548,6 +549,9 @@ QWidget* MainWindow::buildSidebar() {
     auto* image=make(tr("Dũng Image"),app(QStringLiteral("I"),QColor("#25856E")),true);
     side->setProperty("imageBtn",QVariant::fromValue<QObject*>(image));
     connect(image,&QPushButton::clicked,this,&MainWindow::showImage);
+    auto* data=make(tr("Dũng Data"),app(QStringLiteral("D"),QColor("#287C92")),true);
+    side->setProperty("dataBtn",QVariant::fromValue<QObject*>(data));
+    connect(data,&QPushButton::clicked,this,&MainWindow::showData);
     section(tr("TẬP TIN & CÔNG CỤ"));
     auto* tmpl = make(tr("Kho mẫu"), sym("templates"), true);
     auto* tools = make(tr("Công cụ"), sym("tools"), true);
@@ -854,6 +858,22 @@ void MainWindow::showImage(){
     m_stack->setCurrentWidget(m_image);
     if(auto* side=qobject_cast<QWidget*>(property("sidebar").value<QObject*>()))
         if(auto* button=qobject_cast<QPushButton*>(side->property("imageBtn").value<QObject*>()))
+            button->setChecked(true);
+    refreshStatus();
+}
+void MainWindow::showData(){
+    if(!m_data){
+        m_data=new dung::data::DataPage(m_stack);
+        m_data->setExcelSelection([this]{
+            auto* tab=current();
+            if(!tab||tab->kind()!=dung::DocKind::Spreadsheet)return QString();
+            return QString::fromStdString(dataassist::bridgeSelectedText(*tab->document()));
+        });
+        m_stack->addWidget(m_data);
+    }
+    m_stack->setCurrentWidget(m_data);
+    if(auto* side=qobject_cast<QWidget*>(property("sidebar").value<QObject*>()))
+        if(auto* button=qobject_cast<QPushButton*>(side->property("dataBtn").value<QObject*>()))
             button->setChecked(true);
     refreshStatus();
 }
@@ -1457,7 +1477,7 @@ void MainWindow::refreshStatus() {
         } else if (m_stack->currentWidget() != m_home) k.clear();
         m_top->setActive(k);
     }
-    const QString status=docs ? t->statusText() : (m_stack->currentWidget() == m_donate ? tr("Ủng hộ tự nguyện") : m_stack->currentWidget() == m_templates ? tr("Thư viện mẫu") : m_stack->currentWidget() == m_toolbox ? tr("Công cụ") : m_stack->currentWidget() == m_feedback ? tr("Góp ý") : m_stack->currentWidget()==m_design ? tr("Dũng Design") : m_stack->currentWidget()==m_diagram ? tr("Dũng Diagram") : m_stack->currentWidget()==m_image ? tr("Dũng Image") : tr("Trang chủ"));
+    const QString status=docs ? t->statusText() : (m_stack->currentWidget() == m_donate ? tr("Ủng hộ tự nguyện") : m_stack->currentWidget() == m_templates ? tr("Thư viện mẫu") : m_stack->currentWidget() == m_toolbox ? tr("Công cụ") : m_stack->currentWidget() == m_feedback ? tr("Góp ý") : m_stack->currentWidget()==m_design ? tr("Dũng Design") : m_stack->currentWidget()==m_diagram ? tr("Dũng Diagram") : m_stack->currentWidget()==m_image ? tr("Dũng Image") : m_stack->currentWidget()==m_data ? tr("Dũng Data") : tr("Trang chủ"));
     if(m_status->text()!=status)m_status->setText(status);
     m_toolLabel->setVisible(docs);
     m_saveLabel->setVisible(docs);
