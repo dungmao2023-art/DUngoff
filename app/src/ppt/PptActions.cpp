@@ -602,14 +602,25 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         else process->setArguments({"--document",copy,"--slide",QString::number(startPart)});
         // The snapshot is retained by the connections, not the editor tab.
         // Delete the process after exit; its destruction releases the copy.
-        QObject::connect(process,&QProcess::finished,process,[process,owner,handoff](int code,QProcess::ExitStatus status){
-            if(owner&&(status==QProcess::CrashExit||code!=0))QMessageBox::warning(owner,QObject::tr("Lỗi bộ phát trình chiếu"),QObject::tr("Bộ phát riêng kết thúc bất thường (mã %1). Bạn có thể thử bộ phát tương thích; tài liệu gốc không bị thay đổi.").arg(code));
+        const auto offerFallback=[owner,d,startPart](const QString& reason){
+            if(!owner||owner->document()!=d)return;
+            if(QMessageBox::question(owner,QObject::tr("Lỗi bộ phát trình chiếu"),
+                reason+QObject::tr("\nMở ngay bằng bộ phát tương thích? Tài liệu gốc không bị thay đổi."),
+                QMessageBox::Yes|QMessageBox::No,QMessageBox::Yes)!=QMessageBox::Yes)return;
+            if(!owner||owner->document()!=d||owner->pptMasterMode()||owner->pptNotesMode()||
+               owner->hasPendingNativeTextDrafts()||owner->hasPendingNativeTimingDrafts()||
+               startPart<0||startPart>=d->partCount())return;
+            d->waitInputIdle();
+            if(owner&&owner->document()==d)new SlideShow(d,startPart,owner.data(),true);
+        };
+        QObject::connect(process,&QProcess::finished,process,[process,handoff,offerFallback](int code,QProcess::ExitStatus status){
+            if(status==QProcess::CrashExit||code!=0)
+                offerFallback(QObject::tr("Bộ phát riêng kết thúc bất thường (mã %1).").arg(code));
             process->deleteLater();
         });
-        QObject::connect(process,&QProcess::errorOccurred,process,[process,owner,handoff](QProcess::ProcessError error){
+        QObject::connect(process,&QProcess::errorOccurred,process,[process,handoff,offerFallback](QProcess::ProcessError error){
             if(error!=QProcess::FailedToStart)return;
-            if(owner)QMessageBox::warning(owner,QObject::tr("Player thử nghiệm"),
-                QObject::tr("Không khởi động được player riêng."));
+            offerFallback(QObject::tr("Không khởi động được bộ phát riêng."));
             process->deleteLater();
         });
         process->start();
