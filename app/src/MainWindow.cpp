@@ -1211,10 +1211,20 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
            (expectation<0&&ppteffect::hasAnimation(info,part))){
             fail(tr("Engine không xác nhận được Animation hoặc slide."));return;
         }
-        // A native Morph package must be retained byte-for-byte. An engine
-        // roundtrip is not evidence of Morph fidelity; the engine may drop it.
-        // Keep the existing validation for other patched decks.
-        if(!onlyMorphRisk){
+        // Native package edits verify unchanged ZIP members before publishing.
+        // Their actual save path is a verbatim copy, not engine export.
+        // Validate the imported working bytes instead of exporting and
+        // opening a second engine document on every picture/shape edit.
+        // Other animation/transition actions retain the existing roundtrip.
+        const bool nativePackageEdit=expectation==2||expectation==3;
+        if(nativePackageEdit){
+            const auto expected=ppttransition::sourceFingerprint(path);
+            const auto imported=QString::fromStdString(dung::toUtf8(candidate->workingCopy()));
+            if(expected.isEmpty()||ppttransition::sourceFingerprint(imported)!=expected){
+                fail(tr("Bản PPTX nạp vào không trùng bản đã kiểm tra."));return;
+            }
+        }
+        if(!onlyMorphRisk&&!nativePackageEdit){
         QTemporaryDir check;
         std::string saveError;
         if(!check.isValid()||!candidate->saveRecoveryCopy(toPath(check.filePath("roundtrip.pptx")),&saveError,true)){
