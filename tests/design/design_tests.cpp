@@ -409,5 +409,28 @@ int main(int argc,char** argv){
     const auto batchMarkSource=dir.filePath("mark-source.png");markSource.save(batchMarkSource);
     const auto batchMarked=convertBatchPhoto(batchMarkSource,batchDir,markBatch);
     check(batchMarked.error.isEmpty()&&brightCount(QImage(batchMarked.output),50,100)>0&&QImage(batchMarkSource).pixelColor(20,20)==QColor(Qt::black),"batch watermark writes new image and preserves source");
+    Document editDoc;Node editNode;editNode.id=editDoc.nextId++;editNode.kind="text";editNode.bounds={120,100,300,100};editNode.text=QStringLiteral("Nội dung cũ");editNode.bold=true;editDoc.nodes.append(editNode);
+    DesignPage canvasEditPage;canvasEditPage.resize(1200,800);canvasEditPage.show();app.processEvents();
+    check(canvasEditPage.openDocument(editDoc,QString()),"open canvas text editing fixture");
+    auto* editView=dynamic_cast<Canvas*>(canvasEditPage.findChild<QGraphicsView*>());
+    auto findEditItem=[&]()->Item*{for(auto* raw:editView->scene()->items())if(auto* i=dynamic_cast<Item*>(raw))return i;return nullptr;};
+    auto sendEdit=[&](bool accept){
+        bool opened=false;QTimer timer;timer.setSingleShot(true);
+        QObject::connect(&timer,&QTimer::timeout,&canvasEditPage,[&]{
+            auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!dialog)return;
+            auto* field=dialog->findChild<QTextEdit*>("DesignCanvasTextEditor");
+            opened=dialog->objectName()=="DesignCanvasTextDialog"&&field;
+            if(field)field->setPlainText(QStringLiteral("Nội dung mới\nDòng thứ hai"));
+            if(accept&&opened)dialog->accept();else dialog->reject();
+        });
+        auto* item=findEditItem();const QPoint pos=editView->mapFromScene(item->mapToScene(QPointF(60,40)));
+        timer.start(25);
+        QMouseEvent ev(QEvent::MouseButtonDblClick,QPointF(pos),QPointF(editView->viewport()->mapToGlobal(pos)),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+        QApplication::sendEvent(editView->viewport(),&ev);timer.stop();return opened;
+    };
+    check(sendEdit(false)&&findEditItem()->node.text==editNode.text,"double click opens canvas editor and cancel preserves content");
+    check(sendEdit(true)&&findEditItem()->node.text==QStringLiteral("Nội dung mới\nDòng thứ hai")&&findEditItem()->node.bold&&findEditItem()->node.bounds==editNode.bounds,"double click edit commits multiline text without changing typography or geometry");
+    for(auto* b:canvasEditPage.findChildren<QPushButton*>())if(b->text()==QStringLiteral("↶")&&b->isEnabled()){b->click();break;}
+    check(findEditItem()->node.text==editNode.text,"undo canvas text edit restores original text");
     return fail?1:0;
 }
