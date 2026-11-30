@@ -480,12 +480,26 @@ bool replaceZipEntry(const QString& src, const QString& dst, const QString& entr
     return replaceZipEntries(src,dst,{{entryName,newData}},error);
 }
 bool replaceZipEntries(const QString& src,const QString& dst,const QHash<QString,QByteArray>& changes,QString* error) {
+    return extendZipEntries(src,dst,changes,{},error);
+}
+bool extendZipEntries(const QString& src,const QString& dst,const QHash<QString,QByteArray>& changes,
+                      const QHash<QString,QByteArray>& additions,QString* error) {
     auto fail = [&](const QString& m) { if (error) *error = m; return false; };
-    if(changes.isEmpty()||changes.size()>1024)return fail(QStringLiteral("số mục ZIP cần sửa không hợp lệ"));
+    if((changes.isEmpty()&&additions.isEmpty())||changes.size()+additions.size()>1024)
+        return fail(QStringLiteral("số mục ZIP cần sửa không hợp lệ"));
     qint64 totalBytes=0;
     for(auto it=changes.cbegin();it!=changes.cend();++it){
         totalBytes+=it.value().size();
         if(it.key().isEmpty()||totalBytes>512LL*1024*1024)return fail(QStringLiteral("dữ liệu ZIP mới vượt giới hạn"));
+    }
+    for(auto it=additions.cbegin();it!=additions.cend();++it){
+        totalBytes+=it.value().size();
+        const auto name=it.key();
+        if(name.isEmpty()||name.toUtf8().size()>65535||name.startsWith('/')||name.contains(QLatin1Char('\\'))||
+           name.contains(QLatin1Char(':'))||name.contains(QChar(0))||QDir::cleanPath(name)!=name||
+           name==QLatin1String("..")||name.startsWith(QLatin1String("../"))||
+           changes.contains(name)||totalBytes>512LL*1024*1024)
+            return fail(QStringLiteral("mục ZIP mới không hợp lệ"));
     }
     const QFileInfo destination(dst);
     if(destination.exists() || destination.isSymLink())
@@ -508,6 +522,7 @@ bool replaceZipEntries(const QString& src,const QString& dst,const QHash<QString
     const quint32 cdOff = u32(tail, eocd + 16);
     if (count == 0xFFFF || cdSize == 0xFFFFFFFFu || cdOff == 0xFFFFFFFFu) return fail(QStringLiteral("ZIP64 chưa được hỗ trợ"));
     if (u16(tail, eocd + 4) != 0 || u16(tail, eocd + 6) != 0) return fail(QStringLiteral("ZIP nhiều đĩa không được hỗ trợ"));
+    if(qint64(count)+additions.size()>=65535)return fail(QStringLiteral("quá nhiều mục ZIP"));
     const QByteArray comment = tail.mid(eocd + 22);
     if (qint64(cdOff) + cdSize > size) return fail(QStringLiteral("thư mục trung tâm vượt quá tệp"));
     if (!in.seek(cdOff)) return fail(QStringLiteral("không đọc được thư mục trung tâm"));
@@ -526,6 +541,7 @@ bool replaceZipEntries(const QString& src,const QString& dst,const QHash<QString
         r.len = 46 + nl + el + cl;
         if (p + r.len > cd.size()) return fail(QStringLiteral("bản ghi thư mục trung tâm bị cắt"));
         r.name = QString::fromUtf8(cd.mid(p + 46, nl));
+        if(additions.contains(r.name))return fail(QStringLiteral("mục ZIP mới đã tồn tại: ")+r.name);
         r.localOffset = u32(cd, p + 42);
         if (u32(cd, p + 20) == 0xFFFFFFFFu || u32(cd, p + 24) == 0xFFFFFFFFu || r.localOffset == 0xFFFFFFFFu)
             return fail(QStringLiteral("ZIP64 chưa được hỗ trợ (mục ") + r.name + QLatin1Char(')'));
@@ -611,6 +627,25 @@ bool replaceZipEntries(const QString& src,const QString& dst,const QHash<QString
         }
     }
     if(out.pos()<0||out.pos()>=0xFFFFFFFFLL)return bail(QStringLiteral("ZIP đầu ra vượt giới hạn"));
+    // New entries are small XML parts. Store uncompressed with UTF-8 names,
+    // CRC and explicit offsets; no descriptors or ZIP64.
+    QList<QByteArray> addedRecords;
+    auto names=additions.keys();std::sort(names.begin(),names.end());
+    for(const auto& name:names){
+        const auto utf8=name.toUtf8();const auto& payload=additions[name];
+        if(out.pos()<0||out.pos()>=0xFFFFFFFFLL)return bail(QStringLiteral("ZIP đầu ra vượt giới hạn"));
+        const quint32 offset=quint32(out.pos()),crc=ft::zipCrc32(payload),bytes=quint32(payload.size());
+        QByteArray lh;put32(lh,0x04034b50u);put16(lh,20);put16(lh,0x800);put16(lh,0);
+        put16(lh,0);put16(lh,33);put32(lh,crc);put32(lh,bytes);put32(lh,bytes);
+        put16(lh,quint16(utf8.size()));put16(lh,0);lh.append(utf8);
+        if(!wr(lh)||!wr(payload))return bail(QStringLiteral("không ghi được mục ZIP mới"));
+        QByteArray central;put32(central,0x02014b50u);put16(central,20);put16(central,20);
+        put16(central,0x800);put16(central,0);put16(central,0);put16(central,33);
+        put32(central,crc);put32(central,bytes);put32(central,bytes);put16(central,quint16(utf8.size()));
+        put16(central,0);put16(central,0);put16(central,0);put16(central,0);put32(central,0);put32(central,offset);
+        central.append(utf8);addedRecords.append(central);
+    }
+    if(out.pos()<0||out.pos()>=0xFFFFFFFFLL)return bail(QStringLiteral("ZIP đầu ra vượt giới hạn"));
     const quint32 newCdOff = quint32(out.pos());
     for (int i = 0; i < recs.size(); ++i) {
         QByteArray rec = cd.mid(recs[i].cdOff, recs[i].len);
@@ -627,11 +662,14 @@ bool replaceZipEntries(const QString& src,const QString& dst,const QHash<QString
         if (!wr(rec)) return bail(QStringLiteral("lỗi ghi tệp đích: ") + out.errorString());
     }
     if(out.pos()<0||out.pos()>=0xFFFFFFFFLL)return bail(QStringLiteral("ZIP đầu ra vượt giới hạn"));
+    for(const auto& rec:addedRecords)if(!wr(rec))return bail(QStringLiteral("không ghi được thư mục ZIP mới"));
+    if(out.pos()<0||out.pos()>=0xFFFFFFFFLL)return bail(QStringLiteral("ZIP đầu ra vượt giới hạn"));
     const quint32 newCdSize = quint32(out.pos()) - newCdOff;
     QByteArray eo;
     put32(eo, 0x06054b50u);
     put16(eo, 0); put16(eo, 0);
-    put16(eo, count); put16(eo, count);
+    const quint16 newCount=quint16(count+additions.size());
+    put16(eo,newCount);put16(eo,newCount);
     put32(eo, newCdSize);
     put32(eo, newCdOff);
     put16(eo, quint16(comment.size()));
