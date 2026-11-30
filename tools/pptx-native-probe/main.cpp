@@ -334,6 +334,10 @@ private:
                     qreal progress=qBound(qreal(0),qreal(ms-e.startMs)/qMax(1,e.durationMs),qreal(1));
                     if(!e.hold&&progress>=1)progress=0;
                     if(e.autoReverse)progress=1-qAbs(2*progress-1);
+                    if(e.motion){
+                        const auto delta=(!e.hold&&ms-e.startMs>=e.durationMs)?QPointF():sampleMotionPath(e.motionPath,m_page->size(),progress);
+                        v.root->setPosition(v.root->position()+delta);
+                    }
                     v.root->setRotation(v.root->rotation()+e.rotationBy*progress);
                     const auto previous=emphasisScale.value(e.shapeId,QSizeF(1,1));
                     const QSizeF factor(previous.width()*(1+(e.scaleX-1)*progress),
@@ -347,6 +351,12 @@ private:
                 const qreal f=e.exit?1-t:t;
                 v.root->setVisible(!e.exit||t<1);
                 v.root->setOpacity(e.kind==slideshow::TransitionKind::Fade?f:1);
+                if(e.kind==slideshow::TransitionKind::Fly){
+                    const qreal dx=e.dx<0?-v.size.width()-v.position.x():e.dx>0?m_page->width()-v.position.x():0;
+                    const qreal dy=e.dy<0?-v.size.height()-v.position.y():e.dy>0?m_page->height()-v.position.y():0;
+                    v.root->setPosition(v.position+QPointF(dx,dy)*(1-f));
+                }
+                if(e.kind==slideshow::TransitionKind::Zoom)v.root->setScale(qMax(qreal(.0001),f));
                 if(e.turnAndGrow){v.root->setScale(qMax(qreal(.0001),f));v.root->setRotation(v.rotation+90*(1-f));}
                 if(e.kind==slideshow::TransitionKind::Wipe){
                     QRectF clip(QPointF(),v.size);
