@@ -746,6 +746,29 @@ int main(int argc, char** argv) {
     threeShapes.replace("</p:spTree>","<p:sp><p:nvSpPr><p:cNvPr id=\"44\" name=\"Third\"/></p:nvSpPr></p:sp></p:spTree>");
     AnimationOptions with=second;with.trigger=AnimationTrigger::WithPrevious;with.fade=true;with.durationMs=500;with.delayMs=100;
     AnimationOptions after;after.shapeId=44;after.trigger=AnimationTrigger::AfterPrevious;after.delayMs=200;
+    // Author real slide-start timing, not a slide transition or a click group.
+    AnimationOptions autoFirst=first;autoFirst.trigger=AnimationTrigger::SlideStart;autoFirst.delayMs=100;
+    AnimationOptions autoWipe=with;autoWipe.fade=false;autoWipe.filter=AnimationFilter::Wipe;autoWipe.delayMs=250;
+    QByteArray automaticCreated,automaticRecreated;
+    QList<AnimationOptions> automaticDecoded;
+    QVector<slideshow::PptxEntrance> automaticNative;
+    check(patchAnimationSequenceXml(twoShapes,{autoFirst,autoWipe},&automaticCreated).ok&&
+          slideshow::pptxAutomaticEntrances(automaticCreated,&automaticNative)&&automaticNative.size()==2&&
+          automaticNative[0].delayMs==100&&automaticNative[1].delayMs==350&&
+          automaticNative[0].plan.kind==slideshow::TransitionKind::Fade&&
+          automaticNative[1].plan.kind==slideshow::TransitionKind::Wipe&&
+          automaticNative[1].plan.durationMs==500,"author slide-start Fade and Wipe that native playback decodes");
+    check(readAnimationSequenceXml(automaticCreated,&automaticDecoded).ok&&automaticDecoded.size()==2&&
+          automaticDecoded[0].trigger==AnimationTrigger::SlideStart&&automaticDecoded[1].trigger==AnimationTrigger::WithPrevious&&
+          automaticDecoded[1].delayMs==250&&
+          patchAnimationSequenceXml(twoShapes,automaticDecoded,&automaticRecreated).ok&&
+          automaticRecreated==automaticCreated,"edit and round-trip authored automatic timing without loss");
+    check(!patchAnimationSequenceXml(twoShapes,{autoFirst,second},&out).ok,
+          "reject mixed click and automatic groups until supported");
+    auto unsupportedAuto=autoWipe;unsupportedAuto.filter=AnimationFilter::Zoom;
+    check(!patchAnimationSequenceXml(twoShapes,{autoFirst,unsupportedAuto},&out).ok,
+          "reject unsupported automatic effect rather than replace with Fade");
+
     QList<AnimationTiming> plan;
     check(planAnimation({first,with,after},&plan).ok && plan.size()==3 && plan[0].click==1 &&
           plan[0].startMs==0 && plan[0].endMs==750 && plan[1].startMs==100 && plan[1].endMs==600 &&
