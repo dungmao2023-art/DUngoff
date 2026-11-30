@@ -1056,6 +1056,33 @@ jobs:
         run: |
           $setup = (Get-ChildItem installer/Output/*.exe | Select-Object -First 1).FullName
           ./scripts/test-installer.ps1 -Setup $setup -DistApp "$PWD\build\dist\DungOffice" -DistDict "$PWD\build\dist\dict-vi" -Docx "$PWD\fixtures\mau-van-ban.docx" -Report "$PWD\report"
+      - name: Prepare exact original PPTX local playback runner
+        if: always()
+        run: |
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-pptplaybacktest.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { Write-Host 'Playback test was not compiled'; exit 0 }
+          New-Item -ItemType Directory -Force ppt-qa | Out-Null
+          Copy-Item $exe.FullName ppt-qa/
+          windeployqt --release --no-translations --dir ppt-qa ppt-qa/dung-pptplaybacktest.exe
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item scripts/check-ppt-original.ps1 ppt-qa/check-original.ps1
+          @'
+          @echo off
+          powershell.exe -NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0check-original.ps1" %*
+          pause
+          '@ | Set-Content -Encoding ASCII ppt-qa/Check-Original.cmd
+          @'
+          Extract all files; double-click Check-Original.cmd; select your original 11-slide PPTX and installed Engine V2 program folder if requested.
+          The source deck stays local and unchanged. Send acceptance.json and playback.err.log only if you choose.
+          This is a playback QA tool, not an installer. The application UI must still be reviewed separately.
+          '@ | Set-Content -Encoding UTF8 ppt-qa/README.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ppt-local-acceptance-runner
+          path: ppt-qa/
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: success() && steps.full.outcome == 'success'
         with:
