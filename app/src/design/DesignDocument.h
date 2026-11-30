@@ -12,13 +12,14 @@
 #include <QJsonObject>
 #include <QRectF>
 #include <QSet>
+#include <QHash>
 #include <QVector>
 #include <QtMath>
 #include <cmath>
 
 namespace dung::design {
 struct Node {
-    int id=0;
+    int id=0,group=0;
     QString kind="rect",text;
     QRectF bounds{0,0,200,100};
     QColor fill="#DDE8FA",stroke="#315B98",ink="#17294D";
@@ -44,7 +45,7 @@ struct Document {
 inline bool valid(const Document& d){
     if(d.page.width()<100||d.page.height()<100||d.page.width()>4096||d.page.height()>4096||
        !d.background.isValid()||d.nodes.size()>256||d.links.size()>512||d.nextId<1||d.nextId>=1000000000)return false;
-    QSet<int> ids;qint64 pixels=0;
+    QSet<int> ids;QHash<int,int> groups;qint64 pixels=0;
     for(const auto& n:d.nodes){
         if(n.id<=0||n.id>=d.nextId||ids.contains(n.id)||n.text.size()>16000||
            !n.fill.isValid()||!n.stroke.isValid()||!n.ink.isValid()||n.font<6||n.font>256||
@@ -60,8 +61,11 @@ inline bool valid(const Document& d){
             pixels+=qint64(n.image.width())*n.image.height();
             if(pixels>16000000)return false;
         }else if(!n.image.isNull())return false;
+        if(n.group<0||n.group>=d.nextId)return false;
+        if(n.group)++groups[n.group];
         ids.insert(n.id);
     }
+    for(auto it=groups.constBegin();it!=groups.constEnd();++it)if(it.value()<2||ids.contains(it.key()))return false;
     QSet<quint64> pairs;
     for(const auto& e:d.links){
         if(e.from==e.to||!ids.contains(e.from)||!ids.contains(e.to)||!e.color.isValid())return false;
@@ -82,7 +86,7 @@ inline QByteArray encode(const Document& d){
     if(!valid(d))return {};
     QJsonArray list;
     for(const auto& n:d.nodes){
-        QJsonObject o{{"id",n.id},{"kind",n.kind},{"text",n.text},{"x",n.bounds.x()},{"y",n.bounds.y()},
+        QJsonObject o{{"id",n.id},{"group",n.group},{"kind",n.kind},{"text",n.text},{"x",n.bounds.x()},{"y",n.bounds.y()},
           {"w",n.bounds.width()},{"h",n.bounds.height()},{"rotation",n.rotation},{"font",n.font},
           {"fill",n.fill.name(QColor::HexArgb)},{"stroke",n.stroke.name(QColor::HexArgb)},{"ink",n.ink.name(QColor::HexArgb)}};
         if(!n.image.isNull()){
@@ -98,7 +102,7 @@ inline QByteArray encode(const Document& d){
     }
     QJsonArray edges;
     for(const auto& e:d.links)edges.append(QJsonObject{{"from",e.from},{"to",e.to},{"color",e.color.name(QColor::HexArgb)}});
-    const auto result=QJsonDocument(QJsonObject{{"format","dung-design"},{"version",3},{"width",d.page.width()},
+    const auto result=QJsonDocument(QJsonObject{{"format","dung-design"},{"version",4},{"width",d.page.width()},
       {"height",d.page.height()},{"background",d.background.name(QColor::HexArgb)},{"diagram",d.diagram},
       {"nextId",d.nextId},{"nodes",list},{"links",edges}}).toJson(QJsonDocument::Compact);
     return result.size()<=96LL*1024*1024?result:QByteArray();
@@ -109,7 +113,7 @@ inline bool decode(const QByteArray& bytes,Document* out){
     if(error.error!=QJsonParseError::NoError||!json.isObject())return false;
     const auto o=json.object();
     const int version=o.value("version").toInt();
-    if(o.value("format").toString()!="dung-design"||(version!=1&&version!=2&&version!=3)||!o.value("nodes").isArray())return false;
+    if(o.value("format").toString()!="dung-design"||(version!=1&&version!=2&&version!=3&&version!=4)||!o.value("nodes").isArray())return false;
     if(version>=2&&!o.value("links").isArray())return false;
     Document d;d.page={o.value("width").toInt(),o.value("height").toInt()};
     d.background=QColor(o.value("background").toString());d.diagram=o.value("diagram").toBool();d.nextId=o.value("nextId").toInt();
@@ -119,7 +123,9 @@ inline bool decode(const QByteArray& bytes,Document* out){
         if(!item.isObject())return false;
         const auto v=item.toObject();
         for(const auto* key:{"id","x","y","w","h","rotation","font"})if(!v.value(key).isDouble())return false;
-        Node n;n.id=v.value("id").toInt();n.kind=v.value("kind").toString();n.text=v.value("text").toString();
+        Node n;n.id=v.value("id").toInt();
+        if(version>=4){if(!v.value("group").isDouble())return false;n.group=v.value("group").toInt(-1);}
+        n.kind=v.value("kind").toString();n.text=v.value("text").toString();
         n.bounds={v.value("x").toDouble(),v.value("y").toDouble(),v.value("w").toDouble(),v.value("h").toDouble()};
         n.rotation=v.value("rotation").toDouble();n.font=v.value("font").toInt();
         n.fill=QColor(v.value("fill").toString());n.stroke=QColor(v.value("stroke").toString());n.ink=QColor(v.value("ink").toString());
