@@ -20,6 +20,8 @@ struct SceneNode {
     QString kind,name,text,geometry,mediaPart,fontFamily,creationId;
     QRectF bounds;
     qreal rotation=0;
+    qreal strokeEmu=9525,connectorBend=.5;
+    bool connectorSupported=true;
     bool flipH=false,flipV=false,hidden=false;
     QColor fill,stroke,textColor;
     qreal fontPt=0;
@@ -130,8 +132,25 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
                 if(name==QStringLiteral("prstGeom"))node.geometry=at.value("prst").toString();
                 if(name==QStringLiteral("custGeom"))warn("Custom geometry not resolved");
                 if(name==QStringLiteral("solidFill"))fillDepth=depth;
-                if(name==QStringLiteral("ln"))lineDepth=depth;
+                if(name==QStringLiteral("ln")){
+                    lineDepth=depth;qreal w=0;
+                    if(at.hasAttribute("w")&&num(at,"w",&w)&&w>=0)node.strokeEmu=w;
+                }
                 if(name==QStringLiteral("gradFill")||name==QStringLiteral("pattFill"))warn("Complex shape fill not resolved");
+            }
+            if(node.kind=="cxnSp"&&props&&ns==a){
+                if(name==QStringLiteral("gd")&&at.value("name")==QStringLiteral("adj1")){
+                    const auto formula=at.value("fmla").toString();
+                    bool ok=false;const auto bend=formula.mid(4).toDouble(&ok);
+                    if(formula.startsWith("val ")&&ok&&std::isfinite(bend)&&bend>=0&&bend<=100000)node.connectorBend=bend/100000.;
+                    else node.connectorSupported=false;
+                }
+                if(name==QStringLiteral("headEnd")||name==QStringLiteral("tailEnd")){
+                    const auto type=at.value("type");
+                    if(!type.isEmpty()&&type!=QStringLiteral("none"))node.connectorSupported=false;
+                }
+                if(name==QStringLiteral("prstDash")&&at.value("val")!=QStringLiteral("solid"))node.connectorSupported=false;
+                if(name==QStringLiteral("custGeom")||name==QStringLiteral("custDash"))node.connectorSupported=false;
             }
             if(ns==a&&(name==QStringLiteral("srgbClr")||name==QStringLiteral("schemeClr"))){
                 const auto value=at.value("val").toString();
@@ -179,6 +198,14 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
                     if(inherited.valid){node.bounds=inherited.bounds;node.rotation=inherited.rotation;
                         node.flipH=inherited.flipH;node.flipV=inherited.flipV;
                         node.hasTransform=true;node.inheritedTransform=true;}
+                }
+                if(node.kind=="cxnSp"&&node.hasTransform){
+                    // Horizontal and vertical connectors legitimately have a zero
+                    // extent. Reserve a thin surface for the line's actual stroke.
+                    if(node.bounds.width()==0)node.bounds.adjust(-qMax(qreal(1),node.strokeEmu)/2,0,qMax(qreal(1),node.strokeEmu)/2,0);
+                    if(node.bounds.height()==0)node.bounds.adjust(0,-qMax(qreal(1),node.strokeEmu)/2,0,qMax(qreal(1),node.strokeEmu)/2);
+                    if(!node.connectorSupported||(node.geometry!="line"&&node.geometry!="bentConnector3"))
+                        warn("Connector style or geometry not resolved");
                 }
                 if(!node.hasTransform)warn("Object requires inherited layout geometry");
                 if(node.kind=="pic"&&node.mediaPart.isEmpty())warn("Embedded picture unavailable");
