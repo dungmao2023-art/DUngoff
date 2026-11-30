@@ -38,7 +38,8 @@ struct Node {
 struct Link {
     int from=0,to=0;
     QColor color="#315B98";
-    bool operator==(const Link& o)const{return from==o.from&&to==o.to&&color==o.color;}
+    int route=0; // 0 straight, 1 orthogonal, 2 curved
+    bool operator==(const Link& o)const{return from==o.from&&to==o.to&&color==o.color&&route==o.route;}
 };
 struct Document {
     QSize page{1280,720};
@@ -75,7 +76,7 @@ inline bool valid(const Document& d){
     for(auto it=groups.constBegin();it!=groups.constEnd();++it)if(it.value()<2||ids.contains(it.key()))return false;
     QSet<quint64> pairs;
     for(const auto& e:d.links){
-        if(e.from==e.to||!ids.contains(e.from)||!ids.contains(e.to)||!e.color.isValid())return false;
+        if(e.from==e.to||!ids.contains(e.from)||!ids.contains(e.to)||!e.color.isValid()||e.route<0||e.route>2)return false;
         const auto key=(quint64(e.from)<<32)|quint32(e.to);
         if(pairs.contains(key))return false;pairs.insert(key);
     }
@@ -110,8 +111,8 @@ inline QByteArray encode(const Document& d){
         list.append(o);
     }
     QJsonArray edges;
-    for(const auto& e:d.links)edges.append(QJsonObject{{"from",e.from},{"to",e.to},{"color",e.color.name(QColor::HexArgb)}});
-    const auto result=QJsonDocument(QJsonObject{{"format","dung-design"},{"version",6},{"width",d.page.width()},
+    for(const auto& e:d.links)edges.append(QJsonObject{{"from",e.from},{"to",e.to},{"color",e.color.name(QColor::HexArgb)},{"route",e.route}});
+    const auto result=QJsonDocument(QJsonObject{{"format","dung-design"},{"version",7},{"width",d.page.width()},
       {"height",d.page.height()},{"background",d.background.name(QColor::HexArgb)},{"diagram",d.diagram},
       {"nextId",d.nextId},{"nodes",list},{"links",edges}}).toJson(QJsonDocument::Compact);
     return result.size()<=96LL*1024*1024?result:QByteArray();
@@ -122,7 +123,7 @@ inline bool decode(const QByteArray& bytes,Document* out){
     if(error.error!=QJsonParseError::NoError||!json.isObject())return false;
     const auto o=json.object();
     const int version=o.value("version").toInt();
-    if(o.value("format").toString()!="dung-design"||(version<1||version>6)||!o.value("nodes").isArray())return false;
+    if(o.value("format").toString()!="dung-design"||(version<1||version>7)||!o.value("nodes").isArray())return false;
     if(version>=2&&!o.value("links").isArray())return false;
     Document d;d.page={o.value("width").toInt(),o.value("height").toInt()};
     d.background=QColor(o.value("background").toString());d.diagram=o.value("diagram").toBool();d.nextId=o.value("nextId").toInt();
@@ -172,7 +173,8 @@ inline bool decode(const QByteArray& bytes,Document* out){
     for(const auto& value:edges){
         if(!value.isObject())return false;const auto e=value.toObject();
         if(!e.value("from").isDouble()||!e.value("to").isDouble())return false;
-        d.links.append({e.value("from").toInt(),e.value("to").toInt(),QColor(e.value("color").toString())});
+        const int route=version>=7?e.value("route").toInt(-1):0;
+        d.links.append({e.value("from").toInt(),e.value("to").toInt(),QColor(e.value("color").toString()),route});
     }
     if(!valid(d))return false;*out=std::move(d);return true;
 }
