@@ -739,10 +739,18 @@ std::unique_ptr<Document> Engine::open(const fs::path& original, std::string* er
     doc->m_workDir = dir;
     if (info->fidelity != Fidelity::Native) doc->m_readOnly = true;
     if (!info->warning.empty()) doc->m_warnings.push_back(info->warning);
-    // Quét tệp GỐC (không phải bản tạm) để biết trước tính năng nào sẽ không được giữ khi lưu.
+    // Scan the immutable imported package, not a source path another process
+    // may have replaced since opening. Risk and save decisions must describe
+    // the same bytes actually loaded into the engine.
     if (info->ext == "docx" || info->ext == "xlsx" || info->ext == "pptx" || info->ext == "xlsm" ||
         info->ext == "docm" || info->ext == "pptm" || info->ext == "dotx" || info->ext == "xltx" || info->ext == "potx") {
-        const FeatureScanResult sc = scanFeatureLoss(longPath(original));
+        const FeatureScanResult sc = scanFeatureLoss(longPath(working));
+        if(!sc.scanned && (info->ext=="pptx"||info->ext=="pptm"||info->ext=="potx")){
+            const FeatureLoss risk{"pptx-timing-unverified","Transition chưa xác minh",
+                "Không đọc được cấu trúc PPTX đã nhập. Không ghi đè tệp nguồn hoặc tự xuất lại có nguy cơ mất hiệu ứng.",1,false,true};
+            doc->m_featureLoss.push_back(risk);
+            doc->m_warnings.push_back(risk.effect);
+        }
         if (sc.scanned) {
             for (const auto& it : sc.items) {
                 if (!it.blocking) {  // chỉ báo ngắn, không đưa vào danh sách bắt xác nhận khi lưu
