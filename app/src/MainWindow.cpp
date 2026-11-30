@@ -76,6 +76,8 @@
 #include <QUrl>
 #include <QDesktopServices>
 #include <QClipboard>
+#include <QBuffer>
+#include <QInputDialog>
 #include <QLineEdit>
 #include <QKeyEvent>
 #include <QPlainTextEdit>
@@ -854,6 +856,7 @@ QWidget* MainWindow::ensureCreativePage(int index){
     if(index==0||index==1){
         auto*& design=index==1?m_diagram:m_design;
         if(!design){design=new dung::design::DesignPage(m_stack);m_stack->addWidget(design);
+            design->setOfficeImageTarget([this](const QImage& image){insertCreativeImage(image);});
             if(index==1)design->newDocument(true);created=true;}
         page=design;
     }else if(index==2){
@@ -877,6 +880,40 @@ QWidget* MainWindow::ensureCreativePage(int index){
         page->setProperty("creationMs",elapsed.elapsed());
     }
     return page;
+}
+void MainWindow::insertCreativeImage(const QImage& image){
+    if(image.isNull()||qint64(image.width())*image.height()>16000000){
+        QMessageBox::warning(this,tr("Chèn sang Office"),tr("Ảnh không hợp lệ hoặc quá lớn."));return;
+    }
+    QList<QPointer<DocumentTab>> targets;QStringList labels;
+    for(int i=0;i<m_tabs->count();++i){
+        auto* tab=qobject_cast<DocumentTab*>(m_tabs->widget(i));
+        if(!tab||tab->readOnly()||tab->hasNativePdfReader()||tab->kind()==DocKind::Drawing||
+           tab->pptMasterMode()||tab->pptNotesMode()||tab->hasPendingNativeTextDrafts()||tab->hasPendingNativeTimingDrafts())continue;
+        targets.append(QPointer<DocumentTab>(tab));labels.append(tr("%1 · %2").arg(i+1).arg(tab->title()));
+    }
+    if(targets.isEmpty()){
+        QMessageBox::information(this,tr("Chèn sang Office"),tr("Mở một tài liệu Word, Excel hoặc PowerPoint có thể chỉnh sửa trước. Với PowerPoint, hãy chọn slide thường và áp dụng các chỉnh sửa đang chờ."));return;
+    }
+    bool confirmed=false;
+    const auto label=QInputDialog::getItem(this,tr("Chèn sang Office"),tr("Chèn ảnh vào vị trí hiện tại của tài liệu:"),labels,0,false,&confirmed);
+    if(!confirmed)return;
+    const int index=labels.indexOf(label);if(index<0||!targets[index])return;
+    auto* tab=targets[index].data();
+    if(tab->readOnly()||tab->pptMasterMode()||tab->pptNotesMode()||tab->hasPendingNativeTextDrafts()||tab->hasPendingNativeTimingDrafts())return;
+    QByteArray png;QBuffer buffer(&png);
+    if(!buffer.open(QIODevice::WriteOnly)||!image.save(&buffer,"PNG")||png.size()>64LL*1024*1024){
+        QMessageBox::warning(this,tr("Chèn sang Office"),tr("Không mã hóa được ảnh PNG."));return;
+    }
+    auto* previous=m_stack->currentWidget();
+    m_tabs->setCurrentWidget(tab);showDocuments();
+    tab->document()->waitInputIdle();
+    const bool pasted=tab->document()->paste("image/png",std::string(png.constData(),size_t(png.size())));
+    if(!pasted){
+        m_stack->setCurrentWidget(previous);refreshStatus();
+        QMessageBox::warning(this,tr("Chèn sang Office"),tr("Engine chưa xác nhận chèn ảnh. Không tự động thử lại để tránh chèn trùng."));return;
+    }
+    tab->focusEditor();refreshStatus();
 }
 void MainWindow::startCreativeWarmup(){
     if(m_creativeWarmup||qEnvironmentVariableIsSet("DUNG_DISABLE_WARMUP")||qEnvironmentVariableIsSet("DUNG_NO_ENGINE"))return;
