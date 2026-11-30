@@ -537,6 +537,47 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
     }
     std::unique_ptr<QTemporaryDir> snapshot;
     if(id==QLatin1String("ppt.intent")){tab->showPptIntent();return true;}
+    if(id==QLatin1String("ppt.nativeInsertShape")){
+        if(!d||tab->readOnly()||tab->pptNotesMode()||tab->pptMasterMode())return true;
+        if(tab->hasPendingNativeTextDrafts()||tab->hasPendingNativeTimingDrafts()){
+            QMessageBox::information(tab,QObject::tr("Chèn hình giữ Morph"),QObject::tr("Áp dụng hoặc bỏ bản nháp trước khi chèn."));return true;
+        }
+        const auto source=choosePptxSource(tab,snapshot);if(source.isEmpty())return true;
+        const int part=d->currentPart();const auto fingerprint=ppttransition::sourceFingerprint(source);
+        if(fingerprint.isEmpty())return true;
+        long width=0,height=0;d->documentSize(width,height);
+        if(width<=0||height<=0||width>1000000||height>1000000)return true;
+        QDialog dialog(tab);dialog.setWindowTitle(QObject::tr("Chèn chữ hoặc hình giữ Morph"));
+        auto* form=new QFormLayout(&dialog);
+        auto* kind=new QComboBox(&dialog);kind->addItems({QObject::tr("Hộp chữ"),QObject::tr("Chữ nhật"),QObject::tr("Bo góc"),QObject::tr("Elip"),QObject::tr("Tam giác"),QObject::tr("Hình thoi")});
+        auto* content=new QPlainTextEdit(&dialog);content->setPlaceholderText(QObject::tr("Nhập nội dung (có thể nhiều dòng)"));content->setMaximumHeight(110);
+        auto position=[&](double value,bool positive){auto* spin=new QDoubleSpinBox(&dialog);spin->setDecimals(2);spin->setRange(positive?.1:-100,100);spin->setSuffix(" cm");spin->setValue(value);return spin;};
+        const double cm=635.0/360000.0;
+        auto* x=position(width*cm*.1,false);auto* y=position(height*cm*.1,false);
+        auto* w=position(width*cm*.45,true);auto* h=position(height*cm*.18,true);
+        auto* size=new QSpinBox(&dialog);size->setRange(6,96);size->setValue(24);size->setSuffix(" pt");
+        auto* fill=new QLineEdit("E8E0CD",&dialog);auto* ink=new QLineEdit("292524",&dialog);
+        form->addRow(QObject::tr("Loại đối tượng"),kind);form->addRow(QObject::tr("Nội dung"),content);
+        form->addRow(QObject::tr("X"),x);form->addRow(QObject::tr("Y"),y);form->addRow(QObject::tr("Rộng"),w);form->addRow(QObject::tr("Cao"),h);
+        form->addRow(QObject::tr("Cỡ chữ"),size);form->addRow(QObject::tr("Màu nền (RGB hex)"),fill);form->addRow(QObject::tr("Màu chữ (RGB hex)"),ink);
+        fill->setEnabled(false);QObject::connect(kind,&QComboBox::currentIndexChanged,&dialog,[=](int n){fill->setEnabled(n!=0);});
+        auto* note=new QLabel(QObject::tr("Đối tượng mới chỉnh sửa được, nằm trên các hình hiện có. Không thay đổi Animation hoặc Transition cũ."),&dialog);note->setWordWrap(true);form->addRow(note);
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);form->addRow(buttons);
+        QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        dialog.resize(470,480);if(dialog.exec()!=QDialog::Accepted)return true;
+        if(d->currentPart()!=part||(!snapshot&&!d->canSaveImportedPptx()))return true;
+        const QStringList types{"text","rect","roundRect","ellipse","triangle","diamond"};
+        ppttransition::NativeShapeOptions o;o.kind=types.value(kind->currentIndex());o.text=content->toPlainText();
+        o.x=qRound64(x->value()*360000);o.y=qRound64(y->value()*360000);
+        o.w=qRound64(w->value()*360000);o.h=qRound64(h->value()*360000);
+        o.fontSize=size->value()*100;o.fill=fill->text().trimmed();o.ink=ink->text().trimmed();
+        QTemporaryDir output;if(!output.isValid())return true;
+        const auto dest=output.filePath("insert-shape.pptx");
+        const auto result=ppttransition::createNativeShapeCopy(source,dest,part+1,o,fingerprint);
+        if(!result.ok)QMessageBox::warning(tab,QObject::tr("Chèn hình giữ Morph"),result.error);
+        else emit tab->applyPresentationRequested(dest,part,0);
+        return true;
+    }
     if(id==QLatin1String("ppt.duplicateNative")){
         if(!d||tab->readOnly()||tab->pptNotesMode()||tab->pptMasterMode())return true;
         if(tab->hasPendingNativeTextDrafts()||tab->hasPendingNativeTimingDrafts()){
