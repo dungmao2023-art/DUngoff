@@ -410,6 +410,27 @@ int main(int argc, char** argv) {
               slideshow::morphSpriteOnPage(local,rotated,page,viewport),
               "Morph excludes off-screen textures without clipping rotated objects or overflow");
     }
+    // Transparent destination backgrounds must fade continuously to white,
+    // without retaining source pixels or allocating a new backing per frame.
+    {
+        auto bgA=sceneA,bgB=sceneB;
+        bgA.background.fill(Qt::blue);
+        bgB.background.fill(Qt::transparent);
+        const auto plan=slideshow::prepareMorphPaint(bgA,bgB,movingPairs);
+        auto pixelAt=[&](qreal progress){
+            QImage frame(100,60,QImage::Format_ARGB32_Premultiplied);
+            frame.fill(Qt::black);
+            QPainter painter(&frame);
+            const bool ok=slideshow::paintMorph(painter,QRectF(0,0,100,60),bgA,bgB,plan,progress);
+            painter.end();
+            return ok?frame.pixelColor(5,5):QColor();
+        };
+        const auto mid=pixelAt(.5);
+        check(plan.valid&&!plan.opaqueDestinationBackground.isNull()&&
+              pixelAt(0)==QColor(Qt::blue)&&pixelAt(1)==QColor(Qt::white)&&
+              mid.alpha()==255&&qAbs(mid.red()-128)<=2&&qAbs(mid.green()-128)<=2&&mid.blue()==255,
+              "Morph transparent destination background fades continuously to white");
+    }
     const auto prepared=slideshow::prepareMorphPaint(sceneA,sceneB,movingPairs);
     const auto independent=slideshow::composeMorphScene(sceneB,false);
     check(!independent.isNull()&&independent.pixelColor(70,30)==QColor(Qt::red)&&
