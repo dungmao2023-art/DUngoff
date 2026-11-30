@@ -945,7 +945,14 @@ void SlideShow::paintAutomaticEntrance(QPainter& painter,const QRectF& slide,int
         // Isolated bitmap preserves z-order; use the same verified masks as
         // the manual entrance renderer, with a transparent starting image.
         const auto source=layer.cropped?layer.bitmap:layer.bitmap.copy(layer.bounds);
-        QImage empty(source.size(),QImage::Format_ARGB32_Premultiplied);empty.fill(Qt::transparent);
+        if(source.isNull())continue;
+        QImage empty(source.size(),QImage::Format_ARGB32_Premultiplied);
+        if(empty.isNull()){
+            // Preserve the target on allocation failure instead of passing an
+            // invalid frame into the transition compositor.
+            painter.drawImage(region,source);continue;
+        }
+        empty.fill(Qt::transparent);
         slideshow::paintTransition(painter,region,empty,source,e.plan,progress);
     }
     painter.restore();
