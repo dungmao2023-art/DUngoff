@@ -510,7 +510,37 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
             QObject::tr("Áp dụng hoặc đặt lại bản nháp trong bảng Animation trước khi trình chiếu, để xem đúng thời gian hiệu ứng."));
         return true;
     }
-    if(id==QLatin1String("ppt.experimentalPlayer")){
+    bool useOfflinePlayer=id==QLatin1String("ppt.experimentalPlayer");
+#ifdef Q_OS_WIN
+    // Keep the established Qt path available. Offer the separately installed
+    // offline candidate from ordinary presentation commands only when the
+    // original package is current and there is no monitor choice to lose.
+    const bool normalShow=id==QLatin1String("ppt.show")||id==QLatin1String("ppt.showHere");
+    if(!useOfflinePlayer&&normalShow&&d&&!tab->pptMasterMode()&&!tab->pptNotesMode()&&
+       !d->isNew()&&QGuiApplication::screens().size()==1){
+        d->waitInputIdle();
+        const QString source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
+        const QFileInfo info(source);
+        const QString root=QCoreApplication::applicationDirPath()+"/ppt-player";
+        if(d->importSnapshotCurrent()&&source.endsWith(".pptx",Qt::CaseInsensitive)&&
+           info.isFile()&&info.size()>0&&info.size()<=128LL*1024*1024&&
+           QFileInfo(root+"/DungPptPlayer.exe").isFile()&&QFileInfo(root+"/web/index.html").isFile()){
+            const QPointer<DocumentTab> owner(tab);
+            QMessageBox choice(QMessageBox::Question,QObject::tr("Bộ phát trình chiếu"),
+                QObject::tr("Chọn bộ phát cho lần trình chiếu này. Player Morph mới chạy offline trong trình duyệt, vẫn đang nghiệm thu; bộ phát Qt giữ nguyên cách trình chiếu hiện tại."),
+                QMessageBox::NoButton,tab);
+            auto* offline=choice.addButton(QObject::tr("Player Morph mới"),QMessageBox::AcceptRole);
+            auto* native=choice.addButton(QObject::tr("Bộ phát Qt"),QMessageBox::RejectRole);
+            auto* cancel=choice.addButton(QMessageBox::Cancel);
+            choice.setDefaultButton(native);
+            choice.setEscapeButton(cancel);
+            choice.exec();
+            if(!owner||owner->document()!=d||!choice.clickedButton()||choice.clickedButton()==cancel)return true;
+            useOfflinePlayer=choice.clickedButton()==offline;
+        }
+    }
+#endif
+    if(useOfflinePlayer){
 #ifdef Q_OS_WIN
         if(!d||tab->pptMasterMode()||tab->pptNotesMode())return true;
         d->waitInputIdle();
@@ -547,7 +577,8 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         const QPointer<DocumentTab> owner(tab);
         process->setWorkingDirectory(root);
         process->setProgram(exe);
-        process->setArguments({"--document",copy,"--slide",QString::number(d->currentPart())});
+        const int startPart=id==QLatin1String("ppt.show")?0:d->currentPart();
+        process->setArguments({"--document",copy,"--slide",QString::number(startPart)});
         // The snapshot is retained by the connections, not the editor tab.
         // Delete the process after exit; its destruction releases the copy.
         QObject::connect(process,&QProcess::finished,process,[process,handoff](int,QProcess::ExitStatus){
