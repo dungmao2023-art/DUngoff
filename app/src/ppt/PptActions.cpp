@@ -537,6 +537,25 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
     }
     std::unique_ptr<QTemporaryDir> snapshot;
     if(id==QLatin1String("ppt.intent")){tab->showPptIntent();return true;}
+    if(id==QLatin1String("ppt.duplicateNative")){
+        if(!d||tab->readOnly()||tab->pptNotesMode()||tab->pptMasterMode())return true;
+        if(tab->hasPendingNativeTextDrafts()||tab->hasPendingNativeTimingDrafts()){
+            QMessageBox::information(tab,QObject::tr("Nhân bản slide giữ Morph"),QObject::tr("Áp dụng hoặc bỏ bản nháp trước khi nhân bản."));return true;
+        }
+        const auto source=choosePptxSource(tab,snapshot);
+        if(source.isEmpty())return true;
+        const int part=d->currentPart();
+        if(QMessageBox::question(tab,QObject::tr("Nhân bản slide giữ Morph"),
+            QObject::tr("Nhân bản slide ngay sau slide đang chọn, giữ nội dung và Animation. Ảnh có thể dùng chung; ghi chú diễn giả chỉ giữ ở slide gốc. Tiếp tục?"),
+            QMessageBox::Yes|QMessageBox::No,QMessageBox::Yes)!=QMessageBox::Yes)return true;
+        if(d->currentPart()!=part||(!snapshot&&!d->canSaveImportedPptx()))return true;
+        QTemporaryDir output;if(!output.isValid())return true;
+        const auto dest=output.filePath("duplicate.pptx");
+        const auto result=ppttransition::createDuplicateSlideCopy(source,dest,part+1);
+        if(!result.ok)QMessageBox::warning(tab,QObject::tr("Nhân bản slide giữ Morph"),result.error);
+        else emit tab->applyPresentationRequested(dest,part+1,2);
+        return true;
+    }
     if(id==QLatin1String("ppt.morphPair")){
         if(!d||tab->readOnly()||tab->pptNotesMode()||tab->pptMasterMode())return true;
         if(tab->hasPendingNativeTextDrafts()||tab->hasPendingNativeTimingDrafts()){
