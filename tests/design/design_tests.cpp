@@ -176,7 +176,7 @@ int main(int argc,char** argv){
     auto pump=[](int ms){QEventLoop loop;QTimer::singleShot(ms,&loop,&QEventLoop::quit);loop.exec();};
     pump(100);check(warmed==0,"warmup waits while workspace is busy");
     ready=true;
-    QEvent input(QEvent::MouseMove);QApplication::sendEvent(&page,&input);
+    QObject inputTarget;QEvent input(QEvent::MouseMove);QApplication::sendEvent(&inputTarget,&input);
     pump(10);check(warmed==0,"warmup defers after user input");
     pump(250);check(warmed==3&&warmer.finished(),"warmup completes one step per idle slice");
     pump(100);check(warmed==3,"warmup timer stops after completing all work");
