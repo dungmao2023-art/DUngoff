@@ -465,20 +465,20 @@ int main(int argc,char** argv){
     auto hiddenLayout=layersDoc;check(!layoutDiagram(hiddenLayout),"auto layout preserves hidden layers");
     DesignPage layersPage;layersPage.resize(1200,800);layersPage.show();app.processEvents();
     check(layersPage.openDocument(layersDoc,QString()),"open named layers document");
-    auto* layerList=layersPage.findChild<QListWidget*>("DesignLayers");auto* searchLayers=layersPage.findChild<QLineEdit*>("DesignLayerSearch");
+    auto* namedLayerList=layersPage.findChild<QListWidget*>("DesignLayers");auto* searchLayers=layersPage.findChild<QLineEdit*>("DesignLayerSearch");
     auto* layerScene=layersPage.findChild<QGraphicsView*>()->scene();
-    check(layerList&&searchLayers&&layerList->count()==2,"named layer controls available");
-    if(layerList&&searchLayers){
+    check(namedLayerList&&searchLayers&&namedLayerList->count()==2,"named layer controls available");
+    if(namedLayerList&&searchLayers){
         searchLayers->setText("Background");
-        check(layerList->item(0)->isHidden()&&!layerList->item(1)->isHidden(),"layer search filters list");
-        searchLayers->clear();layerList->setCurrentRow(0);
+        check(namedLayerList->item(0)->isHidden()&&!namedLayerList->item(1)->isHidden(),"layer search filters list");
+        searchLayers->clear();namedLayerList->setCurrentRow(0);
         QPushButton* showLayer=nullptr;for(auto* b:layersPage.findChildren<QPushButton*>())if(b->text()==QStringLiteral("Hiện"))showLayer=b;
         check(showLayer&&showLayer->isEnabled(),"hidden layer accessible from list");
         if(showLayer)showLayer->click();
         bool visible=false;for(auto* raw:layerScene->items())if(auto* i=dynamic_cast<Item*>(raw);i&&i->node.id==topLayer.id)visible=i->isVisible()&&!i->node.hidden;
         check(visible,"show layer restores canvas visibility");
         for(auto* b:layersPage.findChildren<QPushButton*>())if(b->text()==QStringLiteral("Xuống cuối")){b->click();break;}
-        check(layerList->item(0)->data(Qt::UserRole).toInt()==bottom.id,"move layer to bottom updates stacking order");
+        check(namedLayerList->item(0)->data(Qt::UserRole).toInt()==bottom.id,"move layer to bottom updates stacking order");
     }
     return fail?1:0;
 }
