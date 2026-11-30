@@ -317,5 +317,28 @@ int main(int argc,char** argv){
     batchOpt.limit=QSize(9000,9000);
     check(!convertBatchPhoto(batchSource,batchDir,batchOpt).error.isEmpty(),"batch rejects excessive dimensions");
     batchOriginal.open(QIODevice::ReadOnly);check(batchOriginal.readAll()==batchBytes,"batch leaves original bytes unchanged");
+    Document graph;graph.diagram=true;
+    for(int i=0;i<4;++i){Node n;n.id=graph.nextId++;n.bounds={30,30,120,80};n.rotation=i==2?25:0;graph.nodes.append(n);}
+    graph.links={{1,2,QColor("#315B98"),1},{1,3,QColor("#315B98"),2},{2,4,QColor("#315B98"),1},{3,4,QColor("#315B98"),0}};
+    check(layoutDiagram(graph)&&graph.nodes[0].bounds.center().x()<graph.nodes[1].bounds.center().x()&&graph.nodes[1].bounds.center().x()<graph.nodes[3].bounds.center().x(),"auto layout respects directed ranks");
+    check(graph.nodes[1].bounds.center().x()==graph.nodes[2].bounds.center().x()&&!graph.nodes[1].bounds.intersects(graph.nodes[2].bounds),"layout separates parallel branches");
+    Document graphCopy;check(decode(encode(graph),&graphCopy)&&graphCopy.links==graph.links,"connector routes roundtrip");
+    const auto straight=linkPath(graph.nodes[0],graph.nodes[1],0),orthogonal=linkPath(graph.nodes[0],graph.nodes[1],1),curved=linkPath(graph.nodes[0],graph.nodes[1],2);
+    check(straight!=orthogonal&&orthogonal!=curved,"three actual connector paths");
+    bool axisAligned=true;for(int i=1;i<4&&i<orthogonal.elementCount();++i){
+        const auto a=orthogonal.elementAt(i-1),b=orthogonal.elementAt(i);
+        if(!b.isMoveTo()&&qAbs(a.x-b.x)>.001&&qAbs(a.y-b.y)>.001)axisAligned=false;
+    }
+    check(axisAligned,"orthogonal route uses axis aligned segments");
+    auto cycle=graph;cycle.links.append({4,1,QColor("#315B98"),0});const auto cycleBefore=encode(cycle);
+    check(!layoutDiagram(cycle)&&encode(cycle)==cycleBefore,"cyclic layout refused without mutation");
+    auto lockedGraph=graph;lockedGraph.nodes[0].locked=true;
+    check(!layoutDiagram(lockedGraph),"auto layout respects locked objects");
+    DesignPage graphPage;graphPage.resize(1200,800);graphPage.show();app.processEvents();
+    check(graphPage.openDocument(graph,QString()),"open routed diagram in real workspace");
+    QPushButton* layoutButton=nullptr;for(auto* b:graphPage.findChildren<QPushButton*>())if(b->text()==QStringLiteral("Tự bố trí sơ đồ"))layoutButton=b;
+    check(layoutButton&&layoutButton->isVisible()&&layoutButton->isEnabled(),"diagram auto layout command available");
+    if(layoutButton)layoutButton->click();
+    check(!graphPage.grab().isNull(),"routed layout renders in workspace");
     return fail?1:0;
 }
