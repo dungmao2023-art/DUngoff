@@ -449,7 +449,7 @@ jobs:
         run: |
           python scripts/fetch-pdfium-sdk.py windows build/pdfium *>&1 | Tee-Object report/windows-pdfium-sdk.log
           if ($LASTEXITCODE) { exit 1 }
-          cmake -S . -B build/out -G Ninja -DCMAKE_BUILD_TYPE=Release "-DDUNG_PDFIUM_ROOT=$PWD/build/pdfium" *>&1 | Tee-Object report/windows-configure.log
+          cmake -S . -B build/out -G Ninja -DCMAKE_BUILD_TYPE=Release "-DDUNG_PDFIUM_ROOT=$PWD/build/pdfium" -DDUNG_BUILD_PPT_NATIVE_PROBE=ON *>&1 | Tee-Object report/windows-configure.log
           if ($LASTEXITCODE) { exit 1 }
           cmake --build build/out --parallel *>&1 | Tee-Object report/windows-build.log
           if ($LASTEXITCODE) {
@@ -988,6 +988,23 @@ jobs:
         run: |
           $dict = if ("${{ steps.dictvi.outcome }}" -eq "success") { "build/dict-vi-src" } else { "" }
           ./scripts/package-windows.ps1 -BuildDir build/out -EngineDir build/lo/engine -QtDir $env:QT_ROOT_DIR -QpdfDir build/qpdf -PdfiumDir build/pdfium -OcrDir build/ocr-runtime -OutDir build/dist -DictViDir $dict *>&1 | Tee-Object report/windows-package.log
+      - name: Verify native PPTX packaged renderer
+        shell: pwsh
+        env:
+          QT_QUICK_BACKEND: software
+        run: |
+          $player = (Resolve-Path build/dist/DungOffice/ppt-native/dung-pptnativeprobe.exe).Path
+          $commit = (Get-Content build/dist/DungOffice/ppt-native/BUILD-COMMIT.txt -Raw).Trim()
+          if ($commit -ne $env:GITHUB_SHA) { throw "Native PPTX build mismatch" }
+          python -m pip install python-pptx lxml pillow
+          if ($LASTEXITCODE) { exit 1 }
+          python tools/pptx-player-probe/make_motion_fixture.py build/native-package-motion.pptx --creation-id
+          if ($LASTEXITCODE) { exit 1 }
+          $fixture = (Resolve-Path build/native-package-motion.pptx).Path
+          $hash = (Get-FileHash $fixture).Hash
+          & $player $fixture --qa-morph
+          if ($LASTEXITCODE) { throw "Packaged Morph playback failed" }
+          if ((Get-FileHash $fixture).Hash -ne $hash) { throw "Source PPTX modified" }
       - name: Kiểm tra từ điển tiếng Việt tách riêng khỏi ứng dụng và engine
         run: |
           $app = "build/dist/DungOffice"
