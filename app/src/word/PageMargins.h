@@ -11,6 +11,7 @@
 #pragma once
 #include <QByteArray>
 #include <QHash>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -76,6 +77,9 @@ bool replaceZipEntries(const QString& src,const QString& dst,const QHash<QString
 // Explicit additions are separate from replacements, never an implicit upsert.
 bool extendZipEntries(const QString& src,const QString& dst,const QHash<QString,QByteArray>& changes,
                       const QHash<QString,QByteArray>& additions,QString* error);
+// Only for disposable scratch archives: preserve compressed bytes of kept parts.
+bool subsetZipEntries(const QString& src,const QString& dst,const QHash<QString,QByteArray>& changes,
+                      const QSet<QString>& keep,QString* error);
 
 // Create an actual TOC field at the beginning of a DOCX copy; update after opening.
 bool createTocXml(const QByteArray& xml,int levels,QByteArray* output,QString* error);
