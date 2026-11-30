@@ -389,5 +389,25 @@ int main(int argc,char** argv){
     check(cropCanvas.selection()==QRect(50,50,50,50),"crop drag clamps to image edges");
     cropCanvas.reset();check(cropCanvas.selection()==QRect(0,0,100,100),"reset crop restores full image");
     check(!cropCanvas.grab().isNull(),"crop overlay renders");
+    QImage markSource(400,200,QImage::Format_RGB32);markSource.fill(Qt::black);
+    PhotoSettings marked;marked.watermark.text=QStringLiteral("Dũng Office");marked.watermark.scale=15;marked.watermark.opacity=100;
+    marked.watermark.position=8;
+    const auto markedImage=processPhoto(markSource,marked);
+    check(!markedImage.isNull()&&markedImage!=markSource,"watermark changes actual image pixels");
+    check(markSource.pixelColor(399,199)==QColor(Qt::black)&&processPhoto(markSource,PhotoSettings{})==markSource.convertToFormat(processPhoto(markSource,PhotoSettings{}).format()),"watermark preserves source");
+    auto invisibleMark=marked;invisibleMark.watermark.opacity=0;
+    check(processPhoto(markSource,invisibleMark)==processPhoto(markSource,PhotoSettings{}),"zero opacity watermark leaves pixels unchanged");
+    auto topMark=marked;topMark.watermark.position=0;
+    const auto topImage=processPhoto(markSource,topMark);
+    auto brightCount=[](const QImage& image,int y0,int y1){int n=0;for(int y=y0;y<y1;++y)for(int x=0;x<image.width();++x)if(image.pixelColor(x,y).red()>32)++n;return n;};
+    check(brightCount(markedImage,0,100)==0&&brightCount(markedImage,100,200)>0&&brightCount(topImage,0,100)>0&&brightCount(topImage,100,200)==0,"watermark anchor changes rendered position");
+    auto invalidMark=marked;invalidMark.watermark.scale=31;
+    check(!invalidMark.valid()&&processPhoto(markSource,invalidMark).isNull(),"reject invalid watermark settings");
+    const auto markPath=dir.filePath("marked.png");
+    check(exportPhoto(markSource,marked,QSize(200,100),markPath,"png",90)&&QImage(markPath).size()==QSize(200,100)&&brightCount(QImage(markPath),50,100)>0,"watermark rendered at final export size");
+    BatchOptions markBatch;markBatch.format="png";markBatch.limit=QSize(200,100);markBatch.settings=marked;
+    const auto batchMarkSource=dir.filePath("mark-source.png");markSource.save(batchMarkSource);
+    const auto batchMarked=convertBatchPhoto(batchMarkSource,batchDir,markBatch);
+    check(batchMarked.error.isEmpty()&&brightCount(QImage(batchMarked.output),50,100)>0&&QImage(batchMarkSource).pixelColor(20,20)==QColor(Qt::black),"batch watermark writes new image and preserves source");
     return fail?1:0;
 }
