@@ -30,6 +30,18 @@ inline QJsonObject auditDeck(const PresentationModel& model){
             if(node.kind=="grpSp"||node.kind=="graphicFrame"||node.kind=="cxnSp")++complex;
             drawable.insert(node.id);
         }
+        int groupNodes=0,nestedNodes=0,unresolvedGroups=0;
+        auto inspect=[&](auto&& self,const SceneNode& node,int depth)->void{
+            if(depth>0)++nestedNodes;
+            if(node.kind=="grpSp"){
+                ++groupNodes;
+                if(node.groupChildBounds.isEmpty()||node.children.isEmpty())++unresolvedGroups;
+            }
+            for(const auto& child:node.children)self(self,child,depth+1);
+        };
+        for(const auto& node:scene.nodes)inspect(inspect,node,0);
+        row.insert("groups",groupNodes);row.insert("nestedObjects",nestedNodes);
+        row.insert("unresolvedGroups",unresolvedGroups);
         row.insert("objects",int(scene.nodes.size()));row.insert("missingGeometry",missingGeometry);
         row.insert("complexObjects",complex);row.insert("sceneWarnings",QJsonArray::fromStringList(scene.warnings));
         const auto transition=slideshow::nativeSlideTiming(xml);
