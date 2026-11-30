@@ -18,6 +18,10 @@
 #include <QQuickWindow>
 #include <QQuickPaintedItem>
 #include <QPainter>
+#include <QTextLayout>
+#include <QTextCharFormat>
+#include <QFontMetricsF>
+#include <vector>
 #include <QKeyEvent>
 #include <QResizeEvent>
 #include <QTimer>
@@ -50,6 +54,55 @@ private:
 QSize pictureDecodeSize(const SceneNode& node,QSize target){
     return QSize(qBound(1,qCeil(target.width()/qMax(qreal(.001),node.imageCrop.width())),2048),
                  qBound(1,qCeil(target.height()/qMax(qreal(.001),node.imageCrop.height())),2048));
+}
+// Layout each paragraph with explicit character formats in logical pixels.
+// Qt handles shaping, Vietnamese combining marks, wrapping and bidi.
+void drawRichText(QPainter* p,const SceneNode& node,const QRectF& rect,qreal scale,const QFont& base){
+    if(rect.isEmpty())return;
+    struct Paragraph {std::unique_ptr<QTextLayout> layout;qreal y=0;};
+    std::vector<Paragraph> paragraphs;
+    qreal height=0;int offset=0;
+    for(const auto& text:node.text.split('\n')){
+        if(height>rect.height()+2048)break;
+        auto layout=std::make_unique<QTextLayout>(text,base);
+        QTextOption option;option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+        if(node.alignment=="ctr")option.setAlignment(Qt::AlignHCenter);
+        else if(node.alignment=="r")option.setAlignment(Qt::AlignRight);
+        else if(node.alignment=="just")option.setAlignment(Qt::AlignJustify);
+        else option.setAlignment(Qt::AlignLeft);
+        layout->setTextOption(option);
+        QList<QTextLayout::FormatRange> formats;
+        for(const auto& run:node.textRuns){
+            const int first=qMax(offset,run.start),last=qMin(offset+int(text.size()),run.start+run.length);
+            if(first>=last)continue;
+            QTextCharFormat style;QFont font=base;
+            if(!run.family.isEmpty())font.setFamily(run.family);
+            if(run.pt>0)font.setPixelSize(qBound(1,qRound(run.pt*12700*scale),512));
+            if(run.bold>=0)font.setBold(run.bold!=0);
+            if(run.italic>=0)font.setItalic(run.italic!=0);
+            if(run.underline>=0)font.setUnderline(run.underline!=0);
+            if(run.strike>=0)font.setStrikeOut(run.strike!=0);
+            style.setFont(font);
+            style.setForeground(run.color.isValid()?run.color:node.textColor.isValid()?node.textColor:QColor(Qt::black));
+            formats.append({first-offset,last-first,style});
+        }
+        layout->setFormats(formats);layout->beginLayout();
+        qreal h=0;int count=0;
+        while(count++<4096){
+            auto line=layout->createLine();if(!line.isValid())break;
+            line.setLineWidth(rect.width());line.setPosition(QPointF(0,h));h+=line.height();
+            if(h>rect.height()+2048)break;
+        }
+        layout->endLayout();
+        if(h<=0)h=QFontMetricsF(base).height();
+        paragraphs.push_back({std::move(layout),height});height+=h;offset+=int(text.size())+1;
+    }
+    qreal y=rect.y();
+    if(node.anchor=="ctr")y+=qMax(qreal(0),(rect.height()-height)/2);
+    else if(node.anchor=="b")y+=qMax(qreal(0),rect.height()-height);
+    p->save();p->setClipRect(rect,Qt::IntersectClip);
+    for(const auto& paragraph:paragraphs)paragraph.layout->draw(p,QPointF(rect.x(),y+paragraph.y));
+    p->restore();
 }
 // Shared painter for leaf nodes and bounded composite group textures.
 void drawNode(QPainter* p,const SceneNode& node,const QImage& image,qreal emuScale,const QRectF& rect){
@@ -106,7 +159,10 @@ void drawNode(QPainter* p,const SceneNode& node,const QImage& image,qreal emuSca
                 else flags|=Qt::AlignTop;
                 const auto textRect=rect.adjusted(node.insetLeft*emuScale,node.insetTop*emuScale,
                     -node.insetRight*emuScale,-node.insetBottom*emuScale);
-                if(!textRect.isEmpty())p->drawText(textRect,flags,node.text);
+                if(!textRect.isEmpty()){
+                    if(!node.textRuns.isEmpty())drawRichText(p,node,textRect,emuScale,font);
+                    else p->drawText(textRect,flags,node.text);
+                }
             }
         }
         p->restore();
