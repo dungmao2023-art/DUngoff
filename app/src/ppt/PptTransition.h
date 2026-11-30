@@ -203,6 +203,9 @@ struct NativeShapeOptions {
     qint64 x=0,y=0,w=0,h=0;int fontSize=2400;
 };
 Result patchNativeShapeXml(const QByteArray& xml,const NativeShapeOptions& options,QByteArray* output);
+Result patchNativePictureXml(const QByteArray& xml,const NativeShapeOptions& geometry,const QString& relation,QByteArray* output);
+Result createNativeInsertPictureCopy(const QString& source,const QString& destination,int slide1,
+                                     const NativeShapeOptions& geometry,const QByteArray& image,const QByteArray& expectedSource={});
 Result createNativeShapeCopy(const QString& source,const QString& destination,int slide1,const NativeShapeOptions& options,const QByteArray& expectedSource={});
 // Generate editable shapes only in a verified blank slide of a saved copy.
 Result patchDiagramXml(const QByteArray& xml,qint64 width,qint64 height,const pptdiagram::Options& options,QByteArray* output);
