@@ -140,3 +140,44 @@ jobs:
               description: 'Design/Diagram canvas and persistence QA',
               target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
             });
+
+  creative-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install app compilation dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qt6-base-dev qt6-base-private-dev ninja-build libgl-dev fonts-noto-core
+      - name: Compile full application without installer or Office engine
+        run: |
+          cmake -S . -B app-build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build app-build --target DungOffice --parallel 2
+      - name: Verify integrated navigation, retained state and capture actual screenshots
+        env:
+          QT_QPA_PLATFORM: offscreen
+          DUNG_CREATIVE_TEST_DIR: ${{ github.workspace }}/creative-report
+          XDG_CONFIG_HOME: ${{ runner.temp }}/creative-config
+          XDG_DATA_HOME: ${{ runner.temp }}/creative-data
+        run: |
+          ./app-build/app/DungOffice
+          cat creative-report/creative-integration.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: creative-workspace-integration
+          path: creative-report/
+          if-no-files-found: warn
+      - name: Publish integration result
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.repos.createCommitStatus({
+              ...context.repo, sha: context.sha,
+              state: '${{ job.status }}' === 'success' ? 'success' : 'failure',
+              context: 'dungoffice/creative-integration',
+              description: 'Main Office app creative workspace integration QA',
+              target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
+            });
