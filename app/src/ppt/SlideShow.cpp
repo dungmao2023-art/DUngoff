@@ -1218,7 +1218,11 @@ void SlideShow::keyPressEvent(QKeyEvent* e) {
 
 void SlideShow::mousePressEvent(QMouseEvent* e) {
     if(m_help){toggleHelp();e->accept();return;}
+    const bool wasEntering=!m_digits.isEmpty();
     m_digits.clear();
+    // Mouse cancellation must release the same effect hold as keyboard
+    // cancellation, including laser and annotation clicks that never call go().
+    if(wasEntering){syncEffectHold();restartAdvance();}
     if(m_inkMode&&!m_blank){
         if(e->button()==Qt::LeftButton)appendInk(e->position(),true);
         else if(e->button()==Qt::RightButton){m_inking=false;if(!m_ink.isEmpty())m_ink.removeLast();update();}
