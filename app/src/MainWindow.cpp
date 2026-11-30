@@ -17,6 +17,7 @@
 #include "extras/SidePanel.h"
 #include "extras/DriveFolder.h"
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QSaveFile>
 #include "templates/TemplateLibrary.h"
 #include "templates/TemplatesPage.h"
@@ -98,6 +99,21 @@
 using dung::DocKind;
 
 namespace {
+// BUILD-INFO is generated from the exact checkout at packaging time.
+QString installedBuildLabel(){
+    static const QString label=[]{
+        QString version=QApplication::applicationVersion();
+        QFile file(QCoreApplication::applicationDirPath()+"/BUILD-INFO.json");
+        if(file.open(QIODevice::ReadOnly)&&file.size()<=65536){
+            const auto obj=QJsonDocument::fromJson(file.readAll()).object();
+            const auto sha=obj.value("checkout_sha").toString();
+            if(QRegularExpression("^[0-9a-f]{40}$").match(sha).hasMatch())
+                version+=QStringLiteral(" · ")+sha.left(8);
+        }
+        return QStringLiteral("Dũng Office v")+version;
+    }();
+    return label;
+}
 // No document rendering or external dependencies: a small painted button only.
 class HoloShortcut final : public QAbstractButton {
 public:
@@ -152,7 +168,7 @@ static const char* kOpenFilter =
     "PowerPoint (*.pptx *.ppt *.odp);;PDF / bản vẽ (*.pdf *.odg)";
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
-    setWindowTitle(tr("Dũng Office"));
+    setWindowTitle(installedBuildLabel());
     setAcceptDrops(true);
     resize(1280, 800);
 
@@ -286,6 +302,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     m_zoomLabel->setMinimumWidth(48);
     statusBar()->addWidget(m_toolLabel);
     statusBar()->addWidget(m_status, 1);
+    auto* buildLabel=new QLabel(installedBuildLabel(),this);
+    buildLabel->setToolTip(tr("Phiên bản và commit của bộ cài đang chạy"));
+    statusBar()->addPermanentWidget(buildLabel);
     statusBar()->addPermanentWidget(m_saveLabel);
     statusBar()->addPermanentWidget(m_roLabel);
     auto zoomButton=[this](const QString& id,const QString& label,int delta){
@@ -1413,7 +1432,7 @@ void MainWindow::refreshStatus() {
     m_zoom->setVisible(docs&&!t->hasNativePdfReader());
     m_zoomLabel->setVisible(docs&&!t->hasNativePdfReader());
     for(auto* button:findChildren<QToolButton*>(QStringLiteral("StatusZoomButton")))button->setVisible(docs&&!t->hasNativePdfReader());
-    QString title = tr("Dũng Office");
+    QString title = installedBuildLabel();
     if (docs) title = t->title() + QStringLiteral(" — ") + title;
     if(windowTitle()!=title)setWindowTitle(title);
 }
