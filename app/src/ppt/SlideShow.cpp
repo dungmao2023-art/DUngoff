@@ -590,7 +590,10 @@ void SlideShow::render() {
     if(m_layerSize!=bounded){m_layerSize=bounded;m_morphCache={};m_morphCachePart=-1;}
     // Prefer native layers for supported animations; avoid allocating a
     // potentially 4K static bitmap that would immediately be discarded.
-    if(preparePptxEntrance()||prepareEntrance()){
+    // Diagnostic switch lets the integration test exercise the real
+    // original-layer recovery path without a deliberately broken PPTX.
+    const bool testOriginalLayers=qEnvironmentVariableIsSet("DUNG_PPT_TEST_ORIGINAL_LAYERS");
+    if((!testOriginalLayers&&preparePptxEntrance())||prepareEntrance()){
         m_entranceStep=qBound(0,previousStep,int(m_entranceFrames.size())-1);
         m_img=m_entranceFrames[m_entranceStep];
         return;
