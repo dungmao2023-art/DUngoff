@@ -25,7 +25,12 @@ for x in (1,9):
     slide=prs.slides.add_slide(prs.slide_layouts[6])
     slide.background.fill.solid()
     slide.background.fill.fore_color.rgb=RGBColor(255,255,255)
-    shape=slide.shapes.add_shape(MSO_SHAPE.RECTANGLE,Inches(x),Inches(2),Inches(2),Inches(2))
+    shapes=slide.shapes
+    if "--group" in sys.argv[2:]:
+        outer=shapes.add_group_shape()
+        inner=outer.shapes.add_group_shape()
+        shapes=inner.shapes
+    shape=shapes.add_shape(MSO_SHAPE.RECTANGLE,Inches(x),Inches(2),Inches(2),Inches(2))
     shape.name=f"Rectangle {x}" if creation_id_only else "!!DungMorphProbe"
     shape.fill.solid()
     shape.fill.fore_color.rgb=RGBColor(17,177,193)
