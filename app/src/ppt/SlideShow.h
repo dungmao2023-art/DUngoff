@@ -99,6 +99,10 @@ private:
     QImage m_transitionFrom;
     QTimer m_transitionTimer;
     QElapsedTimer m_transitionClock;
+    qint64 m_effectPauseAt=-1,m_effectPausedTotal=0;
+    qint64 effectElapsed() const;
+    void startEffectClock();
+    void toggleEffectPause();
     slideshow::TransitionPlan m_transitionPlan;
     QRect m_entranceTransitionBounds;
     QImage m_entranceTransitionOld,m_entranceTransitionNew;
