@@ -543,6 +543,7 @@ void SlideShow::render() {
     resetEntrance();
     m_img = QImage();
     setProperty("nativePptxEntranceCount",0);
+    setProperty("nativeEntranceRetainedBytes",0);
     setProperty("nativePptxEntranceFailure",QString());
     setProperty("nativePptxEntranceCompleted",false);
     setProperty("nativeMorphCompleted",false);
@@ -697,9 +698,12 @@ bool SlideShow::prepareEntrance(){
     const auto root=slide.value("animations").toObject().value("root").toObject();
     QVector<slideshow::ClickEntrance> entrancePlans;
     QVector<slideshow::AutomaticEntrance> autoPlans;
-    bool automatic=slideshow::findAutomaticEntrances(root,&autoPlans);
-    if(!automatic&&m_part>=0&&m_part<m_nativeEntrances.size())
+    // Use verified original OOXML timing first: the importer can normalize
+    // effect delay/direction or turn-and-grow into a different representation.
+    bool automatic=false;
+    if(m_part>=0&&m_part<m_nativeEntrances.size()&&!m_nativeEntrances[m_part].isEmpty())
         automatic=resolveNativeAutomaticTargets(root,m_nativeEntrances[m_part],&autoPlans);
+    if(!automatic)automatic=slideshow::findAutomaticEntrances(root,&autoPlans);
     if(automatic){
         for(const auto& e:autoPlans)entrancePlans.append(slideshow::ClickEntrance{e.target,e.plan});
     }else if(!slideshow::findEntrancePlans(root,&entrancePlans)){
@@ -735,21 +739,29 @@ bool SlideShow::prepareEntrance(){
     bool motionMemoryOk=true;
     auto draw=[&](const QImage& image,int first){
         if(needMotion&&motionMemoryOk){
-            retainedBytes+=qint64(image.width())*image.height()*4;
-            if(retainedBytes>64LL*1024*1024)motionMemoryOk=false;
-            else {
+            // Adjacent static layers can be composited once, never across
+            // an animated target. This retains their exact z-order.
+            if(automatic&&first==0&&!retained.isEmpty()&&retained.last().firstStep==0){
+                QPainter merge(&retained.last().bitmap);
+                merge.drawImage(0,0,image);
+            }else{
                 QRect bounds;
-                if(first>0&&(automatic||slideshow::isObjectMotion(entrancePlans[first-1].plan))){
-                    int l=image.width(),r=-1,t=image.height(),b=-1;
-                    for(int y=0;y<image.height();++y){
-                        const auto* pixels=reinterpret_cast<const QRgb*>(image.constScanLine(y));
-                        for(int x=0;x<image.width();++x)if(pixels[x]&0xff000000u){
-                            l=qMin(l,x);r=qMax(r,x);t=qMin(t,y);b=qMax(b,y);
-                        }
+                const bool motion=first>0&&slideshow::isObjectMotion(entrancePlans[first-1].plan);
+                if(first>0&&(automatic||motion))bounds=slideshow::morphAlphaBounds(image);
+                const bool crop=automatic&&first>0&&!motion;
+                // An entirely transparent automatic target is a timed no-op,
+                // not a reason to discard the other visible entrances.
+                if(!(crop&&bounds.isEmpty())){
+                    if(first>0&&motion&&bounds.isEmpty())motionMemoryOk=false;
+                    const auto size=crop?bounds.size():image.size();
+                    retainedBytes+=qint64(size.width())*size.height()*4;
+                    if(retainedBytes>64LL*1024*1024)motionMemoryOk=false;
+                    if(motionMemoryOk){
+                        auto bitmap=crop?image.copy(bounds):image.copy();
+                        if(bitmap.isNull())motionMemoryOk=false;
+                        else retained.append(MotionLayer{std::move(bitmap),first,bounds,crop});
                     }
-                    if(r<l)motionMemoryOk=false;else bounds=QRect(QPoint(l,t),QPoint(r,b));
                 }
-                if(motionMemoryOk)retained.append(MotionLayer{image.copy(),first,bounds});
             }
         }
         for(int step=automatic&&first>0?1:first;step<frames.size();++step){
@@ -831,7 +843,9 @@ bool SlideShow::prepareEntrance(){
         }
     }
     else for(const auto& entry:entrancePlans)m_entrancePlans.append(entry.plan);
+    m_motionCanvasSize=QSize(layers.width,layers.height);
     m_motionLayers=std::move(retained);
+    setProperty("nativeEntranceRetainedBytes",retainedBytes);
     m_entranceFrames=std::move(frames);m_entranceStep=0;m_entrancePart=m_part;
     return true;
 }
@@ -846,15 +860,16 @@ void SlideShow::paintAutomaticEntrance(QPainter& painter,const QRectF& slide,int
         const auto& e=m_automaticPlans.at(layer.firstStep-1);
         if(elapsedMs<e.delayMs)continue;
         const qreal progress=qBound(qreal(0),qreal(elapsedMs-e.delayMs)/qMax(1,e.plan.durationMs),qreal(1));
+        const qreal sx=slide.width()/m_motionCanvasSize.width(),sy=slide.height()/m_motionCanvasSize.height();
+        const QRectF region(slide.left()+layer.bounds.x()*sx,slide.top()+layer.bounds.y()*sy,
+                            layer.bounds.width()*sx,layer.bounds.height()*sy);
+        const QRectF sourceRect(layer.cropped?layer.bitmap.rect():layer.bounds);
         if(progress>=1||e.plan.kind==slideshow::TransitionKind::Cut){
-            painter.drawImage(slide,layer.bitmap);continue;
+            painter.drawImage(layer.cropped?region:slide,layer.bitmap);continue;
         }
         if(slideshow::isObjectMotion(e.plan)){
             slideshow::paintMotionLayer(painter,slide,layer.bitmap,layer.bounds,e.plan,progress);continue;
         }
-        const qreal sx=slide.width()/layer.bitmap.width(),sy=slide.height()/layer.bitmap.height();
-        const QRectF region(slide.left()+layer.bounds.x()*sx,slide.top()+layer.bounds.y()*sy,
-                            layer.bounds.width()*sx,layer.bounds.height()*sy);
         if(e.turnAndGrow){
             painter.save();
             painter.translate(region.center());
@@ -862,22 +877,22 @@ void SlideShow::paintAutomaticEntrance(QPainter& painter,const QRectF& slide,int
             painter.scale(progress,progress);
             painter.setOpacity(progress);
             painter.drawImage(QRectF(-region.width()/2,-region.height()/2,region.width(),region.height()),
-                              layer.bitmap,QRectF(layer.bounds));
+                              layer.bitmap,sourceRect);
             painter.restore();continue;
         }
         if(e.plan.kind==slideshow::TransitionKind::Fade){
-            painter.save();painter.setOpacity(progress);painter.drawImage(region,layer.bitmap,QRectF(layer.bounds));painter.restore();continue;
+            painter.save();painter.setOpacity(progress);painter.drawImage(region,layer.bitmap,sourceRect);painter.restore();continue;
         }
         if(e.plan.kind==slideshow::TransitionKind::Wipe){
             QRectF clip=region;
             if(e.plan.dx){clip.setWidth(region.width()*progress);if(e.plan.dx>0)clip.moveRight(region.right());}
             else{clip.setHeight(region.height()*progress);if(e.plan.dy>0)clip.moveBottom(region.bottom());}
             painter.save();painter.setClipRect(clip,Qt::IntersectClip);
-            painter.drawImage(region,layer.bitmap,QRectF(layer.bounds));painter.restore();continue;
+            painter.drawImage(region,layer.bitmap,sourceRect);painter.restore();continue;
         }
         // Isolated bitmap preserves z-order; use the same verified masks as
         // the manual entrance renderer, with a transparent starting image.
-        const auto source=layer.bitmap.copy(layer.bounds);
+        const auto source=layer.cropped?layer.bitmap:layer.bitmap.copy(layer.bounds);
         QImage empty(source.size(),QImage::Format_ARGB32_Premultiplied);empty.fill(Qt::transparent);
         slideshow::paintTransition(painter,region,empty,source,e.plan,progress);
     }
