@@ -8,7 +8,7 @@
 #include <QtGlobal>
 #include <cmath>
 namespace slideshow {
-enum class TransitionKind { Cut, Fade, Push, Wipe, Dissolve, SilkWave, PrismTiles, FocusLens, InkBloom, HologramScan, Blinds, Circle, Diamond, Wheel, Checkerboard, Split, Fly, Zoom };
+enum class TransitionKind { Cut, Fade, Push, Wipe, Dissolve, SilkWave, PrismTiles, FocusLens, InkBloom, HologramScan, Blinds, Circle, Diamond, Wheel, Checkerboard, Split, Fly, Zoom, Cover, Pull };
 enum class SignatureStyle { Native, SilkWave, PrismTiles, FocusLens, InkBloom, HologramScan };
 struct TransitionPlan {
     TransitionKind kind=TransitionKind::Cut;
@@ -98,10 +98,15 @@ inline void paintTransition(QPainter& painter,const QRectF& r,const QImage& oldF
         painter.drawImage(r,newFrame);painter.restore();return;
     }
     if(t<=0){painter.drawImage(r,oldFrame);painter.restore();return;}
-    if(plan.kind==TransitionKind::Push){
+    if(plan.kind==TransitionKind::Push||plan.kind==TransitionKind::Cover||plan.kind==TransitionKind::Pull){
         const QPointF offset(plan.dx*r.width(),plan.dy*r.height());
-        painter.drawImage(r.translated(-offset*t),oldFrame);
-        painter.drawImage(r.translated(offset*(1-t)),newFrame);
+        if(plan.kind==TransitionKind::Pull){
+            painter.drawImage(r,newFrame);
+            painter.drawImage(r.translated(-offset*t),oldFrame);
+        }else{
+            painter.drawImage(plan.kind==TransitionKind::Cover?r:r.translated(-offset*t),oldFrame);
+            painter.drawImage(r.translated(offset*(1-t)),newFrame);
+        }
     }else{
         painter.drawImage(r,oldFrame);
         if(plan.kind==TransitionKind::Fade){
