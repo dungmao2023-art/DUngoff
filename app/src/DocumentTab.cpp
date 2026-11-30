@@ -1661,8 +1661,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 if(host->isHidden()||!handle->isChecked())return;
                 // No engine query or focus steal is needed to apply cached context.
                 const int group=m_pptIntentGroup;
-                status->setText(group>=0&&group<category->count()?tr("Đang chọn: %1").arg(category->itemText(group)):
-                    tr("Chưa xác định đối tượng · công cụ Slide hoặc chọn nhóm thủ công"));
+                QString statusText=group>=0&&group<category->count()?tr("Đang chọn: %1").arg(category->itemText(group)):
+                    tr("Chưa xác định đối tượng · công cụ Slide hoặc chọn nhóm thủ công");
                 const auto graphic=QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION));
                 const auto bounds=(group==4||group==5)?pptintent::graphicBounds(graphic):QRect();
                 const bool showGeometry=(category->currentIndex()==0||category->currentIndex()==4||
@@ -1670,16 +1670,18 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 geometry->setVisible(showGeometry&&bounds.isValid()&&!host->isHidden()&&handle->isChecked());
                 if(bounds.isValid()){
                     const double cm=2.54/1440.0;
-                    geometry->setText(tr("Rộng %1 × cao %2 cm\nX %3 · Y %4 cm (vùng chọn)")
+                    const auto geometryText=tr("Rộng %1 × cao %2 cm\nX %3 · Y %4 cm (vùng chọn)")
                         .arg(bounds.width()*cm,0,'f',2).arg(bounds.height()*cm,0,'f',2)
-                        .arg(bounds.x()*cm,0,'f',2).arg(bounds.y()*cm,0,'f',2));
-                }else geometry->clear();
+                        .arg(bounds.x()*cm,0,'f',2).arg(bounds.y()*cm,0,'f',2);
+                    if(geometry->text()!=geometryText)geometry->setText(geometryText);
+                }else if(!geometry->text().isEmpty())geometry->clear();
                 const double cm=2.54/1440.0;
                 bool hasMorphRisk=false;
                 for(const auto& risk:m_doc->featureLoss())if(risk.id=="pptx-morph")hasMorphRisk=true;
                 if(hasMorphRisk&&!m_doc->importSnapshotCurrent()){
-                    status->setText(tr("Morph: bản chỉnh sửa chưa đồng bộ. Lưu qua engine có thể mất hiệu ứng; bản phục hồi trước vẫn được giữ."));
+                    statusText=tr("Morph: bản chỉnh sửa chưa đồng bộ. Lưu qua engine có thể mất hiệu ứng; bản phục hồi trước vẫn được giữ.");
                 }
+                if(status->text()!=statusText)status->setText(statusText);
                 const bool resizeVisible=(!hasMorphRisk||m_doc->canSaveImportedPptx())&&bounds.isValid()&&bounds.width()*cm>=.1&&bounds.height()*cm>=.1&&
                     bounds.width()*cm<=100&&bounds.height()*cm<=100&&showGeometry&&!host->isHidden()&&handle->isChecked();
                 resizeBox->setVisible(resizeVisible);
