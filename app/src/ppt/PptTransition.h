@@ -121,7 +121,7 @@ Result createNativeAutomaticTimingBatchCopy(const QString& source,const QString&
 Result createNativeAutomaticTimingDeckCopy(const QString& source,const QString& destination,const QMap<int,QList<NativeTimingEdit>>& edits,const QByteArray& expectedSource={});
 enum class AnimationTrigger { Click, WithPrevious, AfterPrevious, SlideStart };
 // Extra transition filters use standard PresentationML animEffect values.
-enum class AnimationFilter { None, Wipe, Blinds, Circle, Diamond, Dissolve, Wheel, Checkerboard, Split, FlyLeft, FlyRight, FlyTop, FlyBottom, Zoom };
+enum class AnimationFilter { None, Wipe, Blinds, Circle, Diamond, Dissolve, Wheel, Checkerboard, Split, FlyLeft, FlyRight, FlyTop, FlyBottom, Zoom, TurnAndGrow };
 struct AnimationOptions { unsigned shapeId = 0; bool fade = false; int durationMs = 500; int delayMs = 0; AnimationTrigger trigger=AnimationTrigger::Click; bool exit = false; AnimationFilter filter=AnimationFilter::None; };
 inline bool timedEffect(const AnimationOptions& o){return o.fade||o.filter!=AnimationFilter::None;}
 struct AnimationTiming { int click=0, startMs=0, endMs=0; };
