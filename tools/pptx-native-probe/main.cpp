@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Native OOXML scene preview. No LibreOfficeKit, browser or network.
 #include "model/SceneModel.h"
+#include "model/TimingModel.h"
+#include "PptxAutomaticPlayback.h"
+#include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QQuickWindow>
 #include <QQuickPaintedItem>
@@ -79,6 +82,8 @@ public:
     Preview(){
         setColor(QColor("#18202d"));resize(1280,800);
         m_page=new QQuickItem(contentItem());m_page->setClip(true);
+        m_animationTimer.setInterval(16);m_animationTimer.setTimerType(Qt::PreciseTimer);
+        connect(&m_animationTimer,&QTimer::timeout,this,[this]{tickAnimations();});
     }
     bool open(const QString& path,int initial){
         QString error;
@@ -90,6 +95,7 @@ public:
         if(!readScene(m_model,index,&scene,&error)){qWarning().noquote()<<error;return false;}
         // Construct only after parsing succeeds, preserving the previous page
         // on failure. Each shape is an independent retained scene item.
+        m_animationTimer.stop();m_visuals.clear();m_entrances.clear();m_span=0;
         const auto children=m_page->childItems();
         for(auto* child:children)delete child;
         m_index=index;const qreal s=kWidth/scene.pageEmu.width();
@@ -120,15 +126,37 @@ public:
                     }
                 }
             }
-            auto* item=new Surface(node,std::move(image),s,m_page);
-            item->setPosition(b.topLeft());item->setSize(b.size());item->setTextureSize(tex);
-            item->setRotation(node.rotation);item->setZ(visible++);
+            // Transform and clip the retained texture independently. Animation
+            // changes item properties, not the slide XML or the texture pixels.
+            auto* root=new QQuickItem(m_page);
+            root->setPosition(b.topLeft());root->setSize(b.size());
+            root->setTransformOrigin(QQuickItem::Center);root->setRotation(node.rotation);root->setZ(visible++);
+            auto* clip=new QQuickItem(root);clip->setSize(b.size());clip->setClip(true);
+            auto* item=new Surface(node,std::move(image),s,clip);
+            item->setSize(b.size());item->setTextureSize(tex);
+            m_visuals.insert(node.id,{root,clip,item,b.size(),node.rotation});
         }
+        QByteArray xml;TimingTree timing;
+        if(m_model.slideXml(index,&xml)&&readTimingTree(xml,&timing,&error)){
+            // Reuse only the previously verified automatic-group decoder as
+            // a bridge. Other timing trees remain explicitly unsupported.
+            QVector<slideshow::PptxEntrance> plans;
+            bool supported=slideshow::pptxAutomaticEntrances(xml,&plans);
+            for(const auto& plan:plans)if(!m_visuals.contains(plan.shapeId))supported=false;
+            if(supported){m_entrances=std::move(plans);for(const auto& plan:m_entrances)m_span=qMax(m_span,plan.delayMs+plan.plan.durationMs);}
+            else if(timing.present)scene.warnings.append("Timing tree parsed, playback not supported");
+            qInfo()<<"OOXML timing effects"<<timing.effects.size()<<"verified automatic entrances"<<m_entrances.size();
+        }else scene.warnings.append("Timing parse failed");
         fitPage();
         setTitle(QStringLiteral("Dũng Office - Native PPTX preview | %1/%2 | %3 cảnh báo | %4 bỏ qua")
             .arg(index+1).arg(m_model.slideCount()).arg(scene.warnings.size()).arg(omitted));
         qInfo().noquote()<<title()<<scene.warnings.join("; ");
+        if(isVisible())playAnimations();else applyAnimationFrame(0);
         return true;
+    }
+    void playAnimations(){
+        m_animationTimer.stop();if(m_entrances.isEmpty())return;
+        applyAnimationFrame(0);m_animationClock.start();m_animationTimer.start();
     }
 protected:
     void resizeEvent(QResizeEvent* event) override{QQuickWindow::resizeEvent(event);fitPage();}
@@ -140,18 +168,48 @@ protected:
             if(m_index>0)showSlide(m_index-1);break;
         case Qt::Key_Home:showSlide(0);break;
         case Qt::Key_End:showSlide(m_model.slideCount()-1);break;
+        case Qt::Key_Space:playAnimations();break;
         case Qt::Key_Escape:close();break;
         default:QQuickWindow::keyPressEvent(event);return;
         }
         event->accept();
     }
 private:
+    struct Visual {QQuickItem* root;QQuickItem* clip;Surface* surface;QSizeF size;qreal rotation;};
+    void applyAnimationFrame(int elapsed){
+        for(const auto& plan:m_entrances){
+            const auto v=m_visuals.value(plan.shapeId);
+            const auto& effect=plan.plan;
+            const qreal t=qBound(qreal(0),qreal(elapsed-plan.delayMs)/qMax(1,effect.durationMs),qreal(1));
+            v.root->setVisible(elapsed>=plan.delayMs);
+            v.root->setOpacity(effect.kind==slideshow::TransitionKind::Fade?t:1);
+            v.root->setScale(plan.turnAndGrow?qMax(qreal(.0001),t):1);
+            v.root->setRotation(v.rotation+(plan.turnAndGrow?90*(1-t):0));
+            QRectF clip(QPointF(0,0),v.size);
+            if(effect.kind==slideshow::TransitionKind::Wipe){
+                if(effect.dx){clip.setWidth(v.size.width()*t);if(effect.dx>0)clip.moveRight(v.size.width());}
+                else{clip.setHeight(v.size.height()*t);if(effect.dy>0)clip.moveBottom(v.size.height());}
+            }
+            v.clip->setPosition(clip.topLeft());v.clip->setSize(clip.size());
+            v.surface->setPosition(-clip.topLeft());
+        }
+    }
+    void tickAnimations(){
+        const int elapsed=int(qMin<qint64>(m_span,m_animationClock.elapsed()));
+        applyAnimationFrame(elapsed);
+        if(elapsed>=m_span)m_animationTimer.stop();
+    }
     void fitPage(){
         if(!m_page||m_page->width()<=0||m_page->height()<=0)return;
         const qreal scale=qMax(qreal(.001),qMin((width()-24.)/m_page->width(),(height()-24.)/m_page->height()));
         m_page->setTransformOrigin(QQuickItem::TopLeft);m_page->setScale(scale);
         m_page->setPosition(QPointF((width()-m_page->width()*scale)/2,(height()-m_page->height()*scale)/2));
     }
+    QHash<unsigned,Visual> m_visuals;
+    QVector<slideshow::PptxEntrance> m_entrances;
+    QElapsedTimer m_animationClock;
+    QTimer m_animationTimer;
+    int m_span=0;
     PresentationModel m_model;
     QCache<QString,QImage> m_media{32*1024};
     QQuickItem* m_page=nullptr;
@@ -165,5 +223,5 @@ int main(int argc,char** argv){
     bool ok=false;const int index=args.value(2).toInt(&ok);
     Preview window;
     if(!window.open(args[1],ok?index:0))return 1;
-    window.show();return app.exec();
+    window.show();QTimer::singleShot(0,&window,[&window]{window.playAnimations();});return app.exec();
 }
