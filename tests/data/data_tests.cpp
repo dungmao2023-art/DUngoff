@@ -74,5 +74,30 @@ int main(int argc,char** argv){
     check(page.exportChart(combined)&&dashboard&&QImage(combined).width()>=dashboard->width(),"export combined dashboard");
     page.setTable(injection,"Different schema");
     check(!page.loadConfiguration(preset)&&page.summary().rows==1,"reject incompatible preset without replacing current data");
+    page.setTable(t,QStringLiteral("Báo cáo tiếng Việt"));
+    if(filter)filter->setText("Online");
+    const auto report=dir.filePath("filtered.pdf");
+    check(page.exportReport(report)&&page.summary().rows==2&&page.summary().sum==300,"PDF report flushes pending filter and uses exact totals");
+    QFile reportFile(report);
+    check(reportFile.open(QIODevice::ReadOnly)&&reportFile.read(5)=="%PDF-","actual PDF file signature");
+    reportFile.close();
+    const auto pdfCached=page.property("aggregationRuns").toULongLong();
+    check(page.exportReport(report)&&page.property("aggregationRuns").toULongLong()==pdfCached,"PDF export reuses cached summary");
+    Table large;large.headers={QStringLiteral("Nhóm"),QStringLiteral("Giá trị")};
+    for(int i=0;i<100;++i)large.rows.append(QStringList{QStringLiteral("Nhóm %1").arg(i),QString::number(i+1)});
+    page.setTable(large,QStringLiteral("Báo cáo nhiều trang"));
+    const auto multi=dir.filePath("multipage.pdf");
+    check(page.exportReport(multi)&&page.summary().groups.size()==100,"export every group in multipage PDF report");
+    QFile multiFile(multi);
+    if(multiFile.open(QIODevice::ReadOnly)){
+        const auto bytes=multiFile.readAll();
+        check(bytes.startsWith("%PDF-")&&bytes.count("/Type /Page")>=4,"PDF has multiple physical pages");
+    }else check(false,"multipage PDF readable");
+    if(argc>1){
+        const QString workbook=QString::fromLocal8Bit(argv[1]);QList<tbl::XlsxSheet> sheets;
+        if(tbl::xlsxSheets(workbook,sheets,why)&&!sheets.isEmpty()&&page.importWorksheet(workbook,sheets[0],&why))
+            check(!page.exportReport(workbook),"PDF report cannot overwrite imported XLSX");
+        else check(false,"PDF source protection fixture");
+    }
     return fail?1:0;
 }
