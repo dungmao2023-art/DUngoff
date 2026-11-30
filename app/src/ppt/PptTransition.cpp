@@ -1666,14 +1666,9 @@ Result createNativeTextCopy(const QString& source,const QString& destination,int
         return patchNativeTextRun(xml,index,expected,replacement,out);
     },expectedSource);
 }
-Result patchNativeShapeXml(const QByteArray& xml,const NativeShapeOptions& o,QByteArray* output){
-    static const QSet<QString> kinds{"text","rect","roundRect","ellipse","triangle","diamond"};
-    static const QRegularExpression hex(QStringLiteral("^[0-9A-Fa-f]{6}$"));
-    if(!output||!kinds.contains(o.kind)||!hex.match(o.fill).hasMatch()||!hex.match(o.ink).hasMatch()||
-       o.x< -1000000000LL||o.x>1000000000LL||o.y< -1000000000LL||o.y>1000000000LL||
-       o.w<=0||o.w>1000000000LL||o.h<=0||o.h>1000000000LL||o.fontSize<600||o.fontSize>9600||o.text.size()>16000||
-       (o.kind=="text"&&o.text.trimmed().isEmpty()))
-        return fail(QStringLiteral("Thông số hình hoặc chữ không hợp lệ."));
+// The same verified insertion point and globally unique shape ID are used
+// for text, geometry and embedded images.
+static Result nativeInsertionPoint(const QByteArray& xml,qsizetype* offset,unsigned* nextId){
     const QString text=QString::fromUtf8(xml);
     if(text.toUtf8()!=xml||text.size()>32*1024*1024)return fail(QStringLiteral("XML không hỗ trợ."));
     QXmlStreamReader r(text);int depth=0,common=0,tree=0,trees=0;unsigned maxId=0;
@@ -1713,14 +1708,114 @@ Result patchNativeShapeXml(const QByteArray& xml,const NativeShapeOptions& o,QBy
         }
     }
     if(r.hasError()||!root||trees!=1||insert<0||maxId>=1000000000U)return fail(QStringLiteral("Không đọc được cây hình."));
+    *offset=insert;*nextId=maxId+1;return {true,{}};
+}
+Result patchNativePictureXml(const QByteArray& xml,const NativeShapeOptions& o,const QString& relation,QByteArray* output){
+    static const QRegularExpression rid(QStringLiteral("^[A-Za-z_][A-Za-z0-9_.-]{0,100}$"));
+    if(!output||!rid.match(relation).hasMatch()||o.x< -1000000000LL||o.x>1000000000LL||
+       o.y< -1000000000LL||o.y>1000000000LL||o.w<=0||o.w>1000000000LL||o.h<=0||o.h>1000000000LL)
+        return fail(QStringLiteral("Vị trí hoặc ID ảnh không hợp lệ."));
+    qsizetype insert=-1;unsigned id=0;
+    const auto point=nativeInsertionPoint(xml,&insert,&id);if(!point.ok)return point;
+    const auto fragment=QStringLiteral("<p:pic xmlns:p=\"%1\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"%2\">"
+        "<p:nvPicPr><p:cNvPr id=\"%3\" name=\"DungPicture %3\"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>"
+        "<p:blipFill><a:blip r:embed=\"%4\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>"
+        "<p:spPr><a:xfrm><a:off x=\"%5\" y=\"%6\"/><a:ext cx=\"%7\" cy=\"%8\"/></a:xfrm>"
+        "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:ln><a:noFill/></a:ln></p:spPr></p:pic>")
+        .arg(P,R,QString::number(id),relation,QString::number(o.x),QString::number(o.y),QString::number(o.w),QString::number(o.h));
+    QString text=QString::fromUtf8(xml);text.insert(insert,fragment);const auto bytes=text.toUtf8();
+    QString actual;QList<NativeGeometry> objects;
+    if(!nativePictureRelationship(bytes,id,&actual).ok||actual!=relation||!nativeGeometry(bytes,&objects).ok)
+        return fail(QStringLiteral("Không xác minh được ảnh mới."));
+    for(const auto& g:objects)if(g.shapeId==id&&g.kind=="pic"&&g.x==o.x&&g.y==o.y&&g.w==o.w&&g.h==o.h){
+        *output=bytes;return {true,{}};
+    }
+    return fail(QStringLiteral("Hình học ảnh mới không khớp."));
+}
+Result createNativeInsertPictureCopy(const QString& source,const QString& destination,int slide1,
+                                     const NativeShapeOptions& geometry,const QByteArray& image,const QByteArray& expectedSource){
+    const auto fingerprint=expectedSource.isEmpty()?sourceFingerprint(source):expectedSource;
+    if(!unchanged(source,fingerprint))return staleSource();
+    if(image.isEmpty()||image.size()>32LL*1024*1024)return fail(QStringLiteral("Ảnh tối đa 32 MB."));
+    QBuffer buffer;buffer.setData(image);buffer.open(QIODevice::ReadOnly);
+    QImageReader reader(&buffer);reader.setDecideFormatFromContent(true);
+    const auto format=reader.format().toLower();const auto size=reader.size();
+    if((format!="png"&&format!="jpeg"&&format!="jpg")||!size.isValid()||size.isEmpty()||
+       qint64(size.width())*size.height()>40000000||reader.read().isNull())
+        return fail(QStringLiteral("Chỉ hỗ trợ ảnh PNG/JPEG hợp lệ, tối đa 40 triệu pixel."));
+    const QFileInfo dst(destination);
+    if(dst.exists()||dst.isSymLink()||!destination.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive))
+        return fail(QStringLiteral("Chọn tên PPTX đích mới."));
+    QString error;const auto slides=slideEntries(source,&error);
+    if(slide1<1||slide1>slides.size())return fail(QStringLiteral("Slide không tồn tại."));
+    ft::ZipReader zip;QByteArray slide,rels,types;
+    const auto entry=slides[slide1-1];const QFileInfo info(entry);
+    const auto relEntry=info.path()+QStringLiteral("/_rels/")+info.fileName()+QStringLiteral(".rels");
+    const QString typesEntry=QStringLiteral("[Content_Types].xml");
+    if(info.path()!=QLatin1String("ppt/slides")||!zip.open(source,&error)||
+       !read(zip,entry,&slide,&error)||!read(zip,relEntry,&rels,&error)||!read(zip,typesEntry,&types,&error))return fail(error);
+    QSet<QString> ids;QXmlStreamReader rr(rels);
+    while(!rr.atEnd()){
+        rr.readNext();if(rr.isDTD())return fail(QStringLiteral("Không hỗ trợ DTD."));
+        if(rr.isStartElement()&&rr.namespaceUri()==PR&&rr.name()==QLatin1String("Relationship")){
+            const auto id=rr.attributes().value("Id").toString();
+            if(id.isEmpty()||ids.contains(id))return fail(QStringLiteral("ID quan hệ trùng."));
+            ids.insert(id);
+        }
+    }
+    if(rr.hasError())return fail(QStringLiteral("Quan hệ slide lỗi."));
+    QString relation,filename,media;
+    const QString ext=format=="png"?QStringLiteral("png"):QStringLiteral("jpeg");
+    for(int n=1;n<=100000;++n){
+        const auto r=QStringLiteral("rIdDungPicture%1").arg(n);
+        const auto f=QStringLiteral("dungPicture%1.%2").arg(n).arg(ext);
+        const auto m=QStringLiteral("ppt/media/")+f;
+        if(!ids.contains(r)&&!zip.find(m)){relation=r;filename=f;media=m;break;}
+    }
+    if(media.isEmpty())return fail(QStringLiteral("Không tạo được ID ảnh."));
+    QByteArray patched;const auto result=patchNativePictureXml(slide,geometry,relation,&patched);if(!result.ok)return result;
+    const QString ctNs=QStringLiteral("http://schemas.openxmlformats.org/package/2006/content-types");
+    if(!appendPackageChild(&rels,PR,QStringLiteral("Relationships"),
+        QStringLiteral("<Relationship xmlns=\"%1\" Id=\"%2\" Type=\"%3/image\" Target=\"../media/%4\"/>").arg(PR,relation,R,filename))||
+       !appendPackageChild(&types,ctNs,QStringLiteral("Types"),
+        QStringLiteral("<Override xmlns=\"%1\" PartName=\"/%2\" ContentType=\"image/%3\"/>").arg(ctNs,media,ext)))
+        return fail(QStringLiteral("Không thêm được quan hệ ảnh."));
+    QTemporaryDir temp(dst.absolutePath()+QStringLiteral("/.DungOffice-image-XXXXXX"));if(!temp.isValid())return fail(QStringLiteral("Không tạo được thư mục tạm."));
+    const auto tmp=temp.filePath("image.pptx");
+    const QHash<QString,QByteArray> changes{{entry,patched},{relEntry,rels},{typesEntry,types}};
+    if(!dung::word::extendZipEntries(source,tmp,changes,{{media,image}},&error))return fail(error);
+    ft::ZipReader check;
+    if(slideEntries(tmp,&error)!=slides||!check.open(tmp,&error)||check.entries().size()!=zip.entries().size()+1)
+        return fail(QStringLiteral("Không xác minh được gói ảnh mới."));
+    for(const auto& old:zip.entries()){
+        const auto* now=check.find(old.name);if(!now)return fail(QStringLiteral("Mất mục gốc."));
+        if(changes.contains(old.name)){QByteArray data;if(!check.read(*now,&data,&error,32LL*1024*1024)||data!=changes.value(old.name))return fail(QStringLiteral("Mục ảnh không khớp."));}
+        else if(now->crc!=old.crc||now->usize!=old.usize||now->csize!=old.csize||now->method!=old.method)return fail(QStringLiteral("Mục gốc bị thay đổi."));
+    }
+    QByteArray actual;if(!read(check,media,&actual,&error)||actual!=image)return fail(QStringLiteral("Dữ liệu ảnh không khớp."));
+    if(!unchanged(source,fingerprint))return staleSource();
+    if(!QFile::rename(tmp,destination))return fail(QStringLiteral("Không đặt được tên tệp đích."));
+    return {true,{}};
+}
+Result patchNativeShapeXml(const QByteArray& xml,const NativeShapeOptions& o,QByteArray* output){
+    static const QSet<QString> kinds{"text","rect","roundRect","ellipse","triangle","diamond"};
+    static const QRegularExpression hex(QStringLiteral("^[0-9A-Fa-f]{6}$"));
+    if(!output||!kinds.contains(o.kind)||!hex.match(o.fill).hasMatch()||!hex.match(o.ink).hasMatch()||
+       o.x< -1000000000LL||o.x>1000000000LL||o.y< -1000000000LL||o.y>1000000000LL||
+       o.w<=0||o.w>1000000000LL||o.h<=0||o.h>1000000000LL||o.fontSize<600||o.fontSize>9600||o.text.size()>16000||
+       (o.kind=="text"&&o.text.trimmed().isEmpty()))
+        return fail(QStringLiteral("Thông số hình hoặc chữ không hợp lệ."));
+    const QString text=QString::fromUtf8(xml);
+    qsizetype insert=-1;unsigned nextId=0;
+    const auto point=nativeInsertionPoint(xml,&insert,&nextId);if(!point.ok)return point;
     QString fragment;QXmlStreamWriter w(&fragment);
     auto start=[&](const char* n){w.writeStartElement(QString::fromLatin1(n));};
     auto attr=[&](const char* n,const QString& v){w.writeAttribute(QString::fromLatin1(n),v);};
     auto color=[&](const QString& v){start("a:solidFill");start("a:srgbClr");attr("val",v.toUpper());w.writeEndElement();w.writeEndElement();};
     const bool textBox=o.kind=="text";
     start("p:sp");attr("xmlns:p",P);attr("xmlns:a","http://schemas.openxmlformats.org/drawingml/2006/main");
-    start("p:nvSpPr");start("p:cNvPr");attr("id",QString::number(maxId+1));
-    attr("name",QStringLiteral("DungObject %1").arg(maxId+1));w.writeEndElement();
+    start("p:nvSpPr");start("p:cNvPr");attr("id",QString::number(nextId));
+    attr("name",QStringLiteral("DungObject %1").arg(nextId));w.writeEndElement();
     start("p:cNvSpPr");if(textBox)attr("txBox","1");w.writeEndElement();
     start("p:nvPr");w.writeEndElement();w.writeEndElement();
     start("p:spPr");start("a:xfrm");start("a:off");attr("x",QString::number(o.x));attr("y",QString::number(o.y));w.writeEndElement();
@@ -1743,7 +1838,7 @@ Result patchNativeShapeXml(const QByteArray& xml,const NativeShapeOptions& o,QBy
     const auto bytes=candidate.toUtf8();
     QList<NativeGeometry> objects;
     if(w.hasError()||!nativeGeometry(bytes,&objects).ok)return fail(QStringLiteral("Không xác minh được hình mới."));
-    bool found=false;for(const auto& g:objects)if(g.shapeId==maxId+1&&g.x==o.x&&g.y==o.y&&g.w==o.w&&g.h==o.h)found=true;
+    bool found=false;for(const auto& g:objects)if(g.shapeId==nextId&&g.x==o.x&&g.y==o.y&&g.w==o.w&&g.h==o.h)found=true;
     if(!found)return fail(QStringLiteral("Hình mới không đúng kích thước."));
     *output=bytes;return {true,{}};
 }
