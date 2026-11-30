@@ -34,6 +34,23 @@ int main(int argc, char** argv) {
     auto svgPicture=pictureXml;svgPicture.replace("<a:blip r:embed=\"rId9\"/>","<a:blip r:embed=\"rId9\"><a:svgBlip/></a:blip>");
     check(!nativePictureRelationship(svgPicture,42,&pictureRelation).ok,
           "Native picture edit rejects SVG fallback replacement");
+    const QByteArray shapeBase=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/></p:nvGrpSpPr><p:grpSpPr/><p:extLst/></p:spTree></p:cSld><p:timing/></p:sld>)XML";
+    NativeShapeOptions addedShape;addedShape.kind="text";addedShape.text=QStringLiteral("Trần Quốc Tuấn & Đại Việt\nDòng thứ hai");
+    addedShape.x=1000;addedShape.y=2000;addedShape.w=3000000;addedShape.h=1000000;
+    QByteArray addedXml;
+    const auto inserted=patchNativeShapeXml(shapeBase,addedShape,&addedXml);
+    QList<NativeTextRun> addedRuns;
+    QList<NativeGeometry> addedGeometry;
+    check(inserted.ok&&nativeTextRuns(addedXml,&addedRuns).ok&&addedRuns.size()==2&&
+          addedRuns[0].text==QStringLiteral("Trần Quốc Tuấn & Đại Việt")&&
+          nativeGeometry(addedXml,&addedGeometry).ok&&addedGeometry.size()==1&&addedGeometry[0].shapeId==2&&
+          addedXml.indexOf("<p:sp ")<addedXml.indexOf("<p:extLst/>")&&addedXml.contains("<p:timing/>"),
+          "Native insertion adds editable Vietnamese text before extension list and preserves timing");
+    addedShape.kind="ellipse";addedShape.text.clear();
+    QByteArray secondShape;
+    check(patchNativeShapeXml(addedXml,addedShape,&secondShape).ok&&nativeGeometry(secondShape,&addedGeometry).ok&&
+          addedGeometry.size()==2&&addedGeometry[1].shapeId==3,
+          "Native insertion assigns a new object ID without touching previous object");
     const QList<Shape> presetShapes{{1,"Title"},{2,"Text"},{3,"Picture"}};
     QList<Shape> selectedPreset;
     check(selectPresetShapes(presetShapes,{3,1},&selectedPreset).ok&&selectedPreset.size()==2&&
