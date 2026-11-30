@@ -20,12 +20,21 @@ inline QVector<slideshow::MorphObject> morphSceneObjects(const SlideScene& scene
     }
     return objects;
 }
+inline bool sameTextRuns(const QVector<SceneTextRun>& a,const QVector<SceneTextRun>& b){
+    if(a.size()!=b.size())return false;
+    for(qsizetype i=0;i<a.size();++i){
+        const auto& x=a[i];const auto& y=b[i];
+        if(x.start!=y.start||x.length!=y.length||x.family!=y.family||x.pt!=y.pt||x.color!=y.color||
+           x.bold!=y.bold||x.italic!=y.italic||x.underline!=y.underline||x.strike!=y.strike)return false;
+    }
+    return true;
+}
 inline bool sameMorphAppearance(const SceneNode& a,const SceneNode& b){
     // Identical rendered content needs only one texture. Changed content
     // is handled by crossfading the two independently transformed nodes.
     return a.kind==b.kind&&a.geometry==b.geometry&&a.mediaPart==b.mediaPart&&
            a.imageCrop==b.imageCrop&&
-           a.text==b.text&&a.fontFamily==b.fontFamily&&a.fontPt==b.fontPt&&
+           a.text==b.text&&sameTextRuns(a.textRuns,b.textRuns)&&a.fontFamily==b.fontFamily&&a.fontPt==b.fontPt&&
            a.bold==b.bold&&a.fill==b.fill&&a.stroke==b.stroke&&a.textColor==b.textColor&&
            a.flipH==b.flipH&&a.flipV==b.flipV&&a.alignment==b.alignment&&a.anchor==b.anchor&&
            a.insetLeft==b.insetLeft&&a.insetRight==b.insetRight&&a.insetTop==b.insetTop&&a.insetBottom==b.insetBottom&&
