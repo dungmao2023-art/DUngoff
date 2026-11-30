@@ -267,6 +267,30 @@ public:
     // Deterministic rendered-frame acceptance for the public synthetic deck:
     // a cyan square moves horizontally across the slide. A global Fade
     // produces two stationary squares and fails the bounding-box check.
+    bool runGroupQa(){
+        if(m_currentScene.nodes.size()!=1)return false;
+        const auto& group=m_currentScene.nodes.first();
+        if(group.kind!="grpSp"||group.children.size()!=1||group.children.first().kind!="grpSp"||
+           group.children.first().children.size()!=1)return false;
+        const auto image=grabWindow();
+        int count=0,left=image.width(),right=-1,top=image.height(),bottom=-1;
+        for(int y=0;y<image.height();++y)for(int x=0;x<image.width();++x){
+            const auto c=image.pixelColor(x,y);
+            if(c.red()<55&&c.green()>140&&c.blue()>155&&c.green()<220&&c.blue()<235){
+                ++count;left=qMin(left,x);right=qMax(right,x);top=qMin(top,y);bottom=qMax(bottom,y);
+            }
+        }
+        // Fixture is a 2-inch square on a 12-inch-wide page. Compare its
+        // rendered bounds with the group's actual projected scene rectangle.
+        const auto v=m_visuals.value(group.id);
+        if(!v.root||image.isNull())return false;
+        const auto a=v.root->mapToScene(QPointF()),b=v.root->mapToScene(QPointF(v.size.width(),v.size.height()));
+        const qreal dpr=image.devicePixelRatio();
+        const bool ok=count>100&&qAbs(left-a.x()*dpr)<4&&qAbs(top-a.y()*dpr)<4&&
+            qAbs(right-b.x()*dpr)<4&&qAbs(bottom-b.y()*dpr)<4;
+        qInfo()<<"GROUP_QA"<<ok<<"pixels"<<count<<"bounds"<<left<<top<<right<<bottom;
+        return ok;
+    }
     bool runMorphQa(){
         if(m_model.slideCount()!=2||m_index!=0||!showSlide(1)||!m_morphTimer.isActive()||m_moving.isEmpty())return false;
         m_morphTimer.stop();
@@ -608,11 +632,12 @@ int main(int argc,char** argv){
         return report.value("failedSlides").toInt()>0?1:0;
     }
     bool ok=false;const int index=args.value(2).toInt(&ok);
-    const bool qa=args.contains("--qa-morph");
+    const bool groupQa=args.contains("--qa-group");
+    const bool qa=args.contains("--qa-morph")||groupQa;
     Preview window;
     if(!window.open(args[1],ok?index:0))return 1;
     if(!qa&&args.contains("--fullscreen"))window.showFullScreen();else window.show();
-    if(qa)QTimer::singleShot(400,&window,[&]{app.exit(window.runMorphQa()?0:1);});
+    if(qa)QTimer::singleShot(400,&window,[&]{app.exit((groupQa?window.runGroupQa():window.runMorphQa())?0:1);});
     else QTimer::singleShot(0,&window,[&window]{window.playAnimations();});
     return app.exec();
 }
