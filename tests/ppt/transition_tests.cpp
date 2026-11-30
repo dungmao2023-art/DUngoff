@@ -12,6 +12,7 @@
 #include <QJsonDocument>
 #include <QCoreApplication>
 #include <QFile>
+#include <QBuffer>
 #include <QTemporaryDir>
 #include <QSet>
 #include <QXmlStreamReader>
@@ -51,6 +52,15 @@ int main(int argc, char** argv) {
     check(patchNativeShapeXml(addedXml,addedShape,&secondShape).ok&&nativeGeometry(secondShape,&addedGeometry).ok&&
           addedGeometry.size()==2&&addedGeometry[1].shapeId==3,
           "Native insertion assigns a new object ID without touching previous object");
+    QByteArray pictureAdded;
+    QString insertedRelation;
+    check(patchNativePictureXml(secondShape,addedShape,QStringLiteral("rIdDungPicture1"),&pictureAdded).ok&&
+          nativePictureRelationship(pictureAdded,4,&insertedRelation).ok&&insertedRelation=="rIdDungPicture1"&&
+          nativeGeometry(pictureAdded,&addedGeometry).ok&&addedGeometry.size()==3&&addedGeometry.last().kind=="pic"&&
+          pictureAdded.contains("<p:timing/>"),
+          "Native picture insertion preserves existing shapes and timing, assigns independent ID");
+    check(!patchNativePictureXml(secondShape,addedShape,QStringLiteral("invalid\"id"),&pictureAdded).ok,
+          "Native picture insertion rejects invalid relationship ID");
     const QList<Shape> presetShapes{{1,"Title"},{2,"Text"},{3,"Picture"}};
     QList<Shape> selectedPreset;
     check(selectPresetShapes(presetShapes,{3,1},&selectedPreset).ok&&selectedPreset.size()==2&&
@@ -946,6 +956,33 @@ int main(int argc, char** argv) {
                   !QFile::exists(rejected)&&
                   !dung::word::extendZipEntries(src,rejected,{},{{QStringLiteral("../outside.xml"),payload}},&why)&&
                   !QFile::exists(rejected),"ZIP extension rejects existing names and traversal");
+        }
+        {
+            QImage sample(64,32,QImage::Format_ARGB32_Premultiplied);sample.fill(Qt::red);
+            QByteArray png;QBuffer buffer(&png);buffer.open(QIODevice::WriteOnly);
+            const bool encoded=sample.save(&buffer,"PNG");buffer.close();
+            NativeShapeOptions position;position.x=914400;position.y=914400;position.w=1828800;position.h=914400;
+            const auto pictureDest=temp.filePath("native-picture.pptx");
+            const auto result=createNativeInsertPictureCopy(src,pictureDest,1,position,png,expected);
+            bool ok=encoded&&result.ok;
+            ft::ZipReader original,copy;QByteArray beforeSlide,afterSlide;QString why;
+            ok=ok&&original.open(src,&why)&&copy.open(pictureDest,&why)&&copy.entries().size()==original.entries().size()+1;
+            if(ok){
+                const auto* old=original.find(entries.first());const auto* now=copy.find(entries.first());
+                ok=old&&now&&original.read(*old,&beforeSlide,&why)&&copy.read(*now,&afterSlide,&why);
+            }
+            QList<NativeGeometry> prior,after;
+            if(ok)ok=nativeGeometry(beforeSlide,&prior).ok&&nativeGeometry(afterSlide,&after).ok&&after.size()==prior.size()+1;
+            if(ok){
+                const auto& picture=after.last();QString media;QByteArray raw;
+                ok=picture.kind=="pic"&&picture.x==position.x&&picture.w==position.w&&
+                    nativePictureMedia(pictureDest,1,picture.shapeId,&media).ok;
+                if(ok){const auto* part=copy.find(media);ok=part&&copy.read(*part,&raw,&why)&&raw==png;}
+            }
+            check(ok&&sourceFingerprint(src)==expected,"Native picture package insertion roundtrips independent PNG bytes and preserves source");
+            const auto invalidPicture=temp.filePath("native-picture-invalid.pptx");
+            check(!createNativeInsertPictureCopy(src,invalidPicture,1,position,QByteArray("not an image"),expected).ok&&
+                !QFile::exists(invalidPicture),"Native insertion rejects invalid image without publishing output");
         }
         check(expected.size()==32,"capture SHA256 of actual PPTX");
         const QString changed=temp.filePath("changed-source.pptx");
