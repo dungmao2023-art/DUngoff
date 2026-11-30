@@ -1066,15 +1066,31 @@ int main(int argc,char** argv){
             pump(250);
             const bool paused=pausedFrame==automaticShow->grab().toImage()&&
                 !automaticShow->property("nativePptxEntranceCompleted").toBool();
+            key(automaticShow,Qt::Key_B);pump(200);
+            const auto black=automaticShow->grab().toImage();
+            key(automaticShow,Qt::Key_W);pump(200);
+            const auto white=automaticShow->grab().toImage();
+            key(automaticShow,Qt::Key_W);
+            key(automaticShow,Qt::Key_F1);pump(200);key(automaticShow,Qt::Key_F1);
+            const bool restored=black.pixelColor(black.width()/2,black.height()/2)==QColor(Qt::black)&&
+                white.pixelColor(white.width()/2,white.height()/2)==QColor(Qt::white)&&
+                pausedFrame==automaticShow->grab().toImage()&&
+                !automaticShow->property("nativePptxEntranceCompleted").toBool();
             key(automaticShow,Qt::Key_F3);
             pump(1500);const auto finalAuto=automaticShow->grab().toImage();
-            const bool passed=safeAuto&&paused&&initial!=middleAuto&&middleAuto!=finalAuto&&
+            const bool firstPass=safeAuto&&paused&&restored&&initial!=middleAuto&&middleAuto!=finalAuto&&
                 (!testOriginalLayers||automaticShow->property("nativeEntranceRetainedBytes").toLongLong()>0)&&
                 automaticShow->property("nativePptxEntranceCompleted").toBool()&&
                 bluePixels(finalAuto)>bluePixels(initial)+500&&redPixels(finalAuto)>redPixels(initial)+500&&
                 candidate->currentPart()==original&&!candidate->modified();
+            key(automaticShow,Qt::Key_F4);pump(150);
+            const bool replayStarted=!automaticShow->property("nativePptxEntranceCompleted").toBool()&&
+                automaticShow->grab().toImage()!=finalAuto;
+            pump(1700);
+            const bool passed=firstPass&&replayStarted&&automaticShow->property("nativePptxEntranceCompleted").toBool()&&
+                automaticShow->grab().toImage()==finalAuto;
             std::cout<<(passed?"PASS":"FAIL")<<" authored and reopened automatic Fade/Turn and Grow intermediate frames; "
-                <<"original-layer="<<testOriginalLayers<<" paused="<<paused<<std::endl;
+                <<"original-layer="<<testOriginalLayers<<" paused="<<paused<<" restored="<<restored<<" replay="<<replayStarted<<std::endl;
             delete automaticShow;
             if(!passed)std::_Exit(1);
         }
