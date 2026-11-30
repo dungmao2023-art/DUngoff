@@ -150,7 +150,17 @@ Result createDuplicateSlideCopy(const QString& source,const QString& destination
             used.insert(id);
             if(type==R+QStringLiteral("/notesSlide"))continue;
             if(type==R+QStringLiteral("/slideLayout"))++layouts;
-            else if(type!=R+QStringLiteral("/image")&&type!=R+QStringLiteral("/hyperlink"))
+            else if(type==QLatin1String("http://schemas.microsoft.com/office/2007/relationships/hdphoto")){
+                // Office picture corrections retain a shared JPEG XR source
+                // alongside their PNG fallback. It is immutable, like an image,
+                // and must travel with the cloned picture relationship.
+                const auto mode=a.value("TargetMode").toString();
+                const auto media=QDir::cleanPath(target.startsWith('/')?target.mid(1):info.path()+"/"+target);
+                if((!mode.isEmpty()&&mode!="Internal")||target.contains('%')||target.contains(':')||
+                   target.contains('#')||target.contains('?')||target.contains(QLatin1Char('\\'))||
+                   !media.startsWith("ppt/media/")||QFileInfo(media).suffix().compare("wdp",Qt::CaseInsensitive)!=0||!zip.find(media))
+                    return fail(QStringLiteral("Quan hệ ảnh HD Photo không hợp lệ."));
+            }else if(type!=R+QStringLiteral("/image")&&type!=R+QStringLiteral("/hyperlink"))
                 return fail(QStringLiteral("Slide có biểu đồ, media, bình luận hoặc đối tượng liên kết chưa hỗ trợ nhân bản an toàn."));
             sw.writeEmptyElement("Relationship");
             for(const auto& attr:a){
