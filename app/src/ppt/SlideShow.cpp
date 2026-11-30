@@ -699,6 +699,8 @@ bool SlideShow::preparePptxEntrance(){
 void SlideShow::paintPptxEntrance(QPainter& painter,const QRectF& slide,int elapsedMs){
     const auto& scene=m_pptxEntranceScene;
     painter.save();painter.setClipRect(slide,Qt::IntersectClip);
+    // Match the native scene compositor even when the background has alpha.
+    painter.fillRect(slide,Qt::white);
     painter.drawImage(slide,scene.background);
     for(int i=0;i<scene.objects.size();++i){
         const auto& o=scene.objects[i];
@@ -909,6 +911,7 @@ void SlideShow::paintAutomaticEntrance(QPainter& painter,const QRectF& slide,int
     painter.save();painter.setClipRect(slide,Qt::IntersectClip);painter.fillRect(slide,Qt::white);
     for(const auto& layer:m_motionLayers){
         if(layer.firstStep==0){painter.drawImage(slide,layer.bitmap);continue;}
+        if(layer.firstStep<1||layer.firstStep>m_automaticPlans.size()||m_motionCanvasSize.isEmpty())continue;
         const auto& e=m_automaticPlans.at(layer.firstStep-1);
         if(elapsedMs<e.delayMs)continue;
         const qreal progress=qBound(qreal(0),qreal(elapsedMs-e.delayMs)/qMax(1,e.plan.durationMs),qreal(1));
