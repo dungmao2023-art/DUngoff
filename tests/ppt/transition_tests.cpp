@@ -15,6 +15,7 @@
 #include "../../app/src/word/PageMargins.h"
 #include "../../app/src/tools/filetools/ZipLite.h"
 #include <QJsonDocument>
+#include <QLineF>
 #include <QCoreApplication>
 #include <QFile>
 #include <QBuffer>
@@ -82,6 +83,23 @@ int main(int argc, char** argv) {
           groups[1].effects[1].scaleX==1.5&&groups[1].effects[1].scaleY==0.5&&
           groups[1].effects[1].autoReverse&&groups[1].effects[1].durationMs==600&&groups[1].span==1100,
           "Native schedule compiles automatic and click groups with relative Spin, Grow/Shrink and auto reverse");
+    QPainterPath nativeMotion;
+    check(dung::pptmodel::parseMotionPath("M 0 0 L 0.5 0 l 0 0.5 E",&nativeMotion)&&
+          QLineF(dung::pptmodel::sampleMotionPath(nativeMotion,QSizeF(1000,500),1),QPointF(500,250)).length()<0.01&&
+          QLineF(dung::pptmodel::sampleMotionPath(nativeMotion,QSizeF(1000,500),0.5),QPointF(375,0)).length()<0.01,
+          "Native path follows relative line commands at constant slide-space distance");
+    check(dung::pptmodel::parseMotionPath("M 0 0 C 0 0.5 0.5 0.5 0.5 0 Z E",&nativeMotion)&&
+          QLineF(dung::pptmodel::sampleMotionPath(nativeMotion,QSizeF(1000,500),1),QPointF()).length()<0.01,
+          "Native motion supports cubic and closed paths");
+    check(!dung::pptmodel::parseMotionPath("M 0 0 Q 0.5 0.5 E",&nativeMotion)&&
+          !dung::pptmodel::parseMotionPath("M 0 0 L 0.5 0",&nativeMotion),
+          "Native motion rejects unknown commands and missing end");
+    const QByteArray motion=R"XML(<p:animMotion origin="layout" pathEditMode="relative" path="M 0 0 L 0.5 0 E"><p:cBhvr><p:cTn dur="600" fill="hold"/><p:tgtEl><p:spTgt spid="42"/></p:tgtEl></p:cBhvr></p:animMotion>)XML";
+    const auto motionXml=scheduleHead+groupXml(false,wrapEffect("clickEffect","path",0,motion))+scheduleTail;
+    check(dung::pptmodel::readTimingTree(motionXml,&scheduleTree)&&
+          dung::pptmodel::compileAnimationGroups(scheduleTree,&groups)&&groups.size()==1&&
+          groups[0].effects.size()==1&&groups[0].effects[0].motion&&groups[0].span==600,
+          "Native motion path is scheduled as a click effect");
     auto badSchedule=scheduleXml;badSchedule.replace("5400000","not-a-number");
     check(dung::pptmodel::readTimingTree(badSchedule,&scheduleTree)&&!dung::pptmodel::compileAnimationGroups(scheduleTree,&groups),
           "Native schedule rejects invalid rotation instead of silently substituting Fade");
