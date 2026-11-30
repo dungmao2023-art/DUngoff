@@ -99,5 +99,30 @@ int main(int argc,char** argv){
             check(!page.exportReport(workbook),"PDF report cannot overwrite imported XLSX");
         else check(false,"PDF source protection fixture");
     }
+    page.setTable(t,"Chart modes");
+    auto* primaryType=page.findChild<QComboBox*>("DataPrimaryType");
+    auto* secondaryType=page.findChild<QComboBox*>("DataSecondaryType");
+    auto* primaryChart=page.findChild<QWidget*>("DataPrimaryChart");
+    check(primaryType&&secondaryType&&primaryChart,"independent chart type controls");
+    if(primaryType&&secondaryType&&primaryChart){
+        // Default sum includes a negative group, so a pie would be misleading.
+        for(auto* box:page.findChildren<QComboBox*>())if(box->itemText(0)==QStringLiteral("Biểu đồ: Tổng"))box->setCurrentIndex(0);
+        const auto beforeTypes=page.property("aggregationRuns").toULongLong();
+        primaryType->setCurrentIndex(1);secondaryType->setCurrentIndex(2);
+        check(!primaryChart->property("pieError").toString().isEmpty(),"pie rejects negative totals");
+        check(page.property("aggregationRuns").toULongLong()==beforeTypes,"chart type changes reuse aggregation");
+        if(filter)filter->setText("Online");
+        const auto modesPdf=dir.filePath("chart-modes.pdf");
+        check(page.exportReport(modesPdf)&&primaryChart->property("pieError").toString().isEmpty()&&primaryChart->property("pieSlices").toInt()==1,"valid filtered pie and line PDF");
+        const auto chartPreset=dir.filePath("chart-types.dungdata");
+        check(page.saveConfiguration(chartPreset),"save chart type preset");
+        primaryType->setCurrentIndex(0);secondaryType->setCurrentIndex(0);
+        check(page.loadConfiguration(chartPreset)&&primaryType->currentIndex()==1&&secondaryType->currentIndex()==2,"restore independent chart types");
+        Table many;many.headers={"Group","Value"};
+        for(int i=0;i<15;++i)many.rows.append(QStringList{QString::number(i),QString::number(i+1)});
+        page.setTable(many,"All groups");
+        check(primaryChart->property("pieSlices").toInt()==10&&primaryChart->property("pieError").toString().isEmpty(),"pie includes remaining groups as tenth slice");
+        check(!primaryChart->grab().isNull(),"pie chart paints");
+    }
     return fail?1:0;
 }
