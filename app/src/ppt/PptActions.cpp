@@ -1977,7 +1977,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         };
         auto* duration = new QDoubleSpinBox; duration->setRange(0.1,10.0); duration->setDecimals(3); duration->setSingleStep(0.1); duration->setValue(0.5); duration->setSuffix(QObject::tr(" giây"));
         auto* trigger=new QComboBox;
-        trigger->addItems({QObject::tr("Khi nhấp chuột"),QObject::tr("Cùng hiệu ứng trước"),QObject::tr("Sau hiệu ứng trước")});
+        trigger->addItems({QObject::tr("Khi nhấp chuột"),QObject::tr("Cùng hiệu ứng trước"),QObject::tr("Sau hiệu ứng trước"),QObject::tr("Khi vào slide (Fade/Wipe)")});
         auto* delay = new QDoubleSpinBox; delay->setRange(0,30); delay->setDecimals(3); delay->setSingleStep(0.1); delay->setSuffix(QObject::tr(" giây"));
         duration->setEnabled(effect->currentIndex()>0);
         QObject::connect(effect, &QComboBox::currentIndexChanged, duration, [duration](int n) { duration->setEnabled(n>0); });
@@ -2065,7 +2065,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         else if(id==QLatin1String("ppt.animationPresetAfter"))preset->setCurrentIndex(2);
         else if(id==QLatin1String("ppt.animationPresetTogether"))preset->setCurrentIndex(3);
         preset->setToolTip(QObject::tr("Xuất hiện tức thì hoặc mờ dần 0,5 giây. Có thể chỉnh riêng từng dòng."));
-        auto* presetHint=new QLabel(QObject::tr("15 kiểu hiệu ứng vào/ra. Hiệu ứng nâng cao được ghi vào bản PPTX; trình chiếu trong ứng dụng chưa hỗ trợ đầy đủ."),&dialog);
+        auto* presetHint=new QLabel(QObject::tr("15 kiểu hiệu ứng vào/ra. Chọn Khi vào slide ở dòng đầu để tự chạy Fade/Wipe; dòng sau dùng Cùng hiệu ứng trước và độ trễ. Hiệu ứng nâng cao chưa phát đầy đủ trong ứng dụng."),&dialog);
         presetHint->setWordWrap(true);
         auto* quick=new QPushButton(QObject::tr("Áp dụng mẫu"),&dialog);
         auto* subset=new QPushButton(QObject::tr("Chọn đối tượng…"),&dialog);
@@ -2156,7 +2156,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         auto* up = new QPushButton(QObject::tr("↑ Lên"), &dialog); auto* down = new QPushButton(QObject::tr("↓ Xuống"), &dialog);
         auto* remove = new QPushButton(QObject::tr("Xóa dòng"), &dialog);
         order->addWidget(up); order->addWidget(down); order->addStretch(); order->addWidget(remove); sequenceLayout->addLayout(order);
-        auto* note = new QLabel(QObject::tr("Kéo thả để đổi thứ tự. Dòng đầu phải là khi nhấp chuột. Các dòng sau có thể cùng/sau hiệu ứng trước. Thời gian tính từ lần nhấp của nhóm. Đây là timeline dự kiến."), &dialog); note->setWordWrap(true); sequenceLayout->addWidget(note);
+        auto* note = new QLabel(QObject::tr("Kéo thả để đổi thứ tự. Dòng đầu chọn khi nhấp chuột hoặc khi vào slide. Tự chạy hỗ trợ Fade/Wipe vào; dòng sau chọn Cùng hiệu ứng trước. Thời gian tính từ lần nhấp của nhóm. Đây là timeline dự kiến."), &dialog); note->setWordWrap(true); sequenceLayout->addWidget(note);
         auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel); bb->button(QDialogButtonBox::Ok)->setText(QObject::tr("Áp dụng")); root->addWidget(bb);
         QList<ppttransition::AnimationOptions> effects=existing;
         bool appendPending=appendMode;
@@ -2233,7 +2233,9 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             }
             painter.end();
             timelineGraphic->setPixmap(pix);
-            timelineCaption->setText(QObject::tr("Nhấp %1 · %2 hiệu ứng · %3 giây%4")
+            timelineCaption->setText((effects.first().trigger==ppttransition::AnimationTrigger::SlideStart?
+                QObject::tr("Khi vào slide · nhóm %1 · %2 hiệu ứng · %3 giây%4"):
+                QObject::tr("Nhấp %1 · %2 hiệu ứng · %3 giây%4"))
                 .arg(click).arg(group.size()).arg(total/1000.0,0,'f',2)
                 .arg(group.size()>shown?QObject::tr(" · đang xem %1–%2").arg(offset+1).arg(offset+shown):QString()));
         };
@@ -2242,7 +2244,8 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             const auto result=ppttransition::planAnimation(effects,&plan);
             for(int i=0;i<effects.size() && i<list->count();++i){
                 const auto& o=effects[i];const int ix=shape->findData(o.shapeId);
-                const QString time=result.ok?QObject::tr("Nhấp %1 · %2–%3 s").arg(plan[i].click)
+                const QString time=result.ok?(effects.first().trigger==ppttransition::AnimationTrigger::SlideStart?
+                    QObject::tr("Tự chạy · nhóm %1 · %2–%3 s"):QObject::tr("Nhấp %1 · %2–%3 s")).arg(plan[i].click)
                     .arg(plan[i].startMs/1000.0,0,'f',2).arg(plan[i].endMs/1000.0,0,'f',2):QObject::tr("Chưa hợp lệ");
                 list->item(i)->setText(QObject::tr("%1. %2 · %3 · %4 · %5")
                     .arg(i+1).arg(shape->itemText(ix)).arg(direction->itemText(o.exit?1:0)+QStringLiteral(" · ")+effect->itemText(effectIndex(o)))
@@ -2502,7 +2505,9 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             if(!proposed.isEmpty()){
                 // Removing the first row of a click group must leave an
                 // explicit click boundary, not an orphaned With/After trigger.
-                if(effects[row].trigger==ppttransition::AnimationTrigger::Click&&row<proposed.size()&&
+                if(effects[row].trigger==ppttransition::AnimationTrigger::SlideStart&&row==0){
+                    proposed[0].trigger=ppttransition::AnimationTrigger::SlideStart;
+                }else if(effects[row].trigger==ppttransition::AnimationTrigger::Click&&row<proposed.size()&&
                    proposed[row].trigger!=ppttransition::AnimationTrigger::Click){
                     if(QMessageBox::question(&dialog,QObject::tr("Xóa hiệu ứng"),
                         QObject::tr("Hiệu ứng kế tiếp sẽ bắt đầu khi nhấp chuột để giữ nhóm phát. Tiếp tục?"),
