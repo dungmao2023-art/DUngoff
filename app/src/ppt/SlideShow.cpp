@@ -7,6 +7,15 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QFileInfo>
+#include <QFile>
+#include <QDir>
+#include <QDateTime>
+#include <QStandardPaths>
+#include <QToolButton>
+#include <QMenu>
+#include <QAction>
+#include <QApplication>
+#include <QClipboard>
 #include <QHash>
 #include <QSet>
 #include <iostream>
@@ -75,7 +84,15 @@ SlideShow::SlideShow(dung::Document* doc, int startPart, QWidget* parent, bool f
     m_doc->documentSize(m_w, m_h);
     for(int i=0;i<m_count;++i) m_visible.append(!hidden(i));
     m_part=slideshow::firstVisible(m_visible,startPart);
+    const auto logDir=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/logs";
+    if(QDir().mkpath(logDir)){
+        m_playbackLog=QDir(logDir).filePath("ppt-playback.jsonl");
+        if(QFileInfo(m_playbackLog).size()>2*1024*1024)QFile::remove(m_playbackLog);
+    }
+    tracePlayback("show-start",QStringLiteral("slides=%1 layers=%2 snapshot=%3").arg(m_count)
+        .arg(m_doc->supportsSlideLayers()).arg(m_doc->importSnapshotCurrent()));
     readNativeTiming();
+    buildPresenterControls();
     if (fullscreen) {
         if (targetScreen) {
             // Create the native window before assigning its screen, then place it
@@ -93,6 +110,73 @@ SlideShow::SlideShow(dung::Document* doc, int startPart, QWidget* parent, bool f
     setFocus(Qt::OtherFocusReason);
 }
 
+void SlideShow::tracePlayback(const QString& event,const QString& detail){
+    if(m_playbackLog.isEmpty())return;
+    // No document filename, source XML or slide text in diagnostics.
+    const QJsonObject record{{"time",QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)},
+        {"slide",m_part+1},{"event",event},{"detail",detail.left(512)}};
+    QFile log(m_playbackLog);
+    if(log.open(QIODevice::WriteOnly|QIODevice::Append)){
+        log.write(QJsonDocument(record).toJson(QJsonDocument::Compact));log.write("\n");
+    }
+}
+void SlideShow::buildPresenterControls(){
+    m_presenterControls=new QToolButton(this);
+    m_presenterControls->setObjectName("PptPresenterControls");
+    m_presenterControls->setText(tr("Điều khiển ▾"));
+    m_presenterControls->setToolTip(tr("Điều khiển trình chiếu (F2)"));
+    m_presenterControls->setCursor(Qt::ArrowCursor);
+    m_presenterControls->setFocusPolicy(Qt::NoFocus);
+    m_presenterControls->setStyleSheet("QToolButton{background:#202938;color:white;border:1px solid #64748b;border-radius:7px;padding:7px 12px;} QToolButton:hover{background:#334155;} QToolButton::menu-indicator{image:none;}");
+    m_presenterMenu=new QMenu(m_presenterControls);
+    m_presenterControls->setMenu(m_presenterMenu);m_presenterControls->setPopupMode(QToolButton::InstantPopup);
+    m_controlsHide.setSingleShot(true);m_controlsHide.setInterval(2200);
+    connect(&m_controlsHide,&QTimer::timeout,this,[this]{
+        if(m_presenterMenu->isVisible()||m_presenterControls->underMouse()){m_controlsHide.start();return;}
+        showPresenterControls(false);
+    });
+    auto action=[this](const QString& name,int key){
+        auto* a=m_presenterMenu->addAction(name);
+        connect(a,&QAction::triggered,this,[this,key]{
+            QKeyEvent e(QEvent::KeyPress,key,Qt::NoModifier);
+            keyPressEvent(&e);
+        });
+        return a;
+    };
+    action(tr("Tiếp theo (→)"),Qt::Key_Right);action(tr("Quay lại (←)"),Qt::Key_Left);
+    action(tr("Chọn slide (G)"),Qt::Key_G);action(tr("Slide đầu"),Qt::Key_Home);action(tr("Slide cuối"),Qt::Key_End);
+    m_presenterMenu->addSeparator();
+    auto* pause=action(tr("Tạm dừng tự chuyển (T)"),Qt::Key_T);
+    auto* laser=action(tr("Bút laser (L)"),Qt::Key_L);
+    auto* pen=action(tr("Bút vẽ (I)"),Qt::Key_I);
+    action(tr("Hoàn tác nét vẽ (U)"),Qt::Key_U);action(tr("Xóa nét vẽ (E)"),Qt::Key_E);
+    auto* black=action(tr("Màn hình đen (B)"),Qt::Key_B);auto* white=action(tr("Màn hình trắng (W)"),Qt::Key_W);
+    for(auto* a:{pause,laser,pen,black,white})a->setCheckable(true);
+    m_presenterMenu->addSeparator();
+    auto* diagnostic=m_presenterMenu->addAction(tr("Sao chép chẩn đoán hiệu ứng"));
+    connect(diagnostic,&QAction::triggered,this,[this]{
+        QString detail=tr("Slide %1/%2 | Morph: %3 | Animation: %4 | Log: %5").arg(m_part+1).arg(m_count)
+            .arg(property("nativeMorphFailure").toString()).arg(property("nativePptxEntranceFailure").toString()).arg(m_playbackLog);
+        QApplication::clipboard()->setText(detail);
+        QToolTip::showText(QCursor::pos(),tr("Đã sao chép chẩn đoán"),this);
+    });
+    action(tr("Trợ giúp (F1)"),Qt::Key_F1);action(tr("Thoát (Esc)"),Qt::Key_Escape);
+    connect(m_presenterMenu,&QMenu::aboutToShow,this,[=]{
+        pause->setChecked(m_paused);laser->setChecked(m_laserMode);pen->setChecked(m_inkMode);
+        black->setChecked(m_blank==1);white->setChecked(m_blank==2);
+        // Do not change slide or finish a running effect while the menu is open.
+        m_advance.stop();
+    });
+    connect(m_presenterMenu,&QMenu::aboutToHide,this,[this]{m_controlsHide.start();restartAdvance();});
+    setMouseTracking(true);m_presenterControls->hide();
+}
+void SlideShow::showPresenterControls(bool visible){
+    if(!m_presenterControls)return;
+    if(!visible){m_presenterControls->hide();return;}
+    m_presenterControls->adjustSize();
+    m_presenterControls->move(12,qMax(0,height()-m_presenterControls->height()-12));
+    m_presenterControls->show();m_presenterControls->raise();m_controlsHide.start();
+}
 bool SlideShow::hidden(int part) {
     static const QRegularExpression re(QStringLiteral("\"visible\"\\s*:\\s*\"?0"));
     return QString::fromStdString(m_doc->partInfo(part)).contains(re);
@@ -315,6 +399,7 @@ bool SlideShow::prepareMorph(int previousPart,const QImage& previous){
     if(m_part<0||m_part>=m_nativeMorphMs.size()||m_nativeMorphMs[m_part]<=0||!m_doc->importSnapshotCurrent())return false;
     auto fallback=[this](const QString& reason){
         setProperty("nativeMorphFailure",reason);
+        tracePlayback("morph-fallback",reason);
         if(!isFullScreen())setWindowTitle(tr("Xem trước · Slide %1/%2 · Morph chưa chạy: %3").arg(m_part+1).arg(m_count).arg(reason));
         std::cerr<<"Morph fallback slide "<<m_part+1<<": "<<reason.toStdString()<<std::endl;
         return false;
@@ -356,6 +441,7 @@ bool SlideShow::prepareMorph(int previousPart,const QImage& previous){
     m_morphPlayback=true;m_morphPaintedFrames=0;m_morphPaintFailed=false;
     setProperty("nativeMorphPaintedFrames",0);
     setProperty("nativeMorphActive",true);
+    tracePlayback("morph-start",QStringLiteral("pairs=%1 duration=%2").arg(pairs.size()).arg(m_nativeMorphMs[m_part]));
     if(!isFullScreen())setWindowTitle(tr("Xem trước · Slide %1/%2 · Morph %3 ms").arg(m_part+1).arg(m_count).arg(m_nativeMorphMs[m_part]));
     m_transitionPlan={slideshow::TransitionKind::Fade,m_nativeMorphMs[m_part],0,0};
     m_transitionClock.start();m_transitionTimer.start();
@@ -411,7 +497,9 @@ void SlideShow::render() {
             const auto timing=slideshow::nativeSlideTiming(xml);
             m_nativeAdvanceMs[m_part]=timing.advanceMs;
             m_nativeMorphMs[m_part]=timing.morphMs;
-            slideshow::pptxAutomaticEntrances(xml,&m_nativeEntrances[m_part]);
+            const bool decoded=slideshow::pptxAutomaticEntrances(xml,&m_nativeEntrances[m_part]);
+            tracePlayback("native-timing",QStringLiteral("morph=%1 advance=%2 automatic=%3 count=%4")
+                .arg(timing.morphMs).arg(timing.advanceMs).arg(decoded).arg(m_nativeEntrances[m_part].size()));
         }
         setProperty("nativeTimingSlidesRead",property("nativeTimingSlidesRead").toInt()+1);
     }
@@ -452,6 +540,7 @@ bool SlideShow::preparePptxEntrance(){
     slideshow::MorphScene scene;QString error;
     if(!morphScene(m_part,true,&scene,&error)){
         setProperty("nativePptxEntranceFailure",error);
+        tracePlayback("animation-fallback",error);
         std::cerr<<"Native PPTX animation fallback slide "<<m_part+1<<": "<<error.toStdString()<<std::endl;
         return false;
     }
@@ -480,6 +569,7 @@ bool SlideShow::preparePptxEntrance(){
     m_entranceFrames=std::move(frames);m_entranceStep=0;m_entrancePart=m_part;
     // Share the isolated textures between entrance and Morph preparation.
     setProperty("nativePptxEntranceCount",int(m_pptxEntrancePlans.size()));
+    tracePlayback("automatic-entrances",QString::number(m_pptxEntrancePlans.size()));
     std::cerr<<"Native PPTX automatic entrances slide "<<m_part+1<<" count="<<m_pptxEntrancePlans.size()<<std::endl;
     return true;
 }
@@ -542,6 +632,10 @@ bool SlideShow::prepareEntrance(){
         for(const auto& e:autoPlans)entrancePlans.append(slideshow::ClickEntrance{e.target,e.plan});
     }else if(!slideshow::findEntrancePlans(root,&entrancePlans)){
         if(trace)std::cerr<<"Entrance metadata not supported"<<std::endl;
+        if(!root.isEmpty()){
+            const auto reason=tr("Cấu trúc Animation chưa được bộ phát hỗ trợ");
+            setProperty("nativePptxEntranceFailure",reason);tracePlayback("animation-unsupported",reason);
+        }
         return false;
     }
     QStringList targets;for(const auto& entry:entrancePlans)targets.append(entry.target);
@@ -757,7 +851,7 @@ void SlideShow::paintHelp(QPainter& p){
     const QList<QPair<QString,QString>> controls{
         {tr("→ / Space"),tr("Hiệu ứng hoặc slide tiếp theo")},
         {tr("←"),tr("Quay lại")},
-        {tr("G"),tr("Chọn slide trong danh sách")},
+        {tr("G"),tr("Chọn slide trong danh sách · F2: menu")},
         {tr("Số + Enter"),tr("Đi nhanh đến slide theo số")},
         {tr("L"),tr("Bật / tắt bút laser")},
         {tr("I"),tr("Bút vẽ · U: hoàn tác · E: xóa nét")},
@@ -784,7 +878,7 @@ void SlideShow::toggleInk(){
     m_inkMode=!m_inkMode;m_inking=false;m_digits.clear();
     if(m_inkMode){
         m_laserMode=false;m_laserPoint=QPointF(-1,-1);
-        setMouseTracking(false);stopTransition();setCursor(Qt::CrossCursor);
+        setMouseTracking(true);stopTransition();setCursor(Qt::CrossCursor);
     }else if(isFullScreen())setCursor(Qt::BlankCursor);
     else unsetCursor();
     restartAdvance();update();
@@ -886,6 +980,7 @@ void SlideShow::resizeEvent(QResizeEvent*) {
 }
 
 void SlideShow::keyPressEvent(QKeyEvent* e) {
+    if(e->key()==Qt::Key_F2&&!e->isAutoRepeat()&&m_presenterControls){showPresenterControls(true);m_presenterControls->showMenu();e->accept();return;}
     if(m_help){
         if(!e->isAutoRepeat()&&(e->key()==Qt::Key_F1||e->key()==Qt::Key_Escape))toggleHelp();
         e->accept();return;
@@ -937,7 +1032,7 @@ void SlideShow::keyPressEvent(QKeyEvent* e) {
                 if(m_inkMode)toggleInk();
                 m_laserMode=!m_laserMode;
                 m_laserPoint=QPointF(-1,-1);
-                setMouseTracking(m_laserMode);
+                setMouseTracking(true);
                 if(m_laserMode||isFullScreen())setCursor(Qt::BlankCursor);
                 else unsetCursor();
                 update();
@@ -985,6 +1080,8 @@ void SlideShow::mousePressEvent(QMouseEvent* e) {
 }
 
 void SlideShow::mouseMoveEvent(QMouseEvent* e) {
+    if(!m_inking&&e->buttons()==Qt::NoButton&&e->position().x()<190&&e->position().y()>height()-65)
+        showPresenterControls(true);
     if(m_inkMode){if(m_inking&&(e->buttons()&Qt::LeftButton))appendInk(e->position(),false);e->accept();return;}
     if(m_laserMode){m_laserPoint=e->position();update();e->accept();return;}
     QWidget::mouseMoveEvent(e);
