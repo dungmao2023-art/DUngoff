@@ -3,6 +3,7 @@
 #include "model/PresentationModel.h"
 #include "model/SceneModel.h"
 #include "model/TimingModel.h"
+#include "model/SceneMorph.h"
 #include "SlideNavigation.h"
 #include "SimpleEntrance.h"
 #include "MorphGeometry.h"
@@ -25,6 +26,22 @@ int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     int errors = 0;
     auto check = [&](bool ok, const char* msg) { std::cout << (ok ? "PASS " : "FAIL ") << msg << '\n'; if (!ok) ++errors; };
+    dung::pptmodel::SlideScene nativeFrom,nativeTo;
+    dung::pptmodel::SceneNode nativeA,nativeB;
+    nativeA.id=10;nativeA.kind="pic";nativeA.creationId="{A}";nativeA.hasTransform=true;
+    nativeA.bounds=QRectF(0,0,100,200);nativeA.rotation=350;nativeA.mediaPart="ppt/media/image1.png";
+    nativeB=nativeA;nativeB.id=23;nativeB.bounds=QRectF(200,100,300,400);nativeB.rotation=10;
+    nativeFrom.nodes.append(nativeA);nativeTo.nodes.append(nativeB);
+    const auto sceneFrom=dung::pptmodel::morphSceneObjects(nativeFrom),sceneTo=dung::pptmodel::morphSceneObjects(nativeTo);
+    const auto nativePairs=slideshow::matchMorphObjects(sceneFrom,sceneTo);
+    const auto nativePose=slideshow::morphPose(&sceneFrom.first(),&sceneTo.first(),0.5);
+    check(nativePairs.size()==1&&nativePairs[0].from==0&&nativePairs[0].to==0&&
+          nativePose.bounds==QRectF(100,50,200,300)&&qAbs(nativePose.rotation-360)<0.001&&
+          dung::pptmodel::sameMorphAppearance(nativeA,nativeB),
+          "Native retained scene Morph matches creation ID and interpolates nonuniform size and shortest rotation");
+    nativeB.mediaPart="ppt/media/image2.png";
+    check(!dung::pptmodel::sameMorphAppearance(nativeA,nativeB),
+          "Native scene Morph distinguishes changed picture appearance");
     // Inventory remains independent of LibreOffice preset names and preserves
     // timing conditions and motion paths even before they are executable.
     const QByteArray timingXml=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:timing><p:tnLst><p:par><p:cTn id="2" presetClass="entr" presetID="31" nodeType="withEffect"><p:stCondLst><p:cond delay="125"/></p:stCondLst><p:childTnLst><p:animEffect transition="in" filter="wipe(left)"><p:cBhvr><p:cTn id="3" dur="700"/><p:tgtEl><p:spTgt spid="42"/></p:tgtEl></p:cBhvr></p:animEffect><p:animMotion path="M 0 0 L 1 1 E"><p:cBhvr><p:cTn id="4" dur="900"/><p:tgtEl><p:spTgt spid="42"/></p:tgtEl></p:cBhvr></p:animMotion></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing></p:sld>)XML";
