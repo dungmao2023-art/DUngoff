@@ -1025,6 +1025,49 @@ int main(int argc,char** argv){
         bluePixels(timedFinished)>bluePixels(timedHidden)+500&&timed->grab().toImage()==timedFinished;
     std::cout<<(autoOk?"PASS":"FAIL")<<" autoplay completes final slide entrance and stops"<<std::endl;
     delete timed;if(!autoOk)std::_Exit(1);
+    // Exercise a file actually authored by Dung Office, then reopen a
+    // retimed copy and verify the automatic player (not only the XML).
+    if(fadeDoc->supportsSlideLayers()){
+        auto firstAuto=options;firstAuto.fade=true;firstAuto.durationMs=900;
+        firstAuto.trigger=ppttransition::AnimationTrigger::SlideStart;
+        auto secondAuto=second;secondAuto.fade=false;
+        secondAuto.filter=ppttransition::AnimationFilter::TurnAndGrow;
+        secondAuto.trigger=ppttransition::AnimationTrigger::WithPrevious;
+        secondAuto.delayMs=200;secondAuto.durationMs=1100;
+        const auto authored=temp.filePath("authored-auto.pptx");
+        const auto revised=temp.filePath("authored-auto-revised.pptx");
+        if(!ppttransition::createAnimationSequenceCopy(args[2],authored,1,{firstAuto,secondAuto}).ok)
+            std::_Exit(1);
+        QList<ppttransition::AnimationOptions> decoded;
+        if(!ppttransition::readAnimationSequence(authored,1,&decoded).ok||decoded.size()!=2)
+            std::_Exit(1);
+        decoded[1].durationMs=1300;
+        if(!ppttransition::createReplaceAnimationSequenceCopy(authored,revised,1,decoded).ok)
+            std::_Exit(1);
+        for(const auto& file:{authored,revised}){
+            auto candidate=engine->open(pathOf(file),&err);
+            if(!candidate||!candidate->activateView())std::_Exit(1);
+            candidate->setClientView(512,512,7680,7680,0,0,7680,7680);
+            candidate->waitInputIdle(350,4000);
+            const int original=candidate->currentPart();
+            auto* automaticShow=new SlideShow(candidate.get(),0,nullptr,false);
+            QPointer<SlideShow> safeAuto(automaticShow);
+            const auto initial=automaticShow->grab().toImage();
+            if(automaticShow->property("nativePptxEntranceCount").toInt()!=2){
+                std::cerr<<"FAIL authored automatic layers: "<<automaticShow->property("nativePptxEntranceFailure").toString().toStdString()<<std::endl;
+                delete automaticShow;std::_Exit(1);
+            }
+            pump(450);const auto middleAuto=automaticShow->grab().toImage();
+            pump(1500);const auto finalAuto=automaticShow->grab().toImage();
+            const bool passed=safeAuto&&initial!=middleAuto&&middleAuto!=finalAuto&&
+                automaticShow->property("nativePptxEntranceCompleted").toBool()&&
+                bluePixels(finalAuto)>bluePixels(initial)+500&&redPixels(finalAuto)>redPixels(initial)+500&&
+                candidate->currentPart()==original&&!candidate->modified();
+            std::cout<<(passed?"PASS":"FAIL")<<" authored and reopened automatic Fade/Turn and Grow intermediate frames"<<std::endl;
+            delete automaticShow;
+            if(!passed)std::_Exit(1);
+        }
+    }
     // Exercise real exported OOXML motion with native layer metadata, not just
     // the synthetic renderer. A static fallback on a one-slide fixture closes
     // on next, so it cannot be mistaken for successful animation playback.
