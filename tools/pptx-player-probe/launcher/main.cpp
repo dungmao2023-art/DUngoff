@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Offline player launcher: serves ONLY the packaged static web assets.
-// PPTX bytes are opened locally by the browser's file input, never served.
+// Explicit desktop handoff serves only a bounded in-memory snapshot at a random local URL.
 #include <QApplication>
 #include <QDesktopServices>
 #include <QDir>
@@ -41,6 +41,30 @@ int main(int argc,char** argv){
         QMessageBox::critical(nullptr,"Dũng Office","Thiếu thư mục web của player. Hãy giải nén đầy đủ gói thử nghiệm.");
         return 1;
     }
+    // Explicit command-line handoff from Dũng Office. Snapshot bytes into
+    // memory once; no HTTP parameter can select a filesystem path.
+    const auto args=app.arguments();
+    const int handoff=args.indexOf("--document");
+    QByteArray document;
+    int startSlide=0;
+    if(handoff>=0){
+        if(handoff+1>=args.size())return 2;
+        const QFileInfo info(args[handoff+1]);
+        QFile file(info.absoluteFilePath());
+        if(!info.isFile()||info.suffix().compare("pptx",Qt::CaseInsensitive)!=0||
+           !file.open(QIODevice::ReadOnly)||file.size()<=0||file.size()>128LL*1024*1024){
+            QMessageBox::critical(nullptr,"Dũng Office","Không đọc được bản PPTX chuyển sang player (tối đa 128 MiB).");return 2;
+        }
+        const auto size=file.size();
+        document=file.read(size);
+        if(document.size()!=size||!document.startsWith("PK")){
+            QMessageBox::critical(nullptr,"Dũng Office","Bản PPTX chuyển sang player không hợp lệ.");return 2;
+        }
+        const int start=args.indexOf("--slide");
+        bool ok=false;
+        if(start>=0&&start+1<args.size())startSlide=args[start+1].toInt(&ok);
+        if(!ok||startSlide<0)startSlide=0;
+    }
     QWidget window;
     window.setWindowTitle("Dũng Office · Player thử nghiệm");
     auto* layout=new QVBoxLayout(&window);
@@ -55,13 +79,14 @@ int main(int argc,char** argv){
     }
     const QByteArray host="127.0.0.1:"+QByteArray::number(server.serverPort());
     const QByteArray prefix="/"+QUuid::createUuid().toString(QUuid::Id128).toLatin1()+"/";
-    const QUrl url=QUrl::fromEncoded("http://"+host+prefix);
+    const QUrl url=QUrl::fromEncoded("http://"+host+prefix+
+        (document.isEmpty()?QByteArray():QByteArray("?autoload=1&slide=")+QByteArray::number(startSlide)));
     QObject::connect(&server,&QTcpServer::newConnection,&window,[&]{
         while(auto* socket=server.nextPendingConnection()){
             socket->setReadBufferSize(16384);
             QObject::connect(socket,&QTcpSocket::disconnected,socket,&QObject::deleteLater);
             QTimer::singleShot(15000,socket,[socket]{socket->abort();});
-            auto read=[socket,host,prefix,root]{
+            auto read=[socket,host,prefix,root,&document]{
                 if(socket->property("handled").toBool())return;
                 QByteArray data=socket->property("request").toByteArray()+socket->readAll();
                 if(data.size()>16384){socket->abort();return;}
@@ -75,18 +100,28 @@ int main(int argc,char** argv){
                 };
                 const auto lines=data.left(data.indexOf("\r\n\r\n")).split('\n');
                 const auto req=lines.value(0).trimmed().split(' ');
-                bool validHost=false,foreign=false;
+                bool validHost=false,foreign=false,sameOrigin=false;
                 for(int i=1;i<lines.size();++i){
                     const auto l=lines[i].trimmed();const auto colon=l.indexOf(':');
                     if(colon<0)continue;
                     const auto key=l.left(colon).toLower(),val=l.mid(colon+1).trimmed();
                     if(key=="host")validHost=(val==host);
-                    if(key=="sec-fetch-site"&&val=="cross-site")foreign=true;
+                    if(key=="sec-fetch-site"){
+                        foreign=(val=="cross-site");
+                        sameOrigin=(val=="same-origin");
+                    }
                 }
                 if(req.size()!=3||req[0]!="GET"||!validHost||foreign||!req[1].startsWith(prefix)){
                     reply("403 Forbidden","text/plain",{});return;
                 }
                 auto raw=req[1].mid(prefix.size()).split('?').value(0);
+                if(raw=="document.pptx"){
+                    if(!sameOrigin||document.isEmpty()){
+                        reply("403 Forbidden","text/plain",{});return;
+                    }
+                    reply("200 OK","application/vnd.openxmlformats-officedocument.presentationml.presentation",document);
+                    return;
+                }
                 if(raw.isEmpty())raw="index.html";
                 // Vite uses relative asset names; no encoded paths, arbitrary
                 // filesystem paths, symlinks outside root or directory listings.
@@ -116,7 +151,6 @@ int main(int argc,char** argv){
     });
     QObject::connect(stop,&QPushButton::clicked,&window,&QWidget::close);
     window.resize(420,160);window.show();
-    const auto args=app.arguments();
     const int qa=args.indexOf("--qa-url-file");
     if(qa>=0){
         if(qa+1>=args.size())return 2;
