@@ -912,6 +912,24 @@ int main(int argc, char** argv) {
                   !QFile::exists(missing)&&!dung::word::replaceZipEntries(src,multi,{{first,one}},&why),
                   "one-pass ZIP replacements reject missing targets and existing destination");
         }
+        {
+            const auto extended=temp.filePath("extended.pptx"),rejected=temp.filePath("extend-rejected.pptx");
+            const QString newEntry=QStringLiteral("ppt/test-extra.xml");
+            const QByteArray payload("<test>new part</test>");
+            ft::ZipReader original,copy;QByteArray actual;QString why;
+            bool ok=original.open(src,&why)&&dung::word::extendZipEntries(src,extended,{},{{newEntry,payload}},&why)&&
+                copy.open(extended,&why)&&copy.entries().size()==original.entries().size()+1;
+            if(ok){const auto* added=copy.find(newEntry);ok=added&&copy.read(*added,&actual,&why)&&actual==payload;}
+            if(ok)for(const auto& old:original.entries()){
+                const auto* now=copy.find(old.name);
+                if(!now||now->crc!=old.crc||now->usize!=old.usize||now->csize!=old.csize||now->method!=old.method){ok=false;break;}
+            }
+            check(ok&&sourceFingerprint(src)==expected,"explicit ZIP addition preserves every original part");
+            check(!dung::word::extendZipEntries(src,rejected,{},{{QStringLiteral("ppt/presentation.xml"),payload}},&why)&&
+                  !QFile::exists(rejected)&&
+                  !dung::word::extendZipEntries(src,rejected,{},{{QStringLiteral("../outside.xml"),payload}},&why)&&
+                  !QFile::exists(rejected),"ZIP extension rejects existing names and traversal");
+        }
         check(expected.size()==32,"capture SHA256 of actual PPTX");
         const QString changed=temp.filePath("changed-source.pptx");
         check(QFile::copy(src,changed),"make isolated source-change fixture");
