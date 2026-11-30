@@ -362,11 +362,18 @@ private:
         QDialog dialog(this);dialog.setWindowTitle(tr("Xuất ảnh"));auto* form=new QFormLayout(&dialog);
         auto* format=new QComboBox(&dialog);for(const auto& f:QList<QByteArray>{"png","jpeg","webp"})if(QImageWriter::supportedImageFormats().contains(f))format->addItem(QString::fromLatin1(f).toUpper(),f);
         form->addRow(tr("Định dạng"),format);
-        auto* width=new QSpinBox(&dialog);auto* height=new QSpinBox(&dialog);width->setRange(1,8192);height->setRange(1,8192);width->setValue(size.width());height->setValue(size.height());
+        auto* width=new QSpinBox(&dialog);auto* height=new QSpinBox(&dialog);width->setRange(1,8192);height->setRange(1,8192);const QSize initial=size.scaled(size.boundedTo(QSize(8192,8192)),Qt::KeepAspectRatio);
+        width->setValue(qMax(1,initial.width()));height->setValue(qMax(1,initial.height()));
         form->addRow(tr("Chiều rộng px"),width);form->addRow(tr("Chiều cao px"),height);
         auto* ratio=new QCheckBox(tr("Giữ tỷ lệ"),&dialog);ratio->setChecked(true);form->addRow(ratio);
-        connect(width,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&](int v){if(ratio->isChecked()){QSignalBlocker block(height);height->setValue(qRound(v*double(size.height())/size.width()));}});
-        connect(height,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&](int v){if(ratio->isChecked()){QSignalBlocker block(width);width->setValue(qRound(v*double(size.width())/size.height()));}});
+        connect(width,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&](int v){if(ratio->isChecked()){
+            QSignalBlocker a(width),b(height);const int maxW=qMax(1,qMin(8192,int(8192.*size.width()/size.height())));
+            width->setValue(qMin(v,maxW));height->setValue(qMax(1,qRound(width->value()*double(size.height())/size.width())));
+        }});
+        connect(height,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&](int v){if(ratio->isChecked()){
+            QSignalBlocker a(width),b(height);const int maxH=qMax(1,qMin(8192,int(8192.*size.height()/size.width())));
+            height->setValue(qMin(v,maxH));width->setValue(qMax(1,qRound(height->value()*double(size.width())/size.height())));
+        }});
         auto* quality=new QSpinBox(&dialog);quality->setRange(1,100);quality->setValue(90);form->addRow(tr("Chất lượng JPG/WebP"),quality);
         auto* info=new QLabel(tr("JPG không hỗ trợ trong suốt; vùng trong suốt sẽ thành màu trắng."),&dialog);info->setWordWrap(true);form->addRow(info);
         auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);form->addRow(buttons);
