@@ -75,3 +75,6 @@
 - Titus Wormer, https://github.com/wooorm/levenshtein.c. Upstream blobs `76490df123346866bce6936e472aaf841ee9c7d6` (C) and `2b3fb2ca7944d123277233a92eb6d97419c20073` (header). Local changes: allocation failure guard and pointer/length equality check. Used for bounded ASCII-folded Vietnamese formula intent typo suggestions; no runtime service. License: `third_party/levenshtein/LICENSE`.
 
 - Công cụ tìm kiếm nội dung Office dùng cùng decoder miniz, từ điển vòng 32 KiB; giới hạn kết quả được đánh dấu rõ. Không giải nén tệp ra thư mục.
+
+## TinyXML2 (zlib license)
+- Upstream: https://github.com/leethomason/tinyxml2/tree/11.0.0. Version 11.0.0, unmodified `tinyxml2.cpp` and `tinyxml2.h`. Used in headless engine to inspect slide XML for Morph and protect original OOXML. No runtime DLL or network service. Full license: `third_party/tinyxml2/LICENSE.txt`.
