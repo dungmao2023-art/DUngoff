@@ -498,6 +498,10 @@ int main(int argc, char** argv)
         QByteArray junk(500, 0); for (int i = 0; i < junk.size(); ++i) junk[i] = char(QRandomGenerator::global()->bounded(256));
         junk[0] = char(0xFF);
         CHECK(!inflateRaw(junk, 5000, 1 << 20, &out, &e), "dữ liệu rác → lỗi, không treo/không đổ");
+        CHECK(!inflateRaw(good+QByteArray("extra"),rep.size(),1<<28,&out,&e)&&out.isEmpty(),"Reject trailing compressed bytes");
+        CHECK(inflateRaw(QByteArray::fromHex("0300"),0,0,&out,&e)&&out.isEmpty(),"Valid zero-length raw DEFLATE");
+        CHECK(!inflateRaw(QByteArray::fromHex("03"),0,0,&out,&e),"Reject truncated empty stream");
+        CHECK(!inflateRaw(good,rep.size(),-1,&out,&e),"Reject invalid negative bound");
         CHECK(zipCrc32("123456789") == 0xCBF43926u, "CRC32 chuẩn");
 
         const QString zp = R + "/thu.zip";
