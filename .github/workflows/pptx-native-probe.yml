@@ -23,7 +23,7 @@ jobs:
           sudo apt-get install -y qt6-base-dev qt6-declarative-dev ninja-build xvfb xauth libgl1-mesa-dri
       - name: Build native renderer and regression suite only
         run: |
-          cmake -S . -B native-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_BUILD_APP=ON -DDUNG_BUILD_TESTS=OFF -DDUNG_BUILD_PPT_NATIVE_PROBE=ON
+          cmake -S . -B native-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_BUILD_APP=OFF -DDUNG_BUILD_TESTS=OFF -DDUNG_BUILD_PPT_NATIVE_PROBE=ON
           cmake --build native-build --target dung-pptnativeprobe dung-ppttransitiontest --parallel 2
       - uses: actions/setup-python@v5
         with:
@@ -38,11 +38,13 @@ jobs:
           QT_QUICK_BACKEND: software
         run: |
           set -o pipefail
+          result=0
           sha256sum native-motion.pptx native-creation.pptx > native-before.sha256
-          xvfb-run -a native-build/app/dung-ppttransitiontest native-motion.pptx 2>&1 | tee native-model.log
-          xvfb-run -a native-build/dung-pptnativeprobe native-motion.pptx --qa-morph 2>&1 | tee native-morph.log
-          xvfb-run -a native-build/dung-pptnativeprobe native-creation.pptx --qa-morph 2>&1 | tee native-creation.log
-          sha256sum -c native-before.sha256
+          xvfb-run -a native-build/dung-ppttransitiontest native-motion.pptx 2>&1 | tee native-model.log || result=1
+          xvfb-run -a native-build/dung-pptnativeprobe native-motion.pptx --qa-morph 2>&1 | tee native-morph.log || result=1
+          xvfb-run -a native-build/dung-pptnativeprobe native-creation.pptx --qa-morph 2>&1 | tee native-creation.log || result=1
+          sha256sum -c native-before.sha256 || result=1
+          exit "$result"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
