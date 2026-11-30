@@ -38,5 +38,19 @@ int main(int argc,char** argv){
     const auto safe=dir.filePath("safe.csv");
     check(page.exportSummary(safe)&&readCsv(safe,',',&roundtrip,&why)&&roundtrip.rows[0][0]=="'=1+1","CSV export escapes formula-like labels");
     check(!page.grab().isNull(),"dashboard paints real table and chart");
+    const auto chartPath=dir.filePath("chart.png");
+    check(page.exportChart(chartPath)&&!QImage(chartPath).isNull(),"export real chart as PNG");
+    if(argc>1){
+        const QString workbook=QString::fromLocal8Bit(argv[1]);
+        QList<tbl::XlsxSheet> sheets;
+        check(tbl::xlsxSheets(workbook,sheets,why)&&sheets.size()==2,"catalog real XLSX worksheet parts");
+        if(sheets.size()==2){
+            check(page.importWorksheet(workbook,sheets[0],&why)&&page.summary().ok&&
+                page.summary().rows==3&&page.summary().sum==275.5,"read XLSX directly and aggregate exact stored values");
+            check(!page.importWorksheet(workbook,sheets[1],&why)&&page.summary().sum==275.5,
+                "reject formulas without discarding current dashboard");
+            check(!page.exportSummary(workbook),"protect imported XLSX source file");
+        }
+    }else check(false,"XLSX fixture argument required");
     return fail?1:0;
 }
