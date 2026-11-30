@@ -120,6 +120,11 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
                 else return false;
                 grow.insert(property);durations.append(duration);continue;
             }
+            // PowerPoint may encode the zero size as a numeric keyframe
+            // rather than a formula string. Both represent the same Zoom.
+            if((property=="ppt_w"||property=="ppt_h")&&start.name=="fltVal"&&start.attr("val")=="0"&&end.name=="strVal"&&end.attr("val")=="#"+property){
+                grow.insert(property);durations.append(duration);continue;
+            }
             if(e.exit)return false;
             const bool size=(property=="ppt_w"||property=="ppt_h")&&x.name=="fltVal"&&x.attr("val")=="0"&&y.name=="strVal"&&y.attr("val")=="#"+property;
             const bool rotation=property=="style.rotation"&&x.name=="fltVal"&&x.attr("val")=="90"&&y.name=="fltVal"&&y.attr("val")=="0";
@@ -131,7 +136,7 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
     if(!grow.isEmpty()&&!filter){
         e.durationMs=durations.first();
         for(int d:durations)if(d!=e.durationMs)return false;
-        if(zoomChannel&&grow.size()==2&&grow.contains("ppt_w")&&grow.contains("ppt_h")&&!flyX&&!flyY)e.kind=slideshow::TransitionKind::Zoom;
+        if(grow.size()==2&&grow.contains("ppt_w")&&grow.contains("ppt_h")&&!flyX&&!flyY)e.kind=slideshow::TransitionKind::Zoom;
         else if(!zoomChannel&&grow.size()==1&&(flyX||flyY)){e.kind=slideshow::TransitionKind::Fly;e.dx=flyX;e.dy=flyY;}
         else return false;
     }
