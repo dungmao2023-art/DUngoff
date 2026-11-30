@@ -126,6 +126,28 @@ int main(int argc, char** argv) {
         const auto duplicatePairs=slideshow::matchMorphObjects(from,to);
         check(duplicatePairs.size()==3,"Morph rejects ambiguous duplicate text matches");
     }
+    // A copied empty rectangle can acquire a different creation ID and name.
+    // An exact preset geometry and style should move instead of fading.
+    const QByteArray recreatedRect(R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="12" name="Rectangle 11"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="1200" y="0"/><a:ext cx="300" cy="600"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr><p:style><a:lnRef idx="2"><a:schemeClr val="accent1"/></a:lnRef></p:style></p:sp></p:spTree></p:cSld></p:sld>)XML");
+    auto recreatedDest=recreatedRect;
+    recreatedDest.replace("id=\"12\"","id=\"13\"").replace("Rectangle 11","Rectangle 12").replace("x=\"1200\"","x=\"700\"");
+    QVector<slideshow::MorphObject> rectFrom,rectTo;
+    const bool rectOk=slideshow::morphObjects(recreatedRect,&rectFrom)&&slideshow::morphObjects(recreatedDest,&rectTo);
+    check(rectOk&&rectFrom.size()==1&&rectTo.size()==1&&!rectFrom[0].shapeStyleKey.isEmpty()&&
+          rectFrom[0].shapeStyleKey==rectTo[0].shapeStyleKey&&
+          slideshow::matchMorphObjects(rectFrom,rectTo).size()==1&&
+          slideshow::morphPose(&rectFrom[0],&rectTo[0],.5).bounds.x()==950,
+          "Recreated rectangle matches by identical style and moves between different IDs");
+    if(rectOk&&rectFrom.size()==1&&rectTo.size()==1){
+        auto ambiguous=rectTo;ambiguous.append(rectTo.first());
+        check(slideshow::matchMorphObjects(rectFrom,ambiguous).size()==3,
+              "Recreated shape style does not override ambiguity");
+        auto changedColor=recreatedDest;changedColor.replace("val=\"tx1\"","val=\"tx2\"");
+        QVector<slideshow::MorphObject> changedRect;
+        check(slideshow::morphObjects(changedColor,&changedRect)&&
+              slideshow::matchMorphObjects(rectFrom,changedRect).size()==2,
+              "Different fill does not falsely match recreated shape");
+    }
     // Re-encoded image with tiny dimension change: identical visual
     // content should move, not fade out/in. Ambiguous copies must not pair.
     slideshow::MorphObject imageA,imageB;
