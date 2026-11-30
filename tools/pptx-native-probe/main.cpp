@@ -426,6 +426,28 @@ public:
         }
         return true;
     }
+    bool runPictureEffectsQa(){
+        for(int index=0;index<2;++index){
+            if(!showSlide(index)||m_currentScene.nodes.size()!=1)return false;
+            const auto& node=m_currentScene.nodes.first();
+            if(node.pictureEffects.size()!=(index==0?3:2))return false;
+            const auto v=m_visuals.value(node.id);
+            if(!v.root)return false;
+            const auto image=grabWindow();
+            if(image.isNull())return false;
+            auto sample=[&](qreal x){
+                const auto point=v.root->mapToScene(QPointF(v.size.width()*x,v.size.height()*.5))*image.devicePixelRatio();
+                return image.pixelColor(qRound(point.x()),qRound(point.y()));
+            };
+            const QColor dark=sample(.25),light=sample(.75);
+            const int expected=index==0?182:108;
+            const bool pass=qAbs(dark.red()-expected)<=3&&qAbs(dark.green()-expected)<=3&&qAbs(dark.blue()-expected)<=3&&
+                light.red()>=252&&light.green()>=252&&light.blue()>=252;
+            qInfo()<<"PICTURE_EFFECTS_QA"<<index+1<<pass<<dark<<light;
+            if(!pass)return false;
+        }
+        return true;
+    }
     bool runTextQa(){
         if(m_currentScene.nodes.size()!=1)return false;
         const auto& node=m_currentScene.nodes.first();
@@ -812,15 +834,16 @@ int main(int argc,char** argv){
     const bool cropQa=args.contains("--qa-crop");
     const bool groupQa=args.contains("--qa-group")||cropQa;
     const bool textQa=args.contains("--qa-text");
+    const bool pictureQa=args.contains("--qa-picture-effects");
     const bool entranceQa=args.contains("--qa-entrance");
     const int deckArg=args.indexOf("--render-deck");
     const bool deckQa=deckArg>=0;
     if(deckQa&&args.value(deckArg+1).isEmpty())return 2;
-    const bool qa=args.contains("--qa-morph")||groupQa||textQa||deckQa||entranceQa;
+    const bool qa=args.contains("--qa-morph")||groupQa||textQa||deckQa||entranceQa||pictureQa;
     Preview window;
     if(!window.open(args[1],ok?index:0))return 1;
     if(!qa&&args.contains("--fullscreen"))window.showFullScreen();else window.show();
-    if(qa)QTimer::singleShot(400,&window,[&]{app.exit((deckQa?window.runDeckQa(args.value(deckArg+1)):entranceQa?window.runEntranceQa():textQa?window.runTextQa():groupQa?window.runGroupQa(cropQa):window.runMorphQa())?0:1);});
+    if(qa)QTimer::singleShot(400,&window,[&]{app.exit((deckQa?window.runDeckQa(args.value(deckArg+1)):pictureQa?window.runPictureEffectsQa():entranceQa?window.runEntranceQa():textQa?window.runTextQa():groupQa?window.runGroupQa(cropQa):window.runMorphQa())?0:1);});
     else QTimer::singleShot(0,&window,[&window]{window.playAnimations();});
     return app.exec();
 }
