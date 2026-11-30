@@ -535,12 +535,12 @@ private:
 int main(int argc,char** argv){
     QGuiApplication app(argc,argv);
     const auto args=app.arguments();
-    if(args.size()<2){qCritical()<<"Usage: dung-pptnativeprobe file.pptx [zero-based slide]";return 2;}
+    if(args.size()<2){qCritical()<<"Usage: dung-pptnativeprobe file.pptx [zero-based slide] [--fullscreen]";return 2;}
     bool ok=false;const int index=args.value(2).toInt(&ok);
     const bool qa=args.contains("--qa-morph");
     Preview window;
     if(!window.open(args[1],ok?index:0))return 1;
-    window.show();
+    if(!qa&&args.contains("--fullscreen"))window.showFullScreen();else window.show();
     if(qa)QTimer::singleShot(400,&window,[&]{app.exit(window.runMorphQa()?0:1);});
     else QTimer::singleShot(0,&window,[&window]{window.playAnimations();});
     return app.exec();
