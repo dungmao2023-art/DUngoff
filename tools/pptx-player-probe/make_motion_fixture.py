@@ -58,6 +58,8 @@ for x in (1,9):
         shape.fill.fore_color.rgb=RGBColor(17,177,193)
         shape.line.fill.background()
     shape.name=f"Rectangle {x}" if creation_id_only else "!!DungMorphProbe"
+    if "--group" in sys.argv[2:]:
+        outer.name="!!DungGroupMorphProbe"
 with TemporaryDirectory() as td:
     source=Path(td)/"base.pptx"
     prs.save(source)
