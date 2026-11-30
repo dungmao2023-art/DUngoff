@@ -2,6 +2,8 @@
 // Native OOXML scene preview. No LibreOfficeKit, browser or network.
 #include "model/SceneModel.h"
 #include "model/TimingModel.h"
+#include "model/AnimationSchedule.h"
+#include <QMouseEvent>
 #include "model/SceneMorph.h"
 #include "SlideNavigation.h"
 #include <QMatrix4x4>
@@ -116,7 +118,7 @@ public:
         // Construct only after parsing succeeds, preserving the previous page
         // on failure. Each shape is an independent retained scene item.
         finishMorph(false);
-        m_animationTimer.stop();applyAnimationFrame(m_span);
+        m_animationTimer.stop();finishAllAnimationGroups();
         QByteArray incomingXml;
         const int morphMs=(isVisible()&&index==m_index+1&&m_model.slideXml(index,&incomingXml))
             ?slideshow::nativeSlideTiming(incomingXml).morphMs:-1;
@@ -125,7 +127,7 @@ public:
             m_oldChildren=children;m_oldVisuals=m_visuals;m_oldScene=m_currentScene;
             for(auto* child:m_oldChildren)if(child->z()<0)child->setZ(-2);
         }else for(auto* child:children)delete child;
-        m_visuals.clear();m_entrances.clear();m_span=0;
+        m_visuals.clear();m_entrances.clear();m_groups.clear();m_group=-1;m_span=0;
         m_currentScene=scene;
         m_index=index;const qreal s=kWidth/scene.pageEmu.width();
         m_page->setSize(QSizeF(kWidth,scene.pageEmu.height()*s));
@@ -170,10 +172,15 @@ public:
         if(m_model.slideXml(index,&xml)&&readTimingTree(xml,&timing,&error)){
             // Reuse only the previously verified automatic-group decoder as
             // a bridge. Other timing trees remain explicitly unsupported.
+            bool compiled=compileAnimationGroups(timing,&m_groups);
+            for(const auto& group:m_groups)for(const auto& item:group.effects)
+                if(!m_visuals.contains(item.shapeId))compiled=false;
+            if(!compiled)m_groups.clear();
             QVector<slideshow::PptxEntrance> plans;
             bool supported=slideshow::pptxAutomaticEntrances(xml,&plans);
             for(const auto& plan:plans)if(!m_visuals.contains(plan.shapeId))supported=false;
-            if(supported){m_entrances=std::move(plans);for(const auto& plan:m_entrances)m_span=qMax(m_span,plan.delayMs+plan.plan.durationMs);}
+            if(!m_groups.isEmpty())qInfo()<<"Native scheduled animation groups"<<m_groups.size();
+            else if(supported){m_entrances=std::move(plans);for(const auto& plan:m_entrances)m_span=qMax(m_span,plan.delayMs+plan.plan.durationMs);}
             else if(timing.present)scene.warnings.append("Timing tree parsed, playback not supported");
             qInfo()<<"OOXML timing effects"<<timing.effects.size()<<"verified automatic entrances"<<m_entrances.size();
         }else scene.warnings.append("Timing parse failed");
@@ -183,25 +190,36 @@ public:
         qInfo().noquote()<<title()<<scene.warnings.join("; ");
         if(morphMs>0&&!m_oldChildren.isEmpty()&&startMorph(morphMs,background))return true;
         finishMorph(false);
-        if(isVisible())playAnimations();else applyAnimationFrame(0);
+        if(isVisible())playAnimations();else if(!m_groups.isEmpty())applyGroupFrame(-1,0);else applyAnimationFrame(0);
         return true;
     }
     void playAnimations(){
         if(m_morphTimer.isActive())return;
-        m_animationTimer.stop();if(m_entrances.isEmpty())return;
+        m_animationTimer.stop();
+        if(!m_groups.isEmpty()){
+            m_group=-1;applyGroupFrame(-1,0);
+            if(m_groups.first().automatic)startGroup(0);
+            return;
+        }
+        if(m_entrances.isEmpty())return;
         applyAnimationFrame(0);m_animationClock.start();m_animationTimer.start();
     }
 protected:
     void resizeEvent(QResizeEvent* event) override{QQuickWindow::resizeEvent(event);fitPage();}
+    void mousePressEvent(QMouseEvent* event) override{
+        if(event->button()==Qt::LeftButton){advance();event->accept();return;}
+        QQuickWindow::mousePressEvent(event);
+    }
     void keyPressEvent(QKeyEvent* event) override{
         switch(event->key()){
         case Qt::Key_Right:case Qt::Key_PageDown:
-            if(m_index+1<m_model.slideCount())showSlide(m_index+1);break;
+            advance();break;
         case Qt::Key_Left:case Qt::Key_PageUp:
             if(m_index>0)showSlide(m_index-1);break;
         case Qt::Key_Home:showSlide(0);break;
         case Qt::Key_End:showSlide(m_model.slideCount()-1);break;
-        case Qt::Key_Space:playAnimations();break;
+        case Qt::Key_Space:advance();break;
+        case Qt::Key_R:playAnimations();break;
         case Qt::Key_Escape:close();break;
         default:QQuickWindow::keyPressEvent(event);return;
         }
@@ -289,7 +307,68 @@ private:
             v.surface->setPosition(-clip.topLeft());
         }
     }
+    void resetVisual(const Visual& v){
+        v.root->setPosition(v.position);v.root->setRotation(v.rotation);
+        v.root->setVisible(true);v.root->setOpacity(1);v.root->setScale(1);
+        v.clip->setPosition(QPointF());v.clip->setSize(v.size);v.surface->setPosition(QPointF());
+        v.scale->setFactors(1,1,v.size);
+    }
+    void applyGroupFrame(int active,int elapsed){
+        // Replay the bounded group state from immutable base poses so a
+        // repeated entrance/exit across different clicks remains deterministic.
+        for(const auto& v:m_visuals)resetVisual(v);
+        QSet<unsigned> initialized;
+        for(const auto& group:m_groups)for(const auto& e:group.effects){
+            if(initialized.contains(e.shapeId))continue;
+            initialized.insert(e.shapeId);
+            if(!e.exit)m_visuals.value(e.shapeId).root->setVisible(false);
+        }
+        for(int g=0;g<=active&&g<m_groups.size();++g){
+            const auto& group=m_groups[g];
+            const int ms=g<active?group.span:elapsed;
+            for(const auto& e:group.effects){
+                if(ms<e.startMs)continue;
+                const auto v=m_visuals.value(e.shapeId);resetVisual(v);
+                const qreal t=qBound(qreal(0),qreal(ms-e.startMs)/qMax(1,e.durationMs),qreal(1));
+                const qreal f=e.exit?1-t:t;
+                v.root->setVisible(!e.exit||t<1);
+                v.root->setOpacity(e.kind==slideshow::TransitionKind::Fade?f:1);
+                if(e.turnAndGrow){v.root->setScale(qMax(qreal(.0001),f));v.root->setRotation(v.rotation+90*(1-f));}
+                if(e.kind==slideshow::TransitionKind::Wipe){
+                    QRectF clip(QPointF(),v.size);
+                    if(e.dx){clip.setWidth(v.size.width()*f);if((e.dx>0)!=e.exit)clip.moveRight(v.size.width());}
+                    else{clip.setHeight(v.size.height()*f);if((e.dy>0)!=e.exit)clip.moveBottom(v.size.height());}
+                    v.clip->setPosition(clip.topLeft());v.clip->setSize(clip.size());v.surface->setPosition(-clip.topLeft());
+                }
+            }
+        }
+    }
+    void startGroup(int index){
+        m_group=index;applyGroupFrame(index,0);m_animationClock.start();m_animationTimer.start();
+    }
+    void finishAllAnimationGroups(){
+        if(!m_groups.isEmpty())applyGroupFrame(int(m_groups.size())-1,m_groups.last().span);
+        else applyAnimationFrame(m_span);
+    }
+    void advance(){
+        if(m_morphTimer.isActive()){finishMorph(true);return;}
+        if(m_animationTimer.isActive()){
+            m_animationTimer.stop();
+            if(m_group>=0&&!m_groups.isEmpty())applyGroupFrame(m_group,m_groups[m_group].span);
+            else applyAnimationFrame(m_span);
+            return;
+        }
+        if(m_group+1<m_groups.size()){startGroup(m_group+1);return;}
+        if(m_index+1<m_model.slideCount())showSlide(m_index+1);
+    }
     void tickAnimations(){
+        if(!m_groups.isEmpty()&&m_group>=0){
+            const int span=m_groups[m_group].span;
+            const int elapsed=int(qMin<qint64>(span,m_animationClock.elapsed()));
+            applyGroupFrame(m_group,elapsed);
+            if(elapsed>=span)m_animationTimer.stop();
+            return;
+        }
         const int elapsed=int(qMin<qint64>(m_span,m_animationClock.elapsed()));
         applyAnimationFrame(elapsed);
         if(elapsed>=m_span)m_animationTimer.stop();
@@ -308,6 +387,7 @@ private:
     QQuickItem* m_morphBackground=nullptr;int m_morphDuration=0;
     QHash<unsigned,Visual> m_visuals;
     QVector<slideshow::PptxEntrance> m_entrances;
+    QVector<AnimationGroup> m_groups;int m_group=-1;
     QElapsedTimer m_animationClock;
     QTimer m_animationTimer;
     int m_span=0;
