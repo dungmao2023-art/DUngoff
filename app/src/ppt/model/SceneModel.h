@@ -18,7 +18,8 @@ namespace dung::pptmodel {
 struct SceneNode {
     unsigned id=0;
     QString kind,name,text,geometry,mediaPart,fontFamily,creationId;
-    QRectF bounds;
+    QRectF bounds,groupChildBounds;
+    QVector<SceneNode> children;
     qreal rotation=0;
     qreal strokeEmu=9525,connectorBend=.5;
     bool connectorSupported=true;
@@ -78,6 +79,8 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
     bool root=false,off=false,ext=false;
     SceneNode node;
     QSet<unsigned> ids;
+    struct GroupFrame {SceneNode node;int obj;bool off,ext;};
+    QVector<GroupFrame> parents;int objectCount=0;
     auto num=[](const QXmlStreamAttributes& at,const QString& key,qreal* n){
         bool ok=false;const qreal v=at.value(key).toDouble(&ok);
         if(!ok||!std::isfinite(v)||qAbs(v)>1e9)return false;*n=v;return true;
@@ -99,11 +102,13 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
             }
             if(bg&&ns==a&&(name==QStringLiteral("gradFill")||name==QStringLiteral("blipFill")))warn("Background requires theme or fill resolution");
             if(depth==3&&ns==p&&name==QStringLiteral("spTree"))tree=depth;
-            if(tree&&depth==tree+1&&ns==p){
+            if(tree&&ns==p&&(depth==tree+1||(obj&&node.kind=="grpSp"&&depth==obj+1))){
                 if(name==QStringLiteral("sp")||name==QStringLiteral("pic")||name==QStringLiteral("cxnSp")||name==QStringLiteral("grpSp")||name==QStringLiteral("graphicFrame")){
-                    if(scene.nodes.size()>=4096)return fail("Slide object limit.");
+                    if(++objectCount>4096||parents.size()>=16)return fail("Slide object or group nesting limit.");
+                    if(obj){parents.append({std::move(node),obj,off,ext});}
                     obj=depth;node={};node.kind=name.toString();off=ext=false;
-                    if(node.kind=="grpSp"||node.kind=="graphicFrame")warn("Group or graphic frame requires extended renderer");
+                    props=xf=nv=paragraph=textDepth=fillDepth=lineDepth=textProps=0;
+                    if(node.kind=="graphicFrame")warn("Graphic frame requires extended renderer");
                 }
             }
             if(!obj)continue;
@@ -127,6 +132,8 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
                 qreal x,y;
                 if(name==QStringLiteral("off")){if(!num(at,"x",&x)||!num(at,"y",&y))return fail("Invalid offset.");node.bounds.moveTopLeft({x,y});off=true;}
                 if(name==QStringLiteral("ext")){if(!num(at,"cx",&x)||!num(at,"cy",&y)||x<0||y<0)return fail("Invalid extent.");node.bounds.setSize({x,y});ext=true;}
+                if(node.kind=="grpSp"&&name==QStringLiteral("chOff")){if(!num(at,"x",&x)||!num(at,"y",&y))return fail("Invalid group child offset.");node.groupChildBounds.moveTopLeft({x,y});}
+                if(node.kind=="grpSp"&&name==QStringLiteral("chExt")){if(!num(at,"cx",&x)||!num(at,"cy",&y)||x<=0||y<=0)return fail("Invalid group child extent.");node.groupChildBounds.setSize({x,y});}
             }
             if(props&&depth==props+1&&ns==a){
                 if(name==QStringLiteral("prstGeom"))node.geometry=at.value("prst").toString();
@@ -191,7 +198,7 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
             if(depth==fillDepth)fillDepth=0;if(depth==lineDepth)lineDepth=0;
             if(depth==bgProps)bgProps=0;if(depth==bg)bg=0;
             if(depth==obj){
-                if(!node.id)return fail("Missing shape ID.");
+                if(!node.id||ids.contains(node.id))return fail("Missing or duplicate shape ID.");
                 ids.insert(node.id);node.hasTransform=off&&ext;
                 if(!node.hasTransform&&node.placeholder.present&&!off&&!ext){
                     const auto inherited=inheritedPose(layoutPoses,masterPoses,node.placeholder);
@@ -210,7 +217,13 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
                 if(!node.hasTransform)warn("Object requires inherited layout geometry");
                 if(node.kind=="pic"&&node.mediaPart.isEmpty())warn("Embedded picture unavailable");
                 if(node.fontFamily.isEmpty())node.fontFamily=theme.minorLatin;
-                scene.nodes.append(std::move(node));obj=0;
+                if(node.kind=="grpSp"&&(node.groupChildBounds.isEmpty()||node.children.isEmpty()))warn("Group child geometry not resolved");
+                if(parents.isEmpty()){scene.nodes.append(std::move(node));obj=0;}
+                else{
+                    auto parent=parents.takeLast();parent.node.children.append(std::move(node));
+                    node=std::move(parent.node);obj=parent.obj;off=parent.off;ext=parent.ext;
+                    props=xf=nv=paragraph=textDepth=fillDepth=lineDepth=textProps=0;
+                }
             }
             if(depth==tree)tree=0;--depth;
         }
