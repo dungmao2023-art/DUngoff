@@ -56,6 +56,7 @@ jobs:
           result=0
           npm test -- synthetic.pptx 11 || result=1
           npm run test:morph -- motion.pptx || result=1
+          DUNG_TEST_REDUCED_MOTION=1 npm run test:morph -- motion.pptx || result=1
           exit "$result"
       - name: Record exact source commit
         if: always()
