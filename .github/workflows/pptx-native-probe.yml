@@ -66,6 +66,8 @@ jobs:
           xvfb-run -a native-build/dung-pptnativeprobe native-crop.pptx --qa-crop 2>&1 | tee native-crop.log || result=1
           xvfb-run -a native-build/dung-pptnativeprobe native-text.pptx --qa-text 2>&1 | tee native-text.log || result=1
           xvfb-run -a native-build/dung-pptnativeprobe native-group-morph.pptx --qa-morph 2>&1 | tee native-group-morph.log || result=1
+          xvfb-run -a native-build/dung-pptnativeprobe native-group-morph.pptx --render-deck native-render-report 2>&1 | tee native-deck.log || result=1
+          python -c 'import json,pathlib; p=pathlib.Path("native-render-report"); d=json.loads((p/"render-report.json").read_text()); assert d["completed"] and d["slideCount"]==2 and d["slides"][1]["morphPairs"]==1 and len(list(p.glob("*.png")))==7 and all(f["saved"] for s in d["slides"] for f in s["frames"])' || result=1
           sha256sum -c native-before.sha256 || result=1
           exit "$result"
       - uses: actions/upload-artifact@v4
@@ -75,6 +77,7 @@ jobs:
           path: |
             native-*.log
             native-group-audit.json
+            native-render-report/
           if-no-files-found: warn
       - name: Publish commit result
         if: always()
