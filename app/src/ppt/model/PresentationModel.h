@@ -70,6 +70,24 @@ public:
         if(changed!=m_changes.cend()){*xml=changed.value();if(error)error->clear();return true;}
         return original(name,xml,error);
     }
+    // Renderer reads only internal package entries, never filesystem paths
+    // or external URLs. Keep compressed media lazy and bounded.
+    bool readPart(const QString& name,QByteArray* out,QString* error=nullptr,
+                  qint64 limit=32LL*1024*1024)const{
+        if(!out||limit<0||limit>64LL*1024*1024||!sourcePresent())
+            return fail(error,"Invalid part request or source changed.");
+        if(name.isEmpty()||name.startsWith('/')||name.contains('\\\\')||
+           name.contains(':')||name.split('/').contains(".."))
+            return fail(error,"Invalid internal part name.");
+        const auto it=m_changes.constFind(name);
+        if(it!=m_changes.cend()){
+            if(it.value().size()>limit)return fail(error,"Part exceeds limit.");
+            *out=it.value();if(error)error->clear();return true;
+        }
+        const auto* entry=m_zip.find(name);
+        if(!entry)return fail(error,"Part not found.");
+        return m_zip.read(*entry,out,error,limit);
+    }
     bool geometry(int index,QList<ppttransition::NativeGeometry>* out,QString* error=nullptr)const{
         QByteArray xml;
         if(!slideXml(index,&xml,error))return false;
