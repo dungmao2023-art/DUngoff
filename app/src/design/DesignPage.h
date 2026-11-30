@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 #include "DesignDocument.h"
+#include "DesignTemplates.h"
 #include <QWidget>
 #include <QGraphicsView>
 #include <QGraphicsScene>
@@ -26,6 +27,9 @@
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QInputDialog>
+#include <QDialog>
+#include <QGridLayout>
+#include <QIcon>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QMouseEvent>
@@ -71,6 +75,23 @@ inline QPainterPath linkPath(const Node& from,const Node& to){
     const qreal size=qMin(qreal(14),line.length()/3);
     p.moveTo(b-unit*size+normal*size*.5);p.lineTo(b);p.lineTo(b-unit*size-normal*size*.5);
     return p;
+}
+inline QImage renderDocument(const Document& d,QSize target={}){
+    if(!valid(d))return {};
+    if(target.isEmpty())target=d.page;
+    QImage image(target,QImage::Format_ARGB32_Premultiplied);if(image.isNull())return {};
+    image.fill(d.background);
+    QPainter p(&image);p.scale(qreal(target.width())/d.page.width(),qreal(target.height())/d.page.height());
+    for(const auto& e:d.links){
+        const Node* a=nullptr;const Node* b=nullptr;
+        for(const auto& n:d.nodes){if(n.id==e.from)a=&n;if(n.id==e.to)b=&n;}
+        if(a&&b){p.setRenderHint(QPainter::Antialiasing);p.setPen(QPen(e.color,3,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));p.setBrush(Qt::NoBrush);p.drawPath(linkPath(*a,*b));}
+    }
+    for(const auto& n:d.nodes){
+        p.save();p.translate(n.bounds.topLeft());p.translate(n.bounds.width()/2,n.bounds.height()/2);
+        p.rotate(n.rotation);p.translate(-n.bounds.width()/2,-n.bounds.height()/2);paintNode(&p,n);p.restore();
+    }
+    p.end();return image;
 }
 class Item final:public QGraphicsItem {
 public:
@@ -119,6 +140,7 @@ public:
             connect(b,&QPushButton::clicked,this,[fn=std::move(fn)]{fn();});return b;
         };
         button(bar,tr("Mới"),[this]{newDocument(history.document().diagram);});
+        button(bar,tr("Mẫu"),[this]{chooseTemplate();});
         button(bar,tr("Mở"),[this]{const auto p=QFileDialog::getOpenFileName(this,tr("Mở thiết kế"),{},tr("Dũng Design (*.dungdesign)"));if(!p.isEmpty())openFile(p);});
         button(bar,tr("Lưu"),[this]{saveFile();});
         button(bar,tr("Xuất PNG"),[this]{exportPng();});
@@ -202,6 +224,13 @@ public:
         Document d;d.diagram=diagram;history.reset(d);filePath.clear();rebuild();view->fitPage();
     }
     bool isDiagram()const{return history.document().diagram;}
+    bool useTemplate(const QString& id){
+        auto d=makeTemplate(id);
+        if(d.nodes.isEmpty()||d.diagram!=isDiagram()||!valid(d)||!confirmDiscard())return false;
+        Document empty;empty.diagram=d.diagram;history.reset(empty);filePath.clear();
+        if(!history.apply(std::move(d)))return false;
+        rebuild();view->fitPage();return true;
+    }
     bool saveFile(){
         commitMovement();
         auto path=filePath;
@@ -215,18 +244,7 @@ public:
         commitMovement();const auto& d=history.document();
         auto path=QFileDialog::getSaveFileName(this,tr("Xuất ảnh"),{},tr("PNG (*.png)"));if(path.isEmpty())return;
         if(!path.endsWith(".png",Qt::CaseInsensitive))path+=".png";
-        QImage image(d.page,QImage::Format_ARGB32_Premultiplied);image.fill(d.background);
-        QPainter p(&image);
-        for(const auto& e:d.links){
-            const Node* a=nullptr;const Node* b=nullptr;
-            for(const auto& n:d.nodes){if(n.id==e.from)a=&n;if(n.id==e.to)b=&n;}
-            if(a&&b){p.setRenderHint(QPainter::Antialiasing);p.setPen(QPen(e.color,3,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));p.setBrush(Qt::NoBrush);p.drawPath(linkPath(*a,*b));}
-        }
-        for(const auto& n:d.nodes){
-            p.save();p.translate(n.bounds.topLeft());p.translate(n.bounds.width()/2,n.bounds.height()/2);
-            p.rotate(n.rotation);p.translate(-n.bounds.width()/2,-n.bounds.height()/2);paintNode(&p,n);p.restore();
-        }
-        p.end();QSaveFile f(path);f.setDirectWriteFallback(false);
+        const auto image=renderDocument(d);QSaveFile f(path);f.setDirectWriteFallback(false);
         if(!f.open(QIODevice::WriteOnly)||!image.save(&f,"PNG")||!f.commit())QMessageBox::warning(this,tr("Xuất PNG"),tr("Không ghi được ảnh."));
     }
 private:
@@ -349,6 +367,30 @@ private:
         }
         apply(std::move(d));
         for(int id:ids)if(auto* i=items.value(id))i->setSelected(true);
+    }
+    void chooseTemplate(){
+        QDialog dialog(this);dialog.setWindowTitle(tr("Kho mẫu offline"));dialog.resize(680,480);
+        auto* layout=new QVBoxLayout(&dialog);
+        auto* title=new QLabel(tr("Chọn mẫu để chỉnh sửa"),&dialog);title->setStyleSheet("font-size:19px;font-weight:700;");layout->addWidget(title);
+        auto* help=new QLabel(tr("Mọi hình, chữ và đường nối đều có thể sửa. Mẫu sẽ mở thành tài liệu mới."),&dialog);
+        help->setWordWrap(true);layout->addWidget(help);
+        auto* grid=new QGridLayout;layout->addLayout(grid,1);
+        QString selected;int index=0;
+        for(const auto& info:templates(isDiagram())){
+            auto* tile=new QWidget(&dialog);auto* col=new QVBoxLayout(tile);
+            auto* preview=new QPushButton(tile);preview->setMinimumHeight(140);
+            const auto model=makeTemplate(info.id);
+            const auto size=model.page.scaled(QSize(260,135),Qt::KeepAspectRatio);
+            preview->setIcon(QIcon(QPixmap::fromImage(renderDocument(model,size))));preview->setIconSize(size);
+            preview->setAccessibleName(info.name);preview->setToolTip(info.description);col->addWidget(preview);
+            auto* label=new QLabel(info.name,tile);label->setStyleSheet("font-weight:600;");col->addWidget(label);
+            auto* description=new QLabel(info.description,tile);description->setWordWrap(true);col->addWidget(description);
+            connect(preview,&QPushButton::clicked,&dialog,[&dialog,&selected,id=info.id]{selected=id;dialog.accept();});
+            grid->addWidget(tile,index/2,index%2);++index;
+        }
+        auto* cancel=new QPushButton(tr("Đóng"),&dialog);layout->addWidget(cancel,0,Qt::AlignRight);
+        connect(cancel,&QPushButton::clicked,&dialog,&QDialog::reject);
+        if(dialog.exec()==QDialog::Accepted&&!selected.isEmpty())useTemplate(selected);
     }
     void changePage(){
         bool ok=false;const QString choice=QInputDialog::getItem(this,tr("Khổ thiết kế"),tr("Kích thước"),{tr("1280 × 720 · 16:9"),tr("1080 × 1080 · Vuông"),tr("1080 × 1920 · Dọc"),tr("794 × 1123 · A4")},0,false,&ok);if(!ok)return;
