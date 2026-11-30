@@ -126,7 +126,7 @@ SlideShow::SlideShow(dung::Document* doc, int startPart, QWidget* parent, bool f
     setWindowTitle(tr("Trình chiếu"));
     setFocusPolicy(Qt::StrongFocus);
     setAccessibleName(tr("Trình chiếu PowerPoint"));
-    setAccessibleDescription(tr("F1: trợ giúp; G: chọn slide; L: laser; phím mũi tên: chuyển; Escape: thoát."));
+    setAccessibleDescription(tr("F1: trợ giúp; F2: điều khiển; F3: dừng hiệu ứng; F4: phát lại Animation; G: chọn slide; L: laser; phím mũi tên: chuyển; Escape: thoát."));
     if (fullscreen) setCursor(Qt::BlankCursor);
     m_doc->documentSize(m_w, m_h);
     for(int i=0;i<m_count;++i) m_visible.append(!hidden(i));
@@ -196,7 +196,7 @@ void SlideShow::buildPresenterControls(){
     auto* pause=action(tr("Tạm dừng tự chuyển (T)"),Qt::Key_T);
     auto* effectPause=action(tr("Dừng / tiếp tục hiệu ứng (F3)"),Qt::Key_F3);
     effectPause->setCheckable(true);
-    action(tr("Phát lại Animation của slide (F4)"),Qt::Key_F4);
+    auto* replay=action(tr("Phát lại Animation của slide (F4)"),Qt::Key_F4);
     auto* laser=action(tr("Bút laser (L)"),Qt::Key_L);
     auto* pen=action(tr("Bút vẽ (I)"),Qt::Key_I);
     action(tr("Hoàn tác nét vẽ (U)"),Qt::Key_U);action(tr("Xóa nét vẽ (E)"),Qt::Key_E);
@@ -214,6 +214,7 @@ void SlideShow::buildPresenterControls(){
     connect(m_presenterMenu,&QMenu::aboutToShow,this,[=]{
         pause->setChecked(m_paused);laser->setChecked(m_laserMode);pen->setChecked(m_inkMode);
         effectPause->setEnabled(m_transitionTimer.isActive());effectPause->setChecked(m_effectUserPaused);
+        replay->setEnabled(m_entrancePart==m_part&&m_entranceFrames.size()>1);
         black->setChecked(m_blank==1);white->setChecked(m_blank==2);
         // Do not change slide or finish a running effect while the menu is open.
         m_menuOpen=true;m_advance.stop();syncEffectHold();
@@ -400,13 +401,11 @@ void SlideShow::toggleEffectPause(){
     update();
 }
 void SlideShow::replaySlide(){
-    if(m_part<0||m_part>=m_count)return;
+    if(m_part<0||m_part>=m_count||m_entrancePart!=m_part||m_entranceFrames.size()<2)return;
     m_advance.stop();stopTransition();m_blank=0;m_digits.clear();
     // Restart existing prepared entrance frames without reimporting the deck.
-    if(m_entrancePart==m_part&&!m_entranceFrames.isEmpty()){
-        m_entranceStep=0;m_img=m_entranceFrames.first();
-        setProperty("nativePptxEntranceCompleted",false);
-    }else{resetEntrance();render();}
+    m_entranceStep=0;m_img=m_entranceFrames.first();
+    setProperty("nativePptxEntranceCompleted",false);
     update();restartAdvance();
 }
 void SlideShow::stopTransition(){
@@ -951,7 +950,7 @@ void SlideShow::chooseSlide(){
         m_blank=0;
         if(m_part!=indices[row]){m_part=indices[row];render();}
     }
-    update();restartAdvance();setFocus(Qt::OtherFocusReason);
+    syncEffectHold();update();restartAdvance();setFocus(Qt::OtherFocusReason);
 }
 void SlideShow::paintHelp(QPainter& p){
     p.save();
@@ -1100,7 +1099,7 @@ void SlideShow::resizeEvent(QResizeEvent*) {
 void SlideShow::keyPressEvent(QKeyEvent* e) {
     if(e->key()==Qt::Key_F3&&!e->isAutoRepeat()&&!m_help){toggleEffectPause();e->accept();return;}
     if(e->key()==Qt::Key_F4&&!e->isAutoRepeat()&&!m_help){replaySlide();e->accept();return;}
-    if(e->key()==Qt::Key_F2&&!e->isAutoRepeat()&&m_presenterControls){showPresenterControls(true);m_presenterControls->showMenu();e->accept();return;}
+    if(e->key()==Qt::Key_F2&&!e->isAutoRepeat()&&!m_help&&m_presenterControls){showPresenterControls(true);m_presenterControls->showMenu();e->accept();return;}
     if(m_help){
         if(!e->isAutoRepeat()&&(e->key()==Qt::Key_F1||e->key()==Qt::Key_Escape))toggleHelp();
         e->accept();return;
