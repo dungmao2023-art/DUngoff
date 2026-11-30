@@ -15,12 +15,20 @@
 namespace dung::pptmodel {
 // A renderer-facing snapshot, independent of the editable XML bytes.
 // Unsupported features are explicit diagnostics, not fabricated fidelity.
+struct SceneTextRun {
+    int start=0,length=0;
+    QString family;
+    qreal pt=0;
+    QColor color;
+    int bold=-1,italic=-1,underline=-1,strike=-1;
+};
 struct SceneNode {
     unsigned id=0;
     QString kind,name,text,geometry,mediaPart,fontFamily,creationId;
     QRectF bounds,groupChildBounds;
     QRectF imageCrop{0,0,1,1};
     QVector<SceneNode> children;
+    QVector<SceneTextRun> textRuns;
     qreal rotation=0;
     qreal strokeEmu=9525,connectorBend=.5;
     bool connectorSupported=true;
@@ -79,6 +87,7 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
     int depth=0,tree=0,obj=0,props=0,xf=0,nv=0,paragraph=0,textDepth=0,fillDepth=0,lineDepth=0,bg=0,bgProps=0,textProps=0;
     bool root=false,off=false,ext=false;
     SceneNode node;
+    SceneTextRun run;int runDepth=0;
     QSet<unsigned> ids;
     struct GroupFrame {SceneNode node;int obj;bool off,ext;};
     QVector<GroupFrame> parents;int objectCount=0;
@@ -108,7 +117,7 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
                     if(++objectCount>4096||parents.size()>=16)return fail("Slide object or group nesting limit.");
                     if(obj){parents.append({std::move(node),obj,off,ext});}
                     obj=depth;node={};node.kind=name.toString();off=ext=false;
-                    props=xf=nv=paragraph=textDepth=fillDepth=lineDepth=textProps=0;
+                    props=xf=nv=paragraph=textDepth=fillDepth=lineDepth=textProps=runDepth=0;
                     if(node.kind=="graphicFrame")warn("Graphic frame requires extended renderer");
                 }
             }
@@ -166,11 +175,13 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
                 if(!c.isValid())warn("Color not resolved");
                 if(fillDepth&&depth==fillDepth+1)node.fill=c;
                 if(lineDepth&&depth==lineDepth+2)node.stroke=c;
-                if(textProps&&depth==textProps+2&&!node.textColor.isValid())node.textColor=c;
+                if(textProps&&depth==textProps+2){if(!node.textColor.isValid())node.textColor=c;if(runDepth)run.color=c;}
             }
             if(ns==a&&(name==QStringLiteral("tint")||name==QStringLiteral("shade")||name==QStringLiteral("lumMod")||name==QStringLiteral("lumOff")||name==QStringLiteral("alpha")))warn("Color transform not resolved");
-            if(textProps&&depth==textProps+1&&ns==a&&name==QStringLiteral("latin")&&node.fontFamily.isEmpty()){
-                node.fontFamily=theme.font(at.value("typeface").toString());
+            if(textProps&&depth==textProps+1&&ns==a&&name==QStringLiteral("latin")){
+                const auto family=theme.font(at.value("typeface").toString());
+                if(node.fontFamily.isEmpty())node.fontFamily=family;
+                if(runDepth)run.family=family;
             }
             if(node.kind=="pic"&&depth==obj+2&&ns==a&&name==QStringLiteral("srcRect")){
                 auto fraction=[&](const QString& key,qreal* out){
@@ -197,8 +208,20 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
                 paragraph=depth;if(!node.text.isEmpty())node.text+='\n';
             }
             if(paragraph&&depth==paragraph+1&&ns==a&&name==QStringLiteral("pPr")&&node.text.isEmpty()&&at.hasAttribute("algn"))node.alignment=at.value("algn").toString();
+            if(paragraph&&depth==paragraph+1&&ns==a&&(name==QStringLiteral("r")||name==QStringLiteral("fld"))){
+                runDepth=depth;run={};run.start=int(node.text.size());
+            }
             if(paragraph&&ns==a&&name==QStringLiteral("rPr")){
                 textProps=depth;
+                if(runDepth){
+                    bool ok=false;const auto size=at.value("sz").toDouble(&ok);
+                    if(ok&&size>0&&size<=40000)run.pt=size/100.;
+                    auto flag=[&](const QString& key){if(!at.hasAttribute(key))return -1;
+                        return at.value(key)==QStringLiteral("1")||at.value(key)==QStringLiteral("true")?1:0;};
+                    run.bold=flag("b");run.italic=flag("i");
+                    if(at.hasAttribute("u"))run.underline=at.value("u")!=QStringLiteral("none");
+                    if(at.hasAttribute("strike"))run.strike=at.value("strike")!=QStringLiteral("noStrike");
+                }
                 if(node.fontPt==0){bool ok=false;const auto size=at.value("sz").toDouble(&ok);if(ok&&size>0&&size<=40000)node.fontPt=size/100.;node.bold=at.value("b")==QStringLiteral("1");}
             }
             if(paragraph&&ns==a&&name==QStringLiteral("t"))textDepth=depth;
@@ -207,6 +230,11 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
             if(node.text.size()+r.text().size()>1024*1024)return fail("Shape text limit.");
             node.text+=r.text().toString();
         }else if(r.isEndElement()){
+            if(depth==runDepth){
+                run.length=int(node.text.size())-run.start;
+                if(run.length>0){if(node.textRuns.size()>=16384)return fail("Text run limit.");node.textRuns.append(run);}
+                runDepth=0;
+            }
             if(depth==nv)nv=0;
             if(depth==textDepth)textDepth=0;if(depth==textProps)textProps=0;
             if(depth==paragraph)paragraph=0;if(depth==xf)xf=0;if(depth==props)props=0;
