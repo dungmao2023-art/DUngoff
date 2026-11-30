@@ -163,6 +163,27 @@ int main(int argc, char** argv) {
         {empty,QRectF(0,0,1,1)},false,false,false,false),.5);
     check(transparency.valid()&&qAbs(transparency.image.pixelColor(10,10).alpha()-128)<=2,
           "Morph changed transparent textures interpolate alpha once");
+    // Packed blend must match the scalar rounding even for partially
+    // transparent colors and all 257 fixed-point weights.
+    QImage channelA(32,1,QImage::Format_ARGB32_Premultiplied),channelB=channelA.copy();
+    for(int x=0;x<32;++x){
+        const int alphaA=(x*47+13)%256,alphaB=(x*91+251)%256;
+        channelA.setPixel(x,0,qRgba(alphaA/2,alphaA/3,alphaA,alphaA));
+        channelB.setPixel(x,0,qRgba(alphaB,alphaB/2,alphaB/4,alphaB));
+    }
+    const slideshow::MorphTexturePair channelPair{{channelA,QRectF(0,0,1,1)},{channelB,QRectF(0,0,1,1)}};
+    bool exactBlend=true;
+    for(int weight=0;weight<=256&&exactBlend;++weight){
+        const auto result=slideshow::blendMorphTextures(channelPair,weight/256.0);
+        if(!result.valid()){exactBlend=false;break;}
+        for(int x=0;x<32;++x){
+            const QRgb a=channelA.pixel(x,0),b=channelB.pixel(x,0);
+            auto mix=[&](int u,int v){return (u*(256-weight)+v*weight+128)>>8;};
+            if(result.image.pixel(x,0)!=qRgba(mix(qRed(a),qRed(b)),mix(qGreen(a),qGreen(b)),
+                    mix(qBlue(a),qBlue(b)),mix(qAlpha(a),qAlpha(b)))){exactBlend=false;break;}
+        }
+    }
+    check(exactBlend,"Morph packed premultiplied blend matches scalar rounding at every weight");
     const auto prepared=slideshow::prepareMorphPaint(sceneA,sceneB,movingPairs);
     const auto independent=slideshow::composeMorphScene(sceneB,false);
     check(!independent.isNull()&&independent.pixelColor(70,30)==QColor(Qt::red)&&
