@@ -2,6 +2,7 @@
 #pragma once
 #include "DesignDocument.h"
 #include "DesignTemplates.h"
+#include "DiagramLayout.h"
 #include <QApplication>
 #include <QWidget>
 #include <QGraphicsView>
@@ -107,12 +108,25 @@ inline QPointF linkAnchor(const Node& n,const QPointF& target){
     if(scale<1e-9)return center;
     return t.map(local/scale);
 }
-inline QPainterPath linkPath(const Node& from,const Node& to){
-    const QPointF a=linkAnchor(from,to.bounds.center()),b=linkAnchor(to,from.bounds.center());
-    QPainterPath p(a);const QLineF line(a,b);
-    if(line.length()<1)return p;
-    p.lineTo(b);
-    const QPointF unit=(b-a)/line.length(),normal(-unit.y(),unit.x());
+inline QPainterPath linkPath(const Node& from,const Node& to,int route=0){
+    const auto ac=from.bounds.center(),bc=to.bounds.center();
+    const bool horizontal=qAbs(bc.x()-ac.x())>=qAbs(bc.y()-ac.y());
+    const qreal direction=horizontal?(bc.x()>=ac.x()?1:-1):(bc.y()>=ac.y()?1:-1);
+    const QPointF axis=horizontal?QPointF(direction,0):QPointF(0,direction);
+    const QPointF a=linkAnchor(from,route?ac+axis*100:bc),b=linkAnchor(to,route?bc-axis*100:ac);
+    QPainterPath p(a);
+    if(QLineF(a,b).length()<1)return p;
+    QPointF tail=a;
+    if(route){
+        const qreal middle=horizontal?(a.x()+b.x())/2:(a.y()+b.y())/2;
+        const QPointF c=horizontal?QPointF(middle,a.y()):QPointF(a.x(),middle);
+        const QPointF d=horizontal?QPointF(middle,b.y()):QPointF(b.x(),middle);
+        if(route==1){p.lineTo(c);p.lineTo(d);p.lineTo(b);}
+        else p.cubicTo(c,d,b);
+        if(QLineF(d,b).length()>0.01)tail=d;else if(QLineF(c,b).length()>0.01)tail=c;
+    }else p.lineTo(b);
+    const QLineF line(tail,b);if(line.length()<.01)return p;
+    const QPointF unit=(b-tail)/line.length(),normal(-unit.y(),unit.x());
     const qreal size=qMin(qreal(14),line.length()/3);
     p.moveTo(b-unit*size+normal*size*.5);p.lineTo(b);p.lineTo(b-unit*size-normal*size*.5);
     return p;
@@ -123,7 +137,7 @@ inline void paintDocument(QPainter& p,const Document& d){
     for(const auto& e:d.links){
         const Node* a=nullptr;const Node* b=nullptr;
         for(const auto& n:d.nodes){if(n.id==e.from)a=&n;if(n.id==e.to)b=&n;}
-        if(a&&b){p.setRenderHint(QPainter::Antialiasing);p.setPen(QPen(e.color,3,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));p.setBrush(Qt::NoBrush);p.drawPath(linkPath(*a,*b));}
+        if(a&&b){p.setRenderHint(QPainter::Antialiasing);p.setPen(QPen(e.color,3,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));p.setBrush(Qt::NoBrush);p.drawPath(linkPath(*a,*b,e.route));}
     }
     for(const auto& n:d.nodes){
         p.save();p.translate(n.bounds.topLeft());p.translate(n.bounds.width()/2,n.bounds.height()/2);
@@ -278,6 +292,9 @@ public:
         button(insert,tr("Hình ảnh"),[this]{insertImage();});
         linkButton=button(insert,tr("Nối hai khối"),[this]{connectSelected();});
         unlinkButton=button(insert,tr("Bỏ đường nối"),[this]{disconnectSelected();});
+        routeStyle=new QComboBox(this);routeStyle->addItems({tr("Nối thẳng"),tr("Gấp khúc"),tr("Đường cong")});routeStyle->setCurrentIndex(1);insert->addWidget(routeStyle);
+        routeButton=button(insert,tr("Đổi kiểu đường nối"),[this]{changeLinkRoute();});
+        autoLayoutBtn=button(insert,tr("Tự bố trí sơ đồ"),[this]{autoLayout();});
         linkButton->setToolTip(tr("Chọn hai khối bằng Ctrl; nối theo thứ tự trái sang phải, hoặc trên xuống dưới."));
         insert->addSpacing(10);
         button(insert,tr("Màu nền"),[this]{
@@ -443,6 +460,9 @@ private:
         updateLockButton();
         properties->setVisible(id!=0);editTools->setVisible(id!=0);multiTools->setVisible(ids.size()>1);
         linkButton->setVisible(d.diagram);unlinkButton->setVisible(d.diagram);
+        routeStyle->setVisible(d.diagram);routeButton->setVisible(d.diagram);autoLayoutBtn->setVisible(d.diagram);
+        bool linked=false;if(ids.size()==2&&!grouped)for(const auto& e:d.links)if(ids.contains(e.from)&&ids.contains(e.to)){linked=true;break;}
+        routeButton->setEnabled(linked);autoLayoutBtn->setEnabled(!d.nodes.isEmpty());
         linkButton->setEnabled(ids.size()==2);unlinkButton->setEnabled(ids.size()==2);
         distributeH->setEnabled(ids.size()>=3&&!grouped);distributeV->setEnabled(ids.size()>=3&&!grouped);
         for(auto* b:{alignLeft,alignTop,alignH,alignV})b->setEnabled(!grouped);
@@ -630,7 +650,7 @@ private:
             const auto& e=links[i];const auto* a=items.value(e.from);const auto* b=items.value(e.to);
             if(!a||!b)return;
             Node from=a->node,to=b->node;from.bounds.moveTopLeft(a->pos());to.bounds.moveTopLeft(b->pos());
-            edgeItems[i]->setPath(linkPath(from,to));
+            edgeItems[i]->setPath(linkPath(from,to,e.route));
         };
         if(nodeId){const auto it=incidentEdges.constFind(nodeId);if(it!=incidentEdges.constEnd())for(auto i:it.value())update(i);}
         else for(qsizetype i=0;i<links.size();++i)update(i);
@@ -643,7 +663,18 @@ private:
         if((qAbs(x.x()-y.x())>=qAbs(x.y()-y.y())&&x.x()>y.x())||
            (qAbs(x.x()-y.x())<qAbs(x.y()-y.y())&&x.y()>y.y()))std::swap(a,b);
         for(const auto& e:d.links)if((e.from==a->id&&e.to==b->id)||(e.to==a->id&&e.from==b->id))return;
-        d.links.append({a->id,b->id,QColor("#315B98")});apply(std::move(d));
+        d.links.append({a->id,b->id,QColor("#315B98"),routeStyle->currentIndex()});apply(std::move(d));
+    }
+    void changeLinkRoute(){
+        commitMovement();const auto ids=selectedIds();if(ids.size()!=2)return;
+        auto d=history.document();bool changed=false;
+        for(auto& e:d.links)if(ids.contains(e.from)&&ids.contains(e.to)&&e.route!=routeStyle->currentIndex()){e.route=routeStyle->currentIndex();changed=true;}
+        if(changed){apply(std::move(d));for(int id:ids)if(auto* i=items.value(id))i->setSelected(true);}
+    }
+    void autoLayout(){
+        commitMovement();auto d=history.document();QString error;
+        if(!layoutDiagram(d,&error)){QMessageBox::information(this,tr("Tự bố trí sơ đồ"),error);return;}
+        apply(std::move(d));view->fitPage();
     }
     void disconnectSelected(){
         commitMovement();
@@ -721,6 +752,7 @@ private:
     QHash<int,Item*> items;QVector<QGraphicsPathItem*> edgeItems;
     QHash<int,QVector<qsizetype>> incidentEdges;
     QCheckBox* snapCheck=nullptr;
+    QComboBox* routeStyle=nullptr;QPushButton* routeButton=nullptr,*autoLayoutBtn=nullptr;
     QListWidget* layers=nullptr;QPushButton* lockBtn=nullptr;
     QTextEdit* text=nullptr;QSpinBox* font=nullptr,*letterSpacing=nullptr;
     QWidget* typography=nullptr;QFontComboBox* family=nullptr;QString originalFamily,displayedFamily;
