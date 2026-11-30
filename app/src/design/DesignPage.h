@@ -147,9 +147,14 @@ public:
         const auto choice=QMessageBox::warning(this,tr("Thiết kế chưa lưu"),tr("Bạn có muốn lưu thiết kế trước khi tiếp tục?"),QMessageBox::Save|QMessageBox::Discard|QMessageBox::Cancel,QMessageBox::Save);
         return choice==QMessageBox::Discard||(choice==QMessageBox::Save&&saveFile());
     }
+    ~DesignPage() override {if(scene)disconnect(scene,nullptr,this,nullptr);}
     bool openFile(const QString& path){
         Document d;if(!load(path,&d)){QMessageBox::warning(this,tr("Mở thiết kế"),tr("Tệp thiết kế không hợp lệ hoặc vượt giới hạn."));return false;}
-        if(!confirmDiscard())return false;
+        if(d.diagram!=isDiagram()){QMessageBox::information(this,tr("Mở thiết kế"),tr("Hãy mở tệp trong đúng không gian Design hoặc Diagram."));return false;}
+        return openDocument(std::move(d),path);
+    }
+    bool openDocument(Document d,const QString& path){
+        if(!valid(d)||!confirmDiscard())return false;
         history.reset(std::move(d));filePath=path;rebuild();view->fitPage();return true;
     }
     void newDocument(bool diagram){
