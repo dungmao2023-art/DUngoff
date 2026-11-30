@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <QPainter>
 #include <QPainterPath>
+#include <QLinearGradient>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QFormLayout>
@@ -74,18 +75,32 @@ inline void paintNode(QPainter* p,const Node& n){
     const QRectF r(0,0,n.bounds.width(),n.bounds.height());
     p->setRenderHint(QPainter::Antialiasing);
     p->setRenderHint(QPainter::SmoothPixmapTransform);
-    p->setPen(QPen(n.stroke,2));p->setBrush(n.fill);
     if(n.kind=="image"){p->drawImage(r,adjustedPicture(n));return;}
-    if(n.kind=="ellipse")p->drawEllipse(r);
-    else if(n.kind=="diamond"){
-        QPolygonF poly;poly<<QPointF(r.center().x(),0)<<QPointF(r.right(),r.center().y())
-            <<QPointF(r.center().x(),r.bottom())<<QPointF(0,r.center().y());p->drawPolygon(poly);
-    }else if(n.kind=="arrow"){
-        const qreal h=r.height(),w=r.width();
-        QPolygonF poly;poly<<QPointF(0,h*.42)<<QPointF(w*.78,h*.42)<<QPointF(w*.78,h*.15)
-            <<QPointF(w,h*.5)<<QPointF(w*.78,h*.85)<<QPointF(w*.78,h*.58)<<QPointF(0,h*.58);
-        p->setPen(Qt::NoPen);p->setBrush(n.stroke);p->drawPolygon(poly);return;
-    }else if(n.kind!="text")p->drawRoundedRect(r,8,8);
+    if(n.kind!="text"){
+        QPainterPath shape;
+        if(n.kind=="ellipse")shape.addEllipse(r);
+        else if(n.kind=="diamond"){
+            shape.moveTo(r.center().x(),0);shape.lineTo(r.right(),r.center().y());
+            shape.lineTo(r.center().x(),r.bottom());shape.lineTo(0,r.center().y());shape.closeSubpath();
+        }else if(n.kind=="arrow"){
+            const qreal h=r.height(),w=r.width();
+            shape.moveTo(0,h*.42);shape.lineTo(w*.78,h*.42);shape.lineTo(w*.78,h*.15);
+            shape.lineTo(w,h*.5);shape.lineTo(w*.78,h*.85);shape.lineTo(w*.78,h*.58);shape.lineTo(0,h*.58);shape.closeSubpath();
+        }else {const qreal radius=qMin(qreal(n.cornerRadius),qMin(r.width(),r.height())/2);shape.addRoundedRect(r,radius,radius);}
+        if(n.shapeShadow){p->save();p->translate(n.shadowOffset,n.shadowOffset);p->setPen(Qt::NoPen);p->setBrush(n.shadowColor);p->drawPath(shape);p->restore();}
+        QBrush brush(n.kind=="arrow"?n.stroke:n.fill);
+        if(n.gradient){
+            const qreal angle=qDegreesToRadians(qreal(n.gradientAngle));
+            const QPointF axis(qCos(angle),qSin(angle));
+            const qreal span=(qAbs(axis.x())*r.width()+qAbs(axis.y())*r.height())/2;
+            QLinearGradient gradient(r.center()-axis*span,r.center()+axis*span);
+            gradient.setColorAt(0,n.fill);gradient.setColorAt(1,n.fillEnd);brush=QBrush(gradient);
+        }
+        if(n.strokeWidth==0||n.kind=="arrow")p->setPen(Qt::NoPen);
+        else {QPen pen(n.stroke,n.strokeWidth,n.strokeStyle==1?Qt::DashLine:n.strokeStyle==2?Qt::DotLine:Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin);p->setPen(pen);}
+        p->setBrush(brush);p->drawPath(shape);
+        if(n.kind=="arrow")return;
+    }
     if(n.text.isEmpty())return;
     QFont f=p->font();if(!n.fontFamily.isEmpty())f.setFamily(n.fontFamily);
     f.setPixelSize(n.font);f.setBold(n.bold);f.setItalic(n.italic);f.setUnderline(n.underline);
@@ -173,9 +188,14 @@ public:
     explicit Item(Node n):node(std::move(n)){
         setFlags(node.locked?GraphicsItemFlags(ItemSendsGeometryChanges):GraphicsItemFlags(ItemIsSelectable|ItemIsMovable|ItemSendsGeometryChanges));
         if(node.locked)setAcceptedMouseButtons(Qt::NoButton);
-        setPos(node.bounds.topLeft());setTransformOriginPoint(boundingRect().center());setRotation(node.rotation);
+        setPos(node.bounds.topLeft());setTransformOriginPoint(QPointF(node.bounds.width()/2,node.bounds.height()/2));setRotation(node.rotation);
     }
-    QRectF boundingRect()const override{return QRectF(0,0,node.bounds.width(),node.bounds.height()).adjusted(-2,-2,2,2);}
+    QRectF boundingRect()const override{
+        const qreal pad=qMax(qreal(2),node.strokeWidth/2.+1);
+        const qreal shadow=node.shapeShadow?node.shadowOffset:0;
+        return QRectF(0,0,node.bounds.width(),node.bounds.height()).adjusted(-pad,-pad,pad+shadow,pad+shadow);
+    }
+    QPainterPath shape()const override{QPainterPath path;path.addRect(QRectF(0,0,node.bounds.width(),node.bounds.height()));return path;}
     void paint(QPainter* p,const QStyleOptionGraphicsItem*,QWidget*)override{
         paintNode(p,node);
         if(isSelected()){
@@ -336,6 +356,7 @@ public:
         button(edit,tr("Áp dụng thuộc tính"),[this]{applyProperties();});
         imageEdit=button(edit,tr("Chỉnh ảnh…"),[this]{editPicture();});
         fillEdit=button(edit,tr("Màu hình"),[this]{changeColor(0);});strokeEdit=button(edit,tr("Màu viền"),[this]{changeColor(1);});
+        shapeEdit=button(edit,tr("Hiệu ứng hình…"),[this]{editShape();});
         inkEdit=button(edit,tr("Màu chữ"),[this]{changeColor(2);});button(edit,tr("Lên trên"),[this]{layer(true);});button(edit,tr("Xuống dưới"),[this]{layer(false);});
         button(edit,tr("Nhân bản"),[this]{duplicate();});button(edit,tr("Xóa đối tượng"),[this]{removeSelected();});
         panel->addWidget(editTools);
@@ -478,6 +499,7 @@ private:
             boldBtn->setChecked(n.bold);italicBtn->setChecked(n.italic);underlineBtn->setChecked(n.underline);
             horizontalAlign->setCurrentIndex(n.textAlign);verticalAlign->setCurrentIndex(n.verticalAlign);
             letterSpacing->setValue(n.letterSpacing);shadowCheck->setChecked(n.textShadow);
+            shapeEdit->setVisible(!picture&&n.kind!="text");
             imageEdit->setVisible(picture);fillEdit->setVisible(!picture&&n.kind!="text"&&n.kind!="arrow");
             strokeEdit->setVisible(!picture&&n.kind!="text");inkEdit->setVisible(hasText);
             x->setValue(n.bounds.x());y->setValue(n.bounds.y());w->setValue(n.bounds.width());h->setValue(n.bounds.height());rotation->setValue(n.rotation);break;
@@ -560,6 +582,39 @@ private:
         auto image=readImage(&f);if(image.isNull()){QMessageBox::warning(this,tr("Ảnh"),tr("Ảnh không hợp lệ hoặc quá lớn."));return;}
         add("image",std::move(image));
     }
+    void editShape(){
+        commitMovement();auto d=history.document();const int id=selectedId();auto* n=find(d,id);
+        if(!n||n->kind=="image"||n->kind=="text")return;
+        QDialog dialog(this);dialog.setWindowTitle(tr("Hiệu ứng hình khối"));dialog.resize(540,460);
+        auto* root=new QVBoxLayout(&dialog);auto* preview=new QLabel(&dialog);preview->setAlignment(Qt::AlignCenter);preview->setMinimumHeight(130);root->addWidget(preview);
+        auto* form=new QFormLayout;root->addLayout(form);
+        Node draft=*n;
+        auto* gradient=new QCheckBox(tr("Gradient hai màu"),&dialog);gradient->setChecked(draft.gradient);form->addRow(gradient);
+        auto spin=[&](const QString& label,int max,int value){auto* s=new QSpinBox(&dialog);s->setRange(0,max);s->setValue(value);form->addRow(label,s);return s;};
+        auto* angle=spin(tr("Góc gradient"),360,draft.gradientAngle);
+        auto* width=spin(tr("Độ dày viền"),40,draft.strokeWidth);
+        auto* style=new QComboBox(&dialog);style->addItems({tr("Liền"),tr("Gạch"),tr("Chấm")});style->setCurrentIndex(draft.strokeStyle);form->addRow(tr("Kiểu viền"),style);
+        auto* radius=spin(tr("Bo góc"),100,draft.cornerRadius);radius->setEnabled(n->kind=="rect");
+        auto* shadow=new QCheckBox(tr("Bóng đổ hình"),&dialog);shadow->setChecked(draft.shapeShadow);form->addRow(shadow);
+        auto* offset=spin(tr("Độ lệch bóng"),40,draft.shadowOffset);
+        auto update=[&]{
+            draft.gradient=gradient->isChecked();draft.gradientAngle=angle->value();draft.strokeWidth=width->value();draft.strokeStyle=style->currentIndex();
+            draft.cornerRadius=radius->value();draft.shapeShadow=shadow->isChecked();draft.shadowOffset=offset->value();
+            QImage img(400,130,QImage::Format_ARGB32_Premultiplied);img.fill(QColor("#F1F5F9"));QPainter p(&img);
+            Node sample=draft;sample.bounds.setSize(QSizeF(280,72));sample.text.clear();p.translate(40,14);paintNode(&p,sample);p.end();preview->setPixmap(QPixmap::fromImage(img));
+        };
+        auto color=[&](const QString& label,QColor* target){
+            auto* b=new QPushButton(&dialog);auto swatch=[b,target]{b->setText(target->name(QColor::HexArgb));b->setStyleSheet("border-left:16px solid "+target->name()+";");};swatch();form->addRow(label,b);
+            connect(b,&QPushButton::clicked,&dialog,[&,target,swatch]{const auto c=QColorDialog::getColor(*target,&dialog,tr("Chọn màu"),QColorDialog::ShowAlphaChannel);if(c.isValid()){*target=c;swatch();update();}});
+        };
+        color(tr("Màu đầu"),&draft.fill);color(tr("Màu cuối"),&draft.fillEnd);color(tr("Màu viền"),&draft.stroke);color(tr("Màu bóng"),&draft.shadowColor);
+        for(auto* s:{angle,width,radius,offset})connect(s,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&]{update();});
+        for(auto* check:{gradient,shadow})connect(check,&QCheckBox::toggled,&dialog,[&]{update();});
+        connect(style,&QComboBox::currentIndexChanged,&dialog,[&]{update();});
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);root->addWidget(buttons);
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        update();if(dialog.exec()==QDialog::Accepted){*n=draft;apply(std::move(d),id);}
+    }
     void changeColor(int field){
         auto d=history.document();int id=selectedId();auto* n=find(d,id);if(!n)return;
         QColor* color=field==0?&n->fill:field==1?&n->stroke:&n->ink;
@@ -601,7 +656,7 @@ private:
         if(!snapCheck->isChecked()||!item||item->node.locked||!item->isSelected()||item->node.group||scene->selectedItems().size()!=1||
            QApplication::keyboardModifiers().testFlag(Qt::AltModifier))return;
         const qreal threshold=6./qMax(qreal(.01),qAbs(view->transform().m11()));
-        const auto rect=item->sceneBoundingRect().adjusted(2,2,-2,-2);
+        const auto rect=item->mapRectToScene(QRectF(0,0,item->node.bounds.width(),item->node.bounds.height()));
         const auto page=scene->sceneRect();
         qreal dx=0,dy=0,bestX=threshold,bestY=threshold,gx=0,gy=0;bool foundX=false,foundY=false;
         auto consider=[&](const QRectF& target){
@@ -611,7 +666,7 @@ private:
                 if(qAbs(b-a)<bestY){bestY=qAbs(b-a);dy=b-a;gy=b;foundY=true;}
         };
         consider(page);
-        for(auto* other:items)if(other!=item)consider(other->sceneBoundingRect().adjusted(2,2,-2,-2));
+        for(auto* other:items)if(other!=item)consider(other->mapRectToScene(QRectF(0,0,other->node.bounds.width(),other->node.bounds.height())));
         if(foundX||foundY)item->moveBy(dx,dy);
         if(foundX)view->guides.append(QLineF(gx,page.top(),gx,page.bottom()));
         if(foundY)view->guides.append(QLineF(page.left(),gy,page.right(),gy));
@@ -748,7 +803,7 @@ private:
     QWidget* properties=nullptr,*editTools=nullptr,*multiTools=nullptr;
     QPushButton* linkButton=nullptr,*unlinkButton=nullptr,*distributeH=nullptr,*distributeV=nullptr;
     QPushButton* groupBtn=nullptr,*ungroupBtn=nullptr,*alignLeft=nullptr,*alignTop=nullptr,*alignH=nullptr,*alignV=nullptr;
-    QPushButton* imageEdit=nullptr,*fillEdit=nullptr,*strokeEdit=nullptr,*inkEdit=nullptr;
+    QPushButton* imageEdit=nullptr,*fillEdit=nullptr,*strokeEdit=nullptr,*inkEdit=nullptr,*shapeEdit=nullptr;
     QHash<int,Item*> items;QVector<QGraphicsPathItem*> edgeItems;
     QHash<int,QVector<qsizetype>> incidentEdges;
     QCheckBox* snapCheck=nullptr;
