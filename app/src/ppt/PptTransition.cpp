@@ -99,6 +99,138 @@ QStringList slideEntries(const QString& source, QString* error) {
     if (sr.hasError() || !root || order.isEmpty()) return bad(QStringLiteral("Không đọc được danh sách slide."));
     return order;
 }
+// Append a direct XML child without rewriting unrelated bytes. The fragment
+// declares its own namespace so the existing document's prefix is irrelevant.
+static bool appendPackageChild(QByteArray* xml,const QString& ns,const QString& root,const QString& fragment){
+    QString text=QString::fromUtf8(*xml);
+    if(text.toUtf8()!=*xml)return false;
+    QXmlStreamReader r(text);int depth=0;qsizetype offset=-1;bool valid=false;
+    while(!r.atEnd()){
+        r.readNext();if(r.isDTD())return false;
+        if(r.isStartElement()){if(++depth==1){valid=r.namespaceUri()==ns&&r.name()==root;if(!valid)return false;}}
+        else if(r.isEndElement()){
+            if(depth==1){const auto end=r.characterOffset();offset=text.lastIndexOf(QLatin1Char('<'),end-1);
+                if(offset<0||text.mid(offset,2)!=QLatin1String("</"))return false;}
+            --depth;
+        }
+    }
+    if(r.hasError()||!valid||offset<0)return false;
+    text.insert(offset,fragment);*xml=text.toUtf8();
+    QXmlStreamReader verify(*xml);while(!verify.atEnd())verify.readNext();return !verify.hasError();
+}
+Result createDuplicateSlideCopy(const QString& source,const QString& destination,int slide1,const QByteArray& expectedSource){
+    const auto fingerprint=expectedSource.isEmpty()?sourceFingerprint(source):expectedSource;
+    if(!unchanged(source,fingerprint))return staleSource();
+    QString error;const auto slides=slideEntries(source,&error);
+    if(slide1<1||slide1>slides.size()||slides.size()>=10000)return fail(QStringLiteral("Slide không hợp lệ."));
+    if(QFileInfo::exists(destination)||QFileInfo(destination).isSymLink())return fail(QStringLiteral("Tệp đích đã tồn tại."));
+    ft::ZipReader zip;
+    QByteArray slide,presentation,rels,types,slideRels;
+    const QString original=slides[slide1-1],presentationPart=QStringLiteral("ppt/presentation.xml"),
+        relationshipPart=QStringLiteral("ppt/_rels/presentation.xml.rels"),typesPart=QStringLiteral("[Content_Types].xml");
+    const QFileInfo info(original);const auto relPart=info.path()+QStringLiteral("/_rels/")+info.fileName()+QStringLiteral(".rels");
+    if(info.path()!=QLatin1String("ppt/slides")||!zip.open(source,&error)||
+       !read(zip,original,&slide,&error)||!read(zip,presentationPart,&presentation,&error)||
+       !read(zip,relationshipPart,&rels,&error)||!read(zip,typesPart,&types,&error)||!read(zip,relPart,&slideRels,&error))return fail(error);
+    // Only clone shareable layout/image/hyperlink dependencies. Speaker notes
+    // belong to one slide; leave them on the original. Reject charts, OLE,
+    // comments, audio/video and other parts requiring independent cloning.
+    QByteArray clonedRels;
+    QXmlStreamReader sr(slideRels);QXmlStreamWriter sw(&clonedRels);
+    sw.writeStartDocument();sw.writeStartElement("Relationships");sw.writeDefaultNamespace(PR);
+    int depth=0;QSet<QString> used;int layouts=0;
+    while(!sr.atEnd()){
+        sr.readNext();if(sr.isDTD())return fail(QStringLiteral("Không hỗ trợ DTD."));
+        if(sr.isStartElement()){
+            ++depth;
+            if(depth==1){if(sr.namespaceUri()!=PR||sr.name()!=QLatin1String("Relationships"))return fail(QStringLiteral("Quan hệ slide lỗi."));continue;}
+            if(depth!=2||sr.namespaceUri()!=PR||sr.name()!=QLatin1String("Relationship"))return fail(QStringLiteral("Quan hệ slide chưa hỗ trợ."));
+            const auto a=sr.attributes();const auto id=a.value("Id").toString(),type=a.value("Type").toString(),target=a.value("Target").toString();
+            if(id.isEmpty()||target.isEmpty()||used.contains(id))return fail(QStringLiteral("ID quan hệ lỗi."));
+            used.insert(id);
+            if(type==R+QStringLiteral("/notesSlide"))continue;
+            if(type==R+QStringLiteral("/slideLayout"))++layouts;
+            else if(type!=R+QStringLiteral("/image")&&type!=R+QStringLiteral("/hyperlink"))
+                return fail(QStringLiteral("Slide có biểu đồ, media, bình luận hoặc đối tượng liên kết chưa hỗ trợ nhân bản an toàn."));
+            sw.writeEmptyElement("Relationship");
+            for(const auto& attr:a){
+                if(!attr.namespaceUri().isEmpty())return fail(QStringLiteral("Quan hệ mở rộng chưa hỗ trợ."));
+                sw.writeAttribute(attr.name().toString(),attr.value().toString());
+            }
+        }else if(sr.isEndElement())--depth;
+    }
+    if(sr.hasError()||layouts!=1)return fail(QStringLiteral("Không xác định được bố cục slide."));
+    sw.writeEndElement();sw.writeEndDocument();
+    QString newEntry,newRelEntry,newFile;
+    for(int n=1;n<=10000;++n){
+        newFile=QStringLiteral("slideDungCopy%1.xml").arg(n);
+        newEntry=QStringLiteral("ppt/slides/")+newFile;
+        newRelEntry=QStringLiteral("ppt/slides/_rels/")+newFile+QStringLiteral(".rels");
+        if(!zip.find(newEntry)&&!zip.find(newRelEntry))break;
+        newEntry.clear();
+    }
+    if(newEntry.isEmpty())return fail(QStringLiteral("Không tạo được tên slide mới."));
+    QSet<QString> relationshipIds;QXmlStreamReader rr(rels);
+    while(!rr.atEnd()){
+        rr.readNext();if(rr.isDTD())return fail(QStringLiteral("Không hỗ trợ DTD."));
+        if(rr.isStartElement()&&rr.namespaceUri()==PR&&rr.name()==QLatin1String("Relationship")){
+            const auto id=rr.attributes().value("Id").toString();
+            if(id.isEmpty()||relationshipIds.contains(id))return fail(QStringLiteral("ID quan hệ trùng."));
+            relationshipIds.insert(id);
+        }
+    }
+    if(rr.hasError())return fail(QStringLiteral("Quan hệ presentation lỗi."));
+    QString rid;for(int i=1;i<=100000;++i){const auto candidate=QStringLiteral("rIdDungCopy%1").arg(i);if(!relationshipIds.contains(candidate)){rid=candidate;break;}}
+    if(rid.isEmpty())return fail(QStringLiteral("Không tạo được ID quan hệ."));
+    QString pt=QString::fromUtf8(presentation);if(pt.toUtf8()!=presentation)return fail(QStringLiteral("Chỉ hỗ trợ XML UTF-8."));
+    QXmlStreamReader pr(pt);depth=0;int listDepth=0,position=0;quint32 maxId=255;qsizetype insert=-1;QSet<quint32> slideIds;
+    while(!pr.atEnd()){
+        pr.readNext();if(pr.isDTD())return fail(QStringLiteral("Không hỗ trợ DTD."));
+        if(pr.isStartElement()){
+            ++depth;
+            if(pr.name()==QLatin1String("sectionLst")||pr.name()==QLatin1String("custShowLst"))
+                return fail(QStringLiteral("Chưa hỗ trợ nhân bản an toàn trong bài có section hoặc custom show."));
+            if(depth==2&&pr.namespaceUri()==P&&pr.name()==QLatin1String("sldIdLst"))listDepth=depth;
+            if(listDepth&&depth==listDepth+1&&pr.namespaceUri()==P&&pr.name()==QLatin1String("sldId")){
+                bool ok=false;const auto id=pr.attributes().value("id").toUInt(&ok);
+                if(!ok||id<256||id>=2147483647U||slideIds.contains(id))return fail(QStringLiteral("ID slide lỗi."));
+                slideIds.insert(id);maxId=qMax(maxId,id);++position;
+            }
+        }else if(pr.isEndElement()){
+            if(listDepth&&depth==listDepth+1&&pr.namespaceUri()==P&&pr.name()==QLatin1String("sldId")&&position==slide1)insert=pr.characterOffset();
+            if(depth==listDepth)listDepth=0;--depth;
+        }
+    }
+    if(pr.hasError()||position!=slides.size()||insert<0||maxId>=2147483646U)return fail(QStringLiteral("Không xác minh được danh sách slide."));
+    pt.insert(insert,QStringLiteral("<p:sldId xmlns:p=\"%1\" xmlns:r=\"%2\" id=\"%3\" r:id=\"%4\"/>").arg(P,R,QString::number(maxId+1),rid));
+    presentation=pt.toUtf8();
+    if(!appendPackageChild(&rels,PR,QStringLiteral("Relationships"),QStringLiteral("<Relationship xmlns=\"%1\" Id=\"%2\" Type=\"%3/slide\" Target=\"slides/%4\"/>").arg(PR,rid,R,newFile))||
+       !appendPackageChild(&types,QStringLiteral("http://schemas.openxmlformats.org/package/2006/content-types"),QStringLiteral("Types"),
+           QStringLiteral("<Override xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\" PartName=\"/%1\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slide+xml\"/>").arg(newEntry)))
+        return fail(QStringLiteral("Không mở rộng được gói PPTX."));
+    QTemporaryDir temp(QFileInfo(destination).absolutePath()+QStringLiteral("/.DungOffice-clone-XXXXXX"));
+    if(!temp.isValid())return fail(QStringLiteral("Không tạo được thư mục tạm."));
+    const auto output=temp.filePath("clone.pptx");
+    const QHash<QString,QByteArray> changes{{presentationPart,presentation},{relationshipPart,rels},{typesPart,types}};
+    const QHash<QString,QByteArray> additions{{newEntry,slide},{newRelEntry,clonedRels}};
+    if(!dung::word::extendZipEntries(source,output,changes,additions,&error))return fail(error);
+    auto expected=slides;expected.insert(slide1,newEntry);
+    ft::ZipReader verify;
+    if(slideEntries(output,&error)!=expected||!verify.open(output,&error)||verify.entries().size()!=zip.entries().size()+2)
+        return fail(QStringLiteral("Không xác minh được thứ tự slide sau nhân bản."));
+    for(const auto& item:zip.entries()){
+        const auto* now=verify.find(item.name);
+        if(!now)return fail(QStringLiteral("Mất mục gốc."));
+        if(changes.contains(item.name)){QByteArray bytes;if(!verify.read(*now,&bytes,&error,32LL*1024*1024)||bytes!=changes.value(item.name))return fail(QStringLiteral("Mục danh sách slide không khớp."));}
+        else if(now->crc!=item.crc||now->usize!=item.usize||now->csize!=item.csize||now->method!=item.method)return fail(QStringLiteral("Mục gốc bị thay đổi."));
+    }
+    for(auto it=additions.cbegin();it!=additions.cend();++it){
+        QByteArray bytes;if(!read(verify,it.key(),&bytes,&error)||bytes!=it.value())return fail(QStringLiteral("Slide mới không khớp."));
+    }
+    if(!unchanged(source,fingerprint))return staleSource();
+    if(!QFile::rename(output,destination))return fail(QStringLiteral("Không đặt được tên tệp đích."));
+    return {true,{}};
+}
 // Only a transition-only Morph wrapper may be replaced. Reject other
 // compatibility branches, unknown attributes and sound/timing children.
 static bool editableMorphWrapper(const QString& text,QString* choiceAttrs,QString* fallbackAttrs){
