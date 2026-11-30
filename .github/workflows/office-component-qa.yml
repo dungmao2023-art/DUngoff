@@ -112,14 +112,15 @@ jobs:
       - name: Build independent Design and Diagram tests
         run: |
           cmake -S . -B design-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_BUILD_APP=OFF -DDUNG_BUILD_TESTS=OFF -DDUNG_BUILD_DESIGN_TESTS=ON
-          cmake --build design-build --target dung-designtest --parallel 2
-      - name: Verify workspace, templates, PDF and standalone Image export
+          cmake --build design-build --target dung-designtest dung-datatest --parallel 2
+      - name: Verify creative workspaces, Image export and Data dashboard
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
           set -o pipefail
           mkdir -p design-report
           ./design-build/dung-designtest 2>&1 | tee design-report/results.log
+          ./design-build/dung-datatest 2>&1 | tee design-report/data-results.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
