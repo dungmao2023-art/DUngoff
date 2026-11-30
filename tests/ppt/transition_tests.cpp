@@ -1259,7 +1259,23 @@ int main(int argc, char** argv) {
         check(!createRangeCopy(src,badRange,2,1,o).ok&&!QFile::exists(badRange),"reversed range creates no output");
         check(!createRangeCopy(src,badRange,1,int(entries.size())+1,o).ok&&!QFile::exists(badRange),"out-of-range creates no output");
         const auto rangeDest=temp.filePath(QStringLiteral("range.pptx"));
-        const auto batch=createRangeCopy(src,rangeDest,1,qMin(2,int(entries.size())),o);
+        // A known native Morph compatibility wrapper is intentionally protected
+        // from replacement by a basic transition. Test atomic refusal, then
+        // use a supported range for the existing-destination regression.
+        int batchLast=qMin(2,int(entries.size()));
+        if(batchLast==2){
+            ft::ZipReader rangeSource;QByteArray secondXml;
+            if(rangeSource.open(src,&error)){
+                const auto* second=rangeSource.find(entries[1]);
+                if(second&&rangeSource.read(*second,&secondXml,&error)&&slideshow::nativeSlideTiming(secondXml).morphMs>0){
+                    const auto refused=createRangeCopy(src,rangeDest,1,2,o,expected);
+                    check(!refused.ok&&!QFile::exists(rangeDest)&&sourceFingerprint(src)==expected,
+                          "Batch transition refuses protected Morph atomically and preserves source");
+                    batchLast=1;
+                }
+            }
+        }
+        const auto batch=createRangeCopy(src,rangeDest,1,batchLast,o);
         if(!batch.ok)std::cerr<<batch.error.toStdString()<<'\n';
         check(batch.ok&&slideEntries(rangeDest,&error)==entries,"actual PPTX batch transition retains slide order");
         check(!createRangeCopy(src,rangeDest,1,1,o).ok,"refuse existing batch destination");
