@@ -963,7 +963,7 @@ void SlideShow::paintAutomaticEntrance(QPainter& painter,const QRectF& slide,int
 void SlideShow::paintObjectMotion(QPainter& painter,const QRectF& slide,qreal progress){
     painter.save();painter.setClipRect(slide,Qt::IntersectClip);painter.fillRect(slide,Qt::white);
     for(const auto& layer:m_motionLayers){
-        if(layer.firstStep>m_entranceStep)continue;
+        if(layer.firstStep<0||layer.firstStep>m_entranceStep||layer.bitmap.isNull())continue;
         if(layer.firstStep==m_entranceStep)
             slideshow::paintMotionLayer(painter,slide,layer.bitmap,layer.bounds,m_transitionPlan,progress);
         else painter.drawImage(slide,layer.bitmap);
@@ -1057,7 +1057,7 @@ void SlideShow::appendInk(const QPointF& position,bool start){
     update();
 }
 void SlideShow::paintInk(QPainter& painter,const QRectF& slide){
-    if(m_inkPart!=m_part||m_ink.isEmpty())return;
+    if(m_inkPart!=m_part||m_ink.isEmpty()||slide.isEmpty())return;
     painter.save();painter.setClipRect(slide,Qt::IntersectClip);
     painter.setRenderHint(QPainter::Antialiasing);
     const qreal thickness=qMax(qreal(2),slide.width()*.004);
@@ -1094,7 +1094,7 @@ void SlideShow::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::SmoothPixmapTransform);
     const QRectF slideRect=slideBounds();
     if(m_transitionTimer.isActive()){
-        const qreal progress=qreal(effectElapsed())/m_transitionPlan.durationMs;
+        const qreal progress=qBound(qreal(0),qreal(effectElapsed())/qMax(1,m_transitionPlan.durationMs),qreal(1));
         if(m_morphPlayback){
             if(slideshow::paintMorph(p,slideRect,m_morphFrom,m_morphTo,m_morphPaintPlan,progress)){
                 if(progress>0&&progress<1)++m_morphPaintedFrames;
