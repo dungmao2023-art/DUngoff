@@ -208,7 +208,13 @@ inline MorphPaintPlan prepareMorphPaint(const MorphScene& from,const MorphScene&
     int remainingPairs=0;
     for(const auto& pair:pairs){
         if(pair.from>=0&&pair.from<from.objects.size()&&pair.to>=0&&pair.to<to.objects.size()&&
-           from.visible[pair.from]&&to.visible[pair.to])++remainingPairs;
+           from.visible[pair.from]&&to.visible[pair.to]){
+            const auto& a=from.objects[pair.from];const auto& b=to.objects[pair.to];
+            const auto& old=from.sprites[pair.from];const auto& next=to.sprites[pair.to];
+            if(old.localRect==next.localRect&&a.flipH==b.flipH&&a.flipV==b.flipV&&old.image==next.image)
+                plan.sameSpriteDestinations.insert(pair.to);
+            else ++remainingPairs;
+        }
     }
     constexpr qint64 maxBlendPixels=4LL*1024*1024; // 32 MiB for two premultiplied textures
     qint64 remainingPixels=maxBlendPixels;
@@ -221,17 +227,15 @@ inline MorphPaintPlan prepareMorphPaint(const MorphScene& from,const MorphScene&
             const auto& a=from.objects[pair.from];const auto& b=to.objects[pair.to];
             const auto& old=from.sprites[pair.from];const auto& next=to.sprites[pair.to];
             const bool visible=from.visible[pair.from]&&to.visible[pair.to];
-            if(old.localRect==next.localRect&&a.flipH==b.flipH&&a.flipV==b.flipV&&old.image==next.image)
-                plan.sameSpriteDestinations.insert(pair.to);
-            else if(visible){
+            if(visible&&!plan.sameSpriteDestinations.contains(pair.to)){
                 const int allowance=int(qMin<qint64>(1024*1024,remainingPixels/qMax(1,remainingPairs)));
                 auto textures=prepareMorphTexturePair(old,next,a.flipH,a.flipV,b.flipH,b.flipV,allowance);
                 if(!textures.valid())return {};
                 remainingPixels-=qint64(textures.source.image.width())*textures.source.image.height();
                 if(remainingPixels<0)return {};
                 plan.changedTextures.insert(pair.to,std::move(textures));
+                --remainingPairs;
             }
-            if(visible)--remainingPairs;
         }
     }
     if(usedFrom.size()!=from.objects.size()||usedTo.size()!=to.objects.size())return {};
