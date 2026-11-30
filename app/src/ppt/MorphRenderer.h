@@ -194,6 +194,7 @@ struct MorphPaintPlan {
     QVector<MorphPair> sourceOrder,destinationOrder;
     QSet<int> sameSpriteDestinations;
     QHash<int,MorphTexturePair> changedTextures;
+    QImage opaqueDestinationBackground;
     bool sameBackground=false;
     bool valid=false;
 };
@@ -242,6 +243,16 @@ inline MorphPaintPlan prepareMorphPaint(const MorphScene& from,const MorphScene&
     plan.sourceOrder=morphPaintOrder(pairs,0);
     plan.destinationOrder=morphPaintOrder(pairs,1);
     plan.sameBackground=from.background==to.background;
+    // Flatten transparency once, not on every animation frame. This makes
+    // the intermediate background converge continuously to the white-backed endpoint.
+    if(!plan.sameBackground&&to.background.hasAlphaChannel()){
+        plan.opaqueDestinationBackground=QImage(to.background.size(),QImage::Format_RGB32);
+        if(plan.opaqueDestinationBackground.isNull())return {};
+        plan.opaqueDestinationBackground.fill(Qt::white);
+        QPainter backing(&plan.opaqueDestinationBackground);
+        backing.drawImage(0,0,to.background);
+        backing.end();
+    }
     plan.valid=true;return plan;
 }
 inline bool paintMorph(QPainter& p,const QRectF& viewport,const MorphScene& from,
@@ -259,7 +270,8 @@ inline bool paintMorph(QPainter& p,const QRectF& viewport,const MorphScene& from
     }else{
         p.drawImage(viewport,from.background);
         if(t>0&&!plan.sameBackground){
-            p.save();p.setOpacity(t);p.drawImage(viewport,to.background);p.restore();
+            const auto& background=plan.opaqueDestinationBackground.isNull()?to.background:plan.opaqueDestinationBackground;
+            p.save();p.setOpacity(t);p.drawImage(viewport,background);p.restore();
         }
     }
     for(const auto& pair:(t<.5?plan.sourceOrder:plan.destinationOrder)){
