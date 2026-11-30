@@ -527,7 +527,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 // Expensive decks must leave more idle time between synchronous
                 // engine calls; do not immediately queue the next expensive tile.
                 if(!m_pendingThumbnails.isEmpty())
-                    m_slideRefresh->start(int(qBound<qint64>(180,elapsed*2,1200)));
+                    m_slideRefresh->start(int(qBound(qint64(180),qint64(elapsed*2),qint64(1200))));
             });
             connect(m_slides->verticalScrollBar(),&QScrollBar::valueChanged,this,[this](int){
                 if(m_slideRefresh&&!m_pendingThumbnails.isEmpty())m_slideRefresh->start(200);
