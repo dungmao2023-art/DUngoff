@@ -15,11 +15,20 @@ else()
   add_compile_options(-Wall -Wextra -Wno-unused-parameter)
 endif()
 
+# Small, statically linked open-source dependencies, also used in headless QA.
+add_library(dung-miniz STATIC third_party/miniz/miniz_tinfl.c)
+target_include_directories(dung-miniz PUBLIC third_party/miniz)
+target_compile_definitions(dung-miniz PUBLIC
+  MINIZ_NO_ZLIB_APIS MINIZ_NO_ARCHIVE_APIS MINIZ_NO_DEFLATE_APIS MINIZ_NO_STDIO)
+add_library(dung-tinyxml2 STATIC third_party/tinyxml2/tinyxml2.cpp)
+target_include_directories(dung-tinyxml2 PUBLIC third_party/tinyxml2)
+
 # ---- engine: bọc LibreOfficeKit, không phụ thuộc giao diện ----
 add_library(dungengine STATIC
   engine/src/Engine.cpp
   engine/src/FormatPolicy.cpp
   engine/src/FeatureScan.cpp)
+target_link_libraries(dungengine PRIVATE dung-miniz dung-tinyxml2)
 target_include_directories(dungengine
   PUBLIC engine/include
   PRIVATE third_party/libreofficekit/include)
@@ -31,6 +40,7 @@ if(DUNG_BUILD_TESTS)
   # Kiểm thử quét tính năng sẽ mất (không cần Qt/LibreOffice)
   add_executable(dung-featurescan-test tests/featurescan/featurescan_tests.cpp engine/src/FeatureScan.cpp)
   target_include_directories(dung-featurescan-test PRIVATE engine/include)
+  target_link_libraries(dung-featurescan-test PRIVATE dung-miniz dung-tinyxml2)
   add_executable(dung-smoketest tools/smoketest/main.cpp tools/smoketest/ppt_tests.cpp tools/smoketest/excel_tests.cpp tools/smoketest/template_fidelity.cpp tools/smoketest/recover_tests.cpp tools/smoketest/preedit_tests.cpp tools/smoketest/sweep_tests.cpp)
   target_link_libraries(dung-smoketest PRIVATE dungengine)
   target_include_directories(dung-smoketest PRIVATE third_party/libreofficekit/include app/src/excel)
@@ -51,11 +61,6 @@ if(DUNG_BUILD_TESTS)
 endif()
 
 if(DUNG_BUILD_APP)
-  # Vendored upstream miniz, only the bounded raw DEFLATE decoder is used.
-  add_library(dung-miniz STATIC third_party/miniz/miniz_tinfl.c)
-  target_include_directories(dung-miniz PUBLIC third_party/miniz)
-  target_compile_definitions(dung-miniz PUBLIC
-    MINIZ_NO_ZLIB_APIS MINIZ_NO_ARCHIVE_APIS MINIZ_NO_DEFLATE_APIS MINIZ_NO_STDIO)
   add_subdirectory(app)
 endif()
 
