@@ -5,6 +5,9 @@
 #include <cstring>
 #include <fstream>
 #include <unordered_set>
+#include <array>
+#include "miniz.h"
+#include "tinyxml2.h"
 
 namespace fs = std::filesystem;
 
@@ -25,9 +28,9 @@ bool endsWith(const std::string& s, const char* e) {
 }
 bool contains(const std::string& s, const char* p) { return s.find(p) != std::string::npos; }
 
-} // namespace
-
-bool listZipNames(const fs::path& zipFile, std::vector<std::string>& names, std::string* err) {
+struct SlidePart { std::string name; uint32_t offset, compressed, size, crc; uint16_t method, flags; };
+bool readDirectory(const fs::path& zipFile, std::vector<std::string>& names, std::string* err,
+                   std::vector<SlidePart>* slides) {
     names.clear();
     auto fail = [&](const char* m) { if (err) *err = m; return false; };
     std::ifstream f(zipFile, std::ios::binary);
@@ -64,10 +67,102 @@ bool listZipNames(const fs::path& zipFile, std::vector<std::string>& names, std:
         std::string name(reinterpret_cast<const char*>(&cd[pos+46]),nl);
         if(name.empty() || name.find('\0')!=std::string::npos || !seen.insert(lower(name)).second)
             return fail("tên mục ZIP trống, trùng hoặc không hợp lệ");
+        if(slides&&startsWith(name,"ppt/slides/")&&endsWith(name,".xml")&&
+           name.find('/',11)==std::string::npos){
+            slides->push_back({name,rd32(&cd[pos+42]),rd32(&cd[pos+20]),rd32(&cd[pos+24]),
+                rd32(&cd[pos+16]),rd16(&cd[pos+10]),rd16(&cd[pos+8])});
+        }
         names.push_back(std::move(name));
         pos += 46 + nl + xl + cl;
     }
     return true;
+}
+
+uint32_t crcBytes(const std::vector<unsigned char>& bytes,size_t count){
+    static const auto table=[]{
+        std::array<uint32_t,256> t{};
+        for(uint32_t i=0;i<256;++i){
+            uint32_t c=i;
+            for(int bit=0;bit<8;++bit)c=(c&1)?(0xedb88320u^(c>>1)):(c>>1);
+            t[i]=c;
+        }
+        return t;
+    }();
+    uint32_t crc=0xffffffffu;
+    for(size_t i=0;i<count;++i)crc=table[(crc^bytes[i])&255]^(crc>>8);
+    return crc^0xffffffffu;
+}
+// Resolve a qualified XML name against the nearest in-scope declaration.
+// TinyXML2 deliberately exposes names verbatim rather than interpreting namespaces.
+bool isElement(const tinyxml2::XMLElement* node,const char* local,const char* uri){
+    const std::string qualified=node->Name();
+    const auto colon=qualified.find(':');
+    const auto name=colon==std::string::npos?qualified:qualified.substr(colon+1);
+    if(name!=local)return false;
+    const std::string attr=colon==std::string::npos?"xmlns":"xmlns:"+qualified.substr(0,colon);
+    for(auto* at=node;at;){
+        if(const char* value=at->Attribute(attr.c_str()))return std::strcmp(value,uri)==0;
+        const auto* parent=at->Parent();
+        at=parent?parent->ToElement():nullptr;
+    }
+    return false;
+}
+bool inspectSlide(std::ifstream& f,uint64_t length,const SlidePart& p,bool& morph){
+    constexpr uint32_t maxPart=32u*1024*1024;
+    if((p.flags&1)||p.size>maxPart||p.compressed>maxPart||
+       (p.method!=0&&p.method!=8)||uint64_t(p.offset)+30>length)return false;
+    unsigned char header[30];
+    f.clear();f.seekg(p.offset);f.read(reinterpret_cast<char*>(header),30);
+    if(!f||rd32(header)!=0x04034b50u||rd16(header+8)!=p.method||
+       (rd16(header+6)&1))return false;
+    const auto nameSize=rd16(header+26);
+    const auto offset=uint64_t(p.offset)+30+nameSize+rd16(header+28);
+    if(offset+p.compressed>length||nameSize!=p.name.size())return false;
+    std::string name(nameSize,'\0');
+    f.read(name.data(),nameSize);
+    if(!f||name!=p.name)return false;
+    f.seekg(static_cast<std::streamoff>(offset));
+    std::vector<unsigned char> data(p.size+1),input(p.compressed);
+    if(!input.empty())f.read(reinterpret_cast<char*>(input.data()),input.size());
+    if(!f)return false;
+    if(p.method==0){
+        if(p.compressed!=p.size)return false;
+        std::copy(input.begin(),input.end(),data.begin());
+    }else{
+        if(input.empty())return false;
+        tinfl_decompressor decoder;tinfl_init(&decoder);
+        size_t consumed=input.size(),produced=data.size();
+        const auto status=tinfl_decompress(&decoder,input.data(),&consumed,data.data(),data.data(),
+            &produced,TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);
+        if(status!=TINFL_STATUS_DONE||produced!=p.size||consumed!=input.size())return false;
+    }
+    if(crcBytes(data,p.size)!=p.crc||!p.size||
+       std::memchr(data.data(),0,p.size))return false;
+    tinyxml2::XMLDocument xml;
+    if(xml.Parse(reinterpret_cast<const char*>(data.data()),p.size)!=tinyxml2::XML_SUCCESS)return false;
+    const auto* root=xml.RootElement();
+    constexpr const char* presentation="http://schemas.openxmlformats.org/presentationml/2006/main";
+    constexpr const char* extension="http://schemas.microsoft.com/office/powerpoint/2015/09/main";
+    if(!root||!isElement(root,"sld",presentation))return false;
+    morph=false;
+    // Walk the parsed tree, not literal strings or comments.
+    for(const tinyxml2::XMLElement* element=root;element;){
+        if(isElement(element,"morph",extension)){
+            const auto* parent=element->Parent()->ToElement();
+            if(parent&&isElement(parent,"transition",presentation))morph=true;
+        }
+        if(const auto* child=element->FirstChildElement()){element=child;continue;}
+        while(element&&element!=root&&!element->NextSiblingElement()){
+            element=element->Parent()->ToElement();
+        }
+        element=element==root||!element?nullptr:element->NextSiblingElement();
+    }
+    return true;
+}
+} // namespace
+
+bool listZipNames(const fs::path& zipFile,std::vector<std::string>& names,std::string* err){
+    return readDirectory(zipFile,names,err,nullptr);
 }
 
 std::vector<FeatureLoss> classifyEntries(const std::vector<std::string>& rawNames) {
@@ -185,9 +280,28 @@ FeatureScanResult scanFeatureLoss(const fs::path& zipFile) {
     FeatureScanResult r;
     std::vector<std::string> names;
     std::string err;
-    if (!listZipNames(zipFile, names, &err)) { r.note = err; return r; }
+    std::vector<SlidePart> slides;
+    if (!readDirectory(zipFile, names, &err,&slides)) { r.note = err; return r; }
     r.scanned = true;
     r.items = classifyEntries(names);
+    if(!slides.empty()){
+        std::ifstream f(zipFile,std::ios::binary|std::ios::ate);
+        const auto length=f.tellg();
+        uint64_t total=0;
+        int morphs=0;bool complete=bool(f)&&length>=0;
+        for(const auto& slide:slides){
+            total+=slide.size;
+            // Cap total work independently of archive size or advertised compression ratio.
+            if(!complete||total>128ull*1024*1024){complete=false;break;}
+            bool morph=false;
+            if(!inspectSlide(f,static_cast<uint64_t>(length),slide,morph)){complete=false;break;}
+            if(morph)++morphs;
+        }
+        if(morphs)r.items.push_back({"pptx-morph","Morph gốc",
+            "Engine có thể bỏ Morph khi xuất lại PPTX. Giữ nguyên tệp gốc; chỉ lưu bản sao sau khi xác nhận.",morphs,false,true});
+        if(!complete)r.items.push_back({"pptx-timing-unverified","Transition chưa xác minh",
+            "Không kiểm tra đầy đủ dữ liệu Transition gốc. Không ghi đè tệp nguồn.",1,false,true});
+    }
     return r;
 }
 
