@@ -370,6 +370,7 @@ public:
         button(bar,tr("Mở"),[this]{const auto p=QFileDialog::getOpenFileName(this,tr("Mở thiết kế"),{},tr("Dũng Design (*.dungdesign)"));if(!p.isEmpty())openFile(p);});
         button(bar,tr("Lưu"),[this]{saveFile();});
         button(bar,tr("Xuất PNG"),[this]{exportPng();});
+        auto* send=button(bar,tr("Sang Office"),[this]{if(officeImageTarget)officeImageTarget(renderForOffice());});send->setObjectName("DesignSendOffice");send->setToolTip(tr("Chèn thiết kế hiện tại dưới dạng ảnh vào tài liệu Office đang mở"));send->setEnabled(false);
         button(bar,tr("Xuất PDF"),[this]{exportPdf();});
         undoButton=button(bar,tr("↶"),[this]{undo();});undoButton->setToolTip(tr("Hoàn tác"));
         redoButton=button(bar,tr("↷"),[this]{redo();});redoButton->setToolTip(tr("Làm lại"));
@@ -508,6 +509,8 @@ public:
         if(!save(history.document(),path)){QMessageBox::warning(this,tr("Lưu thiết kế"),tr("Không ghi được tệp. Bản cũ vẫn được giữ."));return false;}
         filePath=path;history.markSaved();updateStatus();return true;
     }
+    QImage renderForOffice(){commitMovement();return renderDocument(history.document());}
+    void setOfficeImageTarget(std::function<void(const QImage&)> target){officeImageTarget=std::move(target);if(auto* b=findChild<QPushButton*>("DesignSendOffice"))b->setEnabled(bool(officeImageTarget));}
     void exportPng(){
         commitMovement();const auto& d=history.document();
         auto path=QFileDialog::getSaveFileName(this,tr("Xuất ảnh"),{},tr("PNG (*.png)"));if(path.isEmpty())return;
@@ -944,6 +947,7 @@ private:
     }
     void undo(){commitMovement();if(history.undo()){rebuild();view->fitPage();}}
     void redo(){if(history.redo()){rebuild();view->fitPage();}}
+    std::function<void(const QImage&)> officeImageTarget;
     History history;QString filePath;bool rebuilding=false;
     QGraphicsScene* scene=nullptr;Canvas* view=nullptr;
     QLabel* title=nullptr,*status=nullptr,*selection=nullptr;
