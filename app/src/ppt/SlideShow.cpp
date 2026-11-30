@@ -184,6 +184,7 @@ void SlideShow::buildPresenterControls(){
     });
     auto action=[this](const QString& name,int key){
         auto* a=m_presenterMenu->addAction(name);
+        a->setObjectName(QStringLiteral("PptPresenterAction_%1").arg(key));
         connect(a,&QAction::triggered,this,[this,key]{
             QKeyEvent e(QEvent::KeyPress,key,Qt::NoModifier);
             keyPressEvent(&e);
@@ -496,6 +497,13 @@ bool SlideShow::prepareMorph(int previousPart,const QImage& previous){
     if(!morphScene(previousPart,false,&from,&error)||!morphScene(m_part,true,&to,&error))
         return fallback(error.isEmpty()?tr("Không lấy đủ đối tượng từ engine"):error);
     const auto pairs=slideshow::matchMorphObjects(from.objects,to.objects);
+    int movingPairs=0;
+    for(const auto& pair:pairs){
+        if(pair.from<0||pair.to<0||!from.visible[pair.from]||!to.visible[pair.to])continue;
+        const auto& a=from.objects[pair.from];const auto& b=to.objects[pair.to];
+        if(a.bounds!=b.bounds||a.rotation!=b.rotation)++movingPairs;
+    }
+    setProperty("nativeMorphMovingPairs",movingPairs);
     const auto paintPlan=slideshow::prepareMorphPaint(from,to,pairs);
     if(!paintPlan.valid)return fallback(tr("Không xác minh được cặp đối tượng"));
     // Reject any unreliable layer mapping, missing objects or background.
@@ -528,7 +536,7 @@ bool SlideShow::prepareMorph(int previousPart,const QImage& previous){
     m_morphPlayback=true;m_morphPaintedFrames=0;m_morphPaintFailed=false;
     setProperty("nativeMorphPaintedFrames",0);
     setProperty("nativeMorphActive",true);
-    tracePlayback("morph-start",QStringLiteral("pairs=%1 duration=%2").arg(pairs.size()).arg(m_nativeMorphMs[m_part]));
+    tracePlayback("morph-start",QStringLiteral("pairs=%1 moving=%2 duration=%3").arg(pairs.size()).arg(movingPairs).arg(m_nativeMorphMs[m_part]));
     if(!isFullScreen())setWindowTitle(tr("Xem trước · Slide %1/%2 · Morph %3 ms").arg(m_part+1).arg(m_count).arg(m_nativeMorphMs[m_part]));
     m_transitionPlan={slideshow::TransitionKind::Fade,m_nativeMorphMs[m_part],0,0};
     startEffectClock();
@@ -564,6 +572,7 @@ void SlideShow::render() {
     setProperty("nativePptxEntranceFailure",QString());
     setProperty("nativePptxEntranceCompleted",false);
     setProperty("nativeMorphCompleted",false);
+    setProperty("nativeMorphMovingPairs",0);
     setProperty("nativeMorphPaintedFrames",0);
     setProperty("nativeMorphActive",false);
     setProperty("nativeMorphFailure",QString());
