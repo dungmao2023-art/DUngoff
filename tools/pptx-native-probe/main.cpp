@@ -8,6 +8,7 @@
 #include "model/NativeTransition.h"
 #include "model/DeckAudit.h"
 #include <QJsonDocument>
+#include <QSaveFile>
 #include <cstdio>
 #include "SlideNavigation.h"
 #include <QMatrix4x4>
@@ -322,6 +323,7 @@ public:
             else if(timing.present)scene.warnings.append("Timing tree parsed, playback not supported");
             qInfo()<<"OOXML timing effects"<<timing.effects.size()<<"verified automatic entrances"<<m_entrances.size();
         }else scene.warnings.append("Timing parse failed");
+        m_currentScene.warnings=scene.warnings;m_omitted=omitted;
         fitPage();
         setTitle(QStringLiteral("Dũng Office - Native PPTX preview | %1/%2 | %3 cảnh báo | %4 bỏ qua")
             .arg(index+1).arg(m_model.slideCount()).arg(scene.warnings.size()).arg(omitted));
@@ -335,6 +337,63 @@ public:
     // Deterministic rendered-frame acceptance for the public synthetic deck:
     // a cyan square moves horizontally across the slide. A global Fade
     // produces two stationary squares and fails the bounding-box check.
+    // Export deterministic snapshots and real timings; never claims fidelity
+    // without comparison against an independent reference presentation.
+    bool runDeckQa(const QString& destination){
+        const QFileInfo info(destination);
+        if(destination.isEmpty()||info.exists()||!QDir().mkpath(destination)){
+            qCritical()<<"QA directory must be new";return false;
+        }
+        const QDir dir(destination);
+        QJsonArray results;bool ok=true;
+        QElapsedTimer total;total.start();
+        for(int index=0;index<m_model.slideCount();++index){
+            QElapsedTimer clock;clock.start();
+            const bool loaded=showSlide(index);
+            QJsonObject row{{"slide",index+1},{"loaded",loaded},{"loadMs",double(clock.elapsed())}};
+            if(!loaded){ok=false;results.append(row);continue;}
+            m_morphTimer.stop();m_animationTimer.stop();
+            const QString prefix=QStringLiteral("slide-%1").arg(index+1,3,10,QLatin1Char('0'));
+            auto capture=[&](const QString& suffix){
+                QElapsedTimer render;render.start();
+                const QImage image=grabWindow();
+                const QString name=prefix+suffix+".png";
+                const bool saved=!image.isNull()&&image.save(dir.filePath(name),"PNG");
+                if(!saved)ok=false;
+                return QJsonObject{{"file",name},{"saved",saved},{"captureMs",double(render.elapsed())}};
+            };
+            row.insert("warnings",QJsonArray::fromStringList(m_currentScene.warnings));
+            row.insert("omittedObjects",m_omitted);
+            row.insert("retainedObjects",int(m_visuals.size()));
+            row.insert("morphPairs",int(m_moving.size()));
+            row.insert("transitionActive",!m_oldChildren.isEmpty());
+            QJsonArray frames;
+            if(!m_oldChildren.isEmpty()){
+                for(const int percent:{0,50,100}){
+                    const qreal t=percent/100.;
+                    if(m_transitionNew)applySlideTransition(t);else applyMorphFrame(t);
+                    frames.append(capture(QStringLiteral("-transition-%1").arg(percent)));
+                }
+            }
+            finishMorph(false);
+            playAnimations();m_animationTimer.stop();
+            frames.append(capture("-entrance-start"));
+            finishAllAnimationGroups();
+            frames.append(capture("-final"));
+            row.insert("frames",frames);
+            row.insert("animationGroups",int(m_groups.size()));
+            row.insert("automaticEntrances",int(m_entrances.size()));
+            row.insert("totalMs",double(clock.elapsed()));
+            results.append(row);
+        }
+        const QJsonObject report{{"mode","rendered-snapshots-not-reference-comparison"},
+            {"slideCount",m_model.slideCount()},{"completed",ok},{"elapsedMs",double(total.elapsed())},{"slides",results}};
+        QSaveFile output(dir.filePath("render-report.json"));
+        const auto json=QJsonDocument(report).toJson(QJsonDocument::Indented);
+        if(!output.open(QIODevice::WriteOnly)||output.write(json)!=json.size()||!output.commit())return false;
+        qInfo()<<"DECK_RENDER_QA"<<ok<<"slides"<<m_model.slideCount()<<"elapsedMs"<<total.elapsed();
+        return ok;
+    }
     bool runTextQa(){
         if(m_currentScene.nodes.size()!=1)return false;
         const auto& node=m_currentScene.nodes.first();
@@ -702,13 +761,13 @@ private:
     PresentationModel m_model;
     QCache<QString,QImage> m_media{32*1024};
     QQuickItem* m_page=nullptr;
-    int m_index=0;
+    int m_index=0,m_omitted=0;
 };
 }
 int main(int argc,char** argv){
     QGuiApplication app(argc,argv);
     const auto args=app.arguments();
-    if(args.size()<2){qCritical()<<"Usage: dung-pptnativeprobe file.pptx [zero-based slide] [--fullscreen|--audit]";return 2;}
+    if(args.size()<2){qCritical()<<"Usage: dung-pptnativeprobe file.pptx [zero-based slide] [--fullscreen|--audit|--render-deck NEW_DIRECTORY]";return 2;}
     if(args.contains("--audit")){
         PresentationModel model;QString error;
         if(!model.open(args[1],&error)){qCritical().noquote()<<error;return 1;}
@@ -721,11 +780,14 @@ int main(int argc,char** argv){
     const bool cropQa=args.contains("--qa-crop");
     const bool groupQa=args.contains("--qa-group")||cropQa;
     const bool textQa=args.contains("--qa-text");
-    const bool qa=args.contains("--qa-morph")||groupQa||textQa;
+    const int deckArg=args.indexOf("--render-deck");
+    const bool deckQa=deckArg>=0;
+    if(deckQa&&args.value(deckArg+1).isEmpty())return 2;
+    const bool qa=args.contains("--qa-morph")||groupQa||textQa||deckQa;
     Preview window;
     if(!window.open(args[1],ok?index:0))return 1;
     if(!qa&&args.contains("--fullscreen"))window.showFullScreen();else window.show();
-    if(qa)QTimer::singleShot(400,&window,[&]{app.exit((textQa?window.runTextQa():groupQa?window.runGroupQa(cropQa):window.runMorphQa())?0:1);});
+    if(qa)QTimer::singleShot(400,&window,[&]{app.exit((deckQa?window.runDeckQa(args.value(deckArg+1)):textQa?window.runTextQa():groupQa?window.runGroupQa(cropQa):window.runMorphQa())?0:1);});
     else QTimer::singleShot(0,&window,[&window]{window.playAnimations();});
     return app.exec();
 }
