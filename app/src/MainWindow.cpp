@@ -2004,6 +2004,45 @@ int MainWindow::capturePptWorkspace(const QString& file,const QString& dir) {
     return failures?5:0;
 }
 
+int MainWindow::captureCreativeWorkspace(const QString& dir){
+    if(!QDir().mkpath(dir))return 1;
+    QFile report(QDir(dir).filePath("creative-integration.log"));
+    if(!report.open(QIODevice::WriteOnly|QIODevice::Text))return 1;
+    QTextStream log(&report);int errors=0;
+    auto check=[&](bool ok,const QString& msg){log<<(ok?"PASS ":"FAIL ")<<msg<<'\n';log.flush();if(!ok)++errors;};
+    resize(1366,768);show();showHome();QApplication::processEvents();
+    auto* initial=m_stack->currentWidget();
+    for(int i=0;i<4;++i){
+        auto* page=ensureCreativePage(i);
+        check(page&&page==ensureCreativePage(i)&&m_stack->currentWidget()==initial,
+              QStringLiteral("Warmup creates and reuses page %1 without changing current view").arg(i));
+        if(page)log<<"creationMs "<<i<<" "<<page->property("creationMs").toLongLong()<<'\n';
+    }
+    check(m_design&&m_diagram&&m_image&&m_data,"All four workspaces are available");
+    if(errors)return 1;
+    check(m_design->useTemplate("banner")&&m_diagram->useTemplate("flow"),"Populate independent editable templates");
+    dung::data::Table sample;QString reason;
+    if(dung::data::parseCsv(QStringLiteral("Kênh,Doanh thu\nOnline,120\nCửa hàng,80\nOnline,100"),',',&sample,&reason))
+        m_data->setTable(std::move(sample),QStringLiteral("QA sample"));
+    QImage photo(400,240,QImage::Format_RGB32);photo.fill(QColor("#287C92"));
+    const auto photoFile=QDir(dir).filePath("fixture.png");
+    check(photo.save(photoFile)&&m_image->openFile(photoFile),"Image workspace opens synthetic source");
+    const QStringList names{"design","diagram","image","data"};
+    QWidget* pages[]={m_design,m_diagram,m_image,m_data};
+    for(int i=0;i<4;++i){
+        QElapsedTimer elapsed;elapsed.start();runCommand(names[i]);QApplication::processEvents();
+        log<<"switchMs "<<names[i]<<" "<<elapsed.elapsed()<<'\n';
+        check(m_stack->currentWidget()==pages[i]&&pages[i]->isVisible(),"Navigate "+names[i]);
+        check(grab().save(QDir(dir).filePath(names[i]+".png")),"Capture "+names[i]);
+    }
+    runCommand("design");QApplication::processEvents();
+    check(m_stack->currentWidget()==m_design&&m_design->isVisible()&&!m_diagram->isVisible(),"Switch back retains original Design page");
+    check(m_design->findChild<QGraphicsView*>()->scene()->items().size()==dung::design::makeTemplate("banner").nodes.size()+1,
+          "Original Design content retained");
+    check(m_data->summary().ok&&m_data->summary().sum==300,"Data state retained across navigation");
+    return errors?1:0;
+}
+
 int MainWindow::captureShots(const QString& dir) {
     QDir().mkpath(dir);
     QFile logf(dir + QStringLiteral("/ui-check.log"));
