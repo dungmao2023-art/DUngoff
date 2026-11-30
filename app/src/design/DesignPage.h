@@ -8,6 +8,7 @@
 #include <QGraphicsPathItem>
 #include <QHash>
 #include <QTransform>
+#include <QLineF>
 #include <algorithm>
 #include <QPainter>
 #include <QPainterPath>
@@ -244,7 +245,7 @@ private:
         const auto& d=history.document();scene->setSceneRect(QRectF(QPointF(0,0),QSizeF(d.page)));
         auto* paper=scene->addRect(scene->sceneRect(),Qt::NoPen,QBrush(d.background));paper->setZValue(-2);
         int z=0;for(const auto& n:d.nodes){auto* i=new Item(n);scene->addItem(i);i->setZValue(z++);items.insert(n.id,i);i->moved=[this]{refreshLinks();};if(n.id==selected)i->setSelected(true);}
-        for(const auto& e:d.links){auto* edge=scene->addPath({},QPen(e.color,3,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));edge->setZValue(-1);edgeItems.append(edge);}
+        for(const auto& e:d.links){auto* edge=scene->addPath(QPainterPath(),QPen(e.color,3,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));edge->setZValue(-1);edgeItems.append(edge);}
         refreshLinks();
         rebuilding=false;refreshInspector();updateStatus();
     }
@@ -306,6 +307,7 @@ private:
         d.nodes.append(copy);apply(std::move(d),copy.id);
     }
     void removeSelected(){
+        commitMovement();
         auto d=history.document();const auto ids=selectedIds();if(ids.isEmpty())return;
         for(int i=int(d.nodes.size())-1;i>=0;--i)if(ids.contains(d.nodes[i].id))d.nodes.removeAt(i);
         for(int i=int(d.links.size())-1;i>=0;--i)if(ids.contains(d.links[i].from)||ids.contains(d.links[i].to))d.links.removeAt(i);
@@ -321,6 +323,7 @@ private:
         }
     }
     void connectSelected(){
+        commitMovement();
         auto d=history.document();const auto ids=selectedIds();if(ids.size()!=2||!d.diagram)return;
         auto* a=find(d,ids[0]);auto* b=find(d,ids[1]);if(!a||!b)return;
         const auto x=a->bounds.center(),y=b->bounds.center();
@@ -330,12 +333,14 @@ private:
         d.links.append({a->id,b->id,QColor("#315B98")});apply(std::move(d));
     }
     void disconnectSelected(){
+        commitMovement();
         auto d=history.document();const auto ids=selectedIds();if(ids.size()!=2)return;
         bool changed=false;
         for(int i=int(d.links.size())-1;i>=0;--i)if(ids.contains(d.links[i].from)&&ids.contains(d.links[i].to)){d.links.removeAt(i);changed=true;}
         if(changed)apply(std::move(d));
     }
     void alignSelected(bool vertical,bool center){
+        commitMovement();
         auto d=history.document();const auto ids=selectedIds();if(ids.size()<2)return;
         QRectF bounds;for(const auto& n:d.nodes)if(ids.contains(n.id))bounds=bounds.isNull()?n.bounds:bounds.united(n.bounds);
         for(auto& n:d.nodes)if(ids.contains(n.id)){
