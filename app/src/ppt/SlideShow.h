@@ -129,6 +129,10 @@ private:
     int m_blank = 0; // 0: slide, 1: black, 2: white
     long m_w = 0, m_h = 0; // twip
     QImage m_img;
+    // The modal slideshow holds a stable document. Bound cached static
+    // bitmaps separately from the verified Morph sprite cache (cost in KiB).
+    QCache<QString,QImage> m_staticFrameCache{24*1024};
+    int m_staticFrameHits=0;
     QVector<QImage> m_entranceFrames;
     int m_entranceStep=0;
     int m_entrancePart=-1;
