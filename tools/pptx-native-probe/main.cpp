@@ -5,6 +5,7 @@
 #include "model/AnimationSchedule.h"
 #include <QMouseEvent>
 #include "model/SceneMorph.h"
+#include "model/NativeTransition.h"
 #include "SlideNavigation.h"
 #include <QMatrix4x4>
 #include <QQuickItem>
@@ -120,10 +121,13 @@ public:
         finishMorph(false);
         m_animationTimer.stop();finishAllAnimationGroups();
         QByteArray incomingXml;
-        const int morphMs=(isVisible()&&index==m_index+1&&m_model.slideXml(index,&incomingXml))
-            ?slideshow::nativeSlideTiming(incomingXml).morphMs:-1;
+        const bool forward=isVisible()&&index==m_index+1&&m_model.slideXml(index,&incomingXml);
+        const int morphMs=forward?slideshow::nativeSlideTiming(incomingXml).morphMs:-1;
+        const auto incoming=forward?readNativeTransition(incomingXml):NativeTransition{};
+        const bool transitionReady=morphMs<=0&&incoming.supported&&incoming.plan.durationMs>0&&incoming.plan.kind!=slideshow::TransitionKind::Cut;
+        if(forward&&morphMs<=0&&incoming.present&&!incoming.supported)qWarning()<<"Unsupported transition, cut:"<<incoming.name;
         const auto children=m_page->childItems();
-        if(morphMs>0&&!m_visuals.isEmpty()){
+        if((morphMs>0||transitionReady)&&!children.isEmpty()){
             m_oldChildren=children;m_oldVisuals=m_visuals;m_oldScene=m_currentScene;
             for(auto* child:m_oldChildren)if(child->z()<0)child->setZ(-2);
         }else for(auto* child:children)delete child;
@@ -189,6 +193,7 @@ public:
             .arg(index+1).arg(m_model.slideCount()).arg(scene.warnings.size()).arg(omitted));
         qInfo().noquote()<<title()<<scene.warnings.join("; ");
         if(morphMs>0&&!m_oldChildren.isEmpty()&&startMorph(morphMs,background))return true;
+        if(transitionReady&&!m_oldChildren.isEmpty()){startTransition(incoming.plan);return true;}
         finishMorph(false);
         if(isVisible())playAnimations();else if(!m_groups.isEmpty())applyGroupFrame(-1,0);else applyAnimationFrame(0);
         return true;
@@ -271,9 +276,46 @@ private:
             applyPose(b,pose,pair.identical?1:progress);
         }
     }
+    void startTransition(const slideshow::TransitionPlan& plan){
+        m_slideTransition=plan;
+        const auto all=m_page->childItems();
+        m_transitionOld=new QQuickItem(m_page);m_transitionOld->setSize(m_page->size());
+        m_transitionNew=new QQuickItem(m_page);m_transitionNew->setSize(m_page->size());m_transitionNew->setZ(1);
+        for(auto* item:all)item->setParentItem(m_oldChildren.contains(item)?m_transitionOld:m_transitionNew);
+        m_morphDuration=plan.durationMs;applySlideTransition(0);m_morphClock.start();m_morphTimer.start();
+        qInfo()<<"Native slide transition"<<int(plan.kind)<<"duration"<<plan.durationMs;
+    }
+    void applySlideTransition(qreal t){
+        const qreal w=m_page->width(),h=m_page->height();
+        using K=slideshow::TransitionKind;
+        if(m_slideTransition.kind==K::Fade)m_transitionNew->setOpacity(t);
+        else if(m_slideTransition.kind==K::Push){
+            const QPointF delta(m_slideTransition.dx*w,m_slideTransition.dy*h);
+            m_transitionOld->setPosition(-delta*t);m_transitionNew->setPosition(delta*(1-t));
+        }else if(m_slideTransition.kind==K::Wipe){
+            QRectF rect(QPointF(),m_page->size());
+            if(m_slideTransition.dx){rect.setWidth(w*t);if(m_slideTransition.dx>0)rect.moveRight(w);}
+            else{rect.setHeight(h*t);if(m_slideTransition.dy>0)rect.moveBottom(h);}
+            m_transitionNew->setClip(true);m_transitionNew->setPosition(rect.topLeft());m_transitionNew->setSize(rect.size());
+            // Keep the full incoming page stationary behind the moving clip.
+            // Store positions once, avoiding accumulated offsets across frames.
+            for(auto* child:m_transitionNew->childItems()){
+                if(!m_transitionPositions.contains(child))m_transitionPositions.insert(child,child->position());
+                child->setPosition(m_transitionPositions.value(child)-rect.topLeft());
+            }
+        }
+    }
     void finishMorph(bool startEntrance){
         m_morphTimer.stop();
         if(m_oldChildren.isEmpty())return;
+        if(m_transitionNew){
+            for(auto* child:m_transitionNew->childItems()){
+                if(m_transitionPositions.contains(child))child->setPosition(m_transitionPositions.value(child));
+                child->setParentItem(m_page);
+            }
+            delete m_transitionNew;m_transitionNew=nullptr;
+            m_transitionPositions.clear();
+        }
         if(m_morphBackground)m_morphBackground->setOpacity(1);
         for(const auto& visual:m_visuals){
             visual.root->setPosition(visual.position);visual.root->setRotation(visual.rotation);
@@ -281,12 +323,14 @@ private:
             visual.scale->setFactors(1,1,visual.size);
         }
         for(auto* child:m_oldChildren)delete child;
+        if(m_transitionOld){delete m_transitionOld;m_transitionOld=nullptr;}
         m_oldChildren.clear();m_oldVisuals.clear();m_moving.clear();m_morphBackground=nullptr;
         if(startEntrance)playAnimations();
     }
     void tickMorph(){
         const qreal t=qBound(qreal(0),qreal(m_morphClock.elapsed())/m_morphDuration,qreal(1));
-        applyMorphFrame(slideshow::smoothStep(t));
+        if(m_transitionNew)applySlideTransition(slideshow::smoothStep(t));
+        else applyMorphFrame(slideshow::smoothStep(t));
         if(t>=1)finishMorph(true);
     }
     void applyAnimationFrame(int elapsed){
@@ -409,6 +453,9 @@ private:
     QVector<MovingPair> m_moving;
     QTimer m_morphTimer;QElapsedTimer m_morphClock;
     QQuickItem* m_morphBackground=nullptr;int m_morphDuration=0;
+    QQuickItem* m_transitionOld=nullptr;QQuickItem* m_transitionNew=nullptr;
+    QHash<QQuickItem*,QPointF> m_transitionPositions;
+    slideshow::TransitionPlan m_slideTransition;
     QHash<unsigned,Visual> m_visuals;
     QVector<slideshow::PptxEntrance> m_entrances;
     QVector<AnimationGroup> m_groups;int m_group=-1;
