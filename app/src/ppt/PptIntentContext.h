@@ -22,10 +22,11 @@ inline QRect graphicBounds(const QString& payload){
 inline QStringList recommendedCommands(int group,bool nativeMorph=false) {
     if(nativeMorph){
         if(group==3)return {"ppt.nativeTextEdit","ppt.nativeInsertShape","ppt.nativeTextBatchEdit","ppt.nativeTextStyle"};
-        if(group==4)return {"ppt.nativePictureReplace","ppt.nativeGeometryEdit","ppt.alignObjects","ppt.layerUp"};
+        if(group==4)return {"ppt.nativeInsertPicture","ppt.nativePictureReplace","ppt.nativeGeometryEdit","ppt.alignObjects"};
         if(group==5)return {"ppt.nativeGeometryEdit","ppt.nativeInsertShape","ppt.alignObjects","ppt.layerUp"};
         if(group==1)return {"animation","ppt.preview","ppt.compatibility"};
         if(group==2)return {"ppt.previewMorph","ppt.transitionEffect.11","ppt.morphPair","ppt.compatibility"};
+        if(group==7)return {"ppt.duplicateNative","ppt.nativeInsertPicture","ppt.nativeInsertShape","category:2"};
     }
     switch(group) {
     case 1: return {"animation","ppt.animationEffect.1","ppt.animationEffect.10","ppt.animationPresetClick"};
