@@ -18,7 +18,7 @@ struct MorphScratch {
     QVector<unsigned> shapeIds;
 };
 inline bool morphScratchSlide(const QByteArray& xml,const QVector<MorphObject>& objects,
-                              const QSizeF& page,MorphScratch* out){
+                              const QSizeF& page,MorphScratch* out,const QSet<unsigned>& selected={}){
     if(!out||objects.isEmpty()||objects.size()>32||page.width()<=0||page.height()<=0)return false;
     const QString p=QStringLiteral("http://schemas.openxmlformats.org/presentationml/2006/main");
     const QString a=QStringLiteral("http://schemas.openxmlformats.org/drawingml/2006/main");
@@ -29,14 +29,18 @@ inline bool morphScratchSlide(const QByteArray& xml,const QVector<MorphObject>& 
     for(const auto& o:objects){
         if(!o.shapeId||ids.contains(o.shapeId)||!o.bounds.isValid())return false;
         ids.insert(o.shapeId);
-        maxW=qMax(maxW,o.bounds.width());maxH=qMax(maxH,o.bounds.height());
-        draft.shapeIds.append(o.shapeId);
+        if(selected.isEmpty()||selected.contains(o.shapeId)){
+            maxW=qMax(maxW,o.bounds.width());maxH=qMax(maxH,o.bounds.height());
+            draft.shapeIds.append(o.shapeId);
+        }
     }
+    if(draft.shapeIds.isEmpty()||(!selected.isEmpty()&&draft.shapeIds.size()!=selected.size()))return false;
     // Leave room for shadow and text overflow, while retaining source extents
     // so wrapping, font size and picture cropping stay native.
     draft.canvasEmu=QSizeF(std::ceil(maxW*1.3),std::ceil(maxH*1.3));
     if(draft.canvasEmu.width()>51206400||draft.canvasEmu.height()>51206400)return false;
     for(const auto& o:objects){
+        if(!selected.isEmpty()&&!selected.contains(o.shapeId))continue;
         QRectF b=o.bounds;
         b.moveCenter(QPointF(draft.canvasEmu.width()/2,draft.canvasEmu.height()/2));
         b.moveTopLeft(QPointF(qRound64(b.x()),qRound64(b.y())));
@@ -69,10 +73,11 @@ inline bool morphScratchSlide(const QByteArray& xml,const QVector<MorphObject>& 
         }
     }
     if(scan.hasError())return false;
-    for(const auto& o:objects)draft.initiallyVisible.append(!o.hidden&&!entrances.contains(o.shapeId));
+    for(const auto& o:objects)if(selected.isEmpty()||selected.contains(o.shapeId))
+        draft.initiallyVisible.append(!o.hidden&&!entrances.contains(o.shapeId));
 
     QXmlStreamReader r(xml);QXmlStreamWriter w(&draft.slideXml);
-    depth=0;int tree=0,object=0,props=0,transform=0,skip=0,index=-1;
+    depth=0;int tree=0,object=0,props=0,transform=0,skip=0,index=-1,selectedIndex=-1;
     bool wroteTiming=false,root=false;
     auto emitTiming=[&]{
         // Each target has its own OnClick visibility node. The layer renderer
@@ -121,8 +126,8 @@ inline bool morphScratchSlide(const QByteArray& xml,const QVector<MorphObject>& 
             w.writeAttribute(attr.qualifiedName().toString(),attr.value().toString());
         }
         if(centerOffset){
-            w.writeAttribute(QStringLiteral("x"),QString::number(qRound64(draft.centered[index].x())));
-            w.writeAttribute(QStringLiteral("y"),QString::number(qRound64(draft.centered[index].y())));
+            w.writeAttribute(QStringLiteral("x"),QString::number(qRound64(draft.centered[selectedIndex].x())));
+            w.writeAttribute(QStringLiteral("y"),QString::number(qRound64(draft.centered[selectedIndex].y())));
         }
     };
     int transforms=0,offsets=0;
@@ -141,7 +146,8 @@ inline bool morphScratchSlide(const QByteArray& xml,const QVector<MorphObject>& 
             if(tree&&depth==tree+1&&ns==p&&(name==QLatin1String("sp")||name==QLatin1String("pic")||
                name==QLatin1String("grpSp")||name==QLatin1String("cxnSp")||name==QLatin1String("graphicFrame"))){
                 if(++index>=objects.size()||objects[index].kind!=name)return false;
-                object=depth;transforms=0;offsets=0;
+                if(!selected.isEmpty()&&!selected.contains(objects[index].shapeId)){skip=depth;continue;}
+                ++selectedIndex;object=depth;transforms=0;offsets=0;
             }
             // A top-level connector's attached shapes are independently
             // centered in this scratch slide. Keep its stored preset geometry
@@ -174,7 +180,8 @@ inline bool morphScratchSlide(const QByteArray& xml,const QVector<MorphObject>& 
             w.writeCurrentToken(r);--depth;
         }else if(!skip)w.writeCurrentToken(r);
     }
-    if(r.hasError()||w.hasError()||!root||index+1!=objects.size()||!wroteTiming)return false;
+    if(r.hasError()||w.hasError()||!root||index+1!=objects.size()||
+       selectedIndex+1!=draft.shapeIds.size()||!wroteTiming)return false;
     // Verify the final scratch XML independently, including exactly one
     // generated shape target per original object.
     QXmlStreamReader verify(draft.slideXml);QSet<unsigned> verified;
@@ -186,7 +193,7 @@ inline bool morphScratchSlide(const QByteArray& xml,const QVector<MorphObject>& 
             verified.insert(shape);
         }
     }
-    if(verify.hasError()||verified!=ids)return false;
+    if(verify.hasError()||verified!=(selected.isEmpty()?ids:selected))return false;
     *out=std::move(draft);return true;
 }
 inline bool morphScratchPresentation(const QByteArray& xml,const QSizeF& canvas,QByteArray* out,int selectedPart=-1){
