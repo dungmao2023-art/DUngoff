@@ -936,6 +936,18 @@ int main(int argc, char** argv) {
                 QString cacheError;
                 CHECK(cached.load(withImage,identity,&cacheError)&&cached.matches(withImage,identity),
                       "Load immutable SHA-verified PDF bytes once");
+                const auto nativeText=cached.inspectText(1);
+                const auto nativeImage=cached.inspectImage(2,picked.bounds.center());
+                CHECK(nativeText.error.isEmpty()&&nativeText.objects.size()==1&&nativeText.objects.first().text=="ORIGINAL 1"&&
+                      nativeImage.error.isEmpty()&&nativeImage.bounds==picked.bounds,
+                      "Retained native document reuses original text and image geometry");
+                {
+                    pdfedit::PreviewSource another=cached;
+                    cached.clear();
+                    CHECK(another.inspectText(1).objects.size()==1&&another.inspectImage(2,picked.bounds.center()).error.isEmpty(),
+                          "Shared immutable native document survives clearing another owner");
+                    cached=another;
+                }
                 const auto firstPreview=cached.render(mixed,1,QSize(595,842));
                 const auto secondPreview=cached.render(mixed,2,QSize(595,842));
                 CHECK(firstPreview.error.isEmpty()&&secondPreview.error.isEmpty()&&
