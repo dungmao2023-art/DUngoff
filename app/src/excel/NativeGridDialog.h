@@ -60,10 +60,15 @@ public:
         auto* paste=new QPushButton(tr("Dán"),this);
         auto* fillDown=new QPushButton(tr("Điền xuống"),this);
         auto* fillRight=new QPushButton(tr("Điền phải"),this);
+        auto* seriesDown=new QPushButton(tr("Chuỗi ↓"),this);
+        auto* seriesRight=new QPushButton(tr("Chuỗi →"),this);
+        seriesDown->setToolTip(tr("Chọn vùng có hai ô đầu mỗi cột làm mẫu, rồi kéo dài chuỗi số, ngày ISO hoặc mã."));
+        seriesRight->setToolTip(tr("Chọn vùng có hai ô đầu mỗi hàng làm mẫu, rồi kéo dài chuỗi."));
         m_undo=new QPushButton(tr("Hoàn tác"),this);
         m_redo=new QPushButton(tr("Làm lại"),this);
         m_save=new QPushButton(tr("Lưu bản sao"),this);
         bottom->addWidget(copy);bottom->addWidget(paste);bottom->addWidget(fillDown);bottom->addWidget(fillRight);
+        bottom->addWidget(seriesDown);bottom->addWidget(seriesRight);
         bottom->addWidget(edit);bottom->addWidget(m_undo);
         bottom->addWidget(m_redo);bottom->addWidget(m_save);bottom->addWidget(close);layout->addLayout(bottom);
         connect(edit,&QPushButton::clicked,this,[this]{m_view->edit(m_view->currentIndex());});
@@ -93,6 +98,8 @@ public:
         connect(paste,&QPushButton::clicked,this,[this]{pasteRange();});
         connect(fillDown,&QPushButton::clicked,this,[this]{fillRange(false);});
         connect(fillRight,&QPushButton::clicked,this,[this]{fillRange(true);});
+        connect(seriesDown,&QPushButton::clicked,this,[this]{fillSeries(false);});
+        connect(seriesRight,&QPushButton::clicked,this,[this]{fillSeries(true);});
         auto key=[this](const QKeySequence& sequence,auto action){
             auto* shortcut=new QShortcut(sequence,m_view);
             shortcut->setContext(Qt::WidgetShortcut);
@@ -198,6 +205,32 @@ private:
             changes.append({r,c,cell->value});
         }
         if(!changes.isEmpty())stageBatch(changes);
+    }
+    void fillSeries(bool right){
+        const auto ranges=m_view->selectionModel()->selection();
+        if(ranges.size()!=1){m_status->setText(tr("Chọn một vùng liền nhau có hai ô mẫu."));return;}
+        const auto range=ranges.first();
+        const int length=right?range.width():range.height(),lanes=right?range.height():range.width();
+        if(length<3||qint64(length-2)*lanes>nativeEditLimit){
+            m_status->setText(tr("Mỗi chuỗi cần hai ô mẫu và ít nhất một ô đích; tối đa %1 ô đích.").arg(nativeEditLimit));return;
+        }
+        QVector<PlainCellChange> changes;
+        for(int lane=0;lane<lanes;++lane){
+            const int row=range.top()+(right?lane:0),col=range.left()+(right?0:lane);
+            const auto* a=m_model->storedCell(m_model->index(row,col));
+            const auto* b=m_model->storedCell(m_model->index(row+(right?0:1),col+(right?1:0)));
+            if(!a||!b||!a->formula.isEmpty()||!b->formula.isEmpty()||
+               a->type=="e"||b->type=="e"||a->type=="b"||b->type=="b"){
+                m_status->setText(tr("Hai ô mẫu phải có số, ngày hoặc mã hợp lệ; chưa thay đổi dữ liệu."));return;
+            }
+            QStringList values;QString error;
+            if(!extendGridSeries(a->value,b->value,length-2,&values,&error)){
+                m_status->setText(tr("Không tạo được chuỗi: %1").arg(error));return;
+            }
+            for(int i=0;i<values.size();++i)
+                changes.append({row+(right?0:i+2),col+(right?i+2:0),values[i]});
+        }
+        stageBatch(changes);
     }
     void undoEdit(bool redo){
         auto& from=redo?m_redoEdits:m_pending;auto& to=redo?m_pending:m_redoEdits;
