@@ -41,6 +41,7 @@ jobs:
           mkdir -p component-report
           set -o pipefail
           ./component-build/app/dung-filetest | tee component-report/zip.log
+          grep -F "50,000 ZIP lookups:" component-report/zip.log
           ./component-build/app/dung-filesearchtest | tee component-report/search.log
           ./component-build/app/dung-dataassisttest | tee component-report/dataassist.log
       - name: Verify PowerPoint native transition and animation authoring
@@ -48,7 +49,7 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           set -o pipefail
-          ./component-build/app/dung-ppttransitiontest | tee component-report/ppt.log
+          ./component-build/app/dung-ppttransitiontest tests/fixtures/mailmerge/giay-moi.pptx | tee component-report/ppt.log
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
