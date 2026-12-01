@@ -503,13 +503,14 @@ public:
             qCritical()<<"QA directory must be new";return false;
         }
         const QDir dir(destination);
-        QJsonArray results;bool ok=true;
+        QJsonArray results;bool ok=true,coverageComplete=true;
+        int warningSlides=0,totalOmitted=0;
         QElapsedTimer total;total.start();
         for(int index=0;index<m_model.slideCount();++index){
             QElapsedTimer clock;clock.start();
             const bool loaded=showSlide(index);
             QJsonObject row{{"slide",index+1},{"loaded",loaded},{"loadMs",double(clock.elapsed())}};
-            if(!loaded){ok=false;results.append(row);continue;}
+            if(!loaded){ok=false;coverageComplete=false;results.append(row);continue;}
             m_morphTimer.stop();m_animationTimer.stop();
             const QString prefix=QStringLiteral("slide-%1").arg(index+1,3,10,QLatin1Char('0'));
             auto capture=[&](const QString& suffix){
@@ -521,6 +522,8 @@ public:
                 return QJsonObject{{"file",name},{"saved",saved},{"captureMs",double(render.elapsed())}};
             };
             row.insert("warnings",QJsonArray::fromStringList(m_currentScene.warnings));
+            if(!m_currentScene.warnings.isEmpty()){++warningSlides;coverageComplete=false;}
+            if(m_omitted>0){totalOmitted+=m_omitted;coverageComplete=false;}
             row.insert("omittedObjects",m_omitted);
             row.insert("retainedObjects",int(m_visuals.size()));
             row.insert("morphPairs",int(m_moving.size()));
@@ -545,7 +548,9 @@ public:
             results.append(row);
         }
         const QJsonObject report{{"mode","rendered-snapshots-not-reference-comparison"},
-            {"slideCount",m_model.slideCount()},{"completed",ok},{"elapsedMs",double(total.elapsed())},{"slides",results}};
+            {"slideCount",m_model.slideCount()},{"completed",ok},{"coverageComplete",ok&&coverageComplete},
+            {"warningSlides",warningSlides},{"omittedObjects",totalOmitted},{"visualReviewStillRequired",true},
+            {"elapsedMs",double(total.elapsed())},{"slides",results}};
         QSaveFile output(dir.filePath("render-report.json"));
         const auto json=QJsonDocument(report).toJson(QJsonDocument::Indented);
         if(!output.open(QIODevice::WriteOnly)||output.write(json)!=json.size()||!output.commit())return false;
