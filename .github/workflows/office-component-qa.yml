@@ -121,7 +121,7 @@ jobs:
         run: |
           cmake -S . -B design-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_BUILD_APP=OFF -DDUNG_BUILD_TESTS=OFF -DDUNG_BUILD_DESIGN_TESTS=ON -DDUNG_BUILD_NATIVE_XLSX_TESTS=ON
           cmake --build design-build --target dung-designtest dung-datatest dung-nativexlsxtest --parallel 2
-      - name: Verify native Excel UI, editing, geometry, format and staged save round trips
+      - name: Verify native Excel atomic batch repaint, UI, geometry and staged save round trips
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
