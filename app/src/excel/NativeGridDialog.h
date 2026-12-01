@@ -2,6 +2,7 @@
 #pragma once
 #include "NativeGrid.h"
 #include "NativeGridBatch.h"
+#include "NativeCellSave.h"
 #include <QInputDialog>
 #include <QFileDialog>
 #include <QMessageBox>
@@ -160,7 +161,7 @@ private:
             effective.append(change);
         }
         if(edits.isEmpty())return true;
-        if(pendingCount()+edits.size()>64||qint64(m_editXml.size())*(pendingCount()+edits.size())>32LL*1024*1024){
+        if(pendingCount()+edits.size()>nativeEditLimit){
             m_status->setText(tr("Đã tới giới hạn xử lý của phiên. Hãy lưu bản sao trước."));return false;
         }
         QByteArray verified;QString error;
@@ -186,7 +187,7 @@ private:
         const auto ranges=m_view->selectionModel()->selection();
         if(ranges.size()!=1){m_status->setText(tr("Chọn một vùng liền nhau để điền."));return;}
         const auto range=ranges.first();
-        if(qint64(range.height())*range.width()>65){m_status->setText(tr("Vùng điền tối đa 65 ô."));return;}
+        if(qint64(range.height())*range.width()>nativeEditLimit){m_status->setText(tr("Vùng điền tối đa %1 ô.").arg(nativeEditLimit));return;}
         QVector<PlainCellChange> changes;
         for(int r=range.top();r<=range.bottom();++r)for(int c=range.left();c<=range.right();++c){
             if(right?c==range.left():r==range.top())continue;
