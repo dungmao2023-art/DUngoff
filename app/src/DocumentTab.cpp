@@ -74,6 +74,7 @@
 #include <QStandardPaths>
 #include <QInputDialog>
 #include <QDoubleSpinBox>
+#include <QSpinBox>
 #include <QShortcut>
 #include <QKeySequence>
 #include "word/WordCommands.h"
@@ -1659,8 +1660,32 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             inlineGrid->addWidget(new QLabel(tr("Độ trễ"),inlineSequence),0,0);inlineGrid->addWidget(inlineDelay,0,1);
             inlineGrid->addWidget(new QLabel(tr("Một lượt"),inlineSequence),1,0);inlineGrid->addWidget(inlineDuration,1,1);
             inlineLayout->addLayout(inlineGrid);
+            auto* inlineSpin=new QSpinBox(inlineSequence);inlineSpin->setRange(-3600,3600);inlineSpin->setSuffix(QStringLiteral("°"));
+            auto* inlineScale=new QSpinBox(inlineSequence);inlineScale->setRange(1,1000);inlineScale->setSuffix(QStringLiteral("%"));
+            auto* spinLabel=new QLabel(tr("Góc xoay"),inlineSequence);auto* scaleLabel=new QLabel(tr("Kích thước"),inlineSequence);
+            inlineGrid->addWidget(spinLabel,2,0);inlineGrid->addWidget(inlineSpin,2,1);
+            inlineGrid->addWidget(scaleLabel,3,0);inlineGrid->addWidget(inlineScale,3,1);
+            auto* inlineAdvanced=new QToolButton(inlineSequence);inlineAdvanced->setText(tr("Nâng cao"));
+            inlineAdvanced->setCheckable(true);inlineAdvanced->setArrowType(Qt::RightArrow);
+            inlineAdvanced->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);inlineLayout->addWidget(inlineAdvanced);
+            auto* advancedBody=new QWidget(inlineSequence);auto* advancedGrid=new QGridLayout(advancedBody);
+            advancedGrid->setContentsMargins(0,0,0,0);
+            auto* inlineRepeat=new QSpinBox(advancedBody);inlineRepeat->setRange(1,20);inlineRepeat->setSuffix(tr(" lần"));
+            auto* inlineStart=new QSpinBox(advancedBody);auto* inlineEnd=new QSpinBox(advancedBody);
+            for(auto* field:{inlineStart,inlineEnd}){field->setRange(0,100);field->setSuffix(QStringLiteral("%"));}
+            for(auto* field:{inlineSpin,inlineScale,inlineRepeat,inlineStart,inlineEnd})field->setKeyboardTracking(false);
+            auto* inlineReverse=new QCheckBox(tr("Tự đảo chiều"),advancedBody);
+            auto* inlineHold=new QCheckBox(tr("Giữ trạng thái cuối"),advancedBody);
+            advancedGrid->addWidget(new QLabel(tr("Lặp"),advancedBody),0,0);advancedGrid->addWidget(inlineRepeat,0,1);
+            advancedGrid->addWidget(new QLabel(tr("Smooth Start"),advancedBody),1,0);advancedGrid->addWidget(inlineStart,1,1);
+            advancedGrid->addWidget(new QLabel(tr("Smooth End"),advancedBody),2,0);advancedGrid->addWidget(inlineEnd,2,1);
+            advancedGrid->addWidget(inlineReverse,3,0,1,2);advancedGrid->addWidget(inlineHold,4,0,1,2);
+            inlineLayout->addWidget(advancedBody);advancedBody->hide();
+            connect(inlineAdvanced,&QToolButton::toggled,this,[=](bool open){
+                advancedBody->setVisible(open);inlineAdvanced->setArrowType(open?Qt::DownArrow:Qt::RightArrow);
+            });
             auto* inlineHint=new QLabel(inlineSequence);inlineHint->setWordWrap(true);inlineLayout->addWidget(inlineHint);
-            auto* inlineApply=new QPushButton(tr("Áp dụng thời gian"),inlineSequence);
+            auto* inlineApply=new QPushButton(tr("Áp dụng"),inlineSequence);
             auto* inlineReset=new QPushButton(tr("Hoàn tác nhập"),inlineSequence);
             auto* inlineActions=new QHBoxLayout;inlineActions->addWidget(inlineReset);inlineActions->addWidget(inlineApply,1);
             inlineLayout->addLayout(inlineActions);layout->addWidget(inlineSequence);inlineSequence->hide();
@@ -1677,13 +1702,24 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 const auto* item=inlineSelected();
                 if(!item){inlineApply->setEnabled(false);inlineReset->setEnabled(false);return;}
                 const bool timed=item->data(Qt::UserRole+12).toBool();
+                const bool emphasis=item->data(Qt::UserRole+15).toBool();
+                const bool spin=item->data(Qt::UserRole+16).toInt()!=0,scale=item->data(Qt::UserRole+17).toInt()!=0;
                 const bool dirty=qRound(inlineDelay->value()*1000)!=item->data(Qt::UserRole+10).toInt()||
-                    (timed&&qRound(inlineDuration->value()*1000)!=item->data(Qt::UserRole+11).toInt());
-                const int repeats=qMax(1,item->data(Qt::UserRole+13).toInt());
-                const bool reverse=item->data(Qt::UserRole+14).toBool();
+                    (timed&&qRound(inlineDuration->value()*1000)!=item->data(Qt::UserRole+11).toInt())||
+                    (spin&&inlineSpin->value()!=item->data(Qt::UserRole+16).toInt())||
+                    (scale&&inlineScale->value()!=item->data(Qt::UserRole+17).toInt())||
+                    (emphasis&&(inlineRepeat->value()!=item->data(Qt::UserRole+13).toInt()||
+                        inlineReverse->isChecked()!=item->data(Qt::UserRole+14).toBool()||
+                        inlineStart->value()!=item->data(Qt::UserRole+18).toInt()||
+                        inlineEnd->value()!=item->data(Qt::UserRole+19).toInt()||
+                        inlineHold->isChecked()!=item->data(Qt::UserRole+20).toBool()));
+                const int repeats=emphasis?inlineRepeat->value():1;
+                const bool reverse=emphasis&&inlineReverse->isChecked();
                 inlineHint->setText(tr("Tổng phát: %1 s · Đổi dòng sẽ bỏ phần chưa áp dụng.")
                     .arg(timed?inlineDuration->value()*repeats*(reverse?2:1):.001,0,'f',3));
-                inlineApply->setEnabled(dirty);inlineReset->setEnabled(dirty);
+                const bool valid=(!spin||inlineSpin->value()!=0)&&(!emphasis||inlineStart->value()+inlineEnd->value()<=100);
+                if(!valid)inlineHint->setText(tr("Góc xoay phải khác 0; tổng Smooth Start/End tối đa 100%."));
+                inlineApply->setEnabled(dirty&&valid);inlineReset->setEnabled(dirty);
             };
             auto inlineLoad=[=]{
                 const auto* item=inlineSelected();inlineSequence->setVisible(item!=nullptr);
@@ -1692,6 +1728,15 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                     inlineDelay->setValue(item->data(Qt::UserRole+10).toInt()/1000.0);
                     inlineDuration->setValue(item->data(Qt::UserRole+11).toInt()/1000.0);
                     inlineDuration->setEnabled(item->data(Qt::UserRole+12).toBool());
+                    const QSignalBlocker bs(inlineSpin),bz(inlineScale),br(inlineRepeat),ba(inlineStart),be(inlineEnd),bv(inlineReverse),bh(inlineHold),bc(inlineAdvanced);
+                    const bool emphasis=item->data(Qt::UserRole+15).toBool();
+                    const int spin=item->data(Qt::UserRole+16).toInt(),scale=item->data(Qt::UserRole+17).toInt();
+                    spinLabel->setVisible(spin!=0);inlineSpin->setVisible(spin!=0);inlineSpin->setValue(spin?spin:360);
+                    scaleLabel->setVisible(scale!=0);inlineScale->setVisible(scale!=0);inlineScale->setValue(scale?scale:150);
+                    inlineRepeat->setValue(qMax(1,item->data(Qt::UserRole+13).toInt()));inlineReverse->setChecked(item->data(Qt::UserRole+14).toBool());
+                    inlineStart->setValue(item->data(Qt::UserRole+18).toInt());inlineEnd->setValue(item->data(Qt::UserRole+19).toInt());inlineHold->setChecked(item->data(Qt::UserRole+20).toBool());
+                    const bool open=emphasis&&(inlineRepeat->value()>1||inlineReverse->isChecked()||inlineStart->value()||inlineEnd->value()||!inlineHold->isChecked());
+                    inlineAdvanced->setVisible(emphasis);inlineAdvanced->setChecked(open);inlineAdvanced->setArrowType(open?Qt::DownArrow:Qt::RightArrow);advancedBody->setVisible(open);
                 }
                 inlineUpdate();
             };
@@ -1699,6 +1744,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             connect(inlineReset,&QPushButton::clicked,this,inlineLoad);
             connect(inlineDelay,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[=](double){inlineUpdate();});
             connect(inlineDuration,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[=](double){inlineUpdate();});
+            for(auto* field:{inlineSpin,inlineScale,inlineRepeat,inlineStart,inlineEnd})connect(field,&QSpinBox::valueChanged,this,[=](int){inlineUpdate();});
+            for(auto* field:{inlineReverse,inlineHold})connect(field,&QCheckBox::toggled,this,[=](bool){inlineUpdate();});
             connect(inlineApply,&QPushButton::clicked,this,[=]{
                 if(property("pptActionBusy").toBool())return;
                 if(hasPendingNativeTextDrafts()||hasPendingNativeTimingDrafts()){
@@ -1711,6 +1758,9 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 const int oldDelay=item->data(Qt::UserRole+10).toInt(),oldDuration=item->data(Qt::UserRole+11).toInt();
                 const int newDelay=qRound(inlineDelay->value()*1000),newDuration=qRound(inlineDuration->value()*1000);
                 const bool timed=item->data(Qt::UserRole+12).toBool();
+                for(auto* field:{inlineSpin,inlineScale,inlineRepeat,inlineStart,inlineEnd})field->interpretText();
+                const int spin=inlineSpin->value(),scale=inlineScale->value(),repeat=inlineRepeat->value(),start=inlineStart->value(),end=inlineEnd->value();
+                const bool reverse=inlineReverse->isChecked(),hold=inlineHold->isChecked();
                 const QPointer<DocumentTab> safe(this);
                 struct Busy {QPointer<DocumentTab> tab;~Busy(){if(tab)tab->setProperty("pptActionBusy",false);}} busy{safe};
                 setProperty("pptActionBusy",true);m_doc->waitInputIdle();
@@ -1728,7 +1778,13 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                     options[row].delayMs!=oldDelay||options[row].durationMs!=oldDuration){
                     inlineHint->setText(tr("Timing gốc đã thay đổi; mở lại bảng Animation."));return;
                 }
-                options[row].delayMs=newDelay;if(timed)options[row].durationMs=newDuration;
+                auto& option=options[row];option.delayMs=newDelay;if(timed)option.durationMs=newDuration;
+                if(ppttransition::emphasisEffect(option)){
+                    if(option.spinDegrees){if(!spin){inlineHint->setText(tr("Góc xoay phải khác 0."));return;}option.spinDegrees=spin;}
+                    if(option.scalePercent)option.scalePercent=scale;
+                    option.repeatCount=repeat;option.autoReverse=reverse;option.holdFinal=hold;
+                    option.smoothStart=start;option.smoothEnd=end;
+                }
                 QList<ppttransition::AnimationTiming> plan;
                 const auto valid=ppttransition::planAnimation(options,&plan);
                 if(!valid.ok){inlineHint->setText(valid.error);return;}
@@ -2797,6 +2853,9 @@ void DocumentTab::refreshAnimationPane(){
                 item->setData(Qt::UserRole+10,effect.authorDelayMs);item->setData(Qt::UserRole+11,effect.authorDurationMs);
                 item->setData(Qt::UserRole+12,effect.authorTimed);item->setData(Qt::UserRole+13,effect.authorRepeat);
                 item->setData(Qt::UserRole+14,effect.authorReverse);
+                item->setData(Qt::UserRole+15,effect.authorEmphasis);item->setData(Qt::UserRole+16,effect.authorSpin);
+                item->setData(Qt::UserRole+17,effect.authorScale);item->setData(Qt::UserRole+18,effect.authorSmoothStart);
+                item->setData(Qt::UserRole+19,effect.authorSmoothEnd);item->setData(Qt::UserRole+20,effect.authorHold);
             }
         }
         if(automatic&&effect.targetNumber>0){
