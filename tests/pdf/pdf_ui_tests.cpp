@@ -231,6 +231,38 @@ int main(int argc,char** argv){
         searchToggle->click();
         start->click();
         const auto base=file->text();
+        if(pdfedit::available()){
+            // Locate real PDF text geometry, then drive the production canvas
+            // with mouse events rather than calling an internal edit helper.
+            const QString word=page->value()==1?QStringLiteral("PAGE ONE"):QStringLiteral("PAGE TWO");
+            const auto preview=printrender::previewText(base,page->value(),QSize(1800,2520),word);
+            QRectF bounds;
+            for(const auto& polygon:preview.matches)bounds=bounds.united(polygon.boundingRect());
+            auto* edit=dlg->findChild<QPushButton*>("pdfEditText");
+            check(edit&&!bounds.isEmpty(),"Inline PDF edit control and real text bounds");
+            if(edit&&!bounds.isEmpty()){
+                const auto size=QSizeF(preview.image.size()).scaled(QSizeF(canvas->size()),Qt::KeepAspectRatio);
+                const QPointF origin((canvas->width()-size.width())/2,(canvas->height()-size.height())/2);
+                auto pixel=[&](QPointF normalized){return origin+QPointF(normalized.x()*size.width(),normalized.y()*size.height());};
+                const auto from=pixel(QPointF(qMax(0.,bounds.left()-.002),bounds.center().y()));
+                const auto to=pixel(QPointF(qMin(1.,bounds.right()+.002),bounds.center().y()));
+                QMouseEvent press(QEvent::MouseButtonPress,from,canvas->mapToGlobal(from.toPoint()),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+                QMouseEvent release(QEvent::MouseButtonRelease,to,canvas->mapToGlobal(to.toPoint()),Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(canvas,&press);QApplication::sendEvent(canvas,&release);
+                check(edit->isEnabled(),"Selected PDF text enables direct editor");
+                if(edit->isEnabled())edit->click();
+                auto* field=canvas->findChild<QLineEdit*>("pdfInlineTextEditor");
+                check(field&&!field->isHidden()&&field->text().contains(word),"Text field is embedded over selected PDF line");
+                if(field&&!field->isHidden()){
+                    field->setText(QStringLiteral("LOCAL DRAFT"));
+                    check(file->text()==base&&dungpdf::fingerprint(base)==hash,"Typing inline draft does not rewrite PDF");
+                    QKeyEvent esc(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
+                    QApplication::sendEvent(field,&esc);
+                    check(field->isHidden()&&file->text()==base&&dungpdf::fingerprint(base)==hash,
+                          "Escape discards inline draft without mutating source or history");
+                }
+            }
+        }
         const auto final=temp.filePath(QStringLiteral("reader-final.pdf"));
         enum class Expected{None,Note,CloseCancel,Save};
         Expected expected=Expected::None;
