@@ -623,11 +623,21 @@ static bool launchNativePptx(DocumentTab* tab,dung::Document* d,int start,bool f
                             QScreen* screen=nullptr,int transitionTarget=-1,bool skipHidden=true,int intervalMs=0,
                             slideshow::SignatureStyle signature=slideshow::SignatureStyle::Native){
 #ifdef Q_OS_WIN
-    if(!tab||!d||tab->pptMasterMode()||tab->pptNotesMode()||d->isNew())return false;
-    const QString source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
+    if(!tab||!d||tab->pptMasterMode()||tab->pptNotesMode())return false;
+    d->waitInputIdle();
+    const QString imported=QString::fromStdString(dung::toUtf8(d->workingCopy()));
+    const bool verbatim=!d->isNew()&&d->importSnapshotCurrent()&&
+        imported.endsWith(".pptx",Qt::CaseInsensitive);
+    // Use the same verified working snapshot as native editing. In particular,
+    // do not silently re-export a dirty original with Morph or feature loss.
+    std::unique_ptr<QTemporaryDir> snapshot;
+    const QString source=verbatim?imported:choosePptxSource(tab,snapshot);
+    if(source.isEmpty())return false;
+    if(tab->document()!=d)return true;
     const QFileInfo info(source);
-    if(!d->importSnapshotCurrent()||!source.endsWith(".pptx",Qt::CaseInsensitive)||
-       !info.isFile()||info.size()<=0||info.size()>128LL*1024*1024)return false;
+    QString packageError;
+    if(!info.isFile()||info.size()<=0||info.size()>128LL*1024*1024||
+       ppttransition::slideEntries(source,&packageError).size()!=d->partCount())return false;
     const QString root=QCoreApplication::applicationDirPath()+"/ppt-native";
     const QString exe=root+"/dung-pptnativeprobe.exe";
     if(!QFileInfo(exe).isFile()){
@@ -639,7 +649,7 @@ static bool launchNativePptx(DocumentTab* tab,dung::Document* d,int start,bool f
     const auto handoff=std::make_shared<QTemporaryDir>();
     const QString copy=handoff->filePath("presentation.pptx");
     if(!handoff->isValid()||!QFile::copy(source,copy)||
-       QFileInfo(copy).size()!=bytes||!d->importSnapshotCurrent()){
+       QFileInfo(copy).size()!=bytes||(verbatim&&!d->importSnapshotCurrent())){
         QMessageBox::warning(tab,QObject::tr("Bộ phát OOXML"),
             QObject::tr("Không tạo được bản trình chiếu độc lập. Tệp gốc chưa bị thay đổi."));
         return true;
