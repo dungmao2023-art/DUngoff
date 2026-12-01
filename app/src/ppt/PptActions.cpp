@@ -2381,6 +2381,28 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         }
         shape->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         shape->setMinimumContentsLength(12);
+        // Resolve the selected object by unique verified source geometry.
+        // Never guess from the display name or from an ambiguous overlap.
+        if(!editRequested){
+            const auto bounds=pptintent::graphicBounds(QString::fromStdString(d->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)));
+            if(bounds.isValid()&&d->currentPart()==page-1){
+                ft::ZipReader zip;QByteArray xml;QString why;
+                QList<ppttransition::NativeGeometry> objects;
+                if(zip.open(source,&why)){
+                    const auto* entry=zip.find(slides.at(page-1));
+                    if(entry&&zip.read(*entry,&xml,&why,32LL*1024*1024)&&ppttransition::nativeGeometry(xml,&objects).ok){
+                        const int match=ppttransition::suggestNativeGeometry(objects,bounds.x(),bounds.y(),bounds.width(),bounds.height(),true);
+                        if(match>=0){
+                            const int index=shape->findData(objects[match].shapeId);
+                            if(index>=0)shape->setCurrentIndex(index);
+                        }else{
+                            shape->setPlaceholderText(QObject::tr("Chọn đối tượng cần thêm Animation"));
+                            shape->setCurrentIndex(-1);
+                        }
+                    }
+                }
+            }
+        }
         auto* effect = new QComboBox;
         const QStringList effectNames{QObject::tr("Xuất hiện / biến mất"),QObject::tr("Mờ dần"),
             QObject::tr("Quét ngang"),QObject::tr("Rèm sọc"),QObject::tr("Vòng tròn"),
