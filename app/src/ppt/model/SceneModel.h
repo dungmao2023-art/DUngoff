@@ -229,7 +229,6 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
         bool ok=false;const qreal v=at.value(key).toDouble(&ok);
         if(!ok||!std::isfinite(v)||qAbs(v)>1e9)return false;*n=v;return true;
     };
-    auto color=[](const QString& val){return val.size()==6?QColor("#"+val):QColor();};
     while(!r.atEnd()){
         r.readNext();
         if(r.isDTD())return fail("DTD in slide.");
