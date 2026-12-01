@@ -999,11 +999,28 @@ int main(int argc, char** argv) {
                 CHECK(back.error.isEmpty()&&back.image==secondPreview.image&&cached.draftStats().builds==1&&cached.draftStats().updates==2,
                       "Undo image transform updates retained native object without reopening PDF");
                 auto nextText=mixed;nextText.text[0].newText="UPDATED 1";
+                const auto oldTextBounds=cached.textBounds(mixed,1,mixed.text[0]);
+                CHECK(!oldTextBounds.isEmpty()&&cached.textBounds(nextText,1,nextText.text[0]).isEmpty(),
+                      "Native glyph bounds require exact retained draft identity");
                 const auto updatedText=cached.render(nextText,1,rasterSize);
                 const auto rebuiltText=pdfedit::previewPageObjects(withImage,nextText,1,rasterSize,identity);
                 CHECK(updatedText.error.isEmpty()&&rebuiltText.error.isEmpty()&&updatedText.image==rebuiltText.image&&
                       cached.draftStats().builds==1&&cached.draftStats().updates==3,
                       "Repeated text edit mutates retained native text object and matches fresh rebuild");
+                const auto newTextBounds=cached.textBounds(nextText,1,nextText.text[0]);
+                CHECK(!newTextBounds.isEmpty(),"Changed glyph bounds available from retained native PDF");
+                if(!oldTextBounds.isEmpty()&&!newTextBounds.isEmpty()){
+                    const auto united=oldTextBounds.united(newTextBounds);
+                    const auto dirtyText=QRectF(united.x()*rasterSize.width(),united.y()*rasterSize.height(),
+                        united.width()*rasterSize.width(),united.height()*rasterSize.height()).toAlignedRect()
+                        .adjusted(-12,-12,12,12).intersected(QRect(QPoint(),rasterSize));
+                    const auto part=cached.renderRegion(nextText,1,rasterSize,dirtyText);
+                    auto composed=firstPreview.image.copy();
+                    QPainter painter(&composed);painter.setCompositionMode(QPainter::CompositionMode_Source);
+                    painter.drawImage(dirtyText.topLeft(),part.image);painter.end();
+                    CHECK(part.error.isEmpty()&&composed==updatedText.image,
+                          "Native glyph dirty region matches independent whole-page text render");
+                }else CHECK(false,"Native before and after text bounds exist");
                 const auto textUndo=cached.render(mixed,1,rasterSize);
                 CHECK(textUndo.error.isEmpty()&&textUndo.image==firstPreview.image&&
                       cached.draftStats().builds==1&&cached.draftStats().updates==4,
