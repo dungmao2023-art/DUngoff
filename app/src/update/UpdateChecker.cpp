@@ -66,13 +66,18 @@ void UpdateChecker::checkLatest() {
 void UpdateChecker::downloadAndVerify(const update::Release& rel,bool templatesOnly) {
     if(m_reply){emit failed(tr("Đang có một lượt tải."));return;}
     if(!rel.ok||rel.draft||rel.prerelease||!update::safeReleaseSegment(rel.version)){emit failed(tr("Bản phát hành không hợp lệ."));return;}
+    const auto installed=update::parseVersion(QCoreApplication::applicationVersion());
+    const auto requested=update::parseVersion(rel.version);
+    if(!templatesOnly&&(!installed.valid||!requested.valid||update::compare(requested,installed)<0)){
+        emit failed(tr("Update/Repair không tự hạ phiên bản."));return;
+    }
     const update::Asset inst = templatesOnly?update::findDesignPack(rel):update::findInstaller(rel);
     if (inst.name.isEmpty()) { emit failed(tr("Bản phát hành không có gói được yêu cầu.")); return; }
     const update::Asset sum = update::findChecksumAsset(rel, inst.name);
     if (sum.name.isEmpty()) { emit failed(tr("Bản phát hành KHÔNG có tệp checksum SHA-256 nên không tải để cài. Hãy tải thủ công từ trang phát hành.")); return; }
     m_reply = get(QUrl(sum.url));
     QNetworkReply* r = m_reply;
-    connect(r, &QNetworkReply::finished, this, [this, r, rel, inst] {
+    connect(r, &QNetworkReply::finished, this, [this, r, rel, inst, sum] {
         r->deleteLater();
         if (m_reply == r) m_reply = nullptr;
         if (r->error() != QNetworkReply::NoError) { emit failed(tr("Không tải được tệp checksum: %1").arg(r->errorString())); return; }
@@ -80,7 +85,13 @@ void UpdateChecker::downloadAndVerify(const update::Release& rel,bool templatesO
         const QByteArray body = r->read(kMaxChecksumBytes + 1);
         if (body.size() > kMaxChecksumBytes) { emit failed(tr("Tệp checksum quá lớn.")); return; }
         QString err;
-        const QString hex = update::expectedHash(QString::fromUtf8(body), inst.name, &err);
+        // A bare digest is meaningful only in the checksum asset dedicated
+        // to this exact filename, never in an aggregate SHA256SUMS file.
+        const bool dedicated=sum.name.compare(inst.name+QStringLiteral(".sha256"),Qt::CaseInsensitive)==0;
+        const QString checksum=QString::fromUtf8(body);
+        const QString hex=dedicated?update::expectedHash(checksum,inst.name,&err):
+            update::parseChecksums(checksum).value(inst.name.toLower());
+        if(hex.isEmpty()&&err.isEmpty())err=tr("Tệp checksum tổng hợp thiếu mã rõ ràng cho gói được chọn.");
         if (hex.isEmpty()) { emit failed(err); return; }
         startDownload(rel, inst, hex);
     });
@@ -94,15 +105,30 @@ void UpdateChecker::startDownload(const update::Release& rel, const update::Asse
     const QFileInfo folder(base);
     if(folder.isSymLink()||folder.isJunction()||QDir::cleanPath(folder.canonicalFilePath()).compare(QDir::cleanPath(folder.absoluteFilePath()),Qt::CaseInsensitive)!=0){emit failed(tr("Thư mục tải không an toàn."));return;}
     const QString dest = base + QLatin1Char('/') + inst.name;  // tên đã được parseRelease loại ký tự đường dẫn
-    if(QFileInfo(dest).isSymLink()||QFileInfo(dest).isJunction()){emit failed(tr("Đích tải không an toàn."));return;}
+    const QFileInfo cached(dest);
+    if(cached.isSymLink()||cached.isJunction()||(cached.exists()&&!cached.isFile())){
+        emit failed(tr("Đích tải không an toàn."));return;
+    }
+    const bool isPack=inst.name==QStringLiteral("DungOffice-Templates-ppt-offline-design.zip");
+    const qint64 limit=isPack?64LL*1024*1024:kMaxInstallerBytes;
+    // expectedHex comes from the current release checksum request, not the
+    // local receipt. A valid cached package can be reused for Repair offline
+    // after this network verification without downloading the full binary again.
+    if(cached.isFile()&&cached.size()>0&&cached.size()<=limit&&
+       (inst.size<=0||cached.size()==inst.size)&&update::verifyFile(dest,expectedHex,nullptr)){
+        if(isPack){emit templatesVerified(dest,expectedHex);return;}
+        QString error;
+        if(!update::saveInstallerReceipt(dest,expectedHex,&error)){
+            emit failed(error.isEmpty()?tr("Không lưu được SHA-256 dự phòng."):error);return;
+        }
+        emit verified(dest,expectedHex);return;
+    }
     m_reply = get(QUrl(inst.url));
     QNetworkReply* r = m_reply;
     auto* out = new QSaveFile(dest, r);
     if (!out->open(QIODevice::WriteOnly)) {m_reply=nullptr;r->abort();r->deleteLater();emit failed(tr("Không ghi được tệp tải về."));return;}
     auto total = std::make_shared<qint64>(0);
     auto digest=std::make_shared<QCryptographicHash>(QCryptographicHash::Sha256);
-    const bool isPack=inst.name==QStringLiteral("DungOffice-Templates-ppt-offline-design.zip");
-    const qint64 limit=isPack?64LL*1024*1024:kMaxInstallerBytes;
     connect(r, &QNetworkReply::downloadProgress, this, [this](qint64 d, qint64 t) { emit progress(d, t); });
     connect(r, &QNetworkReply::readyRead, r, [r, out, total, limit, digest, this] {
         const QByteArray chunk = r->readAll();
