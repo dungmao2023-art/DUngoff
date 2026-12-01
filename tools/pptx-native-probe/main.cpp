@@ -319,10 +319,16 @@ public:
         m_morphTimer.setInterval(16);m_morphTimer.setTimerType(Qt::PreciseTimer);
         connect(&m_morphTimer,&QTimer::timeout,this,[this]{tickMorph();});
     }
-    bool open(const QString& path,int initial){
+    bool open(const QString& path,int initial,bool skipHidden=false){
         QString error;
         if(!m_model.open(path,&error)){qCritical().noquote()<<error;return false;}
-        m_media.clear();return showSlide(qBound(0,initial,m_model.slideCount()-1));
+        m_skipHidden=skipHidden;
+        m_media.clear();
+        if(m_model.slideCount()<=0)return false;
+        const int requested=qBound(0,initial,m_model.slideCount()-1);
+        const int first=visibleFrom(requested,1);
+        const int start=first>=0?first:visibleFrom(requested,-1);
+        return start>=0&&showSlide(start);
     }
     bool showSlide(int index){
         SlideScene scene;QString error;
@@ -332,7 +338,7 @@ public:
         finishMorph(false);
         m_animationTimer.stop();finishAllAnimationGroups();
         QByteArray incomingXml;
-        const bool forward=isVisible()&&index==m_index+1&&m_model.slideXml(index,&incomingXml);
+        const bool forward=isVisible()&&index>m_index&&index==visibleFrom(m_index+1,1)&&m_model.slideXml(index,&incomingXml);
         const int morphMs=forward?slideshow::nativeSlideTiming(incomingXml).morphMs:-1;
         const auto incoming=forward?readNativeTransition(incomingXml):NativeTransition{};
         bool transitionReady=morphMs<=0&&incoming.supported&&incoming.plan.durationMs>0&&incoming.plan.kind!=slideshow::TransitionKind::Cut;
@@ -355,7 +361,6 @@ public:
         }else for(auto* child:children)delete child;
         m_visuals.clear();m_entrances.clear();m_groups.clear();m_group=-1;m_span=0;
         m_completedPoses.clear();m_completedGroup=-1;m_poseCacheReady=false;m_motionPaths.clear();
-        m_motionPaths.clear();
         m_currentScene=scene;
         m_index=index;const qreal s=kWidth/scene.pageEmu.width();
         m_page->setSize(QSizeF(kWidth,scene.pageEmu.height()*s));
@@ -672,9 +677,9 @@ protected:
         case Qt::Key_Right:case Qt::Key_PageDown:
             advance();break;
         case Qt::Key_Left:case Qt::Key_PageUp:
-            if(m_index>0)showSlide(m_index-1);break;
-        case Qt::Key_Home:showSlide(0);break;
-        case Qt::Key_End:showSlide(m_model.slideCount()-1);break;
+            navigateVisible(m_index-1,-1);break;
+        case Qt::Key_Home:navigateVisible(0,1);break;
+        case Qt::Key_End:navigateVisible(m_model.slideCount()-1,-1);break;
         case Qt::Key_Space:advance();break;
         case Qt::Key_R:playAnimations();break;
         case Qt::Key_Escape:close();break;
@@ -969,6 +974,19 @@ private:
         if(!m_groups.isEmpty())applyGroupFrame(int(m_groups.size())-1,m_groups.last().span);
         else applyAnimationFrame(m_span);
     }
+    int visibleFrom(int first,int direction){
+        if(direction!=1&&direction!=-1)return -1;
+        for(int i=first;i>=0&&i<m_model.slideCount();i+=direction){
+            if(!m_skipHidden)return i;
+            QByteArray xml;
+            if(!m_model.slideXml(i,&xml)||!slideshow::nativeSlideHidden(xml))return i;
+        }
+        return -1;
+    }
+    void navigateVisible(int first,int direction){
+        const int target=visibleFrom(first,direction);
+        if(target>=0&&target!=m_index)showSlide(target);
+    }
     void advance(){
         if(m_morphTimer.isActive()){finishMorph(true);return;}
         if(m_animationTimer.isActive()){
@@ -979,7 +997,7 @@ private:
         }
         if(m_previewGroup>=0){startGroup(m_previewGroup);return;}
         if(m_group+1<m_groups.size()){startGroup(m_group+1);return;}
-        if(m_index+1<m_model.slideCount())showSlide(m_index+1);
+        navigateVisible(m_index+1,1);
     }
     void tickAnimations(){
         if(!m_groups.isEmpty()&&m_group>=0){
@@ -1030,6 +1048,7 @@ private:
     QCache<QString,QImage> m_media{32*1024};
     QQuickItem* m_page=nullptr;
     int m_index=0,m_omitted=0;
+    bool m_skipHidden=false;
 };
 }
 int main(int argc,char** argv){
@@ -1055,7 +1074,7 @@ int main(int argc,char** argv){
     if(deckQa&&args.value(deckArg+1).isEmpty())return 2;
     const bool qa=args.contains("--qa-morph")||groupQa||textQa||deckQa||entranceQa||pictureQa;
     Preview window;
-    if(!window.open(args[1],ok?index:0))return 1;
+    if(!window.open(args[1],ok?index:0,!qa&&args.contains("--skip-hidden")))return 1;
     const int previewArg=args.indexOf("--preview-group");
     if(previewArg>=0){
         bool groupOk=false;const int group=args.value(previewArg+1).toInt(&groupOk);
