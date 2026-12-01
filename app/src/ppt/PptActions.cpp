@@ -190,8 +190,8 @@ public:
     using QLabel::QLabel;
     QList<int> visibleRows;
     QRectF selectedBar;
-    int selectedRow=-1,spanMs=1;
-    bool selectedTimed=false;
+    int selectedRow=-1,spanMs=1,originMs=0;
+    bool selectedTimed=false,selectedEndVisible=false;
     std::function<void(int)> rowSelected;
     std::function<void(int,int,bool)> timingDragged;
     std::function<bool(int,int,bool,QRectF&,QString&)> timingPreview;
@@ -248,7 +248,7 @@ protected:
                     if(row!=selectedRow&&rowSelected)rowSelected(row);
                     if(row==selectedRow&&selectedBar.adjusted(-4,-3,4,3).contains(QPointF(x,y))){
                         dragRow=row;dragX=event->pos().x();dragWidth=width();dragSpan=spanMs;
-                        resizeEnd=selectedTimed&&qAbs(x-selectedBar.right())<=8;
+                        resizeEnd=selectedTimed&&selectedEndVisible&&qAbs(x-selectedBar.right())<=8;
                         setCursor(resizeEnd?Qt::SizeHorCursor:Qt::ClosedHandCursor);
                     }
                     event->accept();return;
@@ -2448,7 +2448,16 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         timelineGraphic->setToolTip(QObject::tr("Kéo trực tiếp thanh để chỉnh độ trễ; kéo mép phải để chỉnh thời lượng. Bước 50 ms; giữ Alt để chỉnh từng mili giây."));
         timelineGraphic->setCursor(Qt::PointingHandCursor);
         timelineGraphic->rowSelected=[list](int row){if(row>=0&&row<list->count()){list->setCurrentRow(row);list->scrollToItem(list->item(row));}};
-        sequenceLayout->addWidget(timelineCaption);sequenceLayout->addWidget(timelineGraphic);
+        auto* timelineScaleRow=new QHBoxLayout;
+        auto* timelineScale=new QComboBox(&dialog);
+        timelineScale->setAccessibleName(QObject::tr("Mức thu phóng Timeline"));
+        timelineScale->addItem(QObject::tr("Toàn nhóm"),0);
+        for(const int seconds:{1,2,5,10,20})timelineScale->addItem(QObject::tr("%1 giây").arg(seconds),seconds*1000);
+        timelineScale->setToolTip(QObject::tr("Phóng to vùng thời gian quanh hiệu ứng đang chọn. Chọn Toàn nhóm để xem tổng thể."));
+        timelineScaleRow->addWidget(new QLabel(QObject::tr("Khung thời gian"),&dialog));
+        timelineScaleRow->addWidget(timelineScale);timelineScaleRow->addStretch();
+        sequenceLayout->addWidget(timelineCaption);sequenceLayout->addLayout(timelineScaleRow);
+        sequenceLayout->addWidget(timelineGraphic);
         auto* historyRow=new QHBoxLayout;
         auto* undoDraft=new QPushButton(QObject::tr("↶ Hoàn tác"),&dialog);
         auto* redoDraft=new QPushButton(QObject::tr("↷ Làm lại"),&dialog);
@@ -2493,6 +2502,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             timelineGraphic->selectedBar=QRectF();
             timelineGraphic->setVisible(valid.ok&&!plan.isEmpty());
             timelineCaption->setVisible(valid.ok&&!plan.isEmpty());
+            timelineScale->setEnabled(valid.ok&&!plan.isEmpty());
             if(!valid.ok||plan.isEmpty())return;
             const int selected=qBound(0,list->currentRow(),int(plan.size())-1);
             const int click=plan[selected].click;
@@ -2505,14 +2515,19 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             const int w=560,h=104,axisLeft=76,axisRight=w-16,axisWidth=axisRight-axisLeft;
             QPixmap pix(w,h);pix.fill(QColor("#FFFFFF"));
             QPainter painter(&pix);painter.setRenderHint(QPainter::Antialiasing);
-            const int span=qMax(1000,total);
-            timelineGraphic->spanMs=span;
+            const int requestedSpan=timelineScale->currentData().toInt();
+            const int fullSpan=qMax(1000,total);
+            // Keep both handles of the selected effect visible, including
+            // long effects in a small requested time window.
+            const int span=requestedSpan>0?qMin(fullSpan,qMax(requestedSpan,plan[selected].endMs-plan[selected].startMs+200)):fullSpan;
+            const int origin=requestedSpan>0?qBound(0,(plan[selected].startMs+plan[selected].endMs-span)/2,fullSpan-span):0;
+            timelineGraphic->spanMs=span;timelineGraphic->originMs=origin;
             painter.setPen(QColor("#64748B"));auto font=painter.font();font.setPixelSize(10);painter.setFont(font);
             for(int tick=0;tick<=4;++tick){
                 const int x=axisLeft+axisWidth*tick/4;
                 painter.setPen(QColor("#E2E8F0"));painter.drawLine(x,18,x,h-5);
                 painter.setPen(QColor("#64748B"));
-                const QString label=QString::number(span*tick/4000.0,'f',span<1000?2:1)+QStringLiteral("s");
+                const QString label=QString::number((origin+span*tick/4.0)/1000.0,'f',span<=2000?2:1)+QStringLiteral("s");
                 painter.drawText(QRectF(x-25,0,50,17),Qt::AlignCenter,label);
             }
             for(int k=0;k<shown;++k){
@@ -2522,9 +2537,11 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 painter.setPen(QColor("#334155"));
                 painter.drawText(QRectF(3,y,70,16),Qt::AlignLeft|Qt::AlignVCenter,
                     QObject::tr("Dòng %1").arg(row+1));
-                const qreal x=axisLeft+qreal(axisWidth)*p.startMs/span;
-                const qreal end=axisLeft+qreal(axisWidth)*p.endMs/span;
-                const QRectF bar(qMin(x,qreal(axisRight-3)),y+2,qMax(qreal(3),end-x),12);
+                if(p.endMs<origin||p.startMs>origin+span)continue;
+                const qreal x=axisLeft+qreal(axisWidth)*(p.startMs-origin)/span;
+                const qreal end=axisLeft+qreal(axisWidth)*(p.endMs-origin)/span;
+                const qreal left=qBound(qreal(axisLeft),x,qreal(axisRight-3));
+                const QRectF bar(left,y+2,qBound(qreal(3),end-left,qreal(axisRight)-left),12);
                 painter.setBrush(o.exit?QColor("#B45309"):QColor("#0F766E"));
                 painter.setPen(row==selected?QPen(QColor("#172554"),2):QPen(Qt::NoPen));
                 painter.drawRoundedRect(bar,3,3);
@@ -2532,7 +2549,8 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                     timelineGraphic->selectedRow=row;
                     timelineGraphic->selectedBar=bar;
                     timelineGraphic->selectedTimed=ppttransition::timedEffect(o);
-                    if(timelineGraphic->selectedTimed){
+                    timelineGraphic->selectedEndVisible=p.endMs<=origin+span;
+                    if(timelineGraphic->selectedTimed&&timelineGraphic->selectedEndVisible){
                         painter.setPen(QPen(QColor("#FFFFFF"),2));
                         painter.drawLine(QPointF(bar.right()-2,bar.top()+2),QPointF(bar.right()-2,bar.bottom()-2));
                     }
@@ -2546,6 +2564,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 .arg(click).arg(group.size()).arg(total/1000.0,0,'f',2)
                 .arg(group.size()>shown?QObject::tr(" · đang xem %1–%2").arg(offset+1).arg(offset+shown):QString()));
         };
+        QObject::connect(timelineScale,&QComboBox::currentIndexChanged,&dialog,[&](int){drawTimeline();});
         auto updateTimeline=[&] {
             QList<ppttransition::AnimationTiming> plan;
             const auto result=ppttransition::planAnimation(effects,&plan);
@@ -2650,13 +2669,13 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             if(!valid.ok){message=valid.error;return false;}
             const auto& o=proposed.at(row);
             const auto& timing=plan.at(row);
-            const qreal start=76+468.0*timing.startMs/qMax(1,timelineGraphic->spanMs);
-            const qreal end=76+468.0*timing.endMs/qMax(1,timelineGraphic->spanMs);
+            const qreal start=76+468.0*(timing.startMs-timelineGraphic->originMs)/qMax(1,timelineGraphic->spanMs);
+            const qreal end=76+468.0*(timing.endMs-timelineGraphic->originMs)/qMax(1,timelineGraphic->spanMs);
             const qreal left=qBound(76.0,start,541.0);
             bar=QRectF(left,timelineGraphic->selectedBar.y(),qBound(3.0,end-left,544.0-left),12);
             message=QObject::tr("%1: %2 s · Thả chuột để cập nhật")
                 .arg(resizeEnd?QObject::tr("Thời lượng"):QObject::tr("Độ trễ"))
-                .arg((resizeEnd?o.durationMs:o.delayMs)/1000.0,0,'f',2);
+                .arg((resizeEnd?o.durationMs:o.delayMs)/1000.0,0,'f',3);
             return true;
         };
         timelineGraphic->timingDragged=[&](int row,int deltaMs,bool resizeEnd){
