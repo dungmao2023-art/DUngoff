@@ -1,3 +1,4 @@
+#include <QHash>
 #include <QLineF>
 // SPDX-License-Identifier: MPL-2.0
 #include "PdfToolsDialog.h"
@@ -1654,7 +1655,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     };
     auto clear=[=](bool clearCache=true){if(clearCache)pageCache->clear();selectionIdentity->clear();highlight->setEnabled(false);underline->setEnabled(false);snapshot->reset();*browsing=false;list->clear();text->setExtraSelections({});text->clear();canvas->setPage({});copy->setEnabled(false);edit->setEnabled(false);annotate->setChecked(false);annotate->setEnabled(false);insertImage->setChecked(false);insertImage->setEnabled(false);moveImage->setChecked(false);moveImage->setEnabled(false);replaceImage->setChecked(false);replaceImage->setEnabled(false);deleteImage->setChecked(false);deleteImage->setEnabled(false);addText->setChecked(false);addText->setEnabled(false);status->clear();refreshNav();};
     auto openRange=[=](int page){
-        if(ram->pending()){status->setText(tr("Lưu hoặc hoàn tác bản nháp chữ trước khi chuyển trang."));return;}
+        if(ram->pending()&&(!session->active()||m_searchFile->text()!=session->current)){status->setText(tr("Nguồn bản nháp PDF không còn khớp."));return;}
         const QString path=m_searchFile->text();
         const PdfSourceSnapshot source(path);
         // The raster cache belongs to an unchanged revision, not to the
@@ -1729,8 +1730,9 @@ QWidget* PdfToolsDialog::buildSearch() {
         const bool pending=ram->pending();
         if(pending){findToggle->setChecked(false);showText->setChecked(false);imageToggle->setChecked(false);copy->setEnabled(false);highlight->setEnabled(false);underline->setEnabled(false);annotate->setChecked(false);addText->setChecked(false);}
         findToggle->setEnabled(!pending);showText->setEnabled(!pending);go->setEnabled(!pending);
-        list->setEnabled(!pending);jump->setEnabled(!pending);openPage->setEnabled(!pending);browse->setEnabled(!pending);
-        refreshNav();if(pending){previous->setEnabled(false);next->setEnabled(false);}
+        // Navigation is independent of the draft history. Only source-based
+        // tools (search, copy, markup, image mutations) remain locked.
+        refreshNav();
         const bool noteReady=canvas->hasPage()&&!pending&&!findQpdf().isEmpty();
         annotate->setEnabled(noteReady);addText->setEnabled(noteReady);imageToggle->setEnabled(!pending);
         insertImage->setEnabled(noteReady&&pdfedit::available());moveImage->setEnabled(insertImage->isEnabled());replaceImage->setEnabled(insertImage->isEnabled());deleteImage->setEnabled(insertImage->isEnabled());
@@ -1821,13 +1823,31 @@ QWidget* PdfToolsDialog::buildSearch() {
         }
         syncSession();status->setText(tr("Đang sửa nhiều lần. Bấm Lưu bản cuối khi hoàn tất. Tệp gốc không đổi."));
     });
+    struct RamRaster {QString path;QByteArray identity;QVector<pdfedit::TextChange> changes;QImage image;};
+    auto rasters=std::make_shared<QHash<int,RamRaster>>();
     auto showRam=[=](const QVector<pdfedit::TextChange>& changes){
-        if(changes.isEmpty()){canvas->setStagedImage({});return true;}
+        if(changes.size()>256){status->setText(tr("Tối đa 256 đối tượng trong một phiên sửa chữ."));return false;}
+        QVector<pdfedit::TextChange> local;
+        const int page=list->currentItem()?list->currentItem()->data(Qt::UserRole).toInt():0;
+        for(const auto& change:changes)if(change.page==page)local.append(change);
+        if(local.isEmpty()){canvas->setStagedImage({});return true;}
         if(!session->active()||!snapshot->has_value()||snapshot->value().path!=session->current||!snapshot->value().unchanged())return false;
-        const int page=jump->value();
-        for(const auto& change:changes)if(change.page!=page)return false;
-        const auto preview=pdfedit::previewTextChanges(session->current,changes,page,canvas->naturalSize(),session->identity);
+        const auto cached=rasters->constFind(page);
+        if(cached!=rasters->cend()&&cached->path==session->current&&cached->identity==session->identity&&
+           cached->image.size()==canvas->naturalSize()&&cached->changes.size()==local.size()){
+            bool same=true;
+            for(int i=0;i<local.size();++i){
+                const auto& a=local[i];const auto& b=cached->changes[i];
+                if(a.oldText!=b.oldText||a.newText!=b.newText||a.selected!=b.selected){same=false;break;}
+            }
+            if(same){canvas->setStagedImage(cached->image);return true;}
+        }
+        const auto preview=pdfedit::previewTextChanges(session->current,local,page,canvas->naturalSize(),session->identity);
         if(!preview.error.isEmpty()||preview.image.isNull()){status->setText(preview.error);return false;}
+        // At most three additional full page rasters; a revision or text
+        // change invalidates only the corresponding page's cached preview.
+        if(!rasters->contains(page)&&rasters->size()>=3)rasters->erase(rasters->begin());
+        rasters->insert(page,{session->current,session->identity,local,preview.image});
         canvas->setStagedImage(preview.image);return true;
     };
     auto navigateHistory=[=](int delta){
@@ -2238,9 +2258,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     });
     connect(query,&QLineEdit::returnPressed,go,&QPushButton::click);
     connect(list,&QListWidget::currentItemChanged,w,[=](QListWidgetItem* item,QListWidgetItem*){
-        // A page change invalidates an undone draft branch. Pending edits
-        // lock navigation until saved or undone; do not discard them here.
-        if(!ram->pending()){ram->reset();if(session->active())redoSession->setEnabled(session->canRedo());}
+        // The draft journal belongs to the session, not the current page.
         selectionIdentity->clear();highlight->setEnabled(false);underline->setEnabled(false);
         text->setExtraSelections({});text->clear();canvas->setPage({});copy->setEnabled(false);edit->setEnabled(false);annotate->setChecked(false);annotate->setEnabled(false);insertImage->setChecked(false);insertImage->setEnabled(false);moveImage->setChecked(false);moveImage->setEnabled(false);replaceImage->setChecked(false);replaceImage->setEnabled(false);deleteImage->setChecked(false);deleteImage->setEnabled(false);addText->setChecked(false);addText->setEnabled(false);refreshNav();if(!item)return;
         if(!snapshot->has_value()||!snapshot->value().unchanged()){
@@ -2280,6 +2298,15 @@ QWidget* PdfToolsDialog::buildSearch() {
         text->setExtraSelections(highlights);
         if(!highlights.isEmpty()){text->setTextCursor(highlights.first().cursor);text->ensureCursorVisible();}
         else text->moveCursor(QTextCursor::Start);
+        if(ram->pending()){
+            if(!showRam(ram->history[ram->cursor])){
+                // Do not display an unedited page as if its staged text
+                // were applied. The journal is retained for Undo/Save.
+                canvas->setPage({});
+                status->setText(tr("Chưa render được bản nháp trang này. Chỉnh sửa vẫn được giữ trong RAM."));
+            }else status->setText(tr("Trang %1 · %2 đối tượng đã sửa trong tài liệu, chưa lưu.").arg(page).arg(ram->history[ram->cursor].size()));
+            syncSession();
+        }
     });
     return w;
 }
