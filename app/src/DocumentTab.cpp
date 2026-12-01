@@ -58,6 +58,13 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QDrag>
+#include <QDragEnterEvent>
+#include <QDragMoveEvent>
+#include <QDragLeaveEvent>
+#include <QDropEvent>
+#include <QPersistentModelIndex>
+#include <functional>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPointer>
@@ -86,6 +93,72 @@ using dung::DocKind;
 namespace {
 // Responsive timeline row. The horizontal scale is shared within each
 // click group; never display an invented start time for unknown metadata.
+// Visual drag only: never let QListWidget move or clone source rows.
+// Apply a validated package update after the drag has finished.
+class AnimationReorderList final:public QListWidget {
+public:
+    explicit AnimationReorderList(QWidget* parent):QListWidget(parent){
+        setDragDropMode(QAbstractItemView::DragDrop);
+        setDefaultDropAction(Qt::MoveAction);setDropIndicatorShown(false);
+    }
+    std::function<bool()> canReorder;
+    std::function<void(int)> reorder;
+protected:
+    void startDrag(Qt::DropActions)override{
+        if(!canReorder||!canReorder()||!currentIndex().isValid())return;
+        m_source=QPersistentModelIndex(currentIndex());m_destination=QPersistentModelIndex();
+        m_marker=-1;
+        const QPointer<AnimationReorderList> safe(this);
+        auto* drag=new QDrag(this);
+        auto* mime=new QMimeData;mime->setData(QStringLiteral("application/x-dung-animation-row"),QByteArray("1"));
+        drag->setMimeData(mime);
+        const auto action=drag->exec(Qt::MoveAction);
+        if(!safe)return;
+        const int from=m_source.isValid()?m_source.row():-1;
+        const int to=m_destination.isValid()?m_destination.row():-1;
+        m_source=QPersistentModelIndex();m_destination=QPersistentModelIndex();m_marker=-1;viewport()->update();
+        if(action==Qt::MoveAction&&from>=0&&to>=0&&from!=to&&currentRow()==from&&canReorder&&canReorder()&&reorder){
+            const auto callback=reorder;callback(to-from);
+        }
+    }
+    void dragEnterEvent(QDragEnterEvent* event)override{
+        if(accepts(event)){event->setDropAction(Qt::MoveAction);event->accept();}
+        else event->ignore();
+    }
+    void dragMoveEvent(QDragMoveEvent* event)override{
+        if(!accepts(event)){event->ignore();return;}
+        const auto pos=event->position().toPoint();
+        if(pos.y()<16)verticalScrollBar()->setValue(verticalScrollBar()->value()-1);
+        else if(pos.y()>viewport()->height()-16)verticalScrollBar()->setValue(verticalScrollBar()->value()+1);
+        const auto index=indexAt(pos);
+        m_marker=index.isValid()?index.row():-1;viewport()->update();
+        if(index.isValid()){event->setDropAction(Qt::MoveAction);event->accept();}
+        else event->ignore();
+    }
+    void dragLeaveEvent(QDragLeaveEvent* event)override{
+        m_marker=-1;viewport()->update();event->accept();
+    }
+    void dropEvent(QDropEvent* event)override{
+        const auto index=indexAt(event->position().toPoint());
+        if(accepts(event)&&index.isValid()&&currentIndex()==m_source){
+            m_destination=QPersistentModelIndex(index);event->setDropAction(Qt::MoveAction);event->accept();
+        }else event->ignore();
+        m_marker=-1;viewport()->update();
+    }
+    void paintEvent(QPaintEvent* event)override{
+        QListWidget::paintEvent(event);
+        if(m_marker<0||m_marker>=count())return;
+        QPainter painter(viewport());painter.setPen(QPen(QColor("#2563EB"),2));
+        const QRect r=visualItemRect(item(m_marker)).adjusted(1,1,-1,-1);
+        painter.drawRect(r);
+    }
+private:
+    bool accepts(const QDropEvent* event)const{
+        return event->source()==this&&m_source.isValid()&&event->mimeData()->hasFormat(QStringLiteral("application/x-dung-animation-row"));
+    }
+    QPersistentModelIndex m_source,m_destination;
+    int m_marker=-1;
+};
 class AnimationTimelineRow final:public QWidget {
 public:
     AnimationTimelineRow(QString label,QString target,QString details,int start,int end,int scale,bool exit,QWidget* parent=nullptr)
@@ -1475,7 +1548,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         timelineTitle->setStyleSheet(QStringLiteral("font-weight:600;"));layout->addWidget(timelineTitle);
         auto* legend=new QLabel(tr("Xanh: vào  ·  Cam: ra\nThời gian tính từ lúc mở slide hoặc mỗi lần nhấp."),m_animationPane);
         legend->setWordWrap(true);layout->addWidget(legend);
-        m_animationList=new QListWidget(m_animationPane);m_animationList->setObjectName(QStringLiteral("PptAnimationInventory"));
+        auto* sequenceList=new AnimationReorderList(m_animationPane);
+        m_animationList=sequenceList;m_animationList->setObjectName(QStringLiteral("PptAnimationInventory"));
         m_animationList->setWordWrap(true);m_animationList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         layout->addWidget(m_animationList,1);
         if(!m_doc->readOnly()){
@@ -1826,6 +1900,9 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             connect(inlineApply,&QPushButton::clicked,this,[=]{commitInline(0);});
             connect(inlineUp,&QPushButton::clicked,this,[=]{commitInline(-1);});
             connect(inlineDown,&QPushButton::clicked,this,[=]{commitInline(1);});
+            sequenceList->canReorder=[=]{return inlineSelected()!=nullptr&&!inlineReset->isEnabled()&&!property("pptActionBusy").toBool()&&!hasPendingNativeTextDrafts()&&!hasPendingNativeTimingDrafts();};
+            sequenceList->reorder=commitInline;
+            sequenceList->setToolTip(tr("Kéo hiệu ứng tới dòng đích để đổi thứ tự. Chỉ áp dụng với timing có thể chỉnh sửa."));
             auto* clear=new QPushButton(tr("Xóa Animation…"),m_animationPane);
             connect(clear,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.clearAnimationCopy"));});
             layout->addWidget(clear);
