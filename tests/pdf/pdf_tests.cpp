@@ -974,8 +974,11 @@ int main(int argc, char** argv) {
                     unionRect.width()*rasterSize.width(),unionRect.height()*rasterSize.height()).toAlignedRect()
                     .adjusted(-8,-8,8,8).intersected(QRect(QPoint(),rasterSize));
                 const auto patch=cached.renderRegion(next,2,rasterSize,dirty);
-                CHECK(cached.draftStats().builds==2&&cached.draftStats().hits==3,
-                      "Changed journal rebuilds only once then reuses retained native draft");
+                CHECK(cached.draftStats().builds==1&&cached.draftStats().updates==1&&cached.draftStats().hits==3,
+                      "Repeated image gesture changes native matrix without reopening document");
+                const auto rebuilt=pdfedit::previewPageObjects(withImage,next,2,rasterSize,identity);
+                CHECK(rebuilt.error.isEmpty()&&rebuilt.image==fullNext.image,
+                      "Incremental image matrix rendering matches independent source rebuild");
                 if(!secondPreview.image.isNull()&&!patch.image.isNull()){
                     auto composed=secondPreview.image.copy();
                     QPainter painter(&composed);
@@ -987,11 +990,14 @@ int main(int argc, char** argv) {
 
                 auto badDraft=next;badDraft.images[0].bounds.setHeight(nextBounds.height()*.5);
                 const auto rejectedDraft=cached.render(badDraft,2,rasterSize);
-                CHECK(!rejectedDraft.error.isEmpty()&&cached.draftStats().builds==2,
+                CHECK(!rejectedDraft.error.isEmpty()&&cached.draftStats().builds==1&&cached.draftStats().updates==1,
                       "Failed draft validation preserves previous retained document");
                 const auto again=cached.render(next,2,rasterSize);
                 CHECK(again.error.isEmpty()&&again.image==fullNext.image&&cached.draftStats().hits==4,
                       "Valid previous draft remains reusable after rejected mutation");
+                const auto back=cached.render(mixed,2,rasterSize);
+                CHECK(back.error.isEmpty()&&back.image==secondPreview.image&&cached.draftStats().builds==1&&cached.draftStats().updates==2,
+                      "Undo image transform updates retained native object without reopening PDF");
                 const auto output=pdfedit::replacePageObjects(withImage,mixed,mixedFile,identity);
                 CHECK(output.ok&&info(mixedFile).pages==2&&readFile(withImage)==beforeMove,
                       "Mixed text and image edits persist together in one verified export");
