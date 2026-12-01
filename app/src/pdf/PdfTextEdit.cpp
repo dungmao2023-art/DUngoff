@@ -379,11 +379,11 @@ dungpdf::Result removeImage(const QString& source,int page,QPointF selected,
 // All text targets refer to the original immutable page. Resolve them
 // before any mutation, so length changes cannot shift subsequent targets.
 static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges& batch,
-    const QString& dest,const QByteArray& expectedSource,int previewPage=0,QSize pixels={},QImage* preview=nullptr,const QByteArray* memory=nullptr){
+    const QString& dest,const QByteArray& expectedSource,int previewPage=0,QSize pixels={},QImage* preview=nullptr,const QByteArray* memory=nullptr,QRect region={}){
 #ifndef DUNG_HAVE_PDFIUM_EDIT
     return fail(QStringLiteral("Bản cài chưa có PDFium Editing SDK."));
 #else
-    if(batch.isEmpty()||batch.size()>256)return fail(QStringLiteral("Phiên sửa phải có 1–256 đối tượng."));
+    if((batch.isEmpty()&&!preview)||batch.size()>256)return fail(QStringLiteral("Phiên sửa phải có 1–256 đối tượng."));
     QMap<int,QVector<TextChange>> byPage;
     QMap<int,QVector<ImageChange>> imagesByPage;
     for(const auto& change:batch.images){
@@ -425,7 +425,7 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
     if(FPDF_GetSecurityHandlerRevision(doc.p)!=-1||FPDF_GetSignatureCount(doc.p)!=0||FPDF_GetFormType(doc.p)!=FORMTYPE_NONE)
         return fail(QStringLiteral("Chưa hỗ trợ PDF mã hóa, chữ ký số hoặc form khi sửa chữ."));
     const int pages=FPDF_GetPageCount(doc.p);
-    if(byPage.lastKey()>pages||(preview&&previewPage>pages))return fail(QStringLiteral("Trang không hợp lệ."));
+    if((!byPage.isEmpty()&&byPage.lastKey()>pages)||(preview&&previewPage>pages))return fail(QStringLiteral("Trang không hợp lệ."));
     QMap<int,QStringList> expectedPages;
     QMap<int,QMap<int,QRectF>> expectedImages;
     for(auto it=byPage.cbegin();it!=byPage.cend();++it){
@@ -532,12 +532,15 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
     if(preview){
         Page pg{FPDF_LoadPage(doc.p,previewPage-1)};
         if(!pg.p)return fail(QStringLiteral("Không mở được trang xem trước."));
-        QImage img(pixels,QImage::Format_RGB32);
+        const QRect full(QPoint(0,0),pixels);
+        if(region.isNull())region=full;
+        if(region.isEmpty()||!full.contains(region))return fail(QStringLiteral("Vùng render PDF không hợp lệ."));
+        QImage img(region.size(),QImage::Format_RGB32);
         if(img.isNull())return fail(QStringLiteral("Không tạo được ảnh xem trước."));
         img.fill(Qt::white);
         auto bitmap=FPDFBitmap_CreateEx(img.width(),img.height(),FPDFBitmap_BGRx,img.bits(),img.bytesPerLine());
         if(!bitmap)return fail(QStringLiteral("Không tạo được bitmap."));
-        FPDF_RenderPageBitmap(bitmap,pg.p,0,0,img.width(),img.height(),0,FPDF_ANNOT);
+        FPDF_RenderPageBitmap(bitmap,pg.p,-region.x(),-region.y(),pixels.width(),pixels.height(),0,FPDF_ANNOT);
         FPDFBitmap_Destroy(bitmap);
         if(!memory&&!expectedSource.isEmpty()&&dungpdf::fingerprint(source)!=expectedSource)
             return fail(QStringLiteral("PDF nguồn đã thay đổi."));
@@ -591,6 +594,12 @@ TextPreview PreviewSource::render(const ObjectChanges& changes,int page,QSize pi
     const auto status=changeTextBatch(m_path,changes,{},m_identity,page,pixels,&result.image,&m_bytes);
     result.error=status.error;
     return result;
+}
+TextPreview PreviewSource::renderRegion(const ObjectChanges& changes,int page,QSize pixels,QRect region)const{
+    TextPreview result;
+    if(m_bytes.isEmpty()||region.isEmpty()){result.error=QStringLiteral("Nguồn hoặc vùng render PDF không hợp lệ.");return result;}
+    const auto status=changeTextBatch(m_path,changes,{},m_identity,page,pixels,&result.image,&m_bytes,region);
+    result.error=status.error;return result;
 }
 dungpdf::Result replacePageObjects(const QString& source,const ObjectChanges& changes,const QString& dest,const QByteArray& expectedSource){
     if(expectedSource.size()!=32)return fail(QStringLiteral("Thiếu định danh phiên PDF."));
