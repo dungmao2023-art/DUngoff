@@ -38,6 +38,7 @@
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QToolTip>
 #include <QListWidget>
 #include <QIcon>
 #include <QSignalBlocker>
@@ -180,6 +181,12 @@ public:
             QObject::connect(inlineField,&QLineEdit::returnPressed,this,[this]{
                 if(!inlineEditing())return;
                 const auto value=inlineField->text();
+                if(!pdfedit::editableText(value)){
+                    inlineField->setFocus();
+                    QToolTip::showText(inlineField->mapToGlobal(QPoint(0,inlineField->height())),
+                        tr("Nhập chữ in được trên một dòng (1–500 ký tự). Bản nháp vẫn được giữ."),inlineField);
+                    return;
+                }
                 auto apply=std::move(inlineApply);const auto color=draftColor;const auto scale=draftScale;
                 closeInline();setFocus();
                 if(apply)apply(value,color,scale);
@@ -2542,6 +2549,9 @@ QWidget* PdfToolsDialog::buildSearch() {
         if(!snapshot->has_value()||!snapshot->value().unchanged()){rejectStale();return;}
         if(!list->currentItem()||canvas->selectedText.isEmpty())return;
         const auto source=snapshot->value();const int page=list->currentItem()->data(Qt::UserRole).toInt();const QString old=canvas->selectedText;
+        if(!pdfedit::editableText(old)){
+            status->setText(tr("Đối tượng chữ này nằm ngoài phạm vi sửa native (một dòng, tối đa 500 ký tự)."));return;
+        }
         const auto identity=*selectionIdentity;
         if(identity.size()!=32||dungpdf::fingerprint(source.path)!=identity){rejectStale();return;}
         const auto bounds=canvas->markupBounds();
