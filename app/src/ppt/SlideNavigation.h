@@ -94,6 +94,15 @@ inline QSizeF nativePageEmu(const QByteArray& xml){
 inline int nativeAdvanceDelay(int explicitMs,bool pendingEffects){
     return explicitMs>=0&&!pendingEffects?qMax(1,explicitMs):0;
 }
+// Monotonic elapsed-time accounting shared by playback and deterministic QA.
+// Values are milliseconds since the current effect began.
+struct PlaybackHold {
+    qint64 heldAt=-1,heldTotal=0;
+    void reset(){heldAt=-1;heldTotal=0;}
+    void hold(qint64 now){if(heldAt<0)heldAt=now;}
+    void resume(qint64 now){if(heldAt>=0){heldTotal+=qMax<qint64>(0,now-heldAt);heldAt=-1;}}
+    qint64 elapsed(qint64 now)const{return qMax<qint64>(0,(heldAt>=0?heldAt:now)-heldTotal);}
+};
 // Shared scheduling policy for the retained OOXML scene player.
 inline int nativePlaybackAdvanceDelay(int intervalMs,int authoredMs,bool useAuthored,
                                       bool pendingEffects,bool hasNext,bool blocked){
