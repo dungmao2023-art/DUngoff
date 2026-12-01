@@ -164,11 +164,35 @@ jobs:
       - name: Install app compilation dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qt6-base-dev qt6-base-private-dev ninja-build libgl-dev fonts-noto-core
+          sudo apt-get install -y --no-install-recommends qt6-base-dev qt6-base-private-dev ninja-build libgl-dev fonts-noto-core qt6-pdf-dev qt6-declarative-dev qpdf xvfb xauth libgl1-mesa-dri python3-pip
       - name: Compile full application without installer or Office engine
         run: |
-          cmake -S . -B app-build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build app-build --target DungOffice --parallel 2
+          cmake -S . -B app-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_BUILD_PPT_NATIVE_PROBE=ON
+          cmake --build app-build --target DungOffice dung-pdfuitest dung-pptnativeprobe --parallel 2
+      - name: Verify PDF reader preview cache and real navigation
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          set -o pipefail
+          mkdir -p creative-report
+          timeout 120s ./app-build/app/dung-pdfuitest 2>&1 | tee creative-report/pdf-reader.log
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify retained native renderer on exact source commit
+        env:
+          QT_QUICK_BACKEND: software
+        run: |
+          set -o pipefail
+          python -m pip install python-pptx lxml pillow
+          python tests/ppt/make_motion_fixture.py native-motion.pptx
+          python tests/ppt/make_motion_fixture.py native-auto-advance.pptx --no-morph --auto-advance-fixture
+          mkdir -p creative-report
+          echo "$GITHUB_SHA" > creative-report/BUILD-COMMIT.txt
+          sha256sum native-motion.pptx native-auto-advance.pptx > native-before.sha256
+          timeout 90s xvfb-run -a ./app-build/dung-pptnativeprobe native-motion.pptx --qa-morph 2>&1 | tee creative-report/native-morph.log
+          timeout 90s xvfb-run -a ./app-build/dung-pptnativeprobe native-auto-advance.pptx --qa-auto-advance 2>&1 | tee creative-report/native-advance.log
+          sha256sum -c native-before.sha256
       - name: Verify integrated navigation, retained state and capture actual screenshots
         env:
           QT_QPA_PLATFORM: offscreen
