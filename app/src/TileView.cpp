@@ -167,7 +167,7 @@ void TileView::setZoom(int percent) {
 void TileView::resetForPartChange() {
     cancelGraphicDrag();
     m_visibleAreaSent=false;
-    clearDragMove();m_dragStarted=false;m_pressButtons=0;
+    clearDragMove();m_dragStarted=false;m_lastDragValid=false;m_pressButtons=0;
     m_hasCell = false; m_cellCursor = QRect(); m_rows.clear(); m_cols.clear(); m_pickValid = false; m_pickComplete = false;
     m_tiles.clear(); m_dirtyTiles.clear(); m_deferredPaint=QRegion(); m_tilePaintTimer.stop();
     m_selection.clear();
@@ -746,7 +746,9 @@ void TileView::sendMouse(int type, QMouseEvent* e, int count) {
     if(m_nativeFillDrag)m_nativeFillLastTwips=t;
     int buttons = toLokButtons(e->buttons() | e->button());
     if (type == LOK_MOUSEEVENT_MOUSEBUTTONUP) buttons = m_pressButtons;
-    m_doc->postMouse(type, t.x(), t.y(), count, buttons, toLokModifiers(e->modifiers()));
+    const int modifiers=toLokModifiers(e->modifiers());
+    m_doc->postMouse(type, t.x(), t.y(), count, buttons, modifiers);
+    if(type==LOK_MOUSEEVENT_MOUSEMOVE)rememberDragMove(t,buttons,modifiers);
     if(type==LOK_MOUSEEVENT_MOUSEBUTTONUP)++m_mouseUpDispatches;
 }
 
@@ -774,6 +776,7 @@ void TileView::mousePressEvent(QMouseEvent* e) {
         }
     }
     m_dragStarted=false;
+    m_lastDragValid=false;
     m_nativeFillDrag=false;
     if(m_isCalc&&e->button()==Qt::LeftButton&&!(m_hasCaret&&m_caretVisible)&&!m_autoFillArea.isEmpty()&&
        m_autoFillArea.contains(toTwips(e->position().toPoint()))&&
@@ -858,13 +861,15 @@ void TileView::mouseReleaseEvent(QMouseEvent* e) {
         QPoint end=e->position().toPoint();
         if(m_isCalc){const auto header=headerSize();end.setX(qMax(end.x(),header.x()));end.setY(qMax(end.y(),header.y()));}
         const auto finalTwips=toTwips(end);
-        if(finalTwips!=m_lastDragTwips){
-            m_doc->postMouse(LOK_MOUSEEVENT_MOUSEMOVE,finalTwips.x(),finalTwips.y(),1,m_pressButtons,toLokModifiers(e->modifiers()));
-            m_lastDragTwips=finalTwips;
+        const int modifiers=toLokModifiers(e->modifiers());
+        if(!sameDragMove(finalTwips,m_pressButtons,modifiers)){
+            m_doc->postMouse(LOK_MOUSEEVENT_MOUSEMOVE,finalTwips.x(),finalTwips.y(),1,m_pressButtons,modifiers);
+            rememberDragMove(finalTwips,m_pressButtons,modifiers);
             ++m_finalDragDispatches;
         }
     }
     m_dragStarted=false;
+    m_lastDragValid=false;
     sendMouse(LOK_MOUSEEVENT_MOUSEBUTTONUP, e, m_clickCount);
     m_pressButtons=0;
     m_clickCount = 1;
@@ -918,11 +923,11 @@ void TileView::flushDragMove() {
     clearDragMove();
     // Only ordinary, unmodified canvas moves enter this queue. A repeated
     // document position cannot extend the selection; avoid waking the engine.
-    if(pos==m_lastDragTwips)return;
+    if(sameDragMove(pos,buttons,modifiers))return;
     const UiTiming timing("drag");
     ++m_dragDispatches;
     m_doc->postMouse(LOK_MOUSEEVENT_MOUSEMOVE,pos.x(),pos.y(),1,buttons,modifiers);
-    m_lastDragTwips=pos;
+    rememberDragMove(pos,buttons,modifiers);
 }
 
 void TileView::mouseMoveEvent(QMouseEvent* e) {
@@ -984,22 +989,23 @@ void TileView::mouseMoveEvent(QMouseEvent* e) {
     if(!simple||(m_isCalc&&(pos.x()<h.x()||pos.y()<h.y()))) {
         flushDragMove();
         sendMouse(LOK_MOUSEEVENT_MOUSEMOVE,e,1);
-        m_lastDragTwips=toTwips(pos);m_dragStarted=true;
+        m_dragStarted=true;
         return;
     }
     if(!m_dragStarted){
         m_dragStarted=true;
         sendMouse(LOK_MOUSEEVENT_MOUSEMOVE,e,1);
-        m_lastDragTwips=toTwips(pos);
         return;
     }
     const QPoint next=toTwips(pos);
-    if((m_dragPending&&next==m_dragTwips)||(!m_dragPending&&next==m_lastDragTwips))return;
-    // Returning to the last dispatched point cancels the pending excursion.
-    if(next==m_lastDragTwips){clearDragMove();return;}
+    const int buttons=toLokButtons(e->buttons()),modifiers=toLokModifiers(e->modifiers());
+    const bool sameLast=sameDragMove(next,buttons,modifiers);
+    if((m_dragPending&&next==m_dragTwips&&buttons==m_dragButtons&&modifiers==m_dragModifiers)||(!m_dragPending&&sameLast))return;
+    // Cancel an excursion only if both position and input state match.
+    if(sameLast){clearDragMove();return;}
     m_dragTwips=next;
-    m_dragButtons=toLokButtons(e->buttons());
-    m_dragModifiers=toLokModifiers(e->modifiers());
+    m_dragButtons=buttons;
+    m_dragModifiers=modifiers;
     m_dragPending=true;
     if(!m_dragTimer.isActive())m_dragTimer.start();
 }
@@ -1020,6 +1026,7 @@ void TileView::mouseDoubleClickEvent(QMouseEvent* e) {
     setFocus();
     restartBlink();
     m_clickCount = 2;
+    m_dragStarted=false;m_lastDragValid=false;
     m_pressButtons = toLokButtons(e->buttons());
     sendMouse(LOK_MOUSEEVENT_MOUSEBUTTONDOWN, e, m_clickCount);
 }
