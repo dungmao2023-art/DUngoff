@@ -134,9 +134,50 @@ public:
         return result;
     }
     QString selectedText;
-    void setPage(printrender::PagePreview p){page=std::move(p);selectedText.clear();selection.clear();drag=false;update();}
+    std::function<void()> inlineCancelled;
+    bool inlineEditing()const{return inlineField&& !inlineField->isHidden();}
+    void closeInline(){
+        if(inlineField)inlineField->hide();
+        inlineApply={};
+    }
+    bool beginInline(const QString& value,const QRectF& bounds,std::function<void(QString)> apply){
+        if(!hasPage()||bounds.isEmpty()||!apply)return false;
+        if(!inlineField){
+            inlineField=new QLineEdit(this);
+            inlineField->setObjectName(QStringLiteral("pdfInlineTextEditor"));
+            inlineField->setAccessibleName(tr("Sửa chữ trực tiếp trên trang PDF"));
+            inlineField->setMaxLength(500);
+            inlineField->setStyleSheet(QStringLiteral("QLineEdit{background:white;color:#17294D;border:2px solid #2563EB;padding:2px;}"));
+            inlineField->installEventFilter(this);
+            QObject::connect(inlineField,&QLineEdit::returnPressed,this,[this]{
+                if(!inlineEditing())return;
+                const auto value=inlineField->text();
+                auto apply=std::move(inlineApply);
+                closeInline();setFocus();
+                if(apply)apply(value);
+            });
+        }
+        inlineBounds=bounds;inlineApply=std::move(apply);
+        inlineField->setText(value);positionInline();
+        inlineField->show();inlineField->raise();inlineField->setFocus();inlineField->selectAll();
+        return true;
+    }
+    void setPage(printrender::PagePreview p){closeInline();page=std::move(p);selectedText.clear();selection.clear();drag=false;update();}
     void setSelection(const printrender::PageSelection& s){selection=s.bounds;selectedText=s.text;update();}
 protected:
+    bool eventFilter(QObject* object,QEvent* event)override{
+        if(object==inlineField&&event->type()==QEvent::KeyPress){
+            auto* key=static_cast<QKeyEvent*>(event);
+            if(key->key()==Qt::Key_Escape){
+                closeInline();setFocus();if(inlineCancelled)inlineCancelled();return true;
+            }
+        }
+        return QWidget::eventFilter(object,event);
+    }
+    void resizeEvent(QResizeEvent* event)override{
+        QWidget::resizeEvent(event);
+        if(inlineEditing())positionInline();
+    }
     QRectF imageRect()const{
         if(page.image.isNull())return {};
         const auto size=QSizeF(page.image.size()).scaled(QSizeF(this->size()),Qt::KeepAspectRatio);
@@ -158,6 +199,7 @@ protected:
     }
     void mousePressEvent(QMouseEvent* e)override{
         if(e->button()!=Qt::LeftButton||!imageRect().contains(e->position()))return;
+        if(inlineEditing()){inlineField->setFocus();return;}
         setFocus();
         if(noteMode){if(placeNote)placeNote(point(e->position()));return;}
         if(clearSelection)clearSelection();
@@ -183,6 +225,20 @@ protected:
         QWidget::keyPressEvent(e);
     }
 private:
+    void positionInline(){
+        const auto r=imageRect();
+        if(!inlineField||r.isEmpty())return;
+        const auto b=inlineBounds;
+        const int x=qBound(0,qRound(r.left()+b.left()*r.width()),qMax(0,width()-100));
+        const int w=qMin(qMax(100,qRound(b.width()*r.width())+20),width()-x);
+        const int heightPx=qBound(22,qRound(b.height()*r.height())+8,90);
+        const int y=qBound(0,qRound(r.top()+b.top()*r.height())-4,qMax(0,height()-heightPx));
+        auto font=inlineField->font();font.setPixelSize(qBound(12,heightPx-8,64));inlineField->setFont(font);
+        inlineField->setGeometry(x,y,w,heightPx);
+    }
+    QLineEdit* inlineField=nullptr;
+    QRectF inlineBounds;
+    std::function<void(QString)> inlineApply;
     printrender::PagePreview page;
     QList<QPolygonF> selection;
     QPointF start,current;bool drag=false,noteMode=false;
@@ -1514,7 +1570,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     auto* copy=new QPushButton(tr("Sao chép"),w);copy->setToolTip(tr("Sao chép chữ đã chọn (Ctrl+C)"));copy->setEnabled(false);bottom->addWidget(copy);
     auto snapshot=std::make_shared<std::optional<PdfSourceSnapshot>>();
     auto pageCache=std::make_shared<printrender::PagePreviewCache>();
-    auto* edit=new QPushButton(tr("Sửa chữ"),w);edit->setToolTip(tr("Thay đối tượng chữ gốc đã chọn"));bottom->addWidget(edit);edit->setEnabled(false);
+    auto* edit=new QPushButton(tr("Sửa chữ trên trang"),w);edit->setObjectName(QStringLiteral("pdfEditText"));edit->setToolTip(tr("Kéo chọn nguyên đoạn chữ trên PDF, sau đó bấm để nhập trực tiếp. Enter áp dụng, Esc hủy."));actions->insertWidget(0,edit);edit->setEnabled(false);
     auto* annotate=new QPushButton(tr("Thêm ghi chú"),w);annotate->setObjectName("pdfAddNote");annotate->setCheckable(true);annotate->setEnabled(false);bottom->addWidget(annotate);
     auto* addText=new QPushButton(tr("Chèn chữ"),w);addText->setObjectName("pdfInsertText");addText->setCheckable(true);addText->setEnabled(false);bottom->addWidget(addText);
     auto* imageToggle=new QPushButton(tr("Công cụ ảnh…"),w);imageToggle->setObjectName(QStringLiteral("pdfImageToolsToggle"));imageToggle->setCheckable(true);
@@ -1958,21 +2014,29 @@ QWidget* PdfToolsDialog::buildSearch() {
         if(w->isVisible()&&snapshot->has_value()&&!snapshot->value().unchanged())rejectStale();
     });
     freshness->start();
+    canvas->inlineCancelled=[=]{status->setText(tr("Đã hủy bản nháp chữ; PDF không thay đổi."));};
     connect(edit,&QPushButton::clicked,w,[=]{
         if(!snapshot->has_value()||!snapshot->value().unchanged()){rejectStale();return;}
         if(!list->currentItem()||canvas->selectedText.isEmpty())return;
         const auto source=snapshot->value();const int page=list->currentItem()->data(Qt::UserRole).toInt();const QString old=canvas->selectedText;
         const auto identity=*selectionIdentity;
         if(identity.size()!=32||dungpdf::fingerprint(source.path)!=identity){rejectStale();return;}
-        bool ok=false;const auto replacement=QInputDialog::getText(this,tr("Sửa chữ PDF"),tr("Thay nguyên đối tượng chữ đã chọn. Hỗ trợ tiếng Việt nếu font gốc có ký tự tương ứng. Lưu bản sao PDF mới."),QLineEdit::Normal,old,&ok);
-        if(!ok||replacement.normalized(QString::NormalizationForm_C)==old.normalized(QString::NormalizationForm_C))return;
         const auto bounds=canvas->markupBounds();
-        std::optional<QPointF> selected;
-        if(bounds.size()==1)selected=bounds.first().center();
-        if(!source.unchanged()){rejectStale();return;}
-        const auto dest=editDest(source.path,tr("Sửa chữ"));if(dest.isEmpty())return;
-        if(!source.unchanged()){rejectStale();return;}
-        continueEditing(runWithPasswords({source.path},[=]{return pdfedit::replaceObject(source.path,page,old,replacement,dest,identity,selected);}),tr("Sửa chữ PDF"),page);
+        if(bounds.size()!=1){status->setText(tr("Chọn nguyên một đối tượng chữ trên một dòng để sửa."));return;}
+        const auto selected=bounds.first().center();
+        const auto apply=[=](QString replacement){
+            if(replacement.normalized(QString::NormalizationForm_C)==old.normalized(QString::NormalizationForm_C)){
+                status->setText(tr("Nội dung không đổi."));return;
+            }
+            if(!snapshot->has_value()||snapshot->value().path!=source.path||!source.unchanged()||
+                !list->currentItem()||list->currentItem()->data(Qt::UserRole).toInt()!=page||
+                dungpdf::fingerprint(source.path)!=identity){rejectStale();return;}
+            const auto dest=editDest(source.path,tr("Sửa chữ"));if(dest.isEmpty())return;
+            if(!source.unchanged()){rejectStale();return;}
+            continueEditing(runWithPasswords({source.path},[=]{return pdfedit::replaceObject(source.path,page,old,replacement,dest,identity,selected);}),tr("Sửa chữ PDF"),page);
+        };
+        if(canvas->beginInline(old,bounds.first(),apply))
+            status->setText(tr("Nhập trực tiếp trên trang · Enter áp dụng · Esc hủy. Chuyển trang bỏ bản nháp chưa áp dụng."));
     });
 
     canvas->select=[=](QPointF from,QPointF to){
