@@ -1665,6 +1665,13 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             auto* spinLabel=new QLabel(tr("Góc xoay"),inlineSequence);auto* scaleLabel=new QLabel(tr("Kích thước"),inlineSequence);
             inlineGrid->addWidget(spinLabel,2,0);inlineGrid->addWidget(inlineSpin,2,1);
             inlineGrid->addWidget(scaleLabel,3,0);inlineGrid->addWidget(inlineScale,3,1);
+            auto* inlineTrigger=new QComboBox(inlineSequence);inlineTrigger->addItem(tr("Khi nhấp"),int(ppttransition::AnimationTrigger::Click));
+            inlineTrigger->addItem(tr("Cùng hiệu ứng trước"),int(ppttransition::AnimationTrigger::WithPrevious));
+            inlineTrigger->addItem(tr("Sau hiệu ứng trước"),int(ppttransition::AnimationTrigger::AfterPrevious));
+            inlineGrid->addWidget(new QLabel(tr("Bắt đầu"),inlineSequence),4,0);inlineGrid->addWidget(inlineTrigger,4,1);
+            auto* pathLabel=new QLabel(tr("Motion Path"),inlineSequence);auto* inlinePath=new QLineEdit(inlineSequence);
+            inlinePath->setMaxLength(4096);inlinePath->setMinimumWidth(0);inlinePath->setToolTip(tr("Đường tương đối: M 0 0 L 0.25 0 E. Hỗ trợ đường thẳng L và Bézier C."));
+            inlineGrid->addWidget(pathLabel,5,0,1,2);inlineGrid->addWidget(inlinePath,6,0,1,2);
             auto* inlineAdvanced=new QToolButton(inlineSequence);inlineAdvanced->setText(tr("Nâng cao"));
             inlineAdvanced->setCheckable(true);inlineAdvanced->setArrowType(Qt::RightArrow);
             inlineAdvanced->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);inlineLayout->addWidget(inlineAdvanced);
@@ -1704,7 +1711,10 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 const bool timed=item->data(Qt::UserRole+12).toBool();
                 const bool emphasis=item->data(Qt::UserRole+15).toBool();
                 const bool spin=item->data(Qt::UserRole+16).toInt()!=0,scale=item->data(Qt::UserRole+17).toInt()!=0;
-                const bool dirty=qRound(inlineDelay->value()*1000)!=item->data(Qt::UserRole+10).toInt()||
+                const bool motion=!item->data(Qt::UserRole+22).toString().isEmpty();
+                const bool dirty=inlineTrigger->currentData().toInt()!=item->data(Qt::UserRole+21).toInt()||
+                    (motion&&inlinePath->text().trimmed()!=item->data(Qt::UserRole+22).toString())||
+                    qRound(inlineDelay->value()*1000)!=item->data(Qt::UserRole+10).toInt()||
                     (timed&&qRound(inlineDuration->value()*1000)!=item->data(Qt::UserRole+11).toInt())||
                     (spin&&inlineSpin->value()!=item->data(Qt::UserRole+16).toInt())||
                     (scale&&inlineScale->value()!=item->data(Qt::UserRole+17).toInt())||
@@ -1717,8 +1727,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 const bool reverse=emphasis&&inlineReverse->isChecked();
                 inlineHint->setText(tr("Tổng phát: %1 s · Đổi dòng sẽ bỏ phần chưa áp dụng.")
                     .arg(timed?inlineDuration->value()*repeats*(reverse?2:1):.001,0,'f',3));
-                const bool valid=(!spin||inlineSpin->value()!=0)&&(!emphasis||inlineStart->value()+inlineEnd->value()<=100);
-                if(!valid)inlineHint->setText(tr("Góc xoay phải khác 0; tổng Smooth Start/End tối đa 100%."));
+                const bool valid=(!spin||inlineSpin->value()!=0)&&(!emphasis||inlineStart->value()+inlineEnd->value()<=100)&&(!motion||!inlinePath->text().trimmed().isEmpty());
+                if(!valid)inlineHint->setText(tr("Kiểm tra góc xoay, Motion Path và tổng Smooth Start/End (tối đa 100%)."));
                 inlineApply->setEnabled(dirty&&valid);inlineReset->setEnabled(dirty);
             };
             auto inlineLoad=[=]{
@@ -1728,7 +1738,10 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                     inlineDelay->setValue(item->data(Qt::UserRole+10).toInt()/1000.0);
                     inlineDuration->setValue(item->data(Qt::UserRole+11).toInt()/1000.0);
                     inlineDuration->setEnabled(item->data(Qt::UserRole+12).toBool());
-                    const QSignalBlocker bs(inlineSpin),bz(inlineScale),br(inlineRepeat),ba(inlineStart),be(inlineEnd),bv(inlineReverse),bh(inlineHold),bc(inlineAdvanced);
+                    const QSignalBlocker bs(inlineSpin),bz(inlineScale),br(inlineRepeat),ba(inlineStart),be(inlineEnd),bv(inlineReverse),bh(inlineHold),bc(inlineAdvanced),btr(inlineTrigger),bp(inlinePath);
+                    inlineTrigger->setCurrentIndex(inlineTrigger->findData(item->data(Qt::UserRole+21).toInt()));
+                    inlineTrigger->setEnabled(m_animationList->row(item)>0);
+                    const auto path=item->data(Qt::UserRole+22).toString();inlinePath->setText(path);inlinePath->setVisible(!path.isEmpty());pathLabel->setVisible(!path.isEmpty());
                     const bool emphasis=item->data(Qt::UserRole+15).toBool();
                     const int spin=item->data(Qt::UserRole+16).toInt(),scale=item->data(Qt::UserRole+17).toInt();
                     spinLabel->setVisible(spin!=0);inlineSpin->setVisible(spin!=0);inlineSpin->setValue(spin?spin:360);
@@ -1746,6 +1759,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             connect(inlineDuration,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[=](double){inlineUpdate();});
             for(auto* field:{inlineSpin,inlineScale,inlineRepeat,inlineStart,inlineEnd})connect(field,&QSpinBox::valueChanged,this,[=](int){inlineUpdate();});
             for(auto* field:{inlineReverse,inlineHold})connect(field,&QCheckBox::toggled,this,[=](bool){inlineUpdate();});
+            connect(inlineTrigger,&QComboBox::currentIndexChanged,this,[=](int){inlineUpdate();});
+            connect(inlinePath,&QLineEdit::textChanged,this,[=](const QString&){inlineUpdate();});
             connect(inlineApply,&QPushButton::clicked,this,[=]{
                 if(property("pptActionBusy").toBool())return;
                 if(hasPendingNativeTextDrafts()||hasPendingNativeTimingDrafts()){
@@ -1761,6 +1776,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 for(auto* field:{inlineSpin,inlineScale,inlineRepeat,inlineStart,inlineEnd})field->interpretText();
                 const int spin=inlineSpin->value(),scale=inlineScale->value(),repeat=inlineRepeat->value(),start=inlineStart->value(),end=inlineEnd->value();
                 const bool reverse=inlineReverse->isChecked(),hold=inlineHold->isChecked();
+                const int trigger=inlineTrigger->currentData().toInt();const QString motionPath=inlinePath->text().trimmed();
+                const auto selectedKey=m_animationInventoryKey;
                 const QPointer<DocumentTab> safe(this);
                 struct Busy {QPointer<DocumentTab> tab;~Busy(){if(tab)tab->setProperty("pptActionBusy",false);}} busy{safe};
                 setProperty("pptActionBusy",true);m_doc->waitInputIdle();
@@ -1770,7 +1787,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 const QFileInfo file(source);
                 const auto nativeKey=QByteArray("native:")+source.toUtf8()+':'+QByteArray::number(file.size())+':'+
                     QByteArray::number(file.lastModified().toMSecsSinceEpoch())+':'+QByteArray::number(part);
-                if(nativeKey!=m_animationInventoryKey){inlineSequence->hide();scheduleAnimationPaneRefresh();return;}
+                if(nativeKey!=selectedKey||nativeKey!=m_animationInventoryKey){inlineSequence->hide();scheduleAnimationPaneRefresh();return;}
                 const auto fingerprint=ppttransition::sourceFingerprint(source);
                 QList<ppttransition::AnimationOptions> options;
                 const auto loaded=ppttransition::readAnimationSequence(source,part+1,&options);
@@ -1779,6 +1796,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                     inlineHint->setText(tr("Timing gốc đã thay đổi; mở lại bảng Animation."));return;
                 }
                 auto& option=options[row];option.delayMs=newDelay;if(timed)option.durationMs=newDuration;
+                if(row>0)option.trigger=ppttransition::AnimationTrigger(trigger);
+                if(!option.motionPath.isEmpty()){if(motionPath.isEmpty()){inlineHint->setText(tr("Motion Path không được để trống."));return;}option.motionPath=motionPath;}
                 if(ppttransition::emphasisEffect(option)){
                     if(option.spinDegrees){if(!spin){inlineHint->setText(tr("Góc xoay phải khác 0."));return;}option.spinDegrees=spin;}
                     if(option.scalePercent)option.scalePercent=scale;
@@ -2856,6 +2875,7 @@ void DocumentTab::refreshAnimationPane(){
                 item->setData(Qt::UserRole+15,effect.authorEmphasis);item->setData(Qt::UserRole+16,effect.authorSpin);
                 item->setData(Qt::UserRole+17,effect.authorScale);item->setData(Qt::UserRole+18,effect.authorSmoothStart);
                 item->setData(Qt::UserRole+19,effect.authorSmoothEnd);item->setData(Qt::UserRole+20,effect.authorHold);
+                item->setData(Qt::UserRole+21,effect.authorTrigger);item->setData(Qt::UserRole+22,effect.authorPath);
             }
         }
         if(automatic&&effect.targetNumber>0){
