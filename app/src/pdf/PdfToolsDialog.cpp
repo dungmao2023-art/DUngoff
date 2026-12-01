@@ -1640,7 +1640,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     });
     if(!pdfedit::available())edit->setToolTip(tr("Bản cài chưa có PDFium Editing SDK."));
     auto session=std::make_shared<PdfEditSession>();
-    struct RamEdits {QVector<QVector<pdfedit::TextChange>> history{{}};int cursor=0;bool pending()const{return cursor>0&&!history[cursor].isEmpty();}void reset(){history.clear();history.append(QVector<pdfedit::TextChange>{});cursor=0;}};
+    struct RamEdits {QVector<QVector<pdfedit::TextChange>> history{QVector<pdfedit::TextChange>{}};int cursor=0;bool pending()const{return cursor>0&&!history[cursor].isEmpty();}void reset(){history.clear();history.append(QVector<pdfedit::TextChange>{});cursor=0;}};
     auto ram=std::make_shared<RamEdits>();
     auto browsing=std::make_shared<bool>(false);
     auto initializedPath=std::make_shared<QString>();
@@ -1727,7 +1727,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     auto syncSession=[=]{
         const bool active=session->active();
         const bool pending=ram->pending();
-        if(pending){findToggle->setChecked(false);showText->setChecked(false);imageToggle->setChecked(false);}
+        if(pending){findToggle->setChecked(false);showText->setChecked(false);imageToggle->setChecked(false);copy->setEnabled(false);highlight->setEnabled(false);underline->setEnabled(false);annotate->setChecked(false);addText->setChecked(false);}
         findToggle->setEnabled(!pending);showText->setEnabled(!pending);go->setEnabled(!pending);
         list->setEnabled(!pending);jump->setEnabled(!pending);openPage->setEnabled(!pending);browse->setEnabled(!pending);
         refreshNav();if(pending){previous->setEnabled(false);next->setEnabled(false);}
@@ -1823,7 +1823,10 @@ QWidget* PdfToolsDialog::buildSearch() {
     });
     auto showRam=[=](const QVector<pdfedit::TextChange>& changes){
         if(changes.isEmpty()){canvas->setStagedImage({});return true;}
-        const auto preview=pdfedit::previewTextChanges(session->current,changes,jump->value(),canvas->naturalSize(),session->identity);
+        if(!session->active()||!snapshot->has_value()||snapshot->value().path!=session->current||!snapshot->value().unchanged())return false;
+        const int page=jump->value();
+        for(const auto& change:changes)if(change.page!=page)return false;
+        const auto preview=pdfedit::previewTextChanges(session->current,changes,page,canvas->naturalSize(),session->identity);
         if(!preview.error.isEmpty()||preview.image.isNull()){status->setText(preview.error);return false;}
         canvas->setStagedImage(preview.image);return true;
     };
@@ -2235,6 +2238,9 @@ QWidget* PdfToolsDialog::buildSearch() {
     });
     connect(query,&QLineEdit::returnPressed,go,&QPushButton::click);
     connect(list,&QListWidget::currentItemChanged,w,[=](QListWidgetItem* item,QListWidgetItem*){
+        // A page change invalidates an undone draft branch. Pending edits
+        // lock navigation until saved or undone; do not discard them here.
+        if(!ram->pending()){ram->reset();if(session->active())redoSession->setEnabled(session->canRedo());}
         selectionIdentity->clear();highlight->setEnabled(false);underline->setEnabled(false);
         text->setExtraSelections({});text->clear();canvas->setPage({});copy->setEnabled(false);edit->setEnabled(false);annotate->setChecked(false);annotate->setEnabled(false);insertImage->setChecked(false);insertImage->setEnabled(false);moveImage->setChecked(false);moveImage->setEnabled(false);replaceImage->setChecked(false);replaceImage->setEnabled(false);deleteImage->setChecked(false);deleteImage->setEnabled(false);addText->setChecked(false);addText->setEnabled(false);refreshNav();if(!item)return;
         if(!snapshot->has_value()||!snapshot->value().unchanged()){
