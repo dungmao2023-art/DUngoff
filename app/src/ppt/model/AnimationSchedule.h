@@ -48,8 +48,19 @@ inline bool plainTiming(const TimingNode& n,bool allowAutoReverse=false){
         if(n.attributes.contains(k)&&!(allowAutoReverse&&(QString::fromLatin1(k)=="autoRev"||QString::fromLatin1(k)=="repeatCount"||QString::fromLatin1(k)=="repeatDur"||QString::fromLatin1(k)=="accel"||QString::fromLatin1(k)=="decel")))return false;
     return !n.first("endCondLst");
 }
+// OOXML time keyframes can use the legacy thousandths-of-percent integer
+// or the strict percentage lexical form. Accept only the exact endpoints.
+inline bool keyframeEndpoint(const QString& raw,int endpoint){
+    bool ok=false;
+    if(raw.endsWith('%')){
+        const qreal v=raw.chopped(1).toDouble(&ok);
+        return ok&&std::isfinite(v)&&v==endpoint/1000.;
+    }
+    const int v=raw.toInt(&ok);
+    return ok&&v==endpoint;
+}
 inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* out){
-    if(!plainTiming(n))return false;
+    if(!out||base<0||base>600000||!plainTiming(n))return false;
     const auto cls=n.attr("presetClass"),type=n.attr("nodeType");
     if((cls!="entr"&&cls!="exit"&&cls!="emph"&&cls!="path")||(type!="clickEffect"&&type!="withEffect"&&type!="afterEffect"))return false;
     ScheduledEffect e;e.exit=cls=="exit";e.emphasis=cls=="emph"||cls=="path";int extra=0;
@@ -176,7 +187,7 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
             if(!list||list->children.size()!=2)return false;
             const auto& first=list->children[0];const auto& last=list->children[1];
             const auto* a=first.first("val");const auto* b=last.first("val");
-            if(first.attr("tm")!="0"||last.attr("tm")!="100000"||!a||!b||a->children.size()!=1||b->children.size()!=1)return false;
+            if(!keyframeEndpoint(first.attr("tm"),0)||!keyframeEndpoint(last.attr("tm"),100000)||!a||!b||a->children.size()!=1||b->children.size()!=1)return false;
             const auto& x=a->children[0];const auto& y=b->children[0];
             const auto& start=e.exit?y:x;const auto& end=e.exit?x:y;
             if(start.name=="strVal"&&end.name=="strVal"&&end.attr("val")=="#"+property){
