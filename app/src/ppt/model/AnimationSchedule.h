@@ -164,13 +164,16 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
             }
             // PowerPoint may encode the zero size as a numeric keyframe
             // rather than a formula string. Both represent the same Zoom.
-            if((property=="ppt_w"||property=="ppt_h")&&start.name=="fltVal"&&start.attr("val")=="0"&&end.name=="strVal"&&end.attr("val")=="#"+property){
+            bool numericOk=false;
+            const auto numericStart=start.attr("val").toDouble(&numericOk);
+            if((property=="ppt_w"||property=="ppt_h")&&start.name=="fltVal"&&numericOk&&numericStart==0&&end.name=="strVal"&&end.attr("val")=="#"+property){
                 grow.insert(property);durations.append(duration);continue;
             }
             if(e.exit)return false;
-            const bool size=(property=="ppt_w"||property=="ppt_h")&&x.name=="fltVal"&&x.attr("val")=="0"&&y.name=="strVal"&&y.attr("val")=="#"+property;
-            const bool rotation=property=="style.rotation"&&x.name=="fltVal"&&x.attr("val")=="90"&&y.name=="fltVal"&&y.attr("val")=="0";
-            if(!size&&!rotation)return false;
+            bool fromOk=false,toOk=false;
+            const auto from=x.attr("val").toDouble(&fromOk),to=y.attr("val").toDouble(&toOk);
+            const bool rotation=property=="style.rotation"&&x.name=="fltVal"&&y.name=="fltVal"&&fromOk&&toOk&&from==90&&to==0;
+            if(!rotation)return false;
             grow.insert(property);durations.append(duration);
         }else return false;
     }
@@ -184,7 +187,7 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
     }
     if(!visibility||visibilityDelay!=(e.exit&&(filter||!grow.isEmpty())?e.durationMs:0))return false;
     if(!grow.isEmpty()&&filter){
-        if(grow.size()!=3||e.kind!=slideshow::TransitionKind::Fade||flyX||flyY||zoomChannel)return false;
+        if(grow.size()!=3||!grow.contains("ppt_w")||!grow.contains("ppt_h")||!grow.contains("style.rotation")||e.kind!=slideshow::TransitionKind::Fade||flyX||flyY)return false;
         for(int d:durations)if(d!=e.durationMs)return false;
         e.turnAndGrow=true;
     }
