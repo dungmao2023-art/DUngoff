@@ -65,7 +65,8 @@ struct DraftDocument {
     void clear(){if(document)FPDF_CloseDocument(document);document=nullptr;changes={};imageTargets.clear();textTargets.clear();expectedText.clear();}
 };
 bool sameJournal(const ObjectChanges& a,const ObjectChanges& b){
-    if(a.text.size()!=b.text.size()||a.images.size()!=b.images.size()||a.deletedImages.size()!=b.deletedImages.size())return false;
+    if(a.text.size()!=b.text.size()||a.images.size()!=b.images.size()||a.deletedImages.size()!=b.deletedImages.size()||a.assets.size()!=b.assets.size())return false;
+    for(qsizetype i=0;i<a.assets.size();++i){const auto& x=a.assets[i];const auto& y=b.assets[i];if(x.page!=y.page||x.selected!=y.selected||x.center!=y.center||x.widthPercent!=y.widthPercent||x.pixels.cacheKey()!=y.pixels.cacheKey())return false;}
     for(qsizetype i=0;i<a.deletedImages.size();++i)if(a.deletedImages[i].page!=b.deletedImages[i].page||a.deletedImages[i].selected!=b.deletedImages[i].selected)return false;
     for(qsizetype i=0;i<a.text.size();++i){
         const auto& x=a.text[i];const auto& y=b.text[i];
@@ -282,6 +283,18 @@ ImageSelection inspectImageAt(const QString& source,int page,QPointF point,const
     PreviewSource buffer;QString error;
     if(!buffer.load(source,expectedSource,&error))return {{},error};
     return buffer.inspectImage(page,point);
+}
+QImage loadImagePixels(const QString& path,QString* error){
+    auto reject=[&](const QString& why){if(error)*error=why;return QImage();};
+    const QFileInfo info(path);
+    if(!info.isFile()||info.size()<=0||info.size()>32LL*1024*1024)return reject(QStringLiteral("Ảnh không hợp lệ hoặc vượt 32 MiB."));
+    QImageReader reader(path);reader.setAutoTransform(true);
+    const auto size=reader.size();
+    if(size.isEmpty()||qint64(size.width())*size.height()>16000000)return reject(QStringLiteral("Ảnh vượt 16 triệu điểm ảnh hoặc không đọc được."));
+    auto image=reader.read().convertToFormat(QImage::Format_ARGB32);
+    if(image.isNull()||qint64(image.width())*image.height()>16000000)return reject(QStringLiteral("Không đọc được ảnh."));
+    if(error)error->clear();
+    return image;
 }
 static dungpdf::Result editImage(const QString& source,int page,const QString& imagePath,
                            std::optional<QPointF> selected,QPointF center,
@@ -626,6 +639,14 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
     QMap<int,QVector<TextChange>> byPage;
     QMap<int,QVector<ImageChange>> imagesByPage;
     QMap<int,QVector<QPointF>> deletionsByPage;
+    QMap<int,QVector<ObjectChanges::ImageAsset>> assetsByPage;
+    if(batch.assetBytes()>64LL*1024*1024)return fail(QStringLiteral("Dữ liệu ảnh vượt giới hạn 64 MiB."));
+    for(const auto& asset:batch.assets){
+        if(asset.page<1||asset.pixels.isNull()||asset.pixels.format()!=QImage::Format_ARGB32||qint64(asset.pixels.width())*asset.pixels.height()>16000000||
+           (asset.selected&&!QRectF(0,0,1,1).contains(*asset.selected))||!QRectF(0,0,1,1).contains(asset.center)||
+           !std::isfinite(asset.widthPercent)||asset.widthPercent<5||asset.widthPercent>100)return fail(QStringLiteral("Dữ liệu ảnh hoặc vị trí không hợp lệ."));
+        assetsByPage[asset.page].append(asset);byPage[asset.page];
+    }
     for(const auto& deletion:batch.deletedImages){
         if(deletion.page<1||!QRectF(0,0,1,1).contains(deletion.selected))return fail(QStringLiteral("Vị trí xóa ảnh không hợp lệ."));
         deletionsByPage[deletion.page].append(deletion.selected);byPage[deletion.page];
@@ -686,6 +707,7 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
     QMap<int,QVector<int>> textTargets;
     QMap<int,QMap<int,QRectF>> expectedImages;
     QMap<int,int> expectedImageCounts;
+    QMap<int,QMap<int,QSize>> expectedImageSizes;
     for(auto it=byPage.cbegin();it!=byPage.cend();++it){
         Page pg{FPDF_LoadPage(doc.p,it.key()-1)};
         if(!pg.p)return fail(QStringLiteral("Không đọc được trang."));
@@ -700,7 +722,7 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
             Text tp{FPDFText_LoadPage(pg.p)};
             if(!tp.p)return fail(QStringLiteral("Không đọc được chữ."));
             const int count=FPDFPage_CountObjects(pg.p);
-            if(count<1||count>50000)return fail(QStringLiteral("Trang quá phức tạp."));
+            if(count<0||count>50000)return fail(QStringLiteral("Trang quá phức tạp."));
             for(int i=0;i<count;++i){
                 auto o=FPDFPage_GetObject(pg.p,i);
                 if(o&&FPDFPageObj_GetType(o)==FPDF_PAGEOBJ_TEXT){objects.append(o);expected<<readText(o,tp.p);}
@@ -734,7 +756,7 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
         }
         QMap<int,QRectF> imageTargets;
         const auto imageChanges=imagesByPage.value(it.key());
-        if((!imageChanges.isEmpty()||deletionsByPage.contains(it.key()))&&!locate)return fail(QStringLiteral("Chưa hỗ trợ ảnh trên trang xoay hoặc lệch gốc."));
+        if((!imageChanges.isEmpty()||deletionsByPage.contains(it.key())||assetsByPage.contains(it.key()))&&!locate)return fail(QStringLiteral("Chưa hỗ trợ ảnh trên trang xoay hoặc lệch gốc."));
         for(const auto& change:imageChanges){
             int found=-1;
             for(int i=0;i<FPDFPage_CountObjects(pg.p);++i){
@@ -776,6 +798,36 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
             if(found<0||removed.contains(found)||imageTargets.contains(found))return fail(QStringLiteral("Không xác định được ảnh xóa duy nhất."));
             removed.insert(found);
         }
+        struct AssetPlacement {int index;QRectF bounds;QImage pixels;};
+        QVector<AssetPlacement> placements;
+        QSet<int> replaced;
+        for(const auto& asset:assetsByPage.value(it.key())){
+            int index=-1;double w=pw*asset.widthPercent/100,h=w*asset.pixels.height()/asset.pixels.width();
+            QPointF center=asset.center;
+            if(asset.selected){
+                for(int i=0;i<FPDFPage_CountObjects(pg.p);++i){
+                    auto object=FPDFPage_GetObject(pg.p,i);
+                    if(!object||FPDFPageObj_GetType(object)!=FPDF_PAGEOBJ_IMAGE)continue;
+                    float l=0,b=0,r=0,t=0;
+                    if(!FPDFPageObj_GetBounds(object,&l,&b,&r,&t)||!QRectF(l/pw,1-t/ph,(r-l)/pw,(t-b)/ph).contains(*asset.selected))continue;
+                    if(index>=0)return fail(QStringLiteral("Có nhiều ảnh chồng nhau tại vị trí thay thế."));
+                    index=i;
+                }
+                if(index<0||removed.contains(index)||replaced.contains(index)||imageTargets.contains(index))return fail(QStringLiteral("Ảnh thay thế bị trùng thao tác hoặc không tồn tại."));
+                FS_MATRIX m{};
+                if(!FPDFPageObj_GetMatrix(FPDFPage_GetObject(pg.p,index),&m)||m.a<=0||m.d<=0||
+                    std::abs(m.b)>.0001||std::abs(m.c)>.0001)return fail(QStringLiteral("Ảnh gốc không hỗ trợ thay thế."));
+                const double fit=qMin(double(m.a)/asset.pixels.width(),double(m.d)/asset.pixels.height());
+                w=asset.pixels.width()*fit;h=asset.pixels.height()*fit;
+                center=QPointF((m.e+m.a/2.)/pw,1-(m.f+m.d/2.)/ph);
+                replaced.insert(index);
+            }
+            const double scale=qMin(1.,qMin(pw/w,ph/h));w*=scale;h*=scale;
+            if(!std::isfinite(w)||!std::isfinite(h)||w<=0||h<=0||!std::isfinite(center.x())||!std::isfinite(center.y()))return fail(QStringLiteral("Kích thước ảnh không hợp lệ."));
+            const double x=qBound(0.,center.x()-w/(2*pw),qMax(0.,1-w/pw));
+            const double y=qBound(0.,center.y()-h/(2*ph),qMax(0.,1-h/ph));
+            placements.append({index,QRectF(x,y,w/pw,h/ph),asset.pixels});
+        }
         for(auto image=imageTargets.cbegin();image!=imageTargets.cend();++image){
             const auto r=image.value();
             if(!FPDFImageObj_SetMatrix(FPDFPage_GetObject(pg.p,image.key()),r.width()*pw,0,0,r.height()*ph,r.x()*pw,(1-r.bottom())*ph))
@@ -793,8 +845,36 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
             for(int deleted:removed)if(deleted<image.key())--index;
             shifted.insert(index,image.value());
         }
+        int inserted=0;
+        QMap<int,QSize> sizes;
+        for(const auto& placement:placements){
+            auto object=FPDFPageObj_NewImageObj(doc.p);
+            if(!object)return fail(QStringLiteral("Không tạo được đối tượng ảnh."));
+            const auto& pixels=placement.pixels;
+            auto bitmap=FPDFBitmap_CreateEx(pixels.width(),pixels.height(),FPDFBitmap_BGRA,
+                const_cast<uchar*>(pixels.constBits()),pixels.bytesPerLine());
+            if(!bitmap){FPDFPageObj_Destroy(object);return fail(QStringLiteral("Không tạo được bitmap."));}
+            const bool loaded=FPDFImageObj_SetBitmap(nullptr,0,object,bitmap);
+            FPDFBitmap_Destroy(bitmap);
+            const auto r=placement.bounds;
+            if(!loaded||!FPDFImageObj_SetMatrix(object,r.width()*pw,0,0,r.height()*ph,r.x()*pw,(1-r.bottom())*ph)){
+                FPDFPageObj_Destroy(object);return fail(QStringLiteral("Không đặt được ảnh."));
+            }
+            int index=placement.index;
+            if(index>=0){
+                for(int deleted:removed)if(deleted<placement.index)--index;
+                auto old=FPDFPage_GetObject(pg.p,index);
+                if(!old||!FPDFPage_RemoveObject(pg.p,old)){FPDFPageObj_Destroy(object);return fail(QStringLiteral("Không tách được ảnh cũ."));}
+                FPDFPageObj_Destroy(old);
+                if(!FPDFPage_InsertObjectAtIndex(pg.p,object,size_t(index)))return fail(QStringLiteral("Không giữ được lớp ảnh cũ."));
+            }else{
+                index=FPDFPage_CountObjects(pg.p);FPDFPage_InsertObject(pg.p,object);++inserted;
+            }
+            shifted.insert(index,r);sizes.insert(index,pixels.size());
+        }
         expectedImages.insert(it.key(),shifted);
-        expectedImageCounts.insert(it.key(),originalImages-removed.size());
+        expectedImageSizes.insert(it.key(),sizes);
+        expectedImageCounts.insert(it.key(),originalImages-removed.size()+inserted);
         if(!FPDFPage_GenerateContent(pg.p))return fail(QStringLiteral("Không cập nhật được nội dung trang."));
         // Reopen the page after generation to detect unsupported glyphs
         // before displaying a staged preview, as well as after saving.
@@ -811,6 +891,8 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
             auto o=FPDFPage_GetObject(page,it.key());
             FS_MATRIX m{};
             if(!o||FPDFPageObj_GetType(o)!=FPDF_PAGEOBJ_IMAGE||!FPDFPageObj_GetMatrix(o,&m))return false;
+            const auto size=expectedImageSizes.value(number).value(it.key());
+            if(!size.isEmpty()){unsigned int iw=0,ih=0;if(!FPDFImageObj_GetImagePixelSize(o,&iw,&ih)||iw!=unsigned(size.width())||ih!=unsigned(size.height()))return false;}
             const auto r=it.value();
             if(std::abs(m.a-r.width()*w)>.1||std::abs(m.d-r.height()*h)>.1||
                std::abs(m.e-r.x()*w)>.1||std::abs(m.f-(1-r.bottom())*h)>.1)return false;
