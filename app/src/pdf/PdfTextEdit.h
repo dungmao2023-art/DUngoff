@@ -24,7 +24,8 @@ inline QRectF imageGestureBounds(QRectF original,QPointF delta,bool resize){
         return original;
     }
     const double scaleMax=qMin((1.-original.left())/original.width(),(1.-original.top())/original.height());
-    const double minScale=qMin(scaleMax,.05/original.width());
+    const double minScale=.05/original.width();
+    if(scaleMax<minScale)return original;
     const double scale=qBound(minScale,1.+delta.x()/original.width(),scaleMax);
     return QRectF(original.topLeft(),original.size()*scale);
 }
