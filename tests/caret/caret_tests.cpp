@@ -291,6 +291,28 @@ void runDoc(dung::Engine& eng, const QString& label, const QString& path, bool w
         const QRect repeatedSelection=view.cellSelectionViewRect();
         check(repeatedSelection.contains(repeatedStart)&&repeatedSelection.contains(repeatedEnd),
               label+": stationary duplicate filtering preserves the selected range");
+        // Same coordinates with changed modifiers are not duplicate events.
+        const auto modifierMoves=view.coalescedDragDispatches();
+        const auto modifierEnds=view.finalDragDispatches();
+        const auto modifierUps=view.mouseUpDispatches();
+        QMouseEvent modifierDown(QEvent::MouseButtonPress,repeatedStart,vp->mapToGlobal(repeatedStart),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+        QApplication::sendEvent(vp,&modifierDown);
+        QMouseEvent modifiedMove(QEvent::MouseMove,repeatedEnd,vp->mapToGlobal(repeatedEnd),Qt::NoButton,Qt::LeftButton,Qt::ControlModifier);
+        QApplication::sendEvent(vp,&modifiedMove);
+        QMouseEvent ordinaryMove(QEvent::MouseMove,repeatedEnd,vp->mapToGlobal(repeatedEnd),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
+        QApplication::sendEvent(vp,&ordinaryMove);
+        QApplication::sendEvent(vp,&repeatedUp);
+        check(view.coalescedDragDispatches()==modifierMoves+1&&
+              view.finalDragDispatches()==modifierEnds&&view.mouseUpDispatches()==modifierUps+1,
+              label+": releasing Ctrl at unchanged position delivers ordinary drag before mouse-up");
+        pump(400);
+        const auto releaseModifierEnds=view.finalDragDispatches();
+        QApplication::sendEvent(vp,&modifierDown);
+        QApplication::sendEvent(vp,&modifiedMove);
+        QApplication::sendEvent(vp,&repeatedUp);
+        check(view.finalDragDispatches()==releaseModifierEnds+1&&!view.interactionActive(),
+              label+": final move preserves modifier release even without another mouse-move event");
+        pump(400);
         click(vp,QPoint(120,60));pump(500);
         check(view.cellSelectionViewRect()==view.cellCursorViewRect(),label + ": click một ô xóa viền vùng cũ");
         const auto releases=view.mouseUpDispatches();
