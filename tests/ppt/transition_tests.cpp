@@ -1551,6 +1551,45 @@ int main(int argc, char** argv) {
               schedule.first().effects.size()==1&&schedule.first().effects.first().accel==20000&&
               schedule.first().effects.first().decel==30000&&schedule.first().span==4000,
               "Smooth start/end scheduler combined with repeat and reverse");
+        // The same ramps may be serialized using percentage lexical values.
+        auto percentXml=authored;
+        percentXml.replace("accel=\"20000\"","accel=\"20%\"");
+        percentXml.replace("decel=\"30000\"","decel=\"30.0%\"");
+        const bool percentCompiled=percentXml!=authored&&
+            dung::pptmodel::readTimingTree(percentXml,&tree)&&
+            dung::pptmodel::compileAnimationGroups(tree,&schedule);
+        check(percentCompiled&&schedule.size()==1&&schedule[0].effects.size()==1&&
+              schedule[0].effects[0].accel==20000&&schedule[0].effects[0].decel==30000,
+              "Native percentage ramp values preserve smooth start and end");
+        for(const QByteArray& invalid:{QByteArray("-1%"),QByteArray("100.1%"),QByteArray("80%"),QByteArray("NaN%")}){
+            auto bad=percentXml;bad.replace("accel=\"20%\"","accel=\""+invalid+"\"");
+            check(dung::pptmodel::readTimingTree(bad,&tree)&&
+                  !dung::pptmodel::compileAnimationGroups(tree,&schedule),
+                  "Reject out of range or conflicting percentage ramps");
+        }
+        {
+            using namespace dung::pptmodel;
+            TimingTree timing;
+            const bool parsed=readTimingTree(authored,&timing);
+            auto findEffect=[](auto&& self,TimingNode& n)->TimingNode*{
+                if(n.name=="cTn"&&n.attributes.contains("presetClass"))return &n;
+                for(auto& child:n.children)if(auto* found=self(self,child))return found;
+                return nullptr;
+            };
+            auto* node=parsed?findEffect(findEffect,timing.root):nullptr;
+            bool removed=false;
+            if(node){
+                node->attributes.insert("fill",QStringLiteral("freeze"));
+                for(auto& list:node->children)if(list.name=="childTnLst")
+                    for(auto& leaf:list.children)for(auto& common:leaf.children)if(common.name=="cBhvr")
+                        for(auto& child:common.children)if(child.name=="cTn"){
+                            child.attributes.remove("fill");removed=true;
+                        }
+            }
+            ScheduledEffect result;
+            check(removed&&decodeScheduledEffect(*node,0,&result)&&result.hold,
+                  "Emphasis inherits freeze when the behavior has no explicit fill");
+        }
         dung::pptmodel::ScheduledEffect ease;ease.durationMs=1000;ease.accel=20000;ease.decel=30000;
         using dung::pptmodel::emphasisProgress;
         check(emphasisProgress(ease,0)==0&&emphasisProgress(ease,1000)==1,"Easing endpoints");
