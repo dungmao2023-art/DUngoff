@@ -407,6 +407,11 @@ DocumentTab::DocumentTab(std::unique_ptr<dung::Document> doc, QWidget* parent)
         fh->addWidget(m_nameBox);
         fh->addWidget(fx);
         fh->addWidget(m_formula, 1);
+        auto* nativeGrid=new QPushButton(tr("Xem nhanh"),fb);
+        nativeGrid->setObjectName(QStringLiteral("ExcelNativeGrid"));
+        nativeGrid->setToolTip(tr("Đọc XLSX trực tiếp bằng lưới native; chỉ đọc bản đã lưu, chưa tính lại công thức."));
+        fh->addWidget(nativeGrid);
+        connect(nativeGrid,&QPushButton::clicked,this,[this]{excelAction(QStringLiteral("xl:nativeGrid"));});
         v->addWidget(fb);
         connect(m_nameBox, &QLineEdit::returnPressed, this, [this] {
             if (!m_doc || !m_view) return;
