@@ -1336,6 +1336,45 @@ int main(int argc, char** argv) {
                   "motion and zoom animation keyframe roundtrip");
         }
     }
+    // Reproduce a two-channel Fly from an authored single-axis effect.
+    for(bool exiting:{false,true}){
+        using namespace dung::pptmodel;
+        AnimationOptions motion;motion.shapeId=42;motion.filter=AnimationFilter::FlyLeft;motion.durationMs=800;motion.exit=exiting;
+        QByteArray xml;
+        TimingTree timing;
+        const bool parsed=patchAnimationXml(animXml,motion,&xml).ok&&readTimingTree(xml,&timing);
+        auto findEffect=[](auto&& self,TimingNode& n)->TimingNode*{
+            if(n.name=="cTn"&&n.attributes.contains("presetClass"))return &n;
+            for(auto& child:n.children)if(auto* found=self(self,child))return found;
+            return nullptr;
+        };
+        auto* effect=parsed?findEffect(findEffect,timing.root):nullptr;
+        TimingNode* leaves=nullptr;
+        if(effect)for(auto& child:effect->children)if(child.name=="childTnLst")leaves=&child;
+        bool appended=false;
+        if(leaves){
+            for(qsizetype i=0;i<leaves->children.size();++i){
+                if(leaves->children[i].name!="anim")continue;
+                TimingNode vertical=leaves->children[i];
+                auto convert=[](auto&& self,TimingNode& n)->void{
+                    n.text.replace("ppt_x","ppt_y");
+                    for(auto it=n.attributes.begin();it!=n.attributes.end();++it){
+                        it.value().replace("ppt_x","ppt_y");
+                        it.value().replace("0-#ppt_w/2","0-#ppt_h/2");
+                        it.value().replace("1+#ppt_w/2","1+#ppt_h/2");
+                    }
+                    for(auto& child:n.children)self(self,child);
+                };
+                convert(convert,vertical);
+                leaves->children.append(std::move(vertical));appended=true;break;
+            }
+        }
+        ScheduledEffect decodedFly;
+        check(appended&&decodeScheduledEffect(*effect,0,&decodedFly)&&
+              decodedFly.kind==slideshow::TransitionKind::Fly&&decodedFly.dx!=0&&decodedFly.dy!=0&&
+              decodedFly.durationMs==800&&decodedFly.exit==exiting,
+              "Synchronized diagonal Fly entrance and exit decode both authored motion channels");
+    }
     AnimationOptions invalidFilter;invalidFilter.shapeId=42;invalidFilter.filter=static_cast<AnimationFilter>(99);
     check(!patchAnimationXml(animXml,invalidFilter,&out).ok,"reject unknown animation filter");
     check(!patchAnimationXml(animated,anim,&out).ok,"refuse overwrite existing animation");
