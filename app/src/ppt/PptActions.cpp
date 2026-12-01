@@ -2386,7 +2386,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             QObject::tr("Quét ngang"),QObject::tr("Rèm sọc"),QObject::tr("Vòng tròn"),
             QObject::tr("Hình thoi"),QObject::tr("Tan biến"),QObject::tr("Bánh xe"),
             QObject::tr("Ô bàn cờ"),QObject::tr("Tách đôi"),QObject::tr("Bay từ trái"),
-            QObject::tr("Bay từ phải"),QObject::tr("Bay từ trên"),QObject::tr("Bay từ dưới"),QObject::tr("Phóng to / thu nhỏ"),QObject::tr("Xoay và phóng to · tự chạy"),QObject::tr("Motion Path · đường di chuyển")};
+            QObject::tr("Bay từ phải"),QObject::tr("Bay từ trên"),QObject::tr("Bay từ dưới"),QObject::tr("Phóng to / thu nhỏ"),QObject::tr("Xoay và phóng to · tự chạy"),QObject::tr("Motion Path · đường di chuyển"),QObject::tr("Spin · Xoay"),QObject::tr("Grow/Shrink · Tăng giảm kích thước")};
         for(const auto& name:effectNames)effect->addItem(name);
         int initialEffect=id==QLatin1String("ppt.animationAppear")?0:
             id==QLatin1String("ppt.animationFly")||id==QLatin1String("ppt.animationExitFly")?10:
@@ -2402,7 +2402,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         direction->addItems({QObject::tr("Xuất hiện"),QObject::tr("Biến mất")});
         direction->setCurrentIndex(id.startsWith(QLatin1String("ppt.animationExit"))?1:0);
         auto effectIndex=[](const ppttransition::AnimationOptions& o){
-            return !o.motionPath.isEmpty()?16:o.filter!=ppttransition::AnimationFilter::None?int(o.filter)+1:(o.fade?1:0);
+            return o.spinDegrees?17:o.scalePercent?18:!o.motionPath.isEmpty()?16:o.filter!=ppttransition::AnimationFilter::None?int(o.filter)+1:(o.fade?1:0);
         };
         auto* duration = new QDoubleSpinBox; duration->setRange(0.1,10.0); duration->setDecimals(3); duration->setSingleStep(0.1); duration->setValue(0.5); duration->setSuffix(QObject::tr(" giây"));
         auto* trigger=new QComboBox;
@@ -2416,7 +2416,10 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         pathInput->setMaxLength(4096);pathInput->setToolTip(QObject::tr("Đường di chuyển tương đối theo chiều rộng/cao slide: M 0 0 L 0.25 0 E là sang phải 25% slide. Hỗ trợ L, C, Z, E."));
         auto* drawPath=new QPushButton(QObject::tr("Vẽ đường di chuyển…"),&dialog);
         form->addRow(QObject::tr("Motion Path"),pathInput);form->addRow(QString(),drawPath);
-        auto updatePathControls=[&]{const bool motion=effect->currentIndex()==16;pathInput->setEnabled(motion);drawPath->setEnabled(motion);direction->setEnabled(!motion);};
+        auto* spinAmount=new QSpinBox(&dialog);spinAmount->setRange(-3600,3600);spinAmount->setValue(360);spinAmount->setSuffix(QObject::tr("°"));
+        auto* scaleAmount=new QSpinBox(&dialog);scaleAmount->setRange(1,1000);scaleAmount->setValue(150);scaleAmount->setSuffix(QStringLiteral("%"));
+        form->addRow(QObject::tr("Góc xoay"),spinAmount);form->addRow(QObject::tr("Kích thước đích"),scaleAmount);
+        auto updatePathControls=[&]{const int kind=effect->currentIndex();const bool motion=kind==16;pathInput->setEnabled(motion);drawPath->setEnabled(motion);direction->setEnabled(kind<16);spinAmount->setEnabled(kind==17);scaleAmount->setEnabled(kind==18);};
         QObject::connect(drawPath,&QPushButton::clicked,&dialog,[&]{
             ft::ZipReader zip;QString error;QByteArray slideXml,presXml;
             if(!zip.open(source,&error)){QMessageBox::warning(&dialog,QObject::tr("Motion Path"),error);return;}
@@ -2549,8 +2552,8 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         auto playSample=[&]{
             using K=slideshow::TransitionKind;
             const K kinds[]{K::Cut,K::Fade,K::Wipe,K::Blinds,K::Circle,K::Diamond,K::Dissolve,K::Wheel,K::Checkerboard,K::Split};
-            const int ix=effect->currentIndex();if(ix<0||ix>16)return;
-            if(ix==16){effectTimer.stop();preview->setPixmap(QPixmap::fromImage(present));previewText->setText(QObject::tr("Motion Path: dùng Phát nhóm hoặc Phát thử slide để xem đường di chuyển thật."));return;}
+            const int ix=effect->currentIndex();if(ix<0||ix>18)return;
+            if(ix>=16){effectTimer.stop();preview->setPixmap(QPixmap::fromImage(present));previewText->setText(QObject::tr("Dùng Phát nhóm hoặc Phát thử slide để xem hiệu ứng trên đối tượng thật."));return;}
             previewText->setText(QObject::tr("Mô phỏng trên hình mẫu; hiệu ứng ra được xem ngược."));
             sampleIndex=ix;
             samplePlan={ix<10?kinds[ix]:K::Cut,qRound(duration->value()*1000),-1,0};
@@ -2591,7 +2594,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         else if(id==QLatin1String("ppt.animationPresetAfter"))preset->setCurrentIndex(2);
         else if(id==QLatin1String("ppt.animationPresetTogether"))preset->setCurrentIndex(3);
         preset->setToolTip(QObject::tr("Xuất hiện tức thì hoặc mờ dần 0,5 giây. Có thể chỉnh riêng từng dòng."));
-        auto* presetHint=new QLabel(QObject::tr("17 kiểu hiệu ứng. Chọn Khi vào slide ở dòng đầu để tự chạy Fade, Wipe hoặc Xoay và phóng to; dòng sau dùng Cùng hiệu ứng trước và độ trễ. Hiệu ứng nâng cao chưa phát đầy đủ trong ứng dụng."),&dialog);
+        auto* presetHint=new QLabel(QObject::tr("19 kiểu hiệu ứng. Chọn Khi vào slide ở dòng đầu để tự chạy Fade, Wipe hoặc Xoay và phóng to; dòng sau dùng Cùng hiệu ứng trước và độ trễ. Hiệu ứng nâng cao chưa phát đầy đủ trong ứng dụng."),&dialog);
         presetHint->setWordWrap(true);
         auto* quick=new QPushButton(QObject::tr("Áp dụng mẫu"),&dialog);
         auto* subset=new QPushButton(QObject::tr("Chọn đối tượng…"),&dialog);
@@ -2718,11 +2721,13 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         auto read = [&] {
             ppttransition::AnimationOptions o; o.shapeId=shape->currentData().toUInt(); o.fade=effect->currentIndex()==1; o.exit=direction->currentIndex()==1;
             if(effect->currentIndex()==16){o.exit=false;o.motionPath=pathInput->text().trimmed();if(o.motionPath.isEmpty())o.motionPath=QStringLiteral("INVALID");}
+            else if(effect->currentIndex()==17){o.exit=false;o.spinDegrees=spinAmount->value();if(!o.spinDegrees)o.spinDegrees=3601;}
+            else if(effect->currentIndex()==18){o.exit=false;o.scalePercent=scaleAmount->value();}
             else if(effect->currentIndex()>1)o.filter=static_cast<ppttransition::AnimationFilter>(effect->currentIndex()-1);
             o.durationMs=qRound(duration->value()*1000); o.delayMs=qRound(delay->value()*1000); o.trigger=ppttransition::AnimationTrigger(trigger->currentIndex()); return o;
         };
         auto sameEffect=[](const ppttransition::AnimationOptions& x,const ppttransition::AnimationOptions& y){
-            return x.shapeId==y.shapeId&&x.fade==y.fade&&x.exit==y.exit&&x.filter==y.filter&&x.motionPath==y.motionPath&&
+            return x.shapeId==y.shapeId&&x.fade==y.fade&&x.exit==y.exit&&x.filter==y.filter&&x.motionPath==y.motionPath&&x.spinDegrees==y.spinDegrees&&x.scalePercent==y.scalePercent&&
                 x.trigger==y.trigger&&x.delayMs==y.delayMs&&(!ppttransition::timedEffect(x)||x.durationMs==y.durationMs);
         };
         auto drawTimeline=[&]{
@@ -2792,7 +2797,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 const qreal left=qBound(qreal(axisLeft),x,qreal(axisRight-3));
                 const QRectF bar(left,y+2,qBound(qreal(3),end-left,qreal(axisRight)-left),12);
                 timelineGraphic->visibleBars.insert(row,bar);
-                painter.setBrush(!o.motionPath.isEmpty()?QColor("#2563EB"):o.exit?QColor("#B45309"):QColor("#0F766E"));
+                painter.setBrush(ppttransition::emphasisEffect(o)?QColor("#2563EB"):o.exit?QColor("#B45309"):QColor("#0F766E"));
                 painter.setPen(row==selected?QPen(QColor("#172554"),2):QPen(Qt::NoPen));
                 painter.drawRoundedRect(bar,3,3);
                 if(row==list->currentRow()){
@@ -2835,7 +2840,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                     QObject::tr("Tự chạy · nhóm %1 · %2–%3 s"):QObject::tr("Nhấp %1 · %2–%3 s")).arg(plan[i].click)
                     .arg(plan[i].startMs/1000.0,0,'f',2).arg(plan[i].endMs/1000.0,0,'f',2):QObject::tr("Chưa hợp lệ");
                 list->item(i)->setText(QObject::tr("%1. %2 · %3 · %4 · %5")
-                    .arg(i+1).arg(shape->itemText(ix)).arg((o.motionPath.isEmpty()?direction->itemText(o.exit?1:0)+QStringLiteral(" · "):QString())+effect->itemText(effectIndex(o)))
+                    .arg(i+1).arg(shape->itemText(ix)).arg((!ppttransition::emphasisEffect(o)?direction->itemText(o.exit?1:0)+QStringLiteral(" · "):QString())+effect->itemText(effectIndex(o)))
                     .arg(trigger->itemText(int(o.trigger)),time));
             }
             bb->button(QDialogButtonBox::Ok)->setEnabled(result.ok||effects.isEmpty());
@@ -3049,7 +3054,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         };
         auto duplicate = [&](const ppttransition::AnimationOptions& candidate, int except) {
             for (int i=0;i<effects.size();++i)
-                if (i!=except && effects[i].shapeId==candidate.shapeId && effects[i].exit==candidate.exit && effects[i].motionPath.isEmpty()&&candidate.motionPath.isEmpty()) return true;
+                if (i!=except && effects[i].shapeId==candidate.shapeId && effects[i].exit==candidate.exit && !ppttransition::emphasisEffect(effects[i])&&!ppttransition::emphasisEffect(candidate)) return true;
             return false;
         };
         QObject::connect(list,&QListWidget::currentRowChanged,&dialog,[&](int row) {
@@ -3074,7 +3079,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 shape->setCurrentIndex(shape->findData(o.shapeId));
                 effect->setCurrentIndex(effectIndex(o));
                 direction->setCurrentIndex(o.exit?1:0);
-                pathInput->setText(o.motionPath.isEmpty()?QStringLiteral("M 0 0 L 0.25 0 E"):o.motionPath);updatePathControls();
+                pathInput->setText(o.motionPath.isEmpty()?QStringLiteral("M 0 0 L 0.25 0 E"):o.motionPath);spinAmount->setValue(o.spinDegrees?o.spinDegrees:360);scaleAmount->setValue(o.scalePercent?o.scalePercent:150);updatePathControls();
                 duration->setValue(o.durationMs/1000.0);
                 delay->setValue(o.delayMs/1000.0);
                 trigger->setCurrentIndex(int(o.trigger));
