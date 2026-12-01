@@ -1291,6 +1291,30 @@ int main(int argc, char** argv) {
     check(!patchAnimationSequenceXml(sequence,{first,second},&out).ok,"reject existing timing");
     check(!patchAnimationSequenceXml(twoShapes,{},&out).ok,"reject empty sequence");
     {
+        for(const bool spin:{false,true}){
+            AnimationOptions emphasis;emphasis.shapeId=42;emphasis.durationMs=900;
+            if(spin)emphasis.spinDegrees=-180;else emphasis.scalePercent=150;
+            QByteArray authored,recreated;QList<AnimationOptions> decodedEmphasis;
+            dung::pptmodel::TimingTree tree;QVector<dung::pptmodel::AnimationGroup> schedule;
+            check(patchAnimationSequenceXml(twoShapes,{emphasis},&authored).ok&&
+                  readAnimationSequenceXml(authored,&decodedEmphasis).ok&&decodedEmphasis.size()==1&&
+                  decodedEmphasis.first().spinDegrees==emphasis.spinDegrees&&
+                  decodedEmphasis.first().scalePercent==emphasis.scalePercent&&
+                  patchAnimationSequenceXml(twoShapes,decodedEmphasis,&recreated).ok&&authored==recreated,
+                  "Emphasis exact authoring round trip");
+            check(dung::pptmodel::readTimingTree(authored,&tree)&&
+                  dung::pptmodel::compileAnimationGroups(tree,&schedule)&&schedule.size()==1&&
+                  schedule.first().effects.size()==1&&schedule.first().effects.first().emphasis&&
+                  schedule.first().effects.first().rotationBy==(spin?-180.:0.)&&
+                  schedule.first().effects.first().scaleX==(spin?1.:1.5)&&
+                  schedule.first().effects.first().scaleY==(spin?1.:1.5),
+                  "Authored emphasis native playback parameters");
+        }
+        AnimationOptions mixed;mixed.shapeId=42;mixed.spinDegrees=90;mixed.scalePercent=150;
+        QByteArray invalid;
+        check(!patchAnimationSequenceXml(twoShapes,{mixed},&invalid).ok,"Reject ambiguous mixed emphasis options");
+    }
+    {
         using K=slideshow::TransitionKind;
         const struct {AnimationFilter filter;K kind;} masks[]{
             {AnimationFilter::Blinds,K::Blinds},{AnimationFilter::Circle,K::Circle},
