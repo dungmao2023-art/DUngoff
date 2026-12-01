@@ -2074,7 +2074,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         progress.setMinimumDuration(200);
         QEventLoop loop;
         auto* worker=QThread::create([=,&preview,&nativeTextBounds]{
-            auto collectBounds=[&]{for(const auto& change:local.text)nativeTextBounds.append(previewSource->textBounds(local,page,change));};
+            auto collectBounds=[&]{nativeTextBounds=previewSource->textBoundsForPage(local,page);};
             if(!previewSource->matches(path,identity)&&!previewSource->load(path,identity,&preview.error))return;
             QRect renderPatch=textTarget?QRect():patch;
             if(!previousRaster.isNull()&&textTarget){
