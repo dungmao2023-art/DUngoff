@@ -1061,6 +1061,39 @@ int main(int argc, char** argv) {
                 CHECK(!pdfedit::replacePageObjects(withImage,conflict,P("native-delete-conflict.pdf"),identity).ok&&
                       !QFileInfo::exists(P("native-delete-conflict.pdf")),
                       "Reject simultaneous move and deletion of the same original image");
+                const auto assetPath=P("ram-asset-source.png");
+                QImage assetImage(60,90,QImage::Format_ARGB32);assetImage.fill(QColor(15,40,210));
+                CHECK(assetImage.save(assetPath),"Create RAM image asset fixture");
+                QString assetError;
+                const auto pixels=pdfedit::loadImagePixels(assetPath,&assetError);
+                CHECK(!pixels.isNull()&&assetError.isEmpty()&&QFile::remove(assetPath),
+                      "Own decoded image pixels independently of deleted source file");
+                auto assetDraft=mixed;assetDraft.images.clear();
+                assetDraft.assets.append({1,std::nullopt,QPointF(.6,.6),20,pixels});
+                assetDraft.assets.append({2,picked.bounds.center(),picked.bounds.center(),30,pixels});
+                const auto insertedPreview=cached.render(assetDraft,1,rasterSize);
+                const auto replacedPreview=cached.render(assetDraft,2,rasterSize);
+                CHECK(insertedPreview.error.isEmpty()&&replacedPreview.error.isEmpty()&&
+                      !insertedPreview.image.isNull()&&!replacedPreview.image.isNull()&&readFile(withImage)==beforeMove,
+                      "Render inserted and replaced image assets from RAM after external image deletion");
+                const auto assetFile=P("native-mixed-assets.pdf");
+                const auto assetsSaved=pdfedit::replacePageObjects(withImage,assetDraft,assetFile,identity);
+                CHECK(assetsSaved.ok&&info(assetFile).pages==2&&readFile(withImage)==beforeMove,
+                      "Insert and replace native images together with text in one PDF export");
+                if(assetsSaved.ok){
+                    const auto assetHash=fingerprint(assetFile);
+                    CHECK(pdfedit::inspectImageAt(assetFile,1,QPointF(.6,.6),assetHash).error.isEmpty()&&
+                          pdfedit::inspectImageAt(assetFile,2,picked.bounds.center(),assetHash).error.isEmpty(),
+                          "Reopened PDF retains inserted and replacement image objects");
+                    const auto actual1=pdfedit::previewPageObjects(assetFile,{},1,rasterSize,assetHash);
+                    const auto actual2=pdfedit::previewPageObjects(assetFile,{},2,rasterSize,assetHash);
+                    CHECK(actual1.error.isEmpty()&&actual2.error.isEmpty()&&actual1.image==insertedPreview.image&&actual2.image==replacedPreview.image,
+                          "Saved RAM asset pages match native draft render pixel for pixel");
+                }
+                auto assetConflict=assetDraft;assetConflict.deletedImages.append({2,picked.bounds.center()});
+                CHECK(!pdfedit::replacePageObjects(withImage,assetConflict,P("native-asset-conflict.pdf"),identity).ok&&
+                      !QFileInfo::exists(P("native-asset-conflict.pdf")),
+                      "Reject simultaneous replacement and deletion of same image");
                 auto invalid=mixed;
                 invalid.images[0].bounds.setHeight(resized.height()*.5);
                 CHECK(!pdfedit::replacePageObjects(withImage,invalid,P("native-mixed-invalid.pdf"),identity).ok&&
