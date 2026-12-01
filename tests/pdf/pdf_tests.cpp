@@ -962,6 +962,8 @@ int main(int argc, char** argv) {
                 CHECK(clipped.error.isEmpty()&&clipped.image.size()==clip.size()&&
                       clipped.image==secondPreview.image.copy(clip),
                       "Clipped PDFium render equals full raster at identical page scale");
+                CHECK(cached.draftStats().builds==1&&cached.draftStats().hits==2,
+                      "One validated parsed draft serves both pages and clipped render");
                 CHECK(!cached.renderRegion(mixed,2,rasterSize,QRect(-1,0,30,30)).error.isEmpty(),
                       "Reject out-of-page dirty render");
                 const auto nextBounds=pdfedit::imageGestureBounds(resized,QPointF(.025,.03),false);
@@ -972,6 +974,8 @@ int main(int argc, char** argv) {
                     unionRect.width()*rasterSize.width(),unionRect.height()*rasterSize.height()).toAlignedRect()
                     .adjusted(-8,-8,8,8).intersected(QRect(QPoint(),rasterSize));
                 const auto patch=cached.renderRegion(next,2,rasterSize,dirty);
+                CHECK(cached.draftStats().builds==2&&cached.draftStats().hits==3,
+                      "Changed journal rebuilds only once then reuses retained native draft");
                 if(!secondPreview.image.isNull()&&!patch.image.isNull()){
                     auto composed=secondPreview.image.copy();
                     QPainter painter(&composed);
@@ -981,6 +985,13 @@ int main(int argc, char** argv) {
                           "Dirty image gesture composition matches entire native page");
                 }else CHECK(false,"Render both full and dirty image preview");
 
+                auto badDraft=next;badDraft.images[0].bounds.setHeight(nextBounds.height()*.5);
+                const auto rejectedDraft=cached.render(badDraft,2,rasterSize);
+                CHECK(!rejectedDraft.error.isEmpty()&&cached.draftStats().builds==2,
+                      "Failed draft validation preserves previous retained document");
+                const auto again=cached.render(next,2,rasterSize);
+                CHECK(again.error.isEmpty()&&again.image==fullNext.image&&cached.draftStats().hits==4,
+                      "Valid previous draft remains reusable after rejected mutation");
                 const auto output=pdfedit::replacePageObjects(withImage,mixed,mixedFile,identity);
                 CHECK(output.ok&&info(mixedFile).pages==2&&readFile(withImage)==beforeMove,
                       "Mixed text and image edits persist together in one verified export");
