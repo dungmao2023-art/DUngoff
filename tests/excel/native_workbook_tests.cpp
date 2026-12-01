@@ -168,6 +168,12 @@ int main(int argc,char** argv){
     const auto percentIndex=formattedModel.index(0,0);
     check(formattedModel.data(percentIndex).toString()=="12.50%"&&formattedModel.formulaOrValue(percentIndex)=="0.125"&&
           formattedModel.rawValue(percentIndex)=="0.125","Formatted display does not change stored editing or clipboard value");
+    check(formattedModel.styleDescription(2).contains("Percent")&&
+          formattedModel.stylePreview(percentIndex,1,Qt::DisplayRole).toString()=="0.13"&&
+          formattedModel.data(percentIndex).toString()=="12.50%"&&formattedModel.rawValue(percentIndex)=="0.125",
+          "Contextual style preview changes only the sample, never the selected cell");
+    check(!formattedModel.stylePreview(percentIndex,-1,Qt::DisplayRole).isValid()&&
+          formattedModel.styleDescription(formattedModel.styleCount()).isEmpty(),"Invalid style preview safely refused");
     NativeGridModel model;model.setSheet(data);
     check(model.rowCount()==maxRows&&model.columnCount()==maxColumns,"Virtual grid exposes Excel dimensions");
     const auto blank=model.index(0,5);
