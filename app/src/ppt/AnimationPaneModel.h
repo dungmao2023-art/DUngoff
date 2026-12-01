@@ -10,7 +10,7 @@
 #include "PptxAutomaticPlayback.h"
 #include "PptTransition.h"
 namespace pptpane {
-struct Effect {QString preset,category,trigger,target;int targetNumber=0;int durationMs=-1;int clickGroup=0,startMs=-1,endMs=-1,baseDelayMs=0;};
+struct Effect {QString preset,category,trigger,target;int targetNumber=0;int durationMs=-1;int clickGroup=0,startMs=-1,endMs=-1,baseDelayMs=0;int authorDelayMs=-1,authorDurationMs=-1;bool authorTimed=false;int authorRepeat=1;bool authorReverse=false;};
 inline int secondsMs(const QString& value){
     if(!value.endsWith(QLatin1Char('s')))return -1;
     bool ok=false;const double seconds=value.chopped(1).toDouble(&ok);
@@ -83,6 +83,7 @@ inline Inspection inspectAuthorableXml(const QByteArray& xml){
         if(!duplicate.contains(o.shapeId))e.target=names.value(o.shapeId);
         e.targetNumber=int(o.shapeId<=2147483647U?o.shapeId:0U);
         e.clickGroup=automatic?0:t.click;e.startMs=t.startMs;e.endMs=t.endMs;e.durationMs=t.endMs-t.startMs;
+        e.authorDelayMs=o.delayMs;e.authorDurationMs=o.durationMs;e.authorTimed=timedEffect(o);e.authorRepeat=o.repeatCount;e.authorReverse=o.autoReverse;
         result.effects.append(e);
     }
     return result;
