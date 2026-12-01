@@ -2,13 +2,15 @@
 #include "../../app/src/excel/NativeGrid.h"
 #include "../../app/src/excel/NativeGridBatch.h"
 #include "../../app/src/excel/NativeCellSave.h"
-#include <QCoreApplication>
+#include "../../app/src/excel/NativeGridDialog.h"
+#include <QApplication>
 #include <QDebug>
 #include <QElapsedTimer>
 #include <QTemporaryDir>
 using namespace dung::excel;
 int main(int argc,char** argv){
-    QCoreApplication app(argc,argv);
+    if(qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))qputenv("QT_QPA_PLATFORM","offscreen");
+    QApplication app(argc,argv);
     if(argc!=2)return 2;
     int failed=0;
     auto check=[&](bool ok,const char* what){qInfo()<<(ok?"PASS":"FAIL")<<what;if(!ok)++failed;};
@@ -234,6 +236,24 @@ int main(int argc,char** argv){
             const auto* first=styledData.cell(0,0);const auto* second=styledData.cell(0,1);
             check(loaded&&first&&first->value==QStringLiteral("Tiếng Việt")&&first->style==1&&
                 second&&second->value=="3"&&second->style==1,"Format painter preserves values on disk");
+        }
+        {
+            NativeGridDialog dialog;
+            dialog.setEditingAllowed(false);
+            const bool opened=dialog.openWorkbook(plainPath,QStringLiteral("Dữ liệu"),&error);
+            auto* view=dialog.findChild<QTableView*>();
+            auto* grid=view?static_cast<NativeGridModel*>(view->model()):nullptr;
+            check(opened&&grid&&!(grid->flags(grid->index(0,1))&Qt::ItemIsEditable)&&
+                view->isColumnHidden(2),"Actual native dialog respects read-only access and saved geometry");
+        }
+        {
+            NativeGridDialog dialog;
+            const bool opened=dialog.openWorkbook(plainPath,QStringLiteral("Dữ liệu"),&error);
+            auto* view=dialog.findChild<QTableView*>();
+            auto* grid=view?static_cast<NativeGridModel*>(view->model()):nullptr;
+            const auto ix=grid?grid->index(1,1):QModelIndex{};
+            check(opened&&grid&&grid->setData(ix,QStringLiteral("19"))&&grid->rawValue(ix)=="19",
+                "Actual native dialog routes in-grid edits through native validation");
         }
         check(plainHash==dung::ooxml::fingerprint(plainPath),"Native save never modifies source");
     }
