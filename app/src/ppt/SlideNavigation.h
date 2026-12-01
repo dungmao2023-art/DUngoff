@@ -94,6 +94,14 @@ inline QSizeF nativePageEmu(const QByteArray& xml){
 inline int nativeAdvanceDelay(int explicitMs,bool pendingEffects){
     return explicitMs>=0&&!pendingEffects?qMax(1,explicitMs):0;
 }
+// Shared scheduling policy for the retained OOXML scene player.
+inline int nativePlaybackAdvanceDelay(int intervalMs,int authoredMs,bool useAuthored,
+                                      bool pendingEffects,bool hasNext,bool blocked){
+    if(blocked)return 0;
+    if(intervalMs>=1000&&intervalMs<=600000)return pendingEffects||hasNext?intervalMs:0;
+    if(intervalMs==0&&useAuthored&&hasNext)return nativeAdvanceDelay(authoredMs,pendingEffects);
+    return 0;
+}
 inline QSize thumbnailSize(long w,long h) {
     if(w<=0 || h<=0 || w>std::numeric_limits<int>::max() || h>std::numeric_limits<int>::max()) return {};
     const double scale=std::min(128.0/w,96.0/h);
