@@ -68,9 +68,21 @@ struct ObjectChanges {
     QVector<ImageChange> images;
     struct ImageDeletion {int page=0;QPointF selected;};
     QVector<ImageDeletion> deletedImages;
+    // The pixels are owned by the journal (Qt implicit sharing), not a
+    // file path which might disappear or change before final export.
+    struct ImageAsset {
+        int page=0;
+        std::optional<QPointF> selected;
+        QPointF center;
+        double widthPercent=30;
+        QImage pixels;
+    };
+    QVector<ImageAsset> assets;
     bool isEmpty()const{return size()==0;}
-    qsizetype size()const{return text.size()+images.size()+deletedImages.size();}
+    qsizetype size()const{return text.size()+images.size()+deletedImages.size()+assets.size();}
+    qint64 assetBytes()const{qint64 n=0;for(const auto& asset:assets)n+=asset.pixels.sizeInBytes();return n;}
 };
+QImage loadImagePixels(const QString& path,QString* error=nullptr);
 dungpdf::Result replacePageObjects(const QString& source,const ObjectChanges& changes,
                                   const QString& dest,const QByteArray& expectedSource);
 dungpdf::Result replaceObjects(const QString& source,const QVector<TextChange>& changes,
