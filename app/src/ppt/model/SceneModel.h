@@ -75,10 +75,17 @@ inline BackgroundChoice solidBackground(const QByteArray& xml,const ThemeContext
             else if(props&&depth==props+1&&ns==a&&name==QStringLiteral("solidFill"))fill=depth;
             else if(props&&depth==props+1&&ns==a&&name==QStringLiteral("effectLst")){} // Empty effect list is normal.
             else if(((fill&&depth==fill+1)||(ref&&depth==ref+1))&&ns==a&&(name==QStringLiteral("srgbClr")||name==QStringLiteral("schemeClr"))){
-                const auto value=r.attributes().value("val").toString();
                 if(++colors!=1)unsupported=true;
-                result.color=name==QStringLiteral("srgbClr")&&value.size()==6?QColor("#"+value):
-                    name==QStringLiteral("schemeClr")?theme.color(value):QColor();
+                // Use the same DrawingML color decoder as picture effects.
+                // It consumes the color element, including its transforms.
+                bool colorUnsupported=false;
+                const auto raw=r.attributes().value("val").toString();
+                if(name==QStringLiteral("srgbClr")&&raw.size()!=6)colorUnsupported=true;
+                result.color=readDrawingColor(r,theme,&colorUnsupported);
+                --depth;
+                // Page backgrounds are currently composited as opaque
+                // surfaces, including during Morph. Do not claim alpha fidelity.
+                if(colorUnsupported||!result.color.isValid()||result.color.alpha()!=255)unsupported=true;
             }else if(depth>bg)unsupported=true;
         }else if(r.isEndElement()){
             if(depth==fill)fill=0;
