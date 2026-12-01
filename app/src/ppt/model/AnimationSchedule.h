@@ -179,7 +179,7 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
         e.durationMs=durations.first();
         for(int d:durations)if(d!=e.durationMs)return false;
         if(grow.size()==2&&grow.contains("ppt_w")&&grow.contains("ppt_h")&&!flyX&&!flyY)e.kind=slideshow::TransitionKind::Zoom;
-        else if(!zoomChannel&&grow.size()==1&&(flyX||flyY)){e.kind=slideshow::TransitionKind::Fly;e.dx=flyX;e.dy=flyY;}
+        else if(!zoomChannel&&(flyX||flyY)&&grow.size()==int(flyX!=0)+int(flyY!=0)){e.kind=slideshow::TransitionKind::Fly;e.dx=flyX;e.dy=flyY;}
         else return false;
     }
     if(!visibility||visibilityDelay!=(e.exit&&(filter||!grow.isEmpty())?e.durationMs:0))return false;
