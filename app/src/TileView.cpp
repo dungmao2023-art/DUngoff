@@ -239,9 +239,26 @@ void TileView::requestHeaders() {
             out.push_back({tx.isString() ? tx.toString() : QString::number(tx.toInt()), px});
         }
     };
-    parse(o.value(QStringLiteral("rows")).toArray(), m_rows, m_rowStartPx);
-    parse(o.value(QStringLiteral("columns")).toArray(), m_cols, m_colStartPx);
-    viewport()->update();
+    QVector<Header> rows,cols;int rowStart=0,colStart=0;
+    parse(o.value(QStringLiteral("rows")).toArray(),rows,rowStart);
+    parse(o.value(QStringLiteral("columns")).toArray(),cols,colStart);
+    auto same=[](const QVector<Header>& a,const QVector<Header>& b){
+        if(a.size()!=b.size())return false;
+        for(qsizetype i=0;i<a.size();++i)
+            if(a[i].text!=b[i].text||a[i].endPx!=b[i].endPx)return false;
+        return true;
+    };
+    const bool rowsChanged=rowStart!=m_rowStartPx||!same(rows,m_rows);
+    const bool colsChanged=colStart!=m_colStartPx||!same(cols,m_cols);
+    if(!rowsChanged&&!colsChanged)return;
+    m_rows=std::move(rows);m_cols=std::move(cols);
+    m_rowStartPx=rowStart;m_colStartPx=colStart;
+    // Header labels do not change the document tiles. Never schedule a
+    // full viewport repaint from a synchronous range verification query.
+    QRegion damage;
+    if(rowsChanged)damage|=QRect(0,0,h.x(),viewport()->height());
+    if(colsChanged)damage|=QRect(0,0,viewport()->width(),h.y());
+    viewport()->update(damage);
 }
 
 int TileView::tileCacheLimit() const {
@@ -332,7 +349,7 @@ void TileView::paintEvent(QPaintEvent* ev) {
     for (int ty = ty0; ty <= ty1; ++ty) {
         for (int tx = tx0; tx <= tx1; ++tx) {
             const QRect target(tx * kTilePx - sx + h.x(), ty * kTilePx - sy + h.y(), kTilePx, kTilePx);
-            if (!ev->region().intersects(target)) continue;
+            if (!ev->region().intersects(target.intersected(content))) continue;
             if (!m_isCalc && (tx > maxTx || ty > maxTy)) continue; // ngoài trang
             const quint64 key = (quint64(tx) << 32) | quint64(ty);
             auto it = m_tiles.find(key);
