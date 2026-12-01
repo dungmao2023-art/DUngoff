@@ -2,6 +2,7 @@
 #include "pdf/PdfToolsDialog.h"
 #include "pdf/PdfOps.h"
 #include "pdf/PdfTextEdit.h"
+#include "print/PrintRender.h"
 #include <QApplication>
 #include <QPdfWriter>
 #include <QPainter>
@@ -45,6 +46,12 @@ int main(int argc,char** argv){
         std::cout<<(ok?"PASS ":"FAIL ")<<label<<std::endl;
         if(!ok)++failures;
     };
+    const auto preview=printrender::previewText(source,2,QSize(480,640),QStringLiteral("PAGE TWO"));
+    check(preview.error.isEmpty()&&!preview.image.isNull()&&preview.text.contains("PAGE TWO")&&
+          !preview.matches.isEmpty(),"Single native PDF page preview returns raster, text and match geometry");
+    const auto plain=printrender::previewText(source,1,QSize(480,640),QString());
+    check(plain.error.isEmpty()&&!plain.image.isNull()&&plain.text.contains("PAGE ONE")&&plain.matches.isEmpty(),
+          "Ordinary page reading returns text without a search query");
     // Never silently downgrade the reader test when the verified SDK is configured.
 #ifdef DUNG_HAVE_PDFIUM_EDIT
     check(pdfedit::available(),"reader test has real PDFium editing backend");
