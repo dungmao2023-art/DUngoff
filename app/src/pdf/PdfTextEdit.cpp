@@ -128,6 +128,60 @@ TextInventory inspectTextObjects(const QString& source,int page,const QByteArray
     return result;
 #endif
 }
+ImageSelection inspectImageAt(const QString& source,int page,QPointF point,const QByteArray& expectedSource){
+    auto reject=[](const QString& message){return ImageSelection{{},message};};
+#ifndef DUNG_HAVE_PDFIUM_EDIT
+    return reject(QStringLiteral("Bản cài chưa có PDFium Editing SDK."));
+#else
+    QFile input(source);
+    if(expectedSource.size()!=32||!std::isfinite(point.x())||!std::isfinite(point.y())||
+       !QRectF(0,0,1,1).contains(point)||!input.open(QIODevice::ReadOnly)||
+       input.size()<=0||input.size()>128LL*1024*1024)
+        return reject(QStringLiteral("Nguồn hoặc vị trí không hợp lệ."));
+    const auto bytes=input.readAll();
+    if(input.error()!=QFileDevice::NoError||bytes.size()!=input.size()||
+       QCryptographicHash::hash(bytes,QCryptographicHash::Sha256)!=expectedSource)
+        return reject(QStringLiteral("PDF nguồn đã thay đổi."));
+    input.close();
+    QMutexLocker lock(&mutex);Session session;
+    Doc doc{FPDF_LoadMemDocument64(bytes.constData(),size_t(bytes.size()),nullptr)};
+    if(!doc.p||FPDF_GetSecurityHandlerRevision(doc.p)!=-1||FPDF_GetSignatureCount(doc.p)!=0||
+       FPDF_GetFormType(doc.p)!=FORMTYPE_NONE||page<1||page>FPDF_GetPageCount(doc.p))
+        return reject(QStringLiteral("Chưa hỗ trợ chỉnh ảnh trên PDF này."));
+    Page pg{FPDF_LoadPage(doc.p,page-1)};
+    if(!pg.p)return reject(QStringLiteral("Không mở được trang."));
+    const double pw=FPDF_GetPageWidthF(pg.p),ph=FPDF_GetPageHeightF(pg.p);
+    FS_RECTF box{};
+    if(FPDFPage_GetRotation(pg.p)!=0||!FPDF_GetPageBoundingBox(pg.p,&box)||
+       !std::isfinite(pw)||!std::isfinite(ph)||pw<=0||ph<=0||
+       std::abs(box.left)>.01||std::abs(box.bottom)>.01||
+       std::abs(box.right-pw)>.01||std::abs(box.top-ph)>.01)
+        return reject(QStringLiteral("Chưa hỗ trợ trang xoay hoặc gốc tọa độ khác 0."));
+    const int count=FPDFPage_CountObjects(pg.p);
+    if(count<0||count>50000)return reject(QStringLiteral("Trang quá phức tạp."));
+    FPDF_PAGEOBJECT found=nullptr;
+    for(int i=0;i<count;++i){
+        auto o=FPDFPage_GetObject(pg.p,i);
+        if(!o||FPDFPageObj_GetType(o)!=FPDF_PAGEOBJ_IMAGE)continue;
+        float l=0,b=0,r=0,t=0;
+        if(!FPDFPageObj_GetBounds(o,&l,&b,&r,&t))continue;
+        const QRectF rect(l/pw,1-t/ph,(r-l)/pw,(t-b)/ph);
+        if(!rect.contains(point))continue;
+        if(found)return reject(QStringLiteral("Có nhiều ảnh chồng nhau tại vị trí chọn."));
+        found=o;
+    }
+    if(!found)return reject(QStringLiteral("Không tìm thấy ảnh độc lập tại vị trí chọn."));
+    FS_MATRIX m{};
+    if(!FPDFPageObj_GetMatrix(found,&m)||!std::isfinite(m.a)||!std::isfinite(m.d)||
+       !std::isfinite(m.e)||!std::isfinite(m.f)||m.a<=0||m.d<=0||
+       std::abs(m.b)>.0001||std::abs(m.c)>.0001)
+        return reject(QStringLiteral("Chưa hỗ trợ ảnh xoay, nghiêng hoặc lật."));
+    const QRectF bounds(m.e/pw,1-(m.f+m.d)/ph,m.a/pw,m.d/ph);
+    if(bounds.isEmpty()||!QRectF(0,0,1,1).contains(bounds))
+        return reject(QStringLiteral("Ảnh vượt ngoài trang."));
+    return {bounds,{}};
+#endif
+}
 static dungpdf::Result editImage(const QString& source,int page,const QString& imagePath,
                            std::optional<QPointF> selected,QPointF center,
                            double widthPercent,const QByteArray& expectedSource,const QString& dest,bool deleting=false){
