@@ -1031,6 +1031,25 @@ jobs:
           & $player $advance --qa-auto-advance
           if ($LASTEXITCODE) { throw "Packaged automatic slide advance failed" }
           if ((Get-FileHash $advance).Hash -ne $advanceHash) { throw "Advance source modified" }
+          python tests/ppt/make_motion_fixture.py build/native-package-group-cache.pptx --no-morph --group-cache-fixture
+          if ($LASTEXITCODE) { throw "Animation group fixture creation failed" }
+          $groupCache = (Resolve-Path build/native-package-group-cache.pptx).Path
+          $groupHash = (Get-FileHash $groupCache).Hash
+          & $player $groupCache --qa-group-cache
+          if ($LASTEXITCODE) { throw "Packaged animation group seek failed" }
+          & $player $groupCache --render-deck "$PWD/report/native-package-animation-frames" --render-animation-frames
+          if ($LASTEXITCODE) { throw "Packaged animation frame rendering failed" }
+          $frameReport = Get-Content report/native-package-animation-frames/render-report.json -Raw | ConvertFrom-Json
+          if (-not $frameReport.completed -or -not $frameReport.allScheduledGroupsSampled -or $frameReport.sampledAnimationGroups -ne 4 -or $frameReport.unsampledAnimationGroups -ne 0) { throw "Packaged animation group coverage incomplete" }
+          foreach ($slide in $frameReport.slides) {
+            $samples = @($slide.frames | Where-Object { $null -ne $_.group })
+            if ($samples.Count -ne 6) { throw "Packaged animation frame count mismatch" }
+            foreach ($frame in $samples) {
+              $imagePath = Join-Path "report/native-package-animation-frames" $frame.file
+              if (-not $frame.saved -or -not (Test-Path -LiteralPath $imagePath -PathType Leaf) -or (Get-Item -LiteralPath $imagePath).Length -le 0) { throw "Missing packaged animation frame" }
+            }
+          }
+          if ((Get-FileHash $groupCache).Hash -ne $groupHash) { throw "Animation fixture source modified" }
           python tests/ppt/make_motion_fixture.py build/native-package-effects.pptx --no-morph --picture-effects
           if ($LASTEXITCODE) { throw "Picture effects fixture creation failed" }
           $effects = (Resolve-Path build/native-package-effects.pptx).Path
