@@ -59,10 +59,8 @@ if (Test-Path -LiteralPath $nativeExe -PathType Leaf) {
   foreach ($relative in "dung-pptnativeprobe.exe","Qt6Quick.dll","Qt6Core.dll","platforms\qwindows.dll","BUILD-COMMIT.txt") {
     if (-not (Test-Path -LiteralPath (Join-Path $nativeDir $relative) -PathType Leaf)) { throw "Missing native PPTX component: $relative" }
   }
-} elseif ($env:GITHUB_ACTIONS -eq "true") {
-  throw "Native PPTX renderer missing: build with DUNG_BUILD_PPT_NATIVE_PROBE=ON"
 } else {
-  Write-Warning "Native PPTX renderer was not built; this local package uses the legacy player."
+  throw "Native OOXML PPTX player missing: build with DUNG_BUILD_PPT_NATIVE_PROBE=ON"
 }
 
 
