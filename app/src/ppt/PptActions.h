@@ -1,6 +1,11 @@
 #pragma once
 #include <QString>
 class DocumentTab;
+class QWidget;
+
+// Read-only native playback when the editing engine cannot import a PPTX.
+// Returns true when the native path handled the request (including errors).
+bool openNativePptxReadOnly(QWidget* parent,const QString& path);
 
 // Xử lý các hành động ứng dụng "ppt.*" của ribbon PowerPoint.
 // Trả về true nếu id thuộc PowerPoint (đã xử lý).
