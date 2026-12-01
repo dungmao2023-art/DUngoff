@@ -318,6 +318,8 @@ public:
         connect(&m_animationTimer,&QTimer::timeout,this,[this]{tickAnimations();});
         m_morphTimer.setInterval(16);m_morphTimer.setTimerType(Qt::PreciseTimer);
         connect(&m_morphTimer,&QTimer::timeout,this,[this]{tickMorph();});
+        m_autoTimer.setSingleShot(true);
+        connect(&m_autoTimer,&QTimer::timeout,this,[this]{advance();});
     }
     bool open(const QString& path,int initial,bool skipHidden=false){
         QString error;
@@ -330,11 +332,15 @@ public:
         const int start=first>=0?first:visibleFrom(requested,-1);
         return start>=0&&showSlide(start);
     }
+    void configureAutomaticPlayback(int intervalMs,bool nativeTiming){
+        m_intervalMs=intervalMs;m_useNativeTiming=nativeTiming;
+    }
     bool showSlide(int index){
         SlideScene scene;QString error;
         if(!readScene(m_model,index,&scene,&error)){qWarning().noquote()<<error;return false;}
         // Construct only after parsing succeeds, preserving the previous page
         // on failure. Each shape is an independent retained scene item.
+        m_autoTimer.stop();
         finishMorph(false);
         m_animationTimer.stop();finishAllAnimationGroups();
         QByteArray incomingXml;
@@ -404,7 +410,9 @@ public:
             m_visuals.insert(node.id,{root,clip,item,poseScale,b.size(),b.topLeft(),node.rotation});
         }
         QByteArray xml;TimingTree timing;
+        m_nativeAdvanceMs=-1;
         if(m_model.slideXml(index,&xml)&&readTimingTree(xml,&timing,&error)){
+            m_nativeAdvanceMs=slideshow::nativeSlideTiming(xml).advanceMs;
             // Reuse only the previously verified automatic-group decoder as
             // a bridge. Other timing trees remain explicitly unsupported.
             bool compiled=compileAnimationGroups(timing,&m_groups);
@@ -630,14 +638,15 @@ public:
     }
     void playAnimations(){
         if(m_morphTimer.isActive())return;
+        m_autoTimer.stop();
         m_animationTimer.stop();
         if(!m_groups.isEmpty()){
             m_group=-1;applyGroupFrame(-1,0);
             if(m_previewGroup>=0){startGroup(m_previewGroup);return;}
-            if(m_groups.first().automatic)startGroup(0);
+            if(m_groups.first().automatic)startGroup(0);else scheduleAdvance();
             return;
         }
-        if(m_entrances.isEmpty())return;
+        if(m_entrances.isEmpty()){scheduleAdvance();return;}
         applyAnimationFrame(0);m_animationClock.start();m_animationTimer.start();
     }
 protected:
@@ -683,10 +692,18 @@ protected:
             else if(event->key()==Qt::Key_End)seekPreview(m_groups[m_previewGroup].span);
             event->accept();return;
         }
+        if(event->key()==Qt::Key_T){
+            m_autoPaused=!m_autoPaused;scheduleAdvance();event->accept();return;
+        }
+        if(event->key()==Qt::Key_B||event->key()==Qt::Key_W||event->key()==Qt::Key_Period||event->key()==Qt::Key_Comma){
+            const int mode=(event->key()==Qt::Key_B||event->key()==Qt::Key_Period)?1:2;
+            setBlank(m_blank==mode?0:mode);event->accept();return;
+        }
+        if(m_blank&&event->key()!=Qt::Key_Escape){setBlank(0);event->accept();return;}
         switch(event->key()){
-        case Qt::Key_Right:case Qt::Key_PageDown:
+        case Qt::Key_Right:case Qt::Key_Down:case Qt::Key_PageDown:
             advance();break;
-        case Qt::Key_Left:case Qt::Key_PageUp:
+        case Qt::Key_Left:case Qt::Key_Up:case Qt::Key_Backspace:case Qt::Key_PageUp:
             navigateVisible(m_index-1,-1);break;
         case Qt::Key_Home:navigateVisible(0,1);break;
         case Qt::Key_End:navigateVisible(m_model.slideCount()-1,-1);break;
@@ -976,6 +993,7 @@ private:
         updatePreviewTitle(m_previewOffset);
     }
     void startGroup(int index){
+        m_autoTimer.stop();
         m_group=index;m_previewOffset=0;
         applyGroupFrame(index,0);m_animationClock.start();m_animationTimer.start();
         updatePreviewTitle(0);
@@ -997,13 +1015,31 @@ private:
         const int target=visibleFrom(first,direction);
         if(target>=0&&target!=m_index)showSlide(target);
     }
+    void scheduleAdvance(){
+        m_autoTimer.stop();
+        if(m_previewGroup>=0||m_autoPaused||m_blank||!isVisible()||
+           m_animationTimer.isActive()||m_morphTimer.isActive())return;
+        const bool pending=m_group+1<m_groups.size();
+        const bool next=visibleFrom(m_index+1,1)>=0;
+        if(m_intervalMs>0&&(pending||next))m_autoTimer.start(m_intervalMs);
+        else if(m_useNativeTiming&&next&&!pending&&m_nativeAdvanceMs>=0)
+            m_autoTimer.start(qMax(1,m_nativeAdvanceMs));
+    }
+    void setBlank(int mode){
+        m_blank=mode;
+        m_page->setVisible(!mode);
+        setColor(mode==1?Qt::black:mode==2?Qt::white:QColor("#18202d"));
+        scheduleAdvance();
+    }
     void advance(){
+        m_autoTimer.stop();
+        if(m_blank){setBlank(0);return;}
         if(m_morphTimer.isActive()){finishMorph(true);return;}
         if(m_animationTimer.isActive()){
             m_animationTimer.stop();
             if(m_group>=0&&!m_groups.isEmpty())applyGroupFrame(m_group,m_groups[m_group].span);
             else applyAnimationFrame(m_span);
-            return;
+            scheduleAdvance();return;
         }
         if(m_previewGroup>=0){startGroup(m_previewGroup);return;}
         if(m_group+1<m_groups.size()){startGroup(m_group+1);return;}
@@ -1014,7 +1050,7 @@ private:
             const int span=m_groups[m_group].span;
             const int elapsed=int(qMin<qint64>(span,m_animationClock.elapsed()+(m_previewGroup>=0?m_previewOffset:0)));
             applyGroupFrame(m_group,elapsed);
-            if(elapsed>=span){m_animationTimer.stop();if(m_previewGroup>=0)m_previewOffset=span;}
+            if(elapsed>=span){m_animationTimer.stop();if(m_previewGroup>=0)m_previewOffset=span;else scheduleAdvance();}
             if(m_scrubber)m_scrubber->setTime(elapsed,span,m_animationTimer.isActive());
             if(m_previewGroup>=0&&(elapsed>=span||elapsed/100!=m_previewLastTitleTick)){
                 m_previewLastTitleTick=elapsed/100;updatePreviewTitle(elapsed);
@@ -1023,7 +1059,7 @@ private:
         }
         const int elapsed=int(qMin<qint64>(m_span,m_animationClock.elapsed()));
         applyAnimationFrame(elapsed);
-        if(elapsed>=m_span)m_animationTimer.stop();
+        if(elapsed>=m_span){m_animationTimer.stop();scheduleAdvance();}
     }
     void fitPage(){
         if(!m_page||m_page->width()<=0||m_page->height()<=0)return;
@@ -1059,6 +1095,9 @@ private:
     QQuickItem* m_page=nullptr;
     int m_index=0,m_omitted=0;
     bool m_skipHidden=false;
+    QTimer m_autoTimer;
+    int m_intervalMs=0,m_nativeAdvanceMs=-1,m_blank=0;
+    bool m_autoPaused=false,m_useNativeTiming=false;
 };
 }
 int main(int argc,char** argv){
@@ -1097,6 +1136,14 @@ int main(int argc,char** argv){
         transitionTarget=args.value(transitionArg+1).toInt(&targetOk);
         if(qa||previewArg>=0||!targetOk||transitionTarget<=0)return 2;
     }
+    const int intervalArg=args.indexOf("--interval-ms");
+    int intervalMs=0;
+    if(intervalArg>=0){
+        bool intervalOk=false;
+        intervalMs=args.value(intervalArg+1).toInt(&intervalOk);
+        if(qa||previewArg>=0||transitionArg>=0||!intervalOk||intervalMs<1000||intervalMs>600000)return 2;
+    }
+    window.configureAutomaticPlayback(intervalMs,!qa&&previewArg<0&&transitionArg<0&&args.contains("--fullscreen"));
     const int screenArg=args.indexOf("--screen");
     if(screenArg>=0){
         bool screenOk=false;
