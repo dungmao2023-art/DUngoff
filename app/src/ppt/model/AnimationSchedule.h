@@ -34,12 +34,12 @@ inline qreal emphasisProgress(const ScheduledEffect& effect,int elapsed){
     if(b>0&&t>1-b){const qreal remaining=1-t;return 1-speed*remaining*remaining/(2*b);}
     return qBound(qreal(0),speed*(t-a/2),qreal(1));
 }
-inline bool simpleDelay(const TimingNode& node,int* ms){
+inline bool simpleDelay(const TimingNode& node,int* ms,int maximum=30000){
     *ms=0;
     const auto* list=node.first("stCondLst");if(!list)return true;
     const auto* c=list->first("cond");
     if(!c||list->children.size()!=1||!c->children.isEmpty()||!c->attr("evt").isEmpty())return false;
-    return slideshow::native_timing::number(c->attr("delay"),ms,0,30000);
+    return slideshow::native_timing::number(c->attr("delay"),ms,0,maximum);
 }
 inline bool plainTiming(const TimingNode& n,bool allowAutoReverse=false){
     for(const auto* k:{"repeatCount","repeatDur","autoRev","accel","decel","endSync"})
@@ -51,7 +51,7 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
     const auto cls=n.attr("presetClass"),type=n.attr("nodeType");
     if((cls!="entr"&&cls!="exit"&&cls!="emph"&&cls!="path")||(type!="clickEffect"&&type!="withEffect"&&type!="afterEffect"))return false;
     ScheduledEffect e;e.exit=cls=="exit";e.emphasis=cls=="emph"||cls=="path";int extra=0;
-    if(!simpleDelay(n,&extra)||base+extra>30000)return false;
+    if(!simpleDelay(n,&extra)||base+extra>600000)return false;
     e.startMs=base+extra;
     const auto* leaves=n.first("childTnLst");if(!leaves||leaves->children.isEmpty())return false;
     bool visibility=false,filter=false;int visibilityDelay=0;
@@ -72,8 +72,8 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
         const auto* prop=attrs?attrs->first("attrName"):nullptr;
         const auto property=prop?prop->text.trimmed():QString();
         if(e.emphasis){
-            // Bounded first subset: a single relative spin or scale behaviour.
-            // No additive compound effects, repeats or unsupported timing.
+            // Bounded single relative behavior: finite repeats and easing.
+            // Compound or unsupported timing must still be rejected.
             if(leaves->children.size()!=1||delay||leaf.first("from")||leaf.first("to"))return false;
             const auto fill=t->attr("fill");
             if(!fill.isEmpty()&&fill!="hold"&&fill!="freeze"&&fill!="remove")return false;
@@ -222,7 +222,7 @@ inline bool compileAnimationGroups(const TimingTree& tree,QVector<AnimationGroup
         QHash<unsigned,int> entranceStart,entranceEnd,exitStart;
         for(const auto& wrapper:wrappers->children){
             const auto* w=wrapper.first("cTn");int base=0;
-            if(wrapper.name!="par"||!w||!plainTiming(*w)||!simpleDelay(*w,&base))return false;
+            if(wrapper.name!="par"||!w||!plainTiming(*w)||!simpleDelay(*w,&base,automatic?30000:600000))return false;
             const auto* effects=w->first("childTnLst");if(!effects)return false;
             for(const auto& effect:effects->children){
                 const auto* e=effect.first("cTn");ScheduledEffect item;
@@ -233,6 +233,7 @@ inline bool compileAnimationGroups(const TimingTree& tree,QVector<AnimationGroup
                 if(channel==2){entranceStart.insert(item.shapeId,item.startMs);entranceEnd.insert(item.shapeId,item.startMs+item.durationMs);}
                 if(channel==4)exitStart.insert(item.shapeId,item.startMs);
                 shapeChannels.insert(item.shapeId,previous|channel);
+                if(item.startMs+item.durationMs>600000)return false;
                 ag.span=qMax(ag.span,item.startMs+item.durationMs);ag.effects.append(item);
             }
         }
