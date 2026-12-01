@@ -1038,6 +1038,15 @@ jobs:
           & $player $effects --qa-picture-effects
           if ($LASTEXITCODE) { throw "Packaged picture effects failed" }
           if ((Get-FileHash $effects).Hash -ne $effectsHash) { throw "Picture effects source modified" }
+          python tests/ppt/check_native_shadow.py --make build/native-package-shadow.pptx
+          if ($LASTEXITCODE) { throw "Shadow and gradient fixture creation failed" }
+          $shadow = (Resolve-Path build/native-package-shadow.pptx).Path
+          $shadowHash = (Get-FileHash $shadow).Hash
+          & $player $shadow --render-deck "$PWD/report/native-package-shadow"
+          if ($LASTEXITCODE) { throw "Packaged shadow and gradient rendering failed" }
+          python tests/ppt/check_native_shadow.py --verify report/native-package-shadow
+          if ($LASTEXITCODE) { throw "Packaged shadow or gradient pixel regression" }
+          if ((Get-FileHash $shadow).Hash -ne $shadowHash) { throw "Shadow source modified" }
       - name: Kiểm tra từ điển tiếng Việt tách riêng khỏi ứng dụng và engine
         run: |
           $app = "build/dist/DungOffice"
