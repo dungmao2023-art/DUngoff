@@ -1038,6 +1038,29 @@ int main(int argc, char** argv) {
                           image.error.isEmpty()&&qAbs(image.bounds.width()-resized.width())<.001,
                           "Reopened mixed PDF retains changed text and actual resized image");
                 }
+                auto deleted=mixed;deleted.images.clear();
+                deleted.deletedImages.append({2,picked.bounds.center()});
+                const auto erasedPreview=cached.render(deleted,2,rasterSize);
+                const auto originalBlank=pdfedit::previewPageObjects(source,{},2,rasterSize,fingerprint(source));
+                CHECK(erasedPreview.error.isEmpty()&&originalBlank.error.isEmpty()&&
+                      erasedPreview.image==originalBlank.image&&readFile(withImage)==beforeMove,
+                      "Native RAM image deletion renders original page without image");
+                const auto restoredPreview=cached.render(mixed,2,rasterSize);
+                CHECK(restoredPreview.error.isEmpty()&&restoredPreview.image==secondPreview.image,
+                      "Undo native image deletion restores moved image");
+                const auto erasedFile=P("native-mixed-deleted.pdf");
+                const auto erased=pdfedit::replacePageObjects(withImage,deleted,erasedFile,identity);
+                CHECK(erased.ok&&info(erasedFile).pages==2&&readFile(withImage)==beforeMove,
+                      "Mixed text and native image deletion exports in one verified batch");
+                if(erased.ok){
+                    const auto erasedHash=fingerprint(erasedFile);
+                    CHECK(!pdfedit::inspectImageAt(erasedFile,2,picked.bounds.center(),erasedHash).error.isEmpty(),
+                          "Reopened PDF contains no deleted image object");
+                }
+                auto conflict=mixed;conflict.deletedImages=deleted.deletedImages;
+                CHECK(!pdfedit::replacePageObjects(withImage,conflict,P("native-delete-conflict.pdf"),identity).ok&&
+                      !QFileInfo::exists(P("native-delete-conflict.pdf")),
+                      "Reject simultaneous move and deletion of the same original image");
                 auto invalid=mixed;
                 invalid.images[0].bounds.setHeight(resized.height()*.5);
                 CHECK(!pdfedit::replacePageObjects(withImage,invalid,P("native-mixed-invalid.pdf"),identity).ok&&
