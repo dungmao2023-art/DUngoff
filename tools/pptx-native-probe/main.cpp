@@ -337,6 +337,7 @@ public:
             for(auto* child:m_oldChildren)if(child->z()<0)child->setZ(-2);
         }else for(auto* child:children)delete child;
         m_visuals.clear();m_entrances.clear();m_groups.clear();m_group=-1;m_span=0;
+        m_completedPoses.clear();m_completedGroup=-1;m_poseCacheReady=false;m_motionPaths.clear();
         m_motionPaths.clear();
         m_currentScene=scene;
         m_index=index;const qreal s=kWidth/scene.pageEmu.width();
@@ -825,9 +826,7 @@ private:
             m_motionPaths.insert(&effect,std::move(prepared));
         }
     }
-    void applyGroupFrame(int active,int elapsed){
-        // Evaluate into plain values first; only commit one final pose per
-        // animated item. Static objects never receive per-frame writes.
+    QHash<unsigned,FramePose> initialGroupPoses()const{
         QHash<unsigned,FramePose> poses;
         for(const auto& group:m_groups)for(const auto& e:group.effects){
             if(poses.contains(e.shapeId))continue;
@@ -835,9 +834,10 @@ private:
             p.visible=e.exit||e.emphasis;
             poses.insert(e.shapeId,p);
         }
-        for(int g=0;g<=active&&g<m_groups.size();++g){
+        return poses;
+    }
+    void evaluateGroupPose(QHash<unsigned,FramePose>& poses,int g,int ms)const{
             const auto& group=m_groups[g];
-            const int ms=g<active?group.span:elapsed;
             for(const auto& e:group.effects){
                 if(ms<e.startMs)continue;
                 const auto v=m_visuals.value(e.shapeId);
@@ -882,7 +882,21 @@ private:
                     else{p.clip.setHeight(v.size.height()*f);if((e.dy>0)!=e.exit)p.clip.moveBottom(v.size.height());}
                 }
             }
+    }
+    void applyGroupFrame(int active,int elapsed){
+        // Retain completed groups as a plain-value snapshot. Rebuild only
+        // when moving backwards across group boundaries or loading a slide.
+        if(!m_poseCacheReady||active<=m_completedGroup){
+            m_completedPoses=initialGroupPoses();m_completedGroup=-1;m_poseCacheReady=true;
         }
+        while(m_completedGroup+1<active&&m_completedGroup+1<m_groups.size()){
+            ++m_completedGroup;
+            evaluateGroupPose(m_completedPoses,m_completedGroup,m_groups[m_completedGroup].span);
+        }
+        // Qt's implicitly shared hash detaches on mutation. A scrub or tick
+        // cannot change the cached final pose of any previous group.
+        auto poses=m_completedPoses;
+        if(active>=0&&active<m_groups.size())evaluateGroupPose(poses,active,elapsed);
         for(auto it=poses.cbegin();it!=poses.cend();++it){
             const auto v=m_visuals.value(it.key());const auto& p=it.value();
             if(v.root->position()!=p.position)v.root->setPosition(p.position);
@@ -988,6 +1002,8 @@ private:
     int m_previewOffset=0,m_previewLastTitleTick=-1;
     AnimationScrubber* m_scrubber=nullptr;bool m_scrubbing=false;
     QHash<const ScheduledEffect*,PreparedMotion> m_motionPaths;
+    QHash<unsigned,FramePose> m_completedPoses;
+    int m_completedGroup=-1;bool m_poseCacheReady=false;
     QElapsedTimer m_animationClock;
     QTimer m_animationTimer;
     int m_span=0;
