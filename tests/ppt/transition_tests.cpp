@@ -1596,6 +1596,37 @@ int main(int argc, char** argv) {
               dung::pptmodel::emphasisProgress(effect,3000)==0,"Auto reverse repeated cycles");
         effect.autoReverse=false;effect.hold=false;
         check(dung::pptmodel::emphasisProgress(effect,3000)==0,"Repeat remove final pose");
+        // Native files can contain fractional repeat counts even though
+        // the editing UI currently exposes whole repeats only.
+        for(int kind=0;kind<3;++kind)for(bool reverse:{false,true})for(bool hold:{false,true}){
+            AnimationOptions partial;partial.shapeId=42;partial.durationMs=800;
+            partial.repeatCount=2;partial.autoReverse=reverse;partial.holdFinal=hold;
+            if(kind==0)partial.spinDegrees=90;
+            else if(kind==1)partial.scalePercent=150;
+            else partial.motionPath=QStringLiteral("M 0 0 L 0.2 0 E");
+            QByteArray xml;
+            const bool authored=patchAnimationSequenceXml(twoShapes,{partial},&xml).ok;
+            for(const QByteArray& count:{QByteArray("500"),QByteArray("1250"),QByteArray("20000")}){
+                auto candidate=xml;
+                candidate.replace("repeatCount=\"2000\"","repeatCount=\""+count+"\"");
+                dung::pptmodel::TimingTree tree;
+                QVector<dung::pptmodel::AnimationGroup> groups;
+                const int cycle=reverse?1600:800;
+                const int span=cycle*count.toInt()/1000;
+                const bool compiled=authored&&candidate!=xml&&dung::pptmodel::readTimingTree(candidate,&tree)&&
+                    dung::pptmodel::compileAnimationGroups(tree,&groups)&&groups.size()==1&&
+                    groups[0].effects.size()==1;
+                check(compiled,"Fractional repeat native effect compiles");
+                if(!compiled)continue;
+                const auto& item=groups[0].effects[0];
+                const qreal phase=count=="500"?0.5:count=="1250"?0.25:1.;
+                const qreal expected=hold?(reverse?1-qAbs(2*phase-1):phase):0.;
+                check(item.cycleMs==cycle&&item.durationMs==span&&groups[0].span==span&&
+                      qAbs(dung::pptmodel::emphasisProgress(item,span)-expected)<0.00001&&
+                      qAbs(dung::pptmodel::emphasisProgress(item,span+50)-expected)<0.00001,
+                      "Fractional repeat preserves final pose and total schedule length");
+            }
+        }
         e.repeatCount=21;
         check(!patchAnimationSequenceXml(twoShapes,{e},&out).ok,"Reject excessive repeat count");
     }
