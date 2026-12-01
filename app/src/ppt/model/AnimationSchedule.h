@@ -176,9 +176,9 @@ inline bool compileAnimationGroups(const TimingTree& tree,QVector<AnimationGroup
         if(!indefinite)return false;
         AnimationGroup ag;ag.automatic=automatic;
         const auto* wrappers=g->first("childTnLst");if(!wrappers)return false;
-        // One entrance may compose with independent emphasis/path channels.
-        // Exit plus other effects and multiple visibility effects remain
-        // unsupported until their lifecycle ordering can be represented.
+        // One visibility effect (entrance or exit) may compose with independent
+        // emphasis/path channels. Multiple visibility effects still require
+        // explicit lifecycle ordering and are rejected.
         QHash<unsigned,int> shapeChannels;
         for(const auto& wrapper:wrappers->children){
             const auto* w=wrapper.first("cTn");int base=0;
@@ -189,7 +189,7 @@ inline bool compileAnimationGroups(const TimingTree& tree,QVector<AnimationGroup
                 if(effect.name!="par"||!e||!decodeScheduledEffect(*e,base,&item)||++count>512)return false;
                 const int previous=shapeChannels.value(item.shapeId,0);
                 const int channel=item.emphasis?1:item.exit?4:2;
-                if((channel==4&&previous)||(previous&4)|| (channel==2&&(previous&2)))return false;
+                if(channel!=1&&(previous&6))return false;
                 shapeChannels.insert(item.shapeId,previous|channel);
                 ag.span=qMax(ag.span,item.startMs+item.durationMs);ag.effects.append(item);
             }
