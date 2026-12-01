@@ -385,6 +385,33 @@ int main(int argc, char** argv) {
     check(!dung::pptmodel::parseMotionPath("M 0 0 Q 0.5 0.5 E",&nativeMotion)&&
           !dung::pptmodel::parseMotionPath("M 0 0 L 0.5 0",&nativeMotion),
           "Native motion rejects unknown commands and missing end");
+    {
+        using namespace dung::pptmodel;
+        PreparedMotionPath prepared;
+        const QSizeF page(1600,900);
+        for(const QString& source:{QStringLiteral("M 0 0 L 0.5 0 l 0 0.5 Z E"),
+                                   QStringLiteral("M 0.1 0.2 L 0.1 0.2 L 0.6 0.4 E"),
+                                   QStringLiteral("M 0 0 C 0 0.5 0.5 0.5 0.5 0 Z E")}){
+            QPainterPath path;
+            const bool parsed=parseMotionPath(source,&path);
+            check(parsed,"Prepared motion fixture parses");
+            if(!parsed)continue;
+            prepared.prepare(path,page);
+            check((source.contains(" C ") ? prepared.vertices.isEmpty():prepared.vertices.size()>1),
+                  "Straight motion uses cached segments, Bezier uses exact Qt solver");
+            bool matches=true;
+            for(int i=-10;i<=110;++i){
+                const qreal t=i/100.;
+                if(QLineF(prepared.sample(t),sampleMotionPath(path,page,t)).length()>0.01)matches=false;
+            }
+            check(matches,"Prepared motion matches original arc-length solver including endpoints");
+        }
+        QPainterPath path;
+        parseMotionPath("M 0 0 L 0.5 0 L 0.5 0.5 E",&path);
+        prepared.prepare(path,QSizeF(1000,500));
+        check(QLineF(prepared.sample(0.5),QPointF(375,0)).length()<0.01,
+              "Reused motion cache updates to the current slide dimensions");
+    }
     const QByteArray motion=R"XML(<p:animMotion origin="layout" pathEditMode="relative" path="M 0 0 L 0.5 0 E"><p:cBhvr><p:cTn dur="600" fill="hold"/><p:tgtEl><p:spTgt spid="42"/></p:tgtEl></p:cBhvr></p:animMotion>)XML";
     const auto motionXml=scheduleHead+groupXml(false,wrapEffect("clickEffect","path",0,motion))+scheduleTail;
     check(dung::pptmodel::readTimingTree(motionXml,&scheduleTree)&&
