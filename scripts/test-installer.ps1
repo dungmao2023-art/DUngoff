@@ -189,6 +189,11 @@ try {
   $sourceInfo = Get-Content -LiteralPath (Join-Path $DistApp "BUILD-INFO.json") -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
   $installedHash = (Get-FileHash -LiteralPath (Join-Path $dir1 "DungOffice.exe") -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
   Ok ($buildInfo.schema -eq 1 -and $buildInfo.checkout_sha -eq $sourceInfo.checkout_sha) "[full] manifest khớp bản đóng gói"
+  $setupName = Split-Path $Setup -Leaf
+  Ok ($buildInfo.application_version -and $buildInfo.application_version -eq $sourceInfo.application_version -and
+      $setupName -eq "DungOffice-Setup-$($buildInfo.application_version)-x64.exe") "[full] app/package/installer filename version aligned"
+  $installedVersion = (Get-ItemProperty $uninstKey -ErrorAction Stop).DisplayVersion
+  Ok ($installedVersion -eq $buildInfo.application_version) "[full] Windows registry version matches build metadata"
   Ok ($installedHash -eq $buildInfo.application_sha256 -and $installedHash -eq $sourceInfo.application_sha256) "[full] SHA256 ứng dụng đã cài khớp manifest"
   $nativeRelative = "ppt-native\dung-pptnativeprobe.exe"
   $nativeHash = (Get-FileHash -LiteralPath (Join-Path $dir1 $nativeRelative)).Hash
