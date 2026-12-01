@@ -1864,13 +1864,17 @@ QWidget* PdfToolsDialog::buildSearch() {
     });
     struct RamRaster {QString path;QByteArray identity;pdfedit::ObjectChanges changes;QImage image;};
     auto rasters=std::make_shared<QHash<int,RamRaster>>();
+    auto previewSource=std::make_shared<pdfedit::PreviewSource>();
     auto showRam=[=](const pdfedit::ObjectChanges& changes){
         if(changes.size()>256){status->setText(tr("Tối đa 256 đối tượng trong một phiên sửa chữ."));return false;}
         pdfedit::ObjectChanges local;
         const int page=list->currentItem()?list->currentItem()->data(Qt::UserRole).toInt():0;
         for(const auto& change:changes.text)if(change.page==page)local.text.append(change);
         for(const auto& change:changes.images)if(change.page==page)local.images.append(change);
-        if(local.isEmpty()){canvas->setStagedImage({});return true;}
+        if(local.isEmpty()){
+            if(!session->active()||!previewSource->matches(session->current,session->identity))previewSource->clear();
+            canvas->setStagedImage({});return true;
+        }
         if(!session->active()||!snapshot->has_value()||snapshot->value().path!=session->current||!snapshot->value().unchanged())return false;
         const auto cached=rasters->constFind(page);
         if(cached!=rasters->cend()&&cached->path==session->current&&cached->identity==session->identity&&
@@ -1883,7 +1887,29 @@ QWidget* PdfToolsDialog::buildSearch() {
             for(int i=0;same&&i<local.images.size();++i){const auto& a=local.images[i];const auto& b=cached->changes.images[i];if(a.selected!=b.selected||a.bounds!=b.bounds)same=false;}
             if(same){canvas->setStagedImage(cached->image);return true;}
         }
-        const auto preview=pdfedit::previewPageObjects(session->current,local,page,canvas->naturalSize(),session->identity);
+        // Cache one immutable source revision; the worker owns a value-only
+        // copy of the journal and never touches widgets or the session.
+        const auto path=session->current;
+        const auto identity=session->identity;
+        const auto pixels=canvas->naturalSize();
+        pdfedit::TextPreview preview;
+        QProgressDialog progress(tr("Đang cập nhật trang PDF…"),QString(),0,0,this);
+        progress.setCancelButton(nullptr);progress.setWindowModality(Qt::ApplicationModal);
+        progress.setMinimumDuration(200);
+        QEventLoop loop;
+        auto* worker=QThread::create([=,&preview]{
+            if(!previewSource->matches(path,identity)&&!previewSource->load(path,identity,&preview.error))return;
+            preview=previewSource->render(local,page,pixels);
+        });
+        connect(worker,&QThread::finished,&loop,&QEventLoop::quit);
+        const bool enabled=isEnabled();setEnabled(false);
+        worker->start();loop.exec();worker->wait();delete worker;
+        progress.hide();setEnabled(enabled);
+        if(!session->active()||session->current!=path||session->identity!=identity||
+           !snapshot->has_value()||snapshot->value().path!=path||!snapshot->value().unchanged()||
+           !list->currentItem()||list->currentItem()->data(Qt::UserRole).toInt()!=page){
+            previewSource->clear();status->setText(tr("Nguồn hoặc trang PDF đã thay đổi."));return false;
+        }
         if(!preview.error.isEmpty()||preview.image.isNull()){status->setText(preview.error);return false;}
         // At most three additional full page rasters; a revision or text
         // change invalidates only the corresponding page's cached preview.
