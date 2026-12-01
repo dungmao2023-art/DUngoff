@@ -1210,9 +1210,12 @@ void Document::onEvent(int type, const char* payload) {
         }
         bool found = false;
         const auto key = [&](const std::string& pl) { return pl.substr(0, pl.find('=')); };
-        for (auto& p : m_last)
-            if (p.first == type && (type != LOK_CALLBACK_STATE_CHANGED || key(p.second) == key(ev.payload))) {
-                p.second = ev.payload;
+        for (auto it=m_last.begin();it!=m_last.end();++it)
+            if (it->first == type && (type != LOK_CALLBACK_STATE_CHANGED || key(it->second) == key(ev.payload))) {
+                it->second = ev.payload;
+                // State snapshots need chronological order even when a
+                // previously seen value is reported again.
+                if(type==LOK_CALLBACK_STATE_CHANGED)std::rotate(it,it+1,m_last.end());
                 found = true;
                 break;
             }
@@ -1245,6 +1248,14 @@ std::string Document::lastPayload(int type) {
     for (auto& p : m_last)
         if (p.first == type) return p.second;
     return {};
+}
+
+std::vector<std::string> Document::commandStatePayloads() {
+    std::lock_guard<std::mutex> g(m_mutex);
+    std::vector<std::string> result;
+    for(auto it=m_last.rbegin();it!=m_last.rend();++it)
+        if(it->first==LOK_CALLBACK_STATE_CHANGED)result.push_back(it->second);
+    return result;
 }
 
 fs::path Document::suggestSaveAsPath(const std::string& wantedExt) const {
