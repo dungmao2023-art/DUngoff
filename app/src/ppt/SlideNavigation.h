@@ -63,6 +63,14 @@ inline NativeSlideTiming nativeSlideTiming(const QByteArray& xml){
     if(direct.advanceMs>=0||direct.morphMs>=0)return direct;
     return legacy;
 }
+// The slide-level OOXML show attribute is independent of shape visibility.
+inline bool nativeSlideHidden(const QByteArray& xml){
+    QXmlStreamReader r(xml);
+    if(!r.readNextStartElement()||r.namespaceUri()!=QLatin1String("http://schemas.openxmlformats.org/presentationml/2006/main")||
+       r.name()!=QLatin1String("sld"))return false;
+    const auto show=r.attributes().value(QLatin1String("show"));
+    return show==QLatin1String("0")||show==QLatin1String("false");
+}
 inline QSizeF nativePageEmu(const QByteArray& xml){
     const QString p=QStringLiteral("http://schemas.openxmlformats.org/presentationml/2006/main");
     QXmlStreamReader r(xml);int depth=0,found=0;QSizeF page;bool root=false;
