@@ -39,6 +39,18 @@ public:
         if(orientation==Qt::Horizontal)return columnName(section);
         return section+1;
     }
+    const NativeCell* storedCell(const QModelIndex& index)const{
+        return index.isValid()?m_data.cell(index.row(),index.column()):nullptr;
+    }
+    bool setPlainValue(const QModelIndex& index,const QString& value){
+        if(!index.isValid())return false;
+        auto it=m_data.cells.find(cellKey(index.row(),index.column()));
+        if(it==m_data.cells.end()||!it->formula.isEmpty()||
+           !(it->type.isEmpty()||it->type=="n"||it->type=="inlineStr"))return false;
+        it->value=value;
+        emit dataChanged(index,index,{Qt::DisplayRole,Qt::ToolTipRole});
+        return true;
+    }
     QString formulaOrValue(const QModelIndex& index)const{
         if(!index.isValid())return {};
         const auto* c=m_data.cell(index.row(),index.column());
