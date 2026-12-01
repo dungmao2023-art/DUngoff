@@ -96,6 +96,14 @@ if(DUNG_BUILD_PPT_NATIVE_PROBE)
   endif()
 endif()
 
+# Native XLSX and shared package QA, without LibreOfficeKit or GUI.
+option(DUNG_BUILD_NATIVE_XLSX_TESTS "Build native XLSX model tests" OFF)
+if((DUNG_BUILD_APP AND DUNG_BUILD_TESTS) OR DUNG_BUILD_NATIVE_XLSX_TESTS)
+  find_package(Qt6 6.4 REQUIRED COMPONENTS Core)
+  add_executable(dung-nativexlsxtest tests/excel/native_workbook_tests.cpp app/src/tools/filetools/ZipLite.cpp)
+  target_link_libraries(dung-nativexlsxtest PRIVATE Qt6::Core dung-miniz)
+endif()
+
 # Design/Diagram runs without LibreOffice and can be tested independently.
 option(DUNG_BUILD_DESIGN_TESTS "Build native Design workspace tests" OFF)
 if(DUNG_BUILD_APP OR DUNG_BUILD_DESIGN_TESTS)
