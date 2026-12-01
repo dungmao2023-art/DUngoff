@@ -61,7 +61,11 @@ bool verifyFile(const QString& path, const QString& expectedHex, QString* err);
 bool safeReleaseSegment(const QString& name);
 bool safeAssetName(const QString& name);
 Asset findDesignPack(const Release& r);
-// Delete only verified-name download files in version directories, never recurse.
+// Local checksum receipt records the hash obtained during a verified download.
+// It detects accidental corruption; it is not a signature or fresh network authorization.
+bool saveInstallerReceipt(const QString& path,const QString& expectedHex,QString* error=nullptr);
+bool verifyCachedInstaller(const QString& path,QString* expectedHex=nullptr);
+// Delete only recognized download files in older version directories, never recurse.
 int cleanDownloadCache(const QString& cacheRoot, const QString& keepVersion, QStringList* failures = nullptr);
 
 }  // namespace update
