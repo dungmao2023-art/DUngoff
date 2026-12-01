@@ -8,6 +8,7 @@
 #include <QtGlobal>
 #include <cmath>
 #include "PptxAutomaticPlayback.h"
+#include "PptTransition.h"
 namespace pptpane {
 struct Effect {QString preset,category,trigger,target;int targetNumber=0;int durationMs=-1;int clickGroup=0,startMs=-1,endMs=-1,baseDelayMs=0;};
 inline int secondsMs(const QString& value){
@@ -45,6 +46,43 @@ inline Inspection inspectAutomaticXml(const QByteArray& xml){
         if(!duplicate.contains(plan.shapeId))e.target=names.value(plan.shapeId);
         e.targetNumber=int(plan.shapeId<=2147483647U?plan.shapeId:0U);
         e.baseDelayMs=plan.baseDelayMs;e.durationMs=plan.plan.durationMs;e.startMs=plan.delayMs;e.endMs=plan.delayMs+plan.plan.durationMs;
+        result.effects.append(e);
+    }
+    return result;
+}
+
+// Source-authorable timing uses the exact writer order, including repeat
+// cycles. The native player may sort compositing channels internally.
+inline Inspection inspectAuthorableXml(const QByteArray& xml){
+    using namespace ppttransition;
+    QList<AnimationOptions> options;QList<AnimationTiming> plan;
+    if(!readAnimationSequenceXml(xml,&options).ok||!planAnimation(options,&plan).ok)return {};
+    QHash<unsigned,QString> names;
+    QSet<unsigned> duplicate;
+    QXmlStreamReader r(xml);
+    const QString p=QStringLiteral("http://schemas.openxmlformats.org/presentationml/2006/main");
+    while(!r.atEnd()){
+        r.readNext();if(r.isDTD())return {};
+        if(!r.isStartElement()||r.namespaceUri()!=p||r.name()!=QLatin1String("cNvPr"))continue;
+        bool ok=false;const auto id=r.attributes().value(QStringLiteral("id")).toUInt(&ok);
+        if(!ok||!id)continue;
+        if(names.contains(id))duplicate.insert(id);
+        names.insert(id,r.attributes().value(QStringLiteral("name")).toString());
+    }
+    if(r.hasError())return {};
+    Inspection result;result.available=true;
+    const bool automatic=options.first().trigger==AnimationTrigger::SlideStart;
+    const QStringList filterNames{"appear","wipe","blinds","circle","diamond","dissolve","wheel","checkerboard","split","fly-left","fly-right","fly-top","fly-bottom","zoom","turn-and-grow"};
+    for(int i=0;i<options.size();++i){
+        const auto& o=options[i];const auto& t=plan[i];Effect e;
+        e.preset=QStringLiteral("native-")+(o.spinDegrees?QStringLiteral("spin"):o.scalePercent?QStringLiteral("grow-shrink"):
+            !o.motionPath.isEmpty()?QStringLiteral("motion-path"):o.fade?QStringLiteral("fade"):filterNames.value(int(o.filter)));
+        e.category=emphasisEffect(o)?QStringLiteral("Emphasis"):o.exit?QStringLiteral("Exit"):QStringLiteral("Entrance");
+        e.trigger=o.trigger==AnimationTrigger::SlideStart?QStringLiteral("SlideStart"):o.trigger==AnimationTrigger::Click?QStringLiteral("OnClick"):
+            o.trigger==AnimationTrigger::WithPrevious?QStringLiteral("WithPrevious"):QStringLiteral("AfterPrevious");
+        if(!duplicate.contains(o.shapeId))e.target=names.value(o.shapeId);
+        e.targetNumber=int(o.shapeId<=2147483647U?o.shapeId:0U);
+        e.clickGroup=automatic?0:t.click;e.startMs=t.startMs;e.endMs=t.endMs;e.durationMs=t.endMs-t.startMs;
         result.effects.append(e);
     }
     return result;
