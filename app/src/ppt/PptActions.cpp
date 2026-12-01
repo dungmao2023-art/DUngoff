@@ -631,6 +631,85 @@ void applyNativeCanvasTransform(DocumentTab* tab,int part,const QString& payload
 }
 // The native player owns its immutable input until the child exits.
 // Return false only for documents outside the supported native path.
+// Share the immutable handoff between normal playback and import recovery.
+#ifdef Q_OS_WIN
+static bool startNativePptxProcess(QWidget* parent,const QString& source,int start,bool fullscreen,
+                                    QScreen* screen,int transitionTarget,bool skipHidden,int intervalMs,
+                                    slideshow::SignatureStyle signature,const std::function<bool()>& stillCurrent={}){
+    const QPointer<QWidget> owner(parent);
+    const QFileInfo info(source);
+    if(!info.isFile()||info.size()<=0||info.size()>128LL*1024*1024){
+        QMessageBox::warning(parent,QObject::tr("Bộ phát OOXML"),
+            QObject::tr("Gói PPTX không tồn tại, rỗng hoặc vượt giới hạn 128 MB."));
+        return true;
+    }
+    const QString root=QCoreApplication::applicationDirPath()+"/ppt-native";
+    const QString exe=root+"/dung-pptnativeprobe.exe";
+    if(!QFileInfo(exe).isFile()){
+        QMessageBox::warning(parent,QObject::tr("Bộ phát OOXML"),
+            QObject::tr("Thiếu bộ phát OOXML trong thư mục ppt-native. Hãy Repair hoặc cài lại Dũng Office."));
+        return true;
+    }
+    const auto bytes=info.size();
+    const auto handoff=std::make_shared<QTemporaryDir>();
+    const QString copy=handoff->filePath("presentation.pptx");
+    const auto sourceHash=ppttransition::sourceFingerprint(source);
+    if(!handoff->isValid()||sourceHash.size()!=32||!QFile::copy(source,copy)||
+       QFileInfo(copy).size()!=bytes||ppttransition::sourceFingerprint(copy)!=sourceHash||
+       (stillCurrent&&!stillCurrent())){
+        QMessageBox::warning(parent,QObject::tr("Bộ phát OOXML"),
+            QObject::tr("Không tạo được bản trình chiếu độc lập. Tệp gốc chưa bị thay đổi."));
+        return true;
+    }
+    auto* process=new QProcess(qApp);
+    process->setWorkingDirectory(root);
+    process->setProgram(exe);
+    QStringList args{copy,QString::number(start)};
+    if(skipHidden)args<<QStringLiteral("--skip-hidden");
+    if(intervalMs>0)args<<QStringLiteral("--interval-ms")<<QString::number(intervalMs);
+    if(signature!=slideshow::SignatureStyle::Native)args<<QStringLiteral("--signature")<<QString::number(int(signature));
+    if(transitionTarget>=0)args<<QStringLiteral("--preview-transition")<<QString::number(transitionTarget);
+    if(fullscreen){
+        args<<QStringLiteral("--fullscreen");
+        const int screenIndex=int(QGuiApplication::screens().indexOf(screen));
+        if(screenIndex>=0)args<<QStringLiteral("--screen")<<QString::number(screenIndex);
+    }
+    process->setArguments(args);
+    const auto reportError=[owner](const QString& reason){
+        if(owner)QMessageBox::warning(owner.data(),QObject::tr("Lỗi bộ phát OOXML"),reason);
+    };
+    QObject::connect(process,&QProcess::finished,process,[process,handoff,reportError](int code,QProcess::ExitStatus status){
+        if(status==QProcess::CrashExit||code!=0)
+            reportError(QObject::tr("Bộ phát OOXML kết thúc bất thường (mã %1).").arg(code));
+        process->deleteLater();
+    });
+    QObject::connect(process,&QProcess::errorOccurred,process,[process,handoff,reportError](QProcess::ProcessError error){
+        if(error!=QProcess::FailedToStart)return;
+        reportError(QObject::tr("Không khởi động được bộ phát OOXML."));
+        process->deleteLater();
+    });
+    process->start();
+    return true;
+}
+#endif
+
+bool openNativePptxReadOnly(QWidget* parent,const QString& path){
+#ifdef Q_OS_WIN
+    if(!path.endsWith(QStringLiteral(".pptx"),Qt::CaseInsensitive))return false;
+    const QFileInfo info(path);
+    if(!info.isFile()||info.size()<=0||info.size()>128LL*1024*1024)return false;
+    QString error;
+    if(ppttransition::slideEntries(path,&error).isEmpty()){
+        QMessageBox::warning(parent,QObject::tr("Bộ phát OOXML"),error);
+        return true;
+    }
+    return startNativePptxProcess(parent,path,0,false,nullptr,-1,true,0,slideshow::SignatureStyle::Native);
+#else
+    Q_UNUSED(parent);Q_UNUSED(path);
+    return false;
+#endif
+}
+
 static bool launchNativePptx(DocumentTab* tab,dung::Document* d,int start,bool fullscreen,
                             QScreen* screen=nullptr,int transitionTarget=-1,bool skipHidden=true,int intervalMs=0,
                             slideshow::SignatureStyle signature=slideshow::SignatureStyle::Native){
@@ -689,53 +768,8 @@ static bool launchNativePptx(DocumentTab* tab,dung::Document* d,int start,bool f
         start=0;transitionTarget=-1;
     }
     if(!owner||owner->document()!=d)return true;
-    const QString root=QCoreApplication::applicationDirPath()+"/ppt-native";
-    const QString exe=root+"/dung-pptnativeprobe.exe";
-    if(!QFileInfo(exe).isFile()){
-        QMessageBox::warning(tab,QObject::tr("Bộ phát OOXML"),
-            QObject::tr("Thiếu bộ phát OOXML trong thư mục ppt-native. Hãy Repair hoặc cài lại Dũng Office."));
-        return true;
-    }
-    const auto bytes=info.size();
-    const auto handoff=std::make_shared<QTemporaryDir>();
-    const QString copy=handoff->filePath("presentation.pptx");
-    const auto sourceHash=ppttransition::sourceFingerprint(source);
-    if(!handoff->isValid()||sourceHash.size()!=32||!QFile::copy(source,copy)||
-       QFileInfo(copy).size()!=bytes||ppttransition::sourceFingerprint(copy)!=sourceHash||
-       (verbatim&&!d->importSnapshotCurrent())){
-        QMessageBox::warning(tab,QObject::tr("Bộ phát OOXML"),
-            QObject::tr("Không tạo được bản trình chiếu độc lập. Tệp gốc chưa bị thay đổi."));
-        return true;
-    }
-    auto* process=new QProcess(qApp);
-    process->setWorkingDirectory(root);
-    process->setProgram(exe);
-    QStringList args{copy,QString::number(start)};
-    if(skipHidden)args<<QStringLiteral("--skip-hidden");
-    if(intervalMs>0)args<<QStringLiteral("--interval-ms")<<QString::number(intervalMs);
-    if(signature!=slideshow::SignatureStyle::Native)args<<QStringLiteral("--signature")<<QString::number(int(signature));
-    if(transitionTarget>=0)args<<QStringLiteral("--preview-transition")<<QString::number(transitionTarget);
-    if(fullscreen){
-        args<<QStringLiteral("--fullscreen");
-        const int screenIndex=int(QGuiApplication::screens().indexOf(screen));
-        if(screenIndex>=0)args<<QStringLiteral("--screen")<<QString::number(screenIndex);
-    }
-    process->setArguments(args);
-    const auto reportError=[owner](const QString& reason){
-        if(owner)QMessageBox::warning(owner.data(),QObject::tr("Lỗi bộ phát OOXML"),reason);
-    };
-    QObject::connect(process,&QProcess::finished,process,[process,handoff,reportError](int code,QProcess::ExitStatus status){
-        if(status==QProcess::CrashExit||code!=0)
-            reportError(QObject::tr("Bộ phát OOXML kết thúc bất thường (mã %1).").arg(code));
-        process->deleteLater();
-    });
-    QObject::connect(process,&QProcess::errorOccurred,process,[process,handoff,reportError](QProcess::ProcessError error){
-        if(error!=QProcess::FailedToStart)return;
-        reportError(QObject::tr("Không khởi động được bộ phát OOXML."));
-        process->deleteLater();
-    });
-    process->start();
-    return true;
+    return startNativePptxProcess(tab,source,start,fullscreen,screen,transitionTarget,skipHidden,intervalMs,signature,
+        [owner,d,verbatim]{return owner&&owner->document()==d&&(!verbatim||d->importSnapshotCurrent());});
 #else
     Q_UNUSED(tab);Q_UNUSED(d);Q_UNUSED(start);Q_UNUSED(fullscreen);Q_UNUSED(screen);Q_UNUSED(transitionTarget);Q_UNUSED(skipHidden);Q_UNUSED(intervalMs);Q_UNUSED(signature);
     return false;
