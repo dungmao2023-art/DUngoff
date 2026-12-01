@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "XlsxSource.h"
+#include "../excel/NativeWorkbook.h"
 #include "../tools/filetools/ZipLite.h"
 #include <QXmlStreamReader>
 #include <QRegularExpression>
@@ -43,11 +44,10 @@ bool catalog(const ft::ZipReader& zip,QList<XlsxSheet>& sheets,QString& error){
 }
 // Accept only A1 references within the supported rectangular import window.
 bool address(const QString& ref,int& row,int& col){
-    static const QRegularExpression rx(QStringLiteral(R"(\A([A-Z]{1,3})([1-9][0-9]{0,6})\z)"));
-    const auto m=rx.match(ref);if(!m.hasMatch())return false;
-    row=m.captured(2).toInt();col=0;
-    for(auto ch:m.captured(1))col=col*26+ch.unicode()-'A'+1;
-    return row>=1 && row<=50001 && col>=1 && col<=256;
+    int r=0,c=0;
+    if(!dung::excel::parseAddress(ref,&r,&c))return false;
+    row=r+1;col=c+1;
+    return row<=50001&&col<=256;
 }
 // OOXML escaped UTF-16 code units, including escaped literal escape sequences.
 QString unescape(QString text){
