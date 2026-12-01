@@ -28,6 +28,7 @@
 #include <QKeyEvent>
 #include <QResizeEvent>
 #include <QTimer>
+#include <QEventLoop>
 #include <QDebug>
 #include <QCache>
 #include <QtMath>
@@ -677,6 +678,19 @@ public:
         qInfo()<<"MORPH_QA"<<ok<<"centers"<<centerA<<centerB<<centerC<<"widths"<<widthA<<widthB<<widthC;
         finishMorph(false);return ok;
     }
+    bool runAutoAdvanceQa(){
+        QByteArray xml;TimingTree timing;QString error;
+        if(m_index!=0||m_model.slideCount()!=2||!m_model.slideXml(0,&xml)||
+           readTimingTree(xml,&timing,&error)||slideshow::nativeSlideTiming(xml).advanceMs!=150||
+           m_nativeAdvanceMs!=150){qWarning()<<"FAIL authored advance fixture";return false;}
+        configureAutomaticPlayback(0,true);
+        playAnimations();
+        if(!m_autoTimer.isActive()){qWarning()<<"FAIL authored advance not scheduled";return false;}
+        QEventLoop loop;QTimer::singleShot(900,&loop,&QEventLoop::quit);loop.exec();
+        const bool ok=m_index==1&&!m_autoTimer.isActive();
+        qInfo()<<(ok?"PASS":"FAIL")<<"authored advance survives invalid animation tree and stops at last slide";
+        return ok;
+    }
     bool previewIncomingTransition(int target){
         if(target<=m_index||target!=visibleFrom(m_index+1,1))return false;
         QByteArray xml;
@@ -1213,10 +1227,11 @@ int main(int argc,char** argv){
     const bool pictureQa=args.contains("--qa-picture-effects");
     const bool signatureQa=args.contains("--qa-signature");
     const bool entranceQa=args.contains("--qa-entrance");
+    const bool autoAdvanceQa=args.contains("--qa-auto-advance");
     const int deckArg=args.indexOf("--render-deck");
     const bool deckQa=deckArg>=0;
     if(deckQa&&args.value(deckArg+1).isEmpty())return 2;
-    const bool qa=args.contains("--qa-morph")||groupQa||textQa||deckQa||entranceQa||pictureQa||signatureQa;
+    const bool qa=args.contains("--qa-morph")||groupQa||textQa||deckQa||entranceQa||pictureQa||signatureQa||autoAdvanceQa;
     Preview window;
     if(!window.open(args[1],ok?index:0,!qa&&args.contains("--skip-hidden")))return 1;
     const int previewArg=args.indexOf("--preview-group");
@@ -1260,7 +1275,7 @@ int main(int argc,char** argv){
         if(args.contains("--fullscreen"))window.setGeometry(screen->geometry());
     }
     if(!qa&&args.contains("--fullscreen"))window.showFullScreen();else window.show();
-    if(qa)QTimer::singleShot(400,&window,[&]{app.exit((deckQa?window.runDeckQa(args.value(deckArg+1)):signatureQa?window.runSignatureQa():pictureQa?window.runPictureEffectsQa():entranceQa?window.runEntranceQa():textQa?window.runTextQa():groupQa?window.runGroupQa(cropQa):window.runMorphQa())?0:1);});
+    if(qa)QTimer::singleShot(400,&window,[&]{app.exit((autoAdvanceQa?window.runAutoAdvanceQa():deckQa?window.runDeckQa(args.value(deckArg+1)):signatureQa?window.runSignatureQa():pictureQa?window.runPictureEffectsQa():entranceQa?window.runEntranceQa():textQa?window.runTextQa():groupQa?window.runGroupQa(cropQa):window.runMorphQa())?0:1);});
     else if(transitionArg>=0)QTimer::singleShot(400,&window,[&]{
         if(!window.previewIncomingTransition(transitionTarget)){
             qWarning()<<"Incoming transition preview is not supported";app.exit(1);
