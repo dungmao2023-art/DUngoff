@@ -541,6 +541,8 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
     if(preview&&(previewPage<1||pixels.isEmpty()||pixels.width()>4096||pixels.height()>4096||
                  qint64(pixels.width())*pixels.height()>16000000))
         return fail(QStringLiteral("Kích thước xem trước không hợp lệ."));
+    if(preview&&!region.isNull()&&(region.isEmpty()||!QRect(QPoint(0,0),pixels).contains(region)))
+        return fail(QStringLiteral("Vùng render PDF không hợp lệ."));
     QByteArray bytes;
     if(memory&&preview){
         bytes=*memory; // implicit sharing of the immutable verified source
