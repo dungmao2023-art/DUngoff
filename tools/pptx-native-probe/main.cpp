@@ -721,8 +721,10 @@ public:
             auto sample=[&](int ms){
                 applyGroupFrame(0,ms);
                 const auto image=grabWindow();
-                const auto dpr=image.devicePixelRatio();
-                const QRect region=QRectF(a*dpr,b*dpr).toAlignedRect().adjusted(3,3,-3,-3).intersected(image.rect());
+                if(image.isNull()||width()<=0||height()<=0)return -1.;
+                const auto pa=windowPixel(a,image),pb=windowPixel(b,image);
+                const QRect region=QRectF(pa,pb).toAlignedRect().adjusted(3,3,-3,-3);
+                if(region.isEmpty()||!image.rect().contains(region))return -1.;
                 qint64 strength=0;int count=0;
                 for(int y=region.top();y<=region.bottom();++y)for(int x=region.left();x<=region.right();++x){
                     const auto color=image.pixelColor(x,y);
@@ -731,7 +733,7 @@ public:
                 return count?double(strength)/count:0.;
             };
             const double start=sample(0),middle=sample(500),end=sample(1000);
-            const bool pass=start<5&&end>210&&middle/end>.42&&middle/end<.58;
+            const bool pass=start>=0&&start<5&&end>210&&middle/end>.42&&middle/end<.58;
             qInfo()<<"ENTRANCE_QA"<<index+1<<pass<<"strength"<<start<<middle<<end;
             if(!pass)return false;
         }
@@ -773,12 +775,12 @@ public:
             const auto image=grabWindow();
             if(image.isNull())return false;
             auto sample=[&](qreal x){
-                const auto point=v.root->mapToScene(QPointF(v.size.width()*x,v.size.height()*.5))*image.devicePixelRatio();
-                return image.pixelColor(qRound(point.x()),qRound(point.y()));
+                const auto point=windowPixel(v.root->mapToScene(QPointF(v.size.width()*x,v.size.height()*.5)),image).toPoint();
+                return image.rect().contains(point)?image.pixelColor(point):QColor();
             };
             const QColor dark=sample(.25),light=sample(.75);
             const int expected=index==0?182:108;
-            const bool pass=qAbs(dark.red()-expected)<=3&&qAbs(dark.green()-expected)<=3&&qAbs(dark.blue()-expected)<=3&&
+            const bool pass=dark.isValid()&&light.isValid()&&qAbs(dark.red()-expected)<=3&&qAbs(dark.green()-expected)<=3&&qAbs(dark.blue()-expected)<=3&&
                 light.red()>=252&&light.green()>=252&&light.blue()>=252;
             qInfo()<<"PICTURE_EFFECTS_QA"<<index+1<<pass<<dark<<light;
             if(!pass)return false;
@@ -821,9 +823,9 @@ public:
         const auto v=m_visuals.value(group.id);
         if(!v.root||image.isNull())return false;
         const auto a=v.root->mapToScene(QPointF()),b=v.root->mapToScene(QPointF(v.size.width(),v.size.height()));
-        const qreal dpr=image.devicePixelRatio();
-        const bool ok=count>100&&qAbs(left-a.x()*dpr)<4&&qAbs(top-a.y()*dpr)<4&&
-            qAbs(right-b.x()*dpr)<4&&qAbs(bottom-b.y()*dpr)<4;
+        const auto pa=windowPixel(a,image),pb=windowPixel(b,image);
+        const bool ok=count>100&&qAbs(left-pa.x())<4&&qAbs(top-pa.y())<4&&
+            qAbs(right-pb.x())<4&&qAbs(bottom-pb.y())<4;
         qInfo()<<(cropQa?"CROP_QA":"GROUP_QA")<<ok<<"pixels"<<count<<"bounds"<<left<<top<<right<<bottom;
         return ok;
     }
@@ -1368,6 +1370,12 @@ private:
         const int elapsed=int(qMin(qint64(m_span),m_animationClock.elapsed()));
         applyAnimationFrame(elapsed);
         if(elapsed>=m_span){m_animationTimer.stop();scheduleAdvance();}
+    }
+    QPointF windowPixel(QPointF logical,const QImage& image)const{
+        // Actual readback dimensions, not an assumed scalar DPR; fractional
+        // DPI rounding can differ along the two axes.
+        return QPointF(logical.x()*image.width()/qMax(1,width()),
+                       logical.y()*image.height()/qMax(1,height()));
     }
     void fitPage(){
         if(!m_page||m_page->width()<=0||m_page->height()<=0)return;
