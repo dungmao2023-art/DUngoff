@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
-#include "NativeWorkbook.h"
+#include "NativeCellEdit.h"
+#include <functional>
+#include <optional>
 #include <QAbstractTableModel>
 #include <QVariant>
 namespace dung::excel {
@@ -25,6 +27,7 @@ public:
         if(!index.isValid())return {};
         const auto* c=m_data.cell(index.row(),index.column());
         if(!c)return {};
+        if(role==Qt::EditRole)return formulaOrValue(index);
         if(role==Qt::DisplayRole){
             if(c->type=="b")return c->value=="1"?QStringLiteral("TRUE"):QStringLiteral("FALSE");
             return c->value;
@@ -38,6 +41,25 @@ public:
         if(role!=Qt::DisplayRole)return {};
         if(orientation==Qt::Horizontal)return columnName(section);
         return section+1;
+    }
+    std::function<bool(const QModelIndex&,const QString&)> editRequested;
+    Qt::ItemFlags flags(const QModelIndex& ix)const override{
+        auto f=QAbstractTableModel::flags(ix);
+        if(editRequested&&ix.isValid()){
+            const auto* c=storedCell(ix);
+            if(!c||(c->formula.isEmpty()&&(c->type.isEmpty()||c->type=="n"||c->type=="inlineStr")))f|=Qt::ItemIsEditable;
+        }
+        return f;
+    }
+    bool setData(const QModelIndex& ix,const QVariant& value,int role=Qt::EditRole)override{
+        return role==Qt::EditRole&&ix.isValid()&&editRequested&&editRequested(ix,value.toString());
+    }
+    bool restoreCell(const QModelIndex& ix,const std::optional<NativeCell>& cell){
+        if(!ix.isValid())return false;
+        const auto key=cellKey(ix.row(),ix.column());
+        if(cell)m_data.cells.insert(key,*cell);else m_data.cells.remove(key);
+        emit dataChanged(ix,ix,{Qt::DisplayRole,Qt::EditRole,Qt::ToolTipRole,Qt::TextAlignmentRole});
+        return true;
     }
     const NativeCell* storedCell(const QModelIndex& index)const{
         return index.isValid()?m_data.cell(index.row(),index.column()):nullptr;
