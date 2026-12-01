@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
-#include "NativeCellSave.h"
+#include "NativeCellEdit.h"
 namespace dung::excel {
 // One small transaction, shared by paste and fill. Refuse partial writes,
 // ragged rows, formula input and an unbounded clipboard.
@@ -12,7 +12,7 @@ inline bool parseGridTsv(const QString& input,int firstRow,int firstCol,
     int row=firstRow,col=firstCol,width=-1;
     QString value;bool quoted=false,closed=false;
     auto cell=[&]{
-        if(row>=maxRows||col>=maxColumns||changes.size()>=64)return false;
+        if(row>=maxRows||col>=maxColumns||changes.size()>=nativeEditLimit)return false;
         QString type;
         if(!scalarInput(value,&type,error))return false;
         changes.append({row,col++,value});value.clear();closed=false;return true;
@@ -52,19 +52,6 @@ inline bool parseGridTsv(const QString& input,int firstRow,int firstCol,
 }
 inline bool verifyGridBatch(const QByteArray& source,const QVector<PlainCellChange>& changes,
                             QByteArray* out,QString* error=nullptr){
-    if(!out||changes.isEmpty()||changes.size()>64||
-       qint64(source.size())*changes.size()>32LL*1024*1024)
-        return ooxml::fail(error,"Batch exceeds current XML processing budget");
-    QByteArray xml=source;
-    QSet<quint64> keys;
-    for(const auto& c:changes){
-        if(c.row<0||c.row>=maxRows||c.column<0||c.column>=maxColumns||
-           keys.contains(cellKey(c.row,c.column)))return ooxml::fail(error,"Invalid or repeated cell in batch");
-        keys.insert(cellKey(c.row,c.column));
-        QByteArray next;
-        if(!patchScalarCell(xml,c.row,c.column,c.replacement,&next,error))return false;
-        xml=std::move(next);
-    }
-    *out=std::move(xml);if(error)error->clear();return true;
+    return patchScalarBatch(source,changes,out,error);
 }
 }
