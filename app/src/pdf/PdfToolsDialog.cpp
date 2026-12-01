@@ -1650,6 +1650,8 @@ QWidget* PdfToolsDialog::buildSearch() {
         imagePanel->setVisible(on);imageToggle->setText(on?tr("Ẩn công cụ ảnh"):tr("Công cụ ảnh…"));
     });
     auto imageStart=std::make_shared<std::optional<QPointF>>();
+    auto imageAssetIndex=std::make_shared<int>(-1);
+    auto imageAssetBounds=std::make_shared<QRectF>();
     auto imageIdentity=std::make_shared<QByteArray>();
     auto* highlight=new QPushButton(tr("Tô sáng"),w);auto* underline=new QPushButton(tr("Gạch chân"),w);
     highlight->setEnabled(false);underline->setEnabled(false);bottom->addWidget(highlight);bottom->addWidget(underline);bottom->addStretch();
@@ -1671,7 +1673,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         if(active)status->setText(tr("Nhấp vào vị trí muốn đặt tâm ảnh trên trang. Nhấn Esc hoặc bấm lại nút để hủy."));
     });
     connect(moveImage,&QPushButton::toggled,w,[=](bool active){
-        imageStart->reset();imageIdentity->clear();canvas->setImageMode(active);
+        imageStart->reset();*imageAssetIndex=-1;imageIdentity->clear();canvas->setImageMode(active);
         if(active){addText->setChecked(false);annotate->setChecked(false);insertImage->setChecked(false);replaceImage->setChecked(false);deleteImage->setChecked(false);enterMode();}
         canvas->setNoteMode(active||annotate->isChecked()||insertImage->isChecked()||replaceImage->isChecked()||deleteImage->isChecked()||addText->isChecked());
         if(active)status->setText(tr("Nhấp chọn ảnh, kéo để di chuyển hoặc kéo góc dưới phải để đổi kích thước. Thả chuột để áp dụng. Esc hủy."));
@@ -1886,7 +1888,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     };
     auto sameChanges=[](const pdfedit::ObjectChanges& a,const pdfedit::ObjectChanges& b){
         if(a.text.size()!=b.text.size()||a.images.size()!=b.images.size()||a.deletedImages.size()!=b.deletedImages.size()||a.assets.size()!=b.assets.size())return false;
-        for(qsizetype i=0;i<a.assets.size();++i){const auto& x=a.assets[i];const auto& y=b.assets[i];if(x.page!=y.page||x.selected!=y.selected||x.center!=y.center||x.widthPercent!=y.widthPercent||x.pixels.cacheKey()!=y.pixels.cacheKey())return false;}
+        for(qsizetype i=0;i<a.assets.size();++i){const auto& x=a.assets[i];const auto& y=b.assets[i];if(x.page!=y.page||x.selected!=y.selected||x.center!=y.center||x.widthPercent!=y.widthPercent||x.overrideBounds!=y.overrideBounds||x.pixels.cacheKey()!=y.pixels.cacheKey())return false;}
         for(qsizetype i=0;i<a.deletedImages.size();++i)if(a.deletedImages[i].page!=b.deletedImages[i].page||a.deletedImages[i].selected!=b.deletedImages[i].selected)return false;
         for(int i=0;i<a.text.size();++i){
             const auto& x=a.text[i];const auto& y=b.text[i];
@@ -2131,12 +2133,23 @@ QWidget* PdfToolsDialog::buildSearch() {
     connect(highlight,&QPushButton::clicked,w,[=]{saveMarkup(dungpdf::MarkupKind::Highlight);});
     connect(underline,&QPushButton::clicked,w,[=]{saveMarkup(dungpdf::MarkupKind::Underline);});
     canvas->pickImage=[=](QPointF point){
-        imageIdentity->clear();
+        imageIdentity->clear();imageStart->reset();*imageAssetIndex=-1;
         if(!list->currentItem()||!snapshot->has_value()||!snapshot->value().unchanged())return QRectF();
         const auto source=snapshot->value();
         const auto identity=session->active()&&session->current==source.path?session->identity:dungpdf::fingerprint(source.path);
         const int page=list->currentItem()->data(Qt::UserRole).toInt();
-        const auto& edits=ram->history[ram->cursor].images;
+        const auto& journal=ram->history[ram->cursor];
+        if(!ensureNativeSource(source.path,identity))return QRectF();
+        int assetHit=-1;QRectF assetRect;
+        for(int i=0;i<journal.assets.size();++i)if(journal.assets[i].page==page){
+            const auto bounds=previewSource->assetBounds(journal.assets[i]);
+            if(bounds.contains(point)){
+                if(assetHit>=0){status->setText(tr("Có nhiều ảnh bản nháp chồng nhau."));return QRectF();}
+                assetHit=i;assetRect=bounds;
+            }
+        }
+        if(assetHit>=0){*imageAssetIndex=assetHit;*imageAssetBounds=assetRect;*imageIdentity=identity;return assetRect;}
+        const auto& edits=journal.images;
         int staged=-1;
         for(int i=0;i<edits.size();++i)if(edits[i].page==page&&edits[i].bounds.contains(point)){
             if(staged>=0){status->setText(tr("Ảnh đã sửa chồng nhau."));return QRectF();}
@@ -2202,7 +2215,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         worker->start();
     });
     canvas->requestImagePreview=[=](QRectF bounds){
-        if(bounds.isEmpty()||!session->active()||!*browsing||!imageStart->has_value()||
+        if(bounds.isEmpty()||!session->active()||!*browsing||(!imageStart->has_value()&&*imageAssetIndex<0)||
            !snapshot->has_value()||snapshot->value().path!=session->current||!snapshot->value().unchanged()||
            !list->currentItem()||*imageIdentity!=session->identity||
            !previewSource->matches(session->current,session->identity))return;
@@ -2213,12 +2226,15 @@ QWidget* PdfToolsDialog::buildSearch() {
         bool replaced=false;
         for(const auto& change:ram->history[ram->cursor].images)if(change.page==page){
             auto copy=change;
-            if(copy.selected==imageStart->value()){copy.bounds=bounds;replaced=true;}
+            if(imageStart->has_value()&&copy.selected==imageStart->value()){copy.bounds=bounds;replaced=true;}
             local.images.append(copy);
         }
-        if(!replaced)local.images.append({page,imageStart->value(),bounds});
+        if(!replaced&&imageStart->has_value())local.images.append({page,imageStart->value(),bounds});
         for(const auto& deletion:ram->history[ram->cursor].deletedImages)if(deletion.page==page)local.deletedImages.append(deletion);
-        for(const auto& asset:ram->history[ram->cursor].assets)if(asset.page==page)local.assets.append(asset);
+        const auto& assets=ram->history[ram->cursor].assets;
+        for(int i=0;i<assets.size();++i)if(assets[i].page==page){
+            auto asset=assets[i];if(i==*imageAssetIndex)asset.overrideBounds=bounds;local.assets.append(asset);
+        }
         if(local.size()>256)return;
         const auto pixels=canvas->naturalSize().scaled(QSize(1000,1400),Qt::KeepAspectRatio);
         if(pixels.isEmpty())return;
@@ -2230,9 +2246,22 @@ QWidget* PdfToolsDialog::buildSearch() {
         if(!list->currentItem()||!snapshot->has_value()||!snapshot->value().unchanged()){rejectStale();return;}
         const auto source=snapshot->value();const int page=list->currentItem()->data(Qt::UserRole).toInt();
         const auto identity=*imageIdentity;const auto hit=imageStart->value_or(selected);
+        const int assetIndex=*imageAssetIndex;const auto assetBefore=*imageAssetBounds;
         moveImage->setChecked(false);
         if(identity.size()!=32||((!session->active()||session->current!=source.path)&&dungpdf::fingerprint(source.path)!=identity)){rejectStale();return;}
         if(!ensureNativeSource(source.path,identity))return;
+        if(assetIndex>=0&&session->active()&&session->current==source.path&&session->identity==identity&&*browsing){
+            auto changes=ram->history[ram->cursor];
+            if(assetIndex>=changes.assets.size()||changes.assets[assetIndex].page!=page)return;
+            changes.assets[assetIndex].overrideBounds=bounds;
+            if(!showRam(changes,assetBefore.united(bounds)))return;
+            while(ram->history.size()>ram->cursor+1)ram->history.removeLast();
+            ram->history.append(changes);++ram->cursor;
+            if(ram->history.size()>32){ram->history.removeAt(1);--ram->cursor;}
+            canvas->clearSelection();syncSession();
+            status->setText(tr("Đã chỉnh ảnh mới trong RAM. Ctrl+Z để hoàn tác."));
+            return;
+        }
         const auto original=previewSource->inspectImage(page,hit);
         if(!original.error.isEmpty()){status->setText(original.error);return;}
         if(session->active()&&session->current==source.path&&session->identity==identity&&*browsing){
