@@ -270,8 +270,8 @@ begin
             (Ext = '.map') or (Ext = '.pak') or (Ext = '.bin') or
             (Ext = '.dat') or (Ext = '.png') or (Ext = '.svg') or
             (Ext = '.ico') or (Ext = '.woff') or (Ext = '.woff2') or
-            (Ext = '.ttf') or (Ext = '.qm') or (Ext = '') and
-              (CompareText(Entry.Name, 'LICENSE') = 0);
+            (Ext = '.ttf') or (Ext = '.qm') or ((Ext = '') and
+              (CompareText(Entry.Name, 'LICENSE') = 0));
         end;
         if not Result then
           Exit;
@@ -296,8 +296,8 @@ begin
   SafeRoot := False;
   if FindFirst(OldPlayer, Entry) then
   begin
-    SafeRoot := (Entry.Attributes and $10 <> 0) and
-      (Entry.Attributes and $400 = 0);
+    SafeRoot := ((Entry.Attributes and $10) <> 0) and
+      ((Entry.Attributes and $400) = 0);
     FindClose(Entry);
   end;
   if not SafeRoot then
