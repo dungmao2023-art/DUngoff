@@ -93,6 +93,7 @@ public:
         emit dataChanged(ix,ix,{Qt::DisplayRole,Qt::EditRole,Qt::ToolTipRole,Qt::TextAlignmentRole,Qt::FontRole,Qt::ForegroundRole,Qt::BackgroundRole});
         return true;
     }
+    int styleCount()const{return int(m_data.formats.cellXfs.size());}
     bool wraps(const QModelIndex& index)const{
         const auto* cell=storedCell(index);
         const auto* visual=cell?m_data.formats.visual(cell->style):nullptr;
