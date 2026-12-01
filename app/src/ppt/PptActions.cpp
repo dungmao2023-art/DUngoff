@@ -2424,8 +2424,14 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         auto* holdEffect=new QCheckBox(QObject::tr("Giữ trạng thái cuối"),&dialog);holdEffect->setChecked(true);
         auto* repeatEffect=new QSpinBox(&dialog);repeatEffect->setRange(1,20);repeatEffect->setValue(1);repeatEffect->setSuffix(QObject::tr(" lần"));
         form->addRow(QObject::tr("Số lần lặp"),repeatEffect);
+        auto* smoothStart=new QSpinBox(&dialog);auto* smoothEnd=new QSpinBox(&dialog);
+        for(auto* field:{smoothStart,smoothEnd}){field->setRange(0,100);field->setSuffix(QStringLiteral("%"));}
+        smoothStart->setToolTip(QObject::tr("Tỷ lệ thời gian tăng tốc từ đầu hiệu ứng."));smoothEnd->setToolTip(QObject::tr("Tỷ lệ thời gian giảm tốc cuối hiệu ứng."));
+        form->addRow(QObject::tr("Smooth Start"),smoothStart);form->addRow(QObject::tr("Smooth End"),smoothEnd);
+        QObject::connect(smoothStart,&QSpinBox::valueChanged,&dialog,[&](int n){smoothEnd->setMaximum(100-n);});
+        QObject::connect(smoothEnd,&QSpinBox::valueChanged,&dialog,[&](int n){smoothStart->setMaximum(100-n);});
         form->addRow(QString(),reverseEffect);form->addRow(QString(),holdEffect);
-        auto updatePathControls=[&]{const int kind=effect->currentIndex();const bool motion=kind==16;pathInput->setEnabled(motion);drawPath->setEnabled(motion);direction->setEnabled(kind<16);spinAmount->setEnabled(kind==17);scaleAmount->setEnabled(kind==18);reverseEffect->setEnabled(kind>=16);holdEffect->setEnabled(kind>=16);repeatEffect->setEnabled(kind>=16);};
+        auto updatePathControls=[&]{const int kind=effect->currentIndex();const bool motion=kind==16;pathInput->setEnabled(motion);drawPath->setEnabled(motion);direction->setEnabled(kind<16);spinAmount->setEnabled(kind==17);scaleAmount->setEnabled(kind==18);reverseEffect->setEnabled(kind>=16);holdEffect->setEnabled(kind>=16);repeatEffect->setEnabled(kind>=16);smoothStart->setEnabled(kind>=16);smoothEnd->setEnabled(kind>=16);};
         QObject::connect(drawPath,&QPushButton::clicked,&dialog,[&]{
             ft::ZipReader zip;QString error;QByteArray slideXml,presXml;
             if(!zip.open(source,&error)){QMessageBox::warning(&dialog,QObject::tr("Motion Path"),error);return;}
@@ -2730,11 +2736,11 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             else if(effect->currentIndex()==17){o.exit=false;o.spinDegrees=spinAmount->value();if(!o.spinDegrees)o.spinDegrees=3601;}
             else if(effect->currentIndex()==18){o.exit=false;o.scalePercent=scaleAmount->value();}
             else if(effect->currentIndex()>1)o.filter=static_cast<ppttransition::AnimationFilter>(effect->currentIndex()-1);
-            if(ppttransition::emphasisEffect(o)){o.autoReverse=reverseEffect->isChecked();o.holdFinal=holdEffect->isChecked();o.repeatCount=repeatEffect->value();}
+            if(ppttransition::emphasisEffect(o)){o.autoReverse=reverseEffect->isChecked();o.holdFinal=holdEffect->isChecked();o.repeatCount=repeatEffect->value();o.smoothStart=smoothStart->value();o.smoothEnd=smoothEnd->value();}
             o.durationMs=qRound(duration->value()*1000); o.delayMs=qRound(delay->value()*1000); o.trigger=ppttransition::AnimationTrigger(trigger->currentIndex()); return o;
         };
         auto sameEffect=[](const ppttransition::AnimationOptions& x,const ppttransition::AnimationOptions& y){
-            return x.shapeId==y.shapeId&&x.fade==y.fade&&x.exit==y.exit&&x.filter==y.filter&&x.motionPath==y.motionPath&&x.spinDegrees==y.spinDegrees&&x.scalePercent==y.scalePercent&&x.autoReverse==y.autoReverse&&x.holdFinal==y.holdFinal&&x.repeatCount==y.repeatCount&&
+            return x.shapeId==y.shapeId&&x.fade==y.fade&&x.exit==y.exit&&x.filter==y.filter&&x.motionPath==y.motionPath&&x.spinDegrees==y.spinDegrees&&x.scalePercent==y.scalePercent&&x.autoReverse==y.autoReverse&&x.holdFinal==y.holdFinal&&x.repeatCount==y.repeatCount&&x.smoothStart==y.smoothStart&&x.smoothEnd==y.smoothEnd&&
                 x.trigger==y.trigger&&x.delayMs==y.delayMs&&(!ppttransition::timedEffect(x)||x.durationMs==y.durationMs);
         };
         auto drawTimeline=[&]{
@@ -3086,7 +3092,9 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 shape->setCurrentIndex(shape->findData(o.shapeId));
                 effect->setCurrentIndex(effectIndex(o));
                 direction->setCurrentIndex(o.exit?1:0);
-                pathInput->setText(o.motionPath.isEmpty()?QStringLiteral("M 0 0 L 0.25 0 E"):o.motionPath);spinAmount->setValue(o.spinDegrees?o.spinDegrees:360);scaleAmount->setValue(o.scalePercent?o.scalePercent:150);reverseEffect->setChecked(o.autoReverse);holdEffect->setChecked(o.holdFinal);repeatEffect->setValue(o.repeatCount);updatePathControls();
+                pathInput->setText(o.motionPath.isEmpty()?QStringLiteral("M 0 0 L 0.25 0 E"):o.motionPath);spinAmount->setValue(o.spinDegrees?o.spinDegrees:360);scaleAmount->setValue(o.scalePercent?o.scalePercent:150);reverseEffect->setChecked(o.autoReverse);holdEffect->setChecked(o.holdFinal);repeatEffect->setValue(o.repeatCount);
+                {QSignalBlocker a(smoothStart),b(smoothEnd);smoothStart->setMaximum(100);smoothEnd->setMaximum(100);smoothStart->setValue(o.smoothStart);smoothEnd->setValue(o.smoothEnd);smoothStart->setMaximum(100-o.smoothEnd);smoothEnd->setMaximum(100-o.smoothStart);}
+                updatePathControls();
                 duration->setValue(o.durationMs/1000.0);
                 delay->setValue(o.delayMs/1000.0);
                 trigger->setCurrentIndex(int(o.trigger));
