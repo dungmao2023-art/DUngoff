@@ -61,8 +61,8 @@ void watchdog(int seconds) {
 }
 
 // ---- theo dõi trạng thái lệnh ----
-void onEvent(const EngineEvent& ev) {
-    if (ev.type != LOK_CALLBACK_STATE_CHANGED) return;
+std::pair<std::string,std::string> parseState(const EngineEvent& ev) {
+    if (ev.type != LOK_CALLBACK_STATE_CHANGED) return {};
     std::string cmd, val;
     const auto eq = ev.payload.find('=');
     if (!ev.payload.empty() && ev.payload[0] == '{') {
@@ -87,6 +87,10 @@ void onEvent(const EngineEvent& ev) {
         cmd = ev.payload.substr(0, eq);
         val = ev.payload.substr(eq + 1);
     }
+    return {cmd,val};
+}
+void onEvent(const EngineEvent& ev) {
+    const auto [cmd,val]=parseState(ev);
     if (cmd.empty()) return;
     std::lock_guard<std::mutex> g(g_mu);
     g_states[cmd] = val;
@@ -429,16 +433,29 @@ int runWordTests(const fs::path& program, const fs::path& out) {
         const auto saved=d.saveAs(target);
         check(saved.ok,std::string("Lưu bố trí ảnh ")+filename,saved.message);
     };
+    auto checkLayoutSnapshot=[&](const std::string& command){
+        d.waitInputIdle();
+        std::string current;
+        for(const auto& payload:d.commandStatePayloads()){
+            const auto [name,value]=parseState({LOK_CALLBACK_STATE_CHANGED,payload});
+            if(name==command){current=value;break;}
+        }
+        const auto observed=stateOf(command);
+        check(current==observed&&!current.empty(),"State snapshot agrees with engine callback: "+command,current);
+    };
     saveWrap("word-image-wrap-before.docx");
     run(d,".uno:SetAnchorToPara");
     run(d,".uno:WrapOn");
+    checkLayoutSnapshot(".uno:SetAnchorToPara");checkLayoutSnapshot(".uno:WrapOn");
     saveWrap("word-image-square.docx");
     run(d,".uno:WrapOff");
+    checkLayoutSnapshot(".uno:WrapOff");
     saveWrap("word-image-topbottom.docx");
     run(d,".uno:Undo");
     saveWrap("word-image-wrap-undone.docx");
     step("đổi neo ảnh theo dòng chữ và Undo");
     run(d,".uno:SetAnchorToChar");
+    checkLayoutSnapshot(".uno:SetAnchorToChar");
     saveWrap("word-image-anchor-inline.docx");
     run(d,".uno:Undo");
     saveWrap("word-image-anchor-inline-undone.docx");
