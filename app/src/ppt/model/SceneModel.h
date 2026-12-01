@@ -297,13 +297,20 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
                 if(name==QStringLiteral("prstDash")&&at.value("val")!=QStringLiteral("solid"))node.connectorSupported=false;
                 if(name==QStringLiteral("custGeom")||name==QStringLiteral("custDash"))node.connectorSupported=false;
             }
-            if(ns==a&&(name==QStringLiteral("srgbClr")||name==QStringLiteral("schemeClr"))){
-                const auto value=at.value("val").toString();
-                const auto c=name==QStringLiteral("srgbClr")?color(value):theme.color(value);
-                if(!c.isValid())warn("Color not resolved");
-                if(fillDepth&&depth==fillDepth+1)node.fill=c;
-                if(lineDepth&&depth==lineDepth+2)node.stroke=c;
-                if(textProps&&depth==textProps+2){if(!node.textColor.isValid())node.textColor=c;if(runDepth)run.color=c;}
+            if(ns==a&&(name==QStringLiteral("srgbClr")||name==QStringLiteral("schemeClr")||
+                      name==QStringLiteral("prstClr")||name==QStringLiteral("sysClr"))){
+                const bool shapeColor=fillDepth&&depth==fillDepth+1;
+                const bool lineColor=lineDepth&&depth==lineDepth+2;
+                const bool textColor=textProps&&depth==textProps+2;
+                if(shapeColor||lineColor||textColor){
+                    bool unsupported=false;
+                    const auto c=readDrawingColor(r,theme,&unsupported);
+                    if(!c.isValid()||unsupported)warn("Color not resolved");
+                    if(shapeColor)node.fill=c;
+                    if(lineColor)node.stroke=c;
+                    if(textColor){if(!node.textColor.isValid())node.textColor=c;if(runDepth)run.color=c;}
+                    --depth;continue;
+                }
             }
             if(ns==a&&(name==QStringLiteral("tint")||name==QStringLiteral("shade")||name==QStringLiteral("lumMod")||name==QStringLiteral("lumOff")||name==QStringLiteral("alpha")))warn("Color transform not resolved");
             if(textProps&&depth==textProps+1&&ns==a&&name==QStringLiteral("latin")){
