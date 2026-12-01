@@ -53,7 +53,7 @@ Asset findChecksumAsset(const Release& r, const QString& installerName);
 QMap<QString, QString> parseChecksums(const QString& text);
 // Mã SHA-256 mong đợi cho bộ cài; rỗng + err nếu không có/xung đột. Tệp checksum chỉ có 1 dòng không tên được chấp nhận
 // khi là tệp ".sha256" riêng của bộ cài.
-QString expectedHash(const QString& checksumText, const QString& installerName, QString* err);
+QString expectedHash(const QString& checksumText, const QString& installerName, QString* err, bool allowBare = true);
 
 // Tính SHA-256 của tệp và so với expectedHex (64 ký tự hex). Thiếu tệp/mã sai định dạng/không khớp -> false và err.
 bool verifyFile(const QString& path, const QString& expectedHex, QString* err);
