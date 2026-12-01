@@ -177,12 +177,13 @@ jobs:
           cmake -S . -B app-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_BUILD_PPT_NATIVE_PROBE=ON -DDUNG_PDFIUM_ROOT="$PWD/app-build/pdfium"
           cmake --build app-build --target DungOffice dung-pdftest dung-pdfuitest dung-pptnativeprobe dung-margintest --parallel 2
           ./app-build/dung-margintest 2>&1 | tee creative-report/word-margins.log
-      - name: Verify live PDF image drag, native incremental mutations and atomic export
+      - name: Verify live PDF image drag, native glyph dirty regions and atomic export
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
           set -o pipefail
           timeout 180s ./app-build/app/dung-pdftest 2>&1 | tee creative-report/pdf-native.log
+          grep -F "[ĐẠT]  Native glyph dirty region matches independent whole-page text render" creative-report/pdf-native.log
           timeout 180s ./app-build/app/dung-pdfuitest 2>&1 | tee creative-report/pdf-reader.log
           grep -F "PASS reader test has real PDFium editing backend" creative-report/pdf-reader.log
           grep -F "PASS Stage second page in same RAM session" creative-report/pdf-reader.log
