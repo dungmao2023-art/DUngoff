@@ -1896,7 +1896,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         }
         return true;
     };
-    auto showRam=[=](const pdfedit::ObjectChanges& changes,QRectF imageDirty=QRectF()){
+    auto showRam=[=](const pdfedit::ObjectChanges& changes,QRectF imageDirty=QRectF(),std::optional<pdfedit::TextChange> textTarget=std::nullopt){
         if(changes.size()>256){status->setText(tr("Tối đa 256 đối tượng trong một phiên sửa chữ."));return false;}
         pdfedit::ObjectChanges local;
         const int page=list->currentItem()?list->currentItem()->data(Qt::UserRole).toInt():0;
@@ -1913,15 +1913,15 @@ QWidget* PdfToolsDialog::buildSearch() {
         if(cacheCurrent&&sameChanges(cached->changes,local)){
             canvas->setStagedImage(cached->image);return true;
         }
-        // Only a single verified image gesture can request a dirty rectangle.
-        // The previous raster must match the exact preceding journal state;
-        // text replacements and history navigation always fall back to full render.
+        // Reuse a dirty rectangle only for a verified single-object mutation.
+        // The previous raster must match the exact preceding journal state.
         QRect patch;QImage previousRaster;
-        if(cacheCurrent&&!imageDirty.isEmpty()){
-            pdfedit::ObjectChanges before;
+        pdfedit::ObjectChanges before;
+        if(cacheCurrent&&(!imageDirty.isEmpty()||textTarget)){ 
             for(const auto& change:ram->history[ram->cursor].text)if(change.page==page)before.text.append(change);
             for(const auto& change:ram->history[ram->cursor].images)if(change.page==page)before.images.append(change);
             if(sameChanges(cached->changes,before)){
+                if(textTarget)previousRaster=cached->image;
                 const auto size=canvas->naturalSize();
                 const QRect full(QPoint(0,0),size);
                 patch=QRectF(imageDirty.x()*size.width(),imageDirty.y()*size.height(),
@@ -1943,12 +1943,32 @@ QWidget* PdfToolsDialog::buildSearch() {
         QEventLoop loop;
         auto* worker=QThread::create([=,&preview]{
             if(!previewSource->matches(path,identity)&&!previewSource->load(path,identity,&preview.error))return;
-            if(!previousRaster.isNull()){
-                auto piece=previewSource->renderRegion(local,page,pixels,patch);
-                if(piece.error.isEmpty()&&piece.image.size()==patch.size()){
+            QRect renderPatch=patch;
+            if(!previousRaster.isNull()&&textTarget){
+                // Only repeated edits of the same existing object qualify.
+                // Use exact native glyph bounds, not an estimated font width.
+                const auto previous=previewSource->textBounds(before,page,*textTarget);
+                if(!previous.isEmpty()){
+                    // A tiny render validates and updates the native draft.
+                    const auto staged=previewSource->renderRegion(local,page,pixels,QRect(0,0,1,1));
+                    if(!staged.error.isEmpty()){preview=staged;return;}
+                    const auto next=previewSource->textBounds(local,page,*textTarget);
+                    if(!next.isEmpty()){
+                        const auto dirty=previous.united(next);
+                        renderPatch=QRectF(dirty.x()*pixels.width(),dirty.y()*pixels.height(),
+                            dirty.width()*pixels.width(),dirty.height()*pixels.height()).toAlignedRect()
+                            .adjusted(-12,-12,12,12).intersected(QRect(QPoint(),pixels));
+                        if(qint64(renderPatch.width())*renderPatch.height()>=qint64(pixels.width())*pixels.height()*3/5)
+                            renderPatch={};
+                    }
+                }
+            }
+            if(!previousRaster.isNull()&&!renderPatch.isEmpty()){
+                auto piece=previewSource->renderRegion(local,page,pixels,renderPatch);
+                if(piece.error.isEmpty()&&piece.image.size()==renderPatch.size()){
                     QImage composed=previousRaster.copy();
                     QPainter painter(&composed);painter.setCompositionMode(QPainter::CompositionMode_Source);
-                    painter.drawImage(patch.topLeft(),piece.image);painter.end();
+                    painter.drawImage(renderPatch.topLeft(),piece.image);painter.end();
                     preview.image=std::move(composed);return;
                 }
             }
@@ -2339,7 +2359,9 @@ QWidget* PdfToolsDialog::buildSearch() {
                     if(existing>=0)changes.text.removeAt(existing);
                 }else if(existing>=0)changes.text[existing].newText=replacement;
                 else changes.text.append({page,old,replacement,selected});
-                if(!showRam(changes))return;
+                const auto target=existing>=0&&replacement.normalized(QString::NormalizationForm_C)!=old.normalized(QString::NormalizationForm_C)
+                    ?std::optional<pdfedit::TextChange>(changes.text[existing]):std::nullopt;
+                if(!showRam(changes,{},target))return;
                 while(ram->history.size()>ram->cursor+1)ram->history.removeLast();
                 ram->history.append(changes);++ram->cursor;
                 if(ram->history.size()>32){ram->history.removeAt(1);--ram->cursor;}
