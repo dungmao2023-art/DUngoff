@@ -15,7 +15,7 @@ struct ScheduledEffect {
     QPainterPath motionPath;
     bool motion=false;
     slideshow::TransitionKind kind=slideshow::TransitionKind::Cut;
-    int dx=0,dy=0;
+    int dx=0,dy=0,spokes=4;
 };
 struct AnimationGroup {bool automatic=false;int span=0;QVector<ScheduledEffect> effects;};
 inline bool simpleDelay(const TimingNode& node,int* ms){
@@ -103,6 +103,17 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
             else if(name=="wipe(right)") {e.kind=slideshow::TransitionKind::Wipe;e.dx=1;}
             else if(name=="wipe(up)") {e.kind=slideshow::TransitionKind::Wipe;e.dy=-1;}
             else if(name=="wipe(down)") {e.kind=slideshow::TransitionKind::Wipe;e.dy=1;}
+            else if(name=="blinds(vertical)"||name=="blinds(horizontal)"){e.kind=slideshow::TransitionKind::Blinds;e.dx=name=="blinds(vertical)";}
+            else if(name=="circle(out)"){e.kind=slideshow::TransitionKind::Circle;}
+            else if(name=="diamond(out)"){e.kind=slideshow::TransitionKind::Diamond;}
+            else if(name=="dissolve"){e.kind=slideshow::TransitionKind::Dissolve;}
+            else if(name=="wheel(1)"||name=="wheel(2)"||name=="wheel(3)"||name=="wheel(4)"||name=="wheel(8)"){
+                e.kind=slideshow::TransitionKind::Wheel;e.spokes=name.mid(6,1).toInt();
+            }
+            else if(name=="checkerboard(across)"||name=="checkerboard(down)"){e.kind=slideshow::TransitionKind::Checkerboard;e.dx=name=="checkerboard(across)";}
+            else if(name=="barn(outVertical)"||name=="barn(outHorizontal)"||name=="barn(inVertical)"||name=="barn(inHorizontal)"){
+                e.kind=slideshow::TransitionKind::Split;e.dx=name.endsWith("Vertical)");e.dy=name.startsWith("barn(in")?-1:0;
+            }
             else return false;
         }else if(leaf.name=="anim"&&!delay){
             // Reuse verified keyframe semantics, not a preset ID.
