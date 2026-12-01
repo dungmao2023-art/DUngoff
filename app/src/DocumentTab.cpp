@@ -1640,6 +1640,105 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                     m_animationPane->setProperty("restoreNativeShape",QVariant());m_animationPane->setProperty("restoreNativePart",QVariant());
                 }
             });
+            // Explicit apply only: selecting another row discards uncommitted
+            // values, without writing the engine document or source package.
+            auto* inlineSequence=new QWidget(m_animationPane);
+            inlineSequence->setObjectName(QStringLiteral("PptInlineSequenceTiming"));
+            auto* inlineLayout=new QVBoxLayout(inlineSequence);
+            inlineLayout->setContentsMargins(0,0,0,0);inlineLayout->setSpacing(4);
+            auto* inlineTitle=new QLabel(tr("Thời gian của hiệu ứng chọn"),inlineSequence);
+            inlineTitle->setWordWrap(true);inlineLayout->addWidget(inlineTitle);
+            auto* inlineGrid=new QGridLayout;
+            auto* inlineDelay=new QDoubleSpinBox(inlineSequence);
+            auto* inlineDuration=new QDoubleSpinBox(inlineSequence);
+            for(auto* field:{inlineDelay,inlineDuration}){
+                field->setDecimals(3);field->setSingleStep(.05);field->setSuffix(QStringLiteral(" s"));
+                field->setKeyboardTracking(false);field->setMinimumWidth(0);
+            }
+            inlineDelay->setRange(0,30);inlineDuration->setRange(.1,10);
+            inlineGrid->addWidget(new QLabel(tr("Độ trễ"),inlineSequence),0,0);inlineGrid->addWidget(inlineDelay,0,1);
+            inlineGrid->addWidget(new QLabel(tr("Một lượt"),inlineSequence),1,0);inlineGrid->addWidget(inlineDuration,1,1);
+            inlineLayout->addLayout(inlineGrid);
+            auto* inlineHint=new QLabel(inlineSequence);inlineHint->setWordWrap(true);inlineLayout->addWidget(inlineHint);
+            auto* inlineApply=new QPushButton(tr("Áp dụng thời gian"),inlineSequence);
+            auto* inlineReset=new QPushButton(tr("Hoàn tác nhập"),inlineSequence);
+            auto* inlineActions=new QHBoxLayout;inlineActions->addWidget(inlineReset);inlineActions->addWidget(inlineApply,1);
+            inlineLayout->addLayout(inlineActions);layout->addWidget(inlineSequence);inlineSequence->hide();
+            auto inlineSelected=[this]()->QListWidgetItem*{
+                auto* item=m_animationList->currentItem();
+                if(!item||m_pptMaster||m_pptNotes||!m_doc->canSaveImportedPptx()||
+                   !m_animationPane->property("nativeAuthorableTimeline").toBool()||
+                   m_animationPane->property("nativeAutomaticTimeline").toBool()||
+                   item->data(Qt::UserRole+9).toInt()!=m_doc->currentPart()||
+                   !item->data(Qt::UserRole+8).toUInt()||!item->data(Qt::UserRole+10).isValid())return nullptr;
+                return item;
+            };
+            auto inlineUpdate=[=]{
+                const auto* item=inlineSelected();
+                if(!item){inlineApply->setEnabled(false);inlineReset->setEnabled(false);return;}
+                const bool timed=item->data(Qt::UserRole+12).toBool();
+                const bool dirty=qRound(inlineDelay->value()*1000)!=item->data(Qt::UserRole+10).toInt()||
+                    (timed&&qRound(inlineDuration->value()*1000)!=item->data(Qt::UserRole+11).toInt());
+                const int repeats=qMax(1,item->data(Qt::UserRole+13).toInt());
+                const bool reverse=item->data(Qt::UserRole+14).toBool();
+                inlineHint->setText(tr("Tổng phát: %1 s · Đổi dòng sẽ bỏ phần chưa áp dụng.")
+                    .arg(timed?inlineDuration->value()*repeats*(reverse?2:1):.001,0,'f',3));
+                inlineApply->setEnabled(dirty);inlineReset->setEnabled(dirty);
+            };
+            auto inlineLoad=[=]{
+                const auto* item=inlineSelected();inlineSequence->setVisible(item!=nullptr);
+                if(item){
+                    const QSignalBlocker bd(inlineDelay),bt(inlineDuration);
+                    inlineDelay->setValue(item->data(Qt::UserRole+10).toInt()/1000.0);
+                    inlineDuration->setValue(item->data(Qt::UserRole+11).toInt()/1000.0);
+                    inlineDuration->setEnabled(item->data(Qt::UserRole+12).toBool());
+                }
+                inlineUpdate();
+            };
+            connect(m_animationList,&QListWidget::currentItemChanged,this,[=](QListWidgetItem*,QListWidgetItem*){inlineLoad();});
+            connect(inlineReset,&QPushButton::clicked,this,inlineLoad);
+            connect(inlineDelay,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[=](double){inlineUpdate();});
+            connect(inlineDuration,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[=](double){inlineUpdate();});
+            connect(inlineApply,&QPushButton::clicked,this,[=]{
+                if(property("pptActionBusy").toBool())return;
+                if(hasPendingNativeTextDrafts()||hasPendingNativeTimingDrafts()){
+                    inlineHint->setText(tr("Áp dụng hoặc đặt lại bản nháp khác trước."));return;
+                }
+                const auto* item=inlineSelected();if(!item)return;
+                inlineDelay->interpretText();inlineDuration->interpretText();
+                const int part=m_doc->currentPart(),row=m_animationList->row(item);
+                const unsigned target=item->data(Qt::UserRole+8).toUInt();
+                const int oldDelay=item->data(Qt::UserRole+10).toInt(),oldDuration=item->data(Qt::UserRole+11).toInt();
+                const int newDelay=qRound(inlineDelay->value()*1000),newDuration=qRound(inlineDuration->value()*1000);
+                const bool timed=item->data(Qt::UserRole+12).toBool();
+                const QPointer<DocumentTab> safe(this);
+                struct Busy {QPointer<DocumentTab> tab;~Busy(){if(tab)tab->setProperty("pptActionBusy",false);}} busy{safe};
+                setProperty("pptActionBusy",true);m_doc->waitInputIdle();
+                if(!safe)return;
+                if(m_doc->currentPart()!=part||!m_doc->canSaveImportedPptx())return;
+                const auto source=QString::fromStdString(dung::toUtf8(m_doc->workingCopy()));
+                const QFileInfo file(source);
+                const auto nativeKey=QByteArray("native:")+source.toUtf8()+':'+QByteArray::number(file.size())+':'+
+                    QByteArray::number(file.lastModified().toMSecsSinceEpoch())+':'+QByteArray::number(part);
+                if(nativeKey!=m_animationInventoryKey){inlineSequence->hide();scheduleAnimationPaneRefresh();return;}
+                const auto fingerprint=ppttransition::sourceFingerprint(source);
+                QList<ppttransition::AnimationOptions> options;
+                const auto loaded=ppttransition::readAnimationSequence(source,part+1,&options);
+                if(fingerprint.isEmpty()||!loaded.ok||row<0||row>=options.size()||options[row].shapeId!=target||
+                    options[row].delayMs!=oldDelay||options[row].durationMs!=oldDuration){
+                    inlineHint->setText(tr("Timing gốc đã thay đổi; mở lại bảng Animation."));return;
+                }
+                options[row].delayMs=newDelay;if(timed)options[row].durationMs=newDuration;
+                QList<ppttransition::AnimationTiming> plan;
+                const auto valid=ppttransition::planAnimation(options,&plan);
+                if(!valid.ok){inlineHint->setText(valid.error);return;}
+                QTemporaryDir temp;
+                if(!temp.isValid()){inlineHint->setText(tr("Không tạo được bản làm việc tạm."));return;}
+                const auto dest=temp.filePath(QStringLiteral("inline-sequence.pptx"));
+                const auto result=ppttransition::createReplaceAnimationSequenceCopy(source,dest,part+1,options,fingerprint);
+                if(!result.ok){inlineHint->setText(result.error);return;}
+                emit applyPresentationRequested(dest,part,0);
+            });
             auto* clear=new QPushButton(tr("Xóa Animation…"),m_animationPane);
             connect(clear,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.clearAnimationCopy"));});
             layout->addWidget(clear);
@@ -2543,6 +2642,7 @@ void DocumentTab::refreshAnimationPane(){
     if(m_pptMaster||m_pptNotes){
         m_animationInventoryKey.clear();m_animationPane->setProperty("nativeTimingMiss",QByteArray());m_animationList->clear();m_animationSummary->setText(tr("Trở về chế độ slide thường để xem Animation."));
         if(auto* timing=m_animationPane->findChild<QWidget*>(QStringLiteral("PptInlineNativeTiming")))timing->hide();
+        if(auto* sequence=m_animationPane->findChild<QWidget*>(QStringLiteral("PptInlineSequenceTiming")))sequence->hide();
         if(auto* apply=m_animationPane->findChild<QPushButton*>(QStringLiteral("PptNativeTimingApply")))apply->setEnabled(false);
         if(m_animationAdd)m_animationAdd->setEnabled(false);
         if(m_animationExit)m_animationExit->setEnabled(false);
@@ -2691,7 +2791,14 @@ void DocumentTab::refreshAnimationPane(){
         }
         else details+=QStringLiteral(" · ")+tr("Chưa rõ vị trí thời gian");
         auto* item=new QListWidgetItem(m_animationList);
-        if(authorable&&effect.targetNumber>0){item->setData(Qt::UserRole+8,uint(effect.targetNumber));item->setData(Qt::UserRole+9,part);}
+        if(authorable&&effect.targetNumber>0){
+            item->setData(Qt::UserRole+8,uint(effect.targetNumber));item->setData(Qt::UserRole+9,part);
+            if(effect.authorDelayMs>=0){
+                item->setData(Qt::UserRole+10,effect.authorDelayMs);item->setData(Qt::UserRole+11,effect.authorDurationMs);
+                item->setData(Qt::UserRole+12,effect.authorTimed);item->setData(Qt::UserRole+13,effect.authorRepeat);
+                item->setData(Qt::UserRole+14,effect.authorReverse);
+            }
+        }
         if(automatic&&effect.targetNumber>0){
             item->setData(Qt::UserRole,uint(effect.targetNumber));item->setData(Qt::UserRole+1,part);
             item->setData(Qt::UserRole+2,effect.startMs);item->setData(Qt::UserRole+3,effect.durationMs);
