@@ -13,6 +13,22 @@ bool available();
 struct TextObject {QString text; QRectF bounds;};
 struct TextInventory {QVector<TextObject> objects;QString error;};
 TextInventory inspectTextObjects(const QString& source,int page,const QByteArray& expectedSource);
+struct ImageSelection {QRectF bounds;QString error;};
+ImageSelection inspectImageAt(const QString& source,int page,QPointF point,const QByteArray& expectedSource);
+// Normalized page geometry; scale both axes together, and keep within page.
+inline QRectF imageGestureBounds(QRectF original,QPointF delta,bool resize){
+    if(original.isEmpty()||!QRectF(0,0,1,1).contains(original))return {};
+    if(!resize){
+        original.moveLeft(qBound(0.,original.left()+delta.x(),1.-original.width()));
+        original.moveTop(qBound(0.,original.top()+delta.y(),1.-original.height()));
+        return original;
+    }
+    const double scaleMax=qMin((1.-original.left())/original.width(),(1.-original.top())/original.height());
+    const double minScale=qMin(scaleMax,.05/original.width());
+    const double scale=qBound(minScale,1.+delta.x()/original.width(),scaleMax);
+    return QRectF(original.topLeft(),original.size()*scale);
+}
+
 inline int hitTextObject(const QVector<TextObject>& objects,QPointF point){
     int hit=-1;
     for(int i=0;i<objects.size();++i)if(objects[i].bounds.contains(point)){
