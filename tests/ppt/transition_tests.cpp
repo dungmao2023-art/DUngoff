@@ -1436,6 +1436,27 @@ int main(int argc, char** argv) {
             check(!decodeScheduledEffect(*effect,0,&decodedZoom),"Nonzero size keyframes must not silently decode as Zoom");
         }
     }
+    for(const auto filter:{AnimationFilter::FlyLeft,AnimationFilter::FlyRight,AnimationFilter::FlyTop,AnimationFilter::FlyBottom,AnimationFilter::Zoom})
+        for(bool exiting:{false,true}){
+            using namespace dung::pptmodel;
+            AnimationOptions motion;motion.shapeId=42;motion.filter=filter;motion.durationMs=800;motion.exit=exiting;
+            QByteArray xml;
+            const bool authored=patchAnimationXml(animXml,motion,&xml).ok;
+            auto strict=xml;
+            strict.replace("tm=\"0\"","tm=\"0.0%\"");
+            strict.replace("tm=\"100000\"","tm=\"100%\"");
+            TimingTree tree;QVector<AnimationGroup> groups;
+            const auto kind=filter==AnimationFilter::Zoom?slideshow::TransitionKind::Zoom:slideshow::TransitionKind::Fly;
+            const bool compiled=authored&&strict!=xml&&readTimingTree(strict,&tree)&&compileAnimationGroups(tree,&groups);
+            check(compiled&&groups.size()==1&&groups[0].effects.size()==1&&
+                  groups[0].effects[0].kind==kind&&groups[0].effects[0].exit==exiting&&groups[0].effects[0].durationMs==800,
+                  "Native Fly and Zoom accept strict percentage keyframe endpoints");
+            for(const QByteArray& invalid:{QByteArray("99.9%"),QByteArray("101%"),QByteArray("NaN%")}){
+                auto bad=strict;bad.replace("tm=\"100%\"","tm=\""+invalid+"\"");
+                check(readTimingTree(bad,&tree)&&!compileAnimationGroups(tree,&groups),
+                      "Nonendpoint keyframes must not be silently approximated");
+            }
+        }
     AnimationOptions invalidFilter;invalidFilter.shapeId=42;invalidFilter.filter=static_cast<AnimationFilter>(99);
     check(!patchAnimationXml(animXml,invalidFilter,&out).ok,"reject unknown animation filter");
     check(!patchAnimationXml(animated,anim,&out).ok,"refuse overwrite existing animation");
@@ -1861,6 +1882,8 @@ int main(int argc, char** argv) {
         auto numericGrow=growCreated;
         numericGrow.replace("<p:fltVal val=\"90\"","<p:fltVal val=\"9e1\"");
         numericGrow.replace("<p:fltVal val=\"0\"","<p:fltVal val=\"0.0\"");
+        numericGrow.replace("tm=\"0\"","tm=\"0%\"");
+        numericGrow.replace("tm=\"100000\"","tm=\"100.0%\"");
         TimingTree timing;
         QVector<AnimationGroup> groups;
         bool found=false;
