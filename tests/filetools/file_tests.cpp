@@ -541,6 +541,27 @@ int main(int argc, char** argv)
                 CHECK(indexed.open(zp,&ze)&&indexed.find("b.bin")&&!indexed.find(parts.first().name),"Reopen rebuilds ZIP index");
             }
         }
+        {
+            const auto sample=makeZip({{"a.txt","hello",0,0}});
+            auto comment=sample;
+            comment[comment.size()-2]=char(24);
+            // Fake EOCD magic in the legal comment must not hide the real EOCD.
+            comment+=QByteArray::fromHex("504b0506")+QByteArray(20,'\0');
+            ZipReader reader;
+            CHECK(put(R+"/comment.zip",comment)&&reader.open(R+"/comment.zip",&ze)&&reader.find("a.txt"),
+                  "ZIP comment containing false EOCD signature");
+            auto disks=sample;disks[disks.size()-18]=char(1);
+            CHECK(put(R+"/multi.zip",disks)&&!reader.open(R+"/multi.zip",&ze),"Refuse multi-disk ZIP");
+            auto wrongName=sample;wrongName[30]='b';
+            CHECK(put(R+"/name.zip",wrongName)&&reader.open(R+"/name.zip",&ze)&&
+                  !reader.read(*reader.find("a.txt"),&d1,&ze)&&d1.isEmpty(),"Reject mismatched local ZIP name");
+            auto wrongMethod=sample;wrongMethod[8]=char(8);
+            CHECK(put(R+"/method.zip",wrongMethod)&&reader.open(R+"/method.zip",&ze)&&
+                  !reader.read(*reader.find("a.txt"),&d1,&ze),"Reject mismatched local ZIP method");
+            auto wrongSize=sample;wrongSize[22]=char(4);
+            CHECK(put(R+"/size.zip",wrongSize)&&reader.open(R+"/size.zip",&ze)&&
+                  !reader.read(*reader.find("a.txt"),&d1,&ze),"Reject conflicting local ZIP size");
+        }
         QFile zb(R + "/crc.zip"); zb.open(QIODevice::WriteOnly); zb.write(makeZip({{"x.txt", shortD, 8, 9}}, 0xDEADBEEFu, true)); zb.close();
         ZipReader zc; QByteArray dd;
         CHECK(zc.open(R + "/crc.zip", &ze) && !zc.read(zc.entries()[0], &dd, &ze) && ze.contains("CRC"), "CRC sai → báo lỗi, không đưa dữ liệu");

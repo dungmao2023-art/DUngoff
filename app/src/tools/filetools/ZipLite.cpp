@@ -67,17 +67,21 @@ bool ZipReader::open(const QString& path, QString* err)
     const qint64 size = f.size();
     if (size < 22) return bad(QObject::tr("không phải tệp ZIP (quá nhỏ)"));
     const qint64 tailLen = qMin<qint64>(size, 22 + 65535);
-    f.seek(size - tailLen);
+    if(!f.seek(size-tailLen))return bad(QObject::tr("Không đọc được cuối tệp ZIP"));
     const QByteArray tail = f.read(tailLen);
+    if(tail.size()!=tailLen)return bad(QObject::tr("Cuối tệp ZIP bị cụt"));
     int eocd = -1;
     for (int i = int(tail.size()) - 22; i >= 0; --i)
-        if (u32(tail, i) == 0x06054b50u) { eocd = i; break; }
+        if (u32(tail, i) == 0x06054b50u && i+22+u16(tail,i+20)==tail.size()) { eocd = i; break; }
     if (eocd < 0) return bad(QObject::tr("không phải tệp ZIP hợp lệ (không thấy bảng thư mục trung tâm)"));
     const quint16 total = u16(tail, eocd + 10);
+    if(u16(tail,eocd+4)!=0||u16(tail,eocd+6)!=0||u16(tail,eocd+8)!=total)
+        return bad(QObject::tr("ZIP nhiều đĩa chưa được hỗ trợ"));
     const quint32 cdSize = u32(tail, eocd + 12), cdOff = u32(tail, eocd + 16);
     if (total == 0xFFFF || cdSize == 0xFFFFFFFFu || cdOff == 0xFFFFFFFFu) return bad(QObject::tr("ZIP64 chưa được hỗ trợ"));
-    if (qint64(cdOff) + cdSize > size || cdSize > 32u * 1024 * 1024) return bad(QObject::tr("bảng thư mục ZIP hỏng"));
-    f.seek(cdOff);
+    if (qint64(cdOff)+cdSize>size-tailLen+eocd||cdSize>32u*1024*1024||quint64(total)*46>cdSize)
+        return bad(QObject::tr("bảng thư mục ZIP hỏng"));
+    if(!f.seek(cdOff))return bad(QObject::tr("Vị trí bảng thư mục ZIP sai"));
     const QByteArray cd = f.read(cdSize);
     if (cd.size() != int(cdSize)) return bad(QObject::tr("không đọc đủ bảng thư mục ZIP"));
     int p = 0;
@@ -131,9 +135,18 @@ bool ZipReader::read(const ZipEntryInfo& e, QByteArray* out, QString* err, qint6
     if (!f.seek(qint64(e.localOffset))) return bad(QObject::tr("vị trí mục sai"));
     const QByteArray lh = f.read(30);
     if (lh.size() != 30 || u32(lh, 0) != 0x04034b50u) return bad(QObject::tr("tiêu đề cục bộ của '%1' hỏng").arg(e.name));
-    const qint64 dataOff = qint64(e.localOffset) + 30 + u16(lh, 26) + u16(lh, 28);
+    const quint16 localFlags=u16(lh,6);
+    if((localFlags&1)||u16(lh,8)!=e.method)return bad(QObject::tr("Tiêu đề ZIP không khớp phương thức nén hoặc mã hoá"));
+    const quint16 nameLength=u16(lh,26);
+    const qint64 dataOff=qint64(e.localOffset)+30+nameLength+u16(lh,28);
     if (dataOff + qint64(e.csize) > f.size()) return bad(QObject::tr("dữ liệu của '%1' vượt quá tệp").arg(e.name));
-    f.seek(dataOff);
+    const auto localName=f.read(nameLength);
+    if(localName.size()!=nameLength||QString::fromUtf8(localName)!=e.name)
+        return bad(QObject::tr("Tên mục ZIP không khớp thư mục trung tâm"));
+    // A data descriptor (bit 3) may legitimately defer CRC and sizes.
+    if(!(localFlags&8)&&(u32(lh,14)!=e.crc||u32(lh,18)!=e.csize||u32(lh,22)!=e.usize))
+        return bad(QObject::tr("CRC hoặc kích thước ZIP không khớp tiêu đề"));
+    if(!f.seek(dataOff))return bad(QObject::tr("Vị trí dữ liệu ZIP sai"));
     const QByteArray raw = f.read(qint64(e.csize));
     if (raw.size() != qint64(e.csize)) return bad(QObject::tr("không đọc đủ dữ liệu '%1'").arg(e.name));
     if (e.method == 0) {
