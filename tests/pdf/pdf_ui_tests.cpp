@@ -52,6 +52,22 @@ int main(int argc,char** argv){
     const auto plain=printrender::previewText(source,1,QSize(480,640),QString());
     check(plain.error.isEmpty()&&!plain.image.isNull()&&plain.text.contains("PAGE ONE")&&plain.matches.isEmpty(),
           "Ordinary page reading returns text without a search query");
+    {
+        const qsizetype budget=qsizetype(plain.image.sizeInBytes()+plain.text.size()*2+1024);
+        printrender::PagePreviewCache cache(budget);
+        printrender::PagePreview result;
+        cache.put(1,plain);
+        check(cache.get(1,&result)&&result.image==plain.image&&result.text==plain.text,
+              "Reader cache preserves page raster and extracted text");
+        result.text="local mutation";
+        check(cache.get(1,&result)&&result.text==plain.text,"Cached preview is isolated from caller changes");
+        cache.put(2,preview);
+        check(!cache.get(2,&result)&&cache.get(1,&result),"Search overlays are not reused as plain page previews");
+        cache.put(3,plain);
+        check(!cache.get(1,&result)&&cache.get(3,&result),"Page cache evicts old raster under byte budget");
+        cache.clear();
+        check(!cache.get(3,&result),"Page cache invalidation removes prior revision");
+    }
     // Never silently downgrade the reader test when the verified SDK is configured.
 #ifdef DUNG_HAVE_PDFIUM_EDIT
     check(pdfedit::available(),"reader test has real PDFium editing backend");
