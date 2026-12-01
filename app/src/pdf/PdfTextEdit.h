@@ -89,6 +89,9 @@ public:
     // Read-only parsed PDFium document, reused for native object hit tests.
     struct DraftStats {quint64 builds=0,hits=0,updates=0;};
     DraftStats draftStats()const;
+    // Return native before/after bounds only when the retained draft matches
+    // the supplied journal exactly. Empty means render the full page.
+    QRectF textBounds(const ObjectChanges& journal,int page,const TextChange& target)const;
     TextInventory inspectText(int page)const;
     ImageSelection inspectImage(int page,QPointF point)const;
     void clear(){m_native.reset();m_bytes.clear();m_path.clear();m_identity.clear();}
