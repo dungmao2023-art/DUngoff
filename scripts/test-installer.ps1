@@ -233,6 +233,23 @@ Ok ((LnkTarget $desktopLnk) -eq "$dir1\DungOffice.exe") "[full] lối tắt màn
 RunInstalledApp "full" "$dir1\DungOffice.exe"
 RunInstalledApp "fulldiag" "$dir1\DungOffice.exe" -CleanDiag
 
+# Repair over a previous installation: simulate the retired browser player
+# and verify that cleanup cannot remove a separate user-owned file.
+$oldPlayer = Join-Path $dir1 "ppt-player"
+$keepFile = Join-Path $dir1 "cleanup-user-sentinel.docx"
+New-Item -ItemType Directory -Force -Path (Join-Path $oldPlayer "web\assets") | Out-Null
+Set-Content -LiteralPath (Join-Path $oldPlayer "DungPptPlayer.exe") -Value "retired test marker"
+Set-Content -LiteralPath (Join-Path $oldPlayer "web\index.html") -Value "<html>retired</html>"
+Set-Content -LiteralPath (Join-Path $oldPlayer "web\assets\old.js") -Value "old player"
+Copy-Item -LiteralPath $Docx -Destination $keepFile
+$keepHash = (Get-FileHash -LiteralPath $keepFile).Hash
+Install "repair-cleanup" "main,dict_vi" $tasksAll $dir1
+Ok (-not (Test-Path -LiteralPath $oldPlayer)) "[repair] removed retired browser player directory"
+Ok ((Select-String -LiteralPath (Join-Path $Report "setup-repair-cleanup.log") -SimpleMatch "RETIRED_PPT_PLAYER_REMOVED" -Quiet)) "[repair] cleanup logged"
+Ok ((Test-Path -LiteralPath $keepFile) -and ((Get-FileHash -LiteralPath $keepFile).Hash -eq $keepHash)) "[repair] user document unchanged"
+Ok (Test-Path -LiteralPath (Join-Path $dir1 "ppt-native\dung-pptnativeprobe.exe")) "[repair] native OOXML retained"
+Remove-Item -LiteralPath $keepFile -ErrorAction SilentlyContinue
+
 # Gỡ
 Uninstall "full" $dir1
 Ok (-not (Test-Path $uninstKey)) "[full] mục gỡ cài đặt đã xoá"
