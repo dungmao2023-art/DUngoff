@@ -411,6 +411,21 @@ Result patchXml(const QByteArray& xml, const Options& o, QByteArray* output) {
         case Effect::PullRightUp: fragment += QStringLiteral("<p:pull dir=\"ru\"/>"); break;
         case Effect::PullLeftDown: fragment += QStringLiteral("<p:pull dir=\"ld\"/>"); break;
         case Effect::PullRightDown: fragment += QStringLiteral("<p:pull dir=\"rd\"/>"); break;
+        case Effect::SplitHorizontalOut: fragment += QStringLiteral("<p:split orient=\"horz\" dir=\"out\"/>"); break;
+        case Effect::SplitHorizontalIn: fragment += QStringLiteral("<p:split orient=\"horz\" dir=\"in\"/>"); break;
+        case Effect::SplitVerticalOut: fragment += QStringLiteral("<p:split orient=\"vert\" dir=\"out\"/>"); break;
+        case Effect::SplitVerticalIn: fragment += QStringLiteral("<p:split orient=\"vert\" dir=\"in\"/>"); break;
+        case Effect::BlindsHorizontal: fragment += QStringLiteral("<p:blinds dir=\"horz\"/>"); break;
+        case Effect::BlindsVertical: fragment += QStringLiteral("<p:blinds dir=\"vert\"/>"); break;
+        case Effect::CheckerHorizontal: fragment += QStringLiteral("<p:checker dir=\"horz\"/>"); break;
+        case Effect::CheckerVertical: fragment += QStringLiteral("<p:checker dir=\"vert\"/>"); break;
+        case Effect::Circle: fragment += QStringLiteral("<p:circle/>"); break;
+        case Effect::Diamond: fragment += QStringLiteral("<p:diamond/>"); break;
+        case Effect::Wheel1: fragment += QStringLiteral("<p:wheel spokes=\"1\"/>"); break;
+        case Effect::Wheel2: fragment += QStringLiteral("<p:wheel spokes=\"2\"/>"); break;
+        case Effect::Wheel3: fragment += QStringLiteral("<p:wheel spokes=\"3\"/>"); break;
+        case Effect::Wheel4: fragment += QStringLiteral("<p:wheel spokes=\"4\"/>"); break;
+        case Effect::Wheel8: fragment += QStringLiteral("<p:wheel spokes=\"8\"/>"); break;
         default: return fail(QStringLiteral("Hiệu ứng không hợp lệ."));
         }
         fragment += QStringLiteral("</p:transition>");
