@@ -1090,6 +1090,35 @@ int main(int argc, char** argv) {
                     CHECK(actual1.error.isEmpty()&&actual2.error.isEmpty()&&actual1.image==insertedPreview.image&&actual2.image==replacedPreview.image,
                           "Saved RAM asset pages match native draft render pixel for pixel");
                 }
+                const auto insertedBounds=cached.assetBounds(assetDraft.assets[0]);
+                const auto replacementBounds=cached.assetBounds(assetDraft.assets[1]);
+                CHECK(!insertedBounds.isEmpty()&&!replacementBounds.isEmpty(),
+                      "Resolve inserted and replacement image geometry before drag");
+                if(!insertedBounds.isEmpty()&&!replacementBounds.isEmpty()){
+                    auto transformed=assetDraft;
+                    transformed.assets[0].overrideBounds=pdfedit::imageGestureBounds(insertedBounds,QPointF(-.15,.12),false);
+                    transformed.assets[1].overrideBounds=pdfedit::imageGestureBounds(replacementBounds,QPointF(.05,0),true);
+                    const auto movedAsset=cached.render(transformed,1,rasterSize);
+                    const auto resizedAsset=cached.render(transformed,2,rasterSize);
+                    CHECK(movedAsset.error.isEmpty()&&resizedAsset.error.isEmpty()&&
+                          movedAsset.image!=insertedPreview.image&&resizedAsset.image!=replacedPreview.image,
+                          "Move inserted image and resize replacement directly in same draft");
+                    const auto transformedFile=P("native-transformed-assets.pdf");
+                    const auto saved=pdfedit::replacePageObjects(withImage,transformed,transformedFile,identity);
+                    CHECK(saved.ok&&readFile(withImage)==beforeMove,
+                          "Save transformed RAM assets without changing source");
+                    if(saved.ok){
+                        const auto sha=fingerprint(transformedFile);
+                        const auto first=pdfedit::inspectImageAt(transformedFile,1,transformed.assets[0].overrideBounds.center(),sha);
+                        const auto second=pdfedit::inspectImageAt(transformedFile,2,transformed.assets[1].overrideBounds.center(),sha);
+                        CHECK(first.error.isEmpty()&&second.error.isEmpty()&&
+                              qAbs(first.bounds.width()-transformed.assets[0].overrideBounds.width())<.001&&
+                              qAbs(second.bounds.height()-transformed.assets[1].overrideBounds.height())<.001,
+                              "Transformed asset geometry persists as native PDF image objects");
+                    }
+                    CHECK(cached.render(assetDraft,1,rasterSize).image==insertedPreview.image,
+                          "Undo inserted image movement restores prior pixels");
+                }
                 auto assetConflict=assetDraft;assetConflict.deletedImages.append({2,picked.bounds.center()});
                 CHECK(!pdfedit::replacePageObjects(withImage,assetConflict,P("native-asset-conflict.pdf"),identity).ok&&
                       !QFileInfo::exists(P("native-asset-conflict.pdf")),
