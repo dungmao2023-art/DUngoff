@@ -116,6 +116,12 @@ static void testChecksums() {
     err.clear();
     check(expectedHash(conflict, QStringLiteral("a.exe"), &err).isEmpty() && !err.isEmpty(), "hai mã khác nhau cho cùng một tên -> từ chối", err);
     check(expectedHash(QString::fromLatin1(h1 + "\n"), QStringLiteral("whatever.exe"), &err) == QString::fromLatin1(h1), "tệp .sha256 chỉ có một mã không kèm tên được chấp nhận");
+    check(expectedHash(QString::fromLatin1(h1 + "\n"),QStringLiteral("whatever.exe"),&err,false).isEmpty(),
+          "aggregate checksum without an explicit filename is rejected");
+    check(expectedHash(txt,QStringLiteral("DungOffice-Setup-0.2.0-x64.exe"),&err,false)==QString::fromLatin1(h1),
+          "aggregate checksum with matching filename is accepted");
+    check(expectedHash(conflict,QStringLiteral("a.exe"),&err,false).isEmpty(),
+          "aggregate checksum conflict stays rejected");
     check(expectedHash(QString::fromLatin1(h1 + "\n" + h2 + "\n"), QStringLiteral("whatever.exe"), &err).isEmpty(), "hai mã không kèm tên -> từ chối (mơ hồ)");
     check(expectedHash(QString(), QStringLiteral("a.exe"), &err).isEmpty(), "tệp checksum rỗng -> từ chối");
 }
