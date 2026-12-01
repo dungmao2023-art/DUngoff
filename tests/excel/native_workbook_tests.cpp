@@ -43,8 +43,27 @@ int main(int argc,char** argv){
     QByteArray formulaXml=xml;formulaXml.replace("<v>42</v>","<f>1+2</f><v>3</v>");
     check(!plainWorksheetForSave(formulaXml,&error)&&!patchPlainCell(formulaXml,0,0,"4",&patched,&error),
           "Reject formula edits and dependency-bearing worksheet saves");
+    const QByteArray sparse=R"(<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:D1"/><sheetData><row r="1"><c r="A1" s="2"><v>42</v></c><c r="C1" t="inlineStr"><is><t>hello</t></is></c><c r="D1" s="3"/></row></sheetData></worksheet>)";
+    check(patchScalarCell(sparse,0,0,"Mã 001",&patched,&error)&&
+          patched.contains("r=\"A1\" s=\"2\" t=\"inlineStr\"")&&patched.contains("Mã 001"),
+          "Scalar conversion retains original cell style");
+    check(patchScalarCell(sparse,0,1,"001",&patched,&error)&&
+          patched.contains("r=\"B1\" t=\"inlineStr\"")&&patched.indexOf("r=\"B1\"")<patched.indexOf("r=\"C1\""),
+          "Missing cell inserted in address order; leading zero identifier stays text");
+    check(patchScalarCell(sparse,0,3,"123",&patched,&error)&&
+          patched.contains("<c r=\"D1\" s=\"3\"><v>123</v></c>"),
+          "Existing empty styled cell becomes numeric");
+    check(!patchScalarCell(sparse,0,4,"7",&patched,&error)&&
+          !patchScalarCell(sparse,1,0,"7",&patched,&error)&&
+          !patchScalarCell(sparse,0,0,"=A1+1",&patched,&error),
+          "Reject dimension expansion, new rows and formula input until supported");
     NativeGridModel model;model.setSheet(data);
     check(model.rowCount()==maxRows&&model.columnCount()==maxColumns,"Virtual grid exposes Excel dimensions");
+    const auto blank=model.index(0,5);
+    NativeCell inserted;inserted.type="inlineStr";inserted.value="new";
+    check(model.restoreCell(blank,inserted)&&model.data(blank).toString()=="new"&&
+          model.restoreCell(blank,std::nullopt)&&!model.data(blank).isValid(),
+          "Undo newly inserted cell removes sparse allocation");
     check(model.data(model.index(maxRows-1,maxColumns-1)).toString()=="42"&&
           !model.data(model.index(500000,300)).isValid(),"Virtual grid accesses sparse cells");
     check(model.setPlainValue(model.index(maxRows-1,maxColumns-1),"43")&&model.data(model.index(maxRows-1,maxColumns-1)).toString()=="43"&&
