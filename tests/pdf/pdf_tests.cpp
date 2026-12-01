@@ -952,6 +952,22 @@ int main(int argc, char** argv) {
         const auto duplicate=P("native-duplicate.pdf"),duplicateOut=P("native-duplicate-edited.pdf");
         const auto duplicateBytes=makeCustomPdf({{"BT /F1 24 Tf 72 720 Td (SAME) Tj ET BT /F1 24 Tf 72 400 Td (SAME) Tj ET",nullptr}});
         writeFile(duplicate,duplicateBytes);
+        const auto inventory=pdfedit::inspectTextObjects(duplicate,1,fingerprint(duplicate));
+        CHECK(inventory.error.isEmpty()&&inventory.objects.size()==2,
+              "Native PDF inventory locates both repeated text objects");
+        if(inventory.objects.size()==2){
+            const auto& first=inventory.objects[0];const auto& second=inventory.objects[1];
+            CHECK(first.text=="SAME"&&second.text=="SAME"&&
+                  pdfedit::hitTextObject(inventory.objects,first.bounds.center())==0&&
+                  pdfedit::hitTextObject(inventory.objects,second.bounds.center())==1,
+                  "Exact PDF object geometry distinguishes identical text");
+            auto overlapping=inventory.objects;overlapping[1].bounds=overlapping[0].bounds;
+            CHECK(pdfedit::hitTextObject(overlapping,first.bounds.center())==-1,
+                  "Overlapping text objects are never guessed");
+        }
+        CHECK(pdfedit::hitTextObject(inventory.objects,QPointF(.99,.99))==-1&&
+              !pdfedit::inspectTextObjects(duplicate,1,QByteArray(32,'x')).error.isEmpty()&&
+              readFile(duplicate)==duplicateBytes,"Inventory rejects stale source and empty-space hits without writes");
         CHECK(!pdfedit::replaceObject(duplicate,1,"SAME","NEW",duplicateOut,fingerprint(duplicate)).ok,
               "duplicate text without location is ambiguous");
         CHECK(!pdfedit::replaceObject(duplicate,1,"SAME","NEW",duplicateOut,fingerprint(duplicate),QPointF(.99,.99)).ok,
