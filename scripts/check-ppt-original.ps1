@@ -172,6 +172,16 @@ if ($nativeAvailable) {
                         (Get-Item -LiteralPath (Join-Path $nativeDir $frame.file)).Length -le 0) { $nativePassed=$false }
                 }
             }
+            # Exact reference contains ten Morph transitions (with declared Fade
+            # fallbacks) and native animation effects. A static/Fade-only
+            # renderer must not pass merely by writing valid PNG files.
+            if ($before -eq $reference) {
+                $activeTransitions = @($slides | Where-Object { $_.transitionActive -eq $true }).Count
+                $movingSlides = @($slides | Where-Object { $_.morphPairs -gt 0 }).Count
+                if ($activeTransitions -ne 10 -or $movingSlides -lt 1 -or $render.sampledAnimationGroups -lt 1) {
+                    $nativeAnimationComplete=$false
+                }
+            }
             $nativeAnimationComplete = $nativeAnimationComplete -and $nativePassed
             $nativeCoverageComplete = $nativeCoverageComplete -and $nativePassed -and $nativeAnimationComplete
         }
