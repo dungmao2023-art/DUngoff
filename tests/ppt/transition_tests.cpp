@@ -612,7 +612,19 @@ int main(int argc, char** argv) {
     check(manual.advanceMs==-1&&slideshow::nativeAdvanceDelay(manual.advanceMs,false)==0,"missing PPTX advance time remains manual");
     const QByteArray nativeMorphWrapper=R"XML(<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main"><mc:Choice Requires="p159"><p:transition p14:dur="2000"><p159:morph option="byObject"/></p:transition></mc:Choice><mc:Fallback><p:transition><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>)XML";
     const QByteArray nativeMorphSlide=QByteArray(R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="2" name="Test"/></p:nvSpPr></p:sp></p:spTree></p:cSld>)XML")+nativeMorphWrapper+"</p:sld>";
-    const auto morph=slideshow::nativeSlideTiming(nativeMorphSlide);
+    bool timingValid=false;
+    const auto morph=slideshow::nativeSlideTiming(nativeMorphSlide,&timingValid);
+    check(timingValid,"single timing scan validates well-formed native Morph slide");
+    const QByteArray noTiming=R"(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld/></p:sld>)";
+    const auto absentTiming=slideshow::nativeSlideTiming(noTiming,&timingValid);
+    check(timingValid&&absentTiming.morphMs==-1&&absentTiming.advanceMs==-1,
+          "valid slide without timing is distinct from failed XML scan");
+    slideshow::nativeSlideTiming(nativeMorphSlide.chopped(8),&timingValid);
+    check(!timingValid,"truncated Morph XML fails import timing verification");
+    slideshow::nativeSlideTiming(QByteArray("<notSlide/>"),&timingValid);
+    check(!timingValid,"unexpected root fails import timing verification");
+    slideshow::nativeSlideTiming(QByteArray("<!DOCTYPE sld>")+noTiming,&timingValid);
+    check(!timingValid,"DTD is rejected during shared timing verification");
     QByteArray morphWithAnimation;
     check(patchAnimationXml(nativeMorphSlide,AnimationOptions{2,true,500},&morphWithAnimation).ok&&
           morphWithAnimation.contains(nativeMorphWrapper)&&slideshow::nativeSlideTiming(morphWithAnimation).morphMs==2000,
