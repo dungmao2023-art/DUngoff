@@ -189,11 +189,13 @@ jobs:
           python -m pip install python-pptx lxml pillow
           python tests/ppt/make_motion_fixture.py native-motion.pptx
           python tests/ppt/make_motion_fixture.py native-auto-advance.pptx --no-morph --auto-advance-fixture
+          python tests/ppt/make_motion_fixture.py native-group-cache.pptx --no-morph --group-cache-fixture
           mkdir -p creative-report
           echo "$GITHUB_SHA" > creative-report/BUILD-COMMIT.txt
-          sha256sum native-motion.pptx native-auto-advance.pptx > native-before.sha256
+          sha256sum native-motion.pptx native-auto-advance.pptx native-group-cache.pptx > native-before.sha256
           timeout 90s xvfb-run -a ./app-build/dung-pptnativeprobe native-motion.pptx --qa-morph 2>&1 | tee creative-report/native-morph.log
           timeout 90s xvfb-run -a ./app-build/dung-pptnativeprobe native-auto-advance.pptx --qa-auto-advance 2>&1 | tee creative-report/native-advance.log
+          timeout 90s xvfb-run -a ./app-build/dung-pptnativeprobe native-group-cache.pptx --qa-group-cache 2>&1 | tee creative-report/native-group-cache.log
           python tests/ppt/check_native_background.py --make native-motion.pptx native-background.pptx
           sha256sum native-background.pptx >> native-before.sha256
           timeout 90s xvfb-run -a ./app-build/dung-pptnativeprobe native-background.pptx --render-deck creative-report/native-background 2>&1 | tee creative-report/native-background.log
