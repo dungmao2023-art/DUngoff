@@ -844,6 +844,15 @@ int main(int argc, char** argv) {
     check(slideshow::jumpTo(visible,"3")==-1 && slideshow::jumpTo(visible,"0")==-1 &&
           slideshow::jumpTo(visible,"6")==-1 && slideshow::jumpTo(visible,"999999999999")==-1,
           "numeric jump rejects hidden or invalid slides");
+    slideshow::PlaybackHold clockHold;
+    clockHold.hold(200);clockHold.hold(300);
+    check(clockHold.elapsed(1000)==200,"Blank screen freezes effect clock and repeated hold is idempotent");
+    clockHold.resume(1000);clockHold.resume(1100);
+    check(clockHold.elapsed(1200)==400,"Resume does not consume blank-screen duration");
+    clockHold.hold(1300);clockHold.resume(1500);
+    check(clockHold.elapsed(1600)==600,"Multiple blank intervals accumulate without drift");
+    clockHold.reset();
+    check(clockHold.elapsed(25)==25,"New effect clears previous holds");
     using slideshow::nativePlaybackAdvanceDelay;
     check(nativePlaybackAdvanceDelay(5000,-1,false,false,true,false)==5000&&
           nativePlaybackAdvanceDelay(5000,-1,false,true,false,false)==5000&&
