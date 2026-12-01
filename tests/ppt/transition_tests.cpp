@@ -54,6 +54,12 @@ int main(int argc, char** argv) {
         check(simpleBackgroundImageId(tiled).isEmpty(),"Unsupported tiled background remains unresolved");
         auto external=imageBg;external.replace("r:embed","r:link");
         check(simpleBackgroundImageId(external).isEmpty(),"External background image is never requested");
+        const auto shade=solidBackground(bg("<a:solidFill><a:srgbClr val=\"80A0C0\"><a:shade val=\"50000\"/></a:srgbClr></a:solidFill>"),theme);
+        check(shade.color==QColor("#405060")&&shade.warning.isEmpty(),"Opaque native background honors DrawingML shade");
+        const auto tint=solidBackground(bg("<a:solidFill><a:srgbClr val=\"000000\"><a:tint val=\"50000\"/></a:srgbClr></a:solidFill>"),theme);
+        check(tint.color.isValid()&&qAbs(tint.color.red()-128)<=1&&tint.warning.isEmpty(),"Opaque native background honors DrawingML tint");
+        const auto translucent=solidBackground(bg("<a:solidFill><a:srgbClr val=\"80A0C0\"><a:alpha val=\"50000\"/></a:srgbClr></a:solidFill>"),theme);
+        check(!translucent.color.isValid()&&!translucent.warning.isEmpty(),"Translucent page background remains explicit unsupported case");
         const auto unsupported=inheritedBackground(bg("<a:gradFill/>"),layout,master,theme);
         check(unsupported.present&&!unsupported.color.isValid()&&!unsupported.warning.isEmpty(),"Unsupported explicit background is not mistaken for inherited solid color");
     }
