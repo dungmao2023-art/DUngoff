@@ -1291,6 +1291,25 @@ int main(int argc, char** argv) {
     check(!patchAnimationSequenceXml(sequence,{first,second},&out).ok,"reject existing timing");
     check(!patchAnimationSequenceXml(twoShapes,{},&out).ok,"reject empty sequence");
     {
+        using K=slideshow::TransitionKind;
+        const struct {AnimationFilter filter;K kind;} masks[]{
+            {AnimationFilter::Blinds,K::Blinds},{AnimationFilter::Circle,K::Circle},
+            {AnimationFilter::Diamond,K::Diamond},{AnimationFilter::Dissolve,K::Dissolve},
+            {AnimationFilter::Wheel,K::Wheel},{AnimationFilter::Checkerboard,K::Checkerboard},
+            {AnimationFilter::Split,K::Split}
+        };
+        for(const auto& mask:masks)for(const bool exit:{false,true}){
+            AnimationOptions effect;effect.shapeId=42;effect.filter=mask.filter;effect.exit=exit;effect.durationMs=800;
+            QByteArray authored;dung::pptmodel::TimingTree tree;QVector<dung::pptmodel::AnimationGroup> schedule;
+            check(patchAnimationSequenceXml(twoShapes,{effect},&authored).ok&&
+                  dung::pptmodel::readTimingTree(authored,&tree)&&
+                  dung::pptmodel::compileAnimationGroups(tree,&schedule)&&schedule.size()==1&&
+                  schedule.first().effects.size()==1&&schedule.first().effects.first().kind==mask.kind&&
+                  schedule.first().effects.first().exit==exit&&schedule.first().effects.first().durationMs==800,
+                  "Authored geometric entrance/exit compiles without Fade substitution");
+        }
+    }
+    {
         AnimationOptions move;move.shapeId=42;move.durationMs=900;
         move.motionPath=QStringLiteral("M 0 0 C 0.1 -0.2 0.2 0.2 0.3 0 E");
         QByteArray authored,recreated;QList<AnimationOptions> loadedMotion;
