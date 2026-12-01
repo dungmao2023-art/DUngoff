@@ -54,7 +54,7 @@ struct BackgroundChoice {bool present=false;QColor color;QString warning;};
 inline BackgroundChoice solidBackground(const QByteArray& xml,const ThemeContext& theme){
     const QString p="http://schemas.openxmlformats.org/presentationml/2006/main",
         a="http://schemas.openxmlformats.org/drawingml/2006/main";
-    QXmlStreamReader r(xml);int depth=0,bg=0,props=0,fill=0;
+    QXmlStreamReader r(xml);int depth=0,bg=0,props=0,fill=0,ref=0,styleIndex=0;
     BackgroundChoice result;int colors=0;bool unsupported=false;
     while(!r.atEnd()){
         r.readNext();if(r.isDTD())return {true,{},QStringLiteral("Invalid background XML")};
@@ -67,9 +67,13 @@ inline BackgroundChoice solidBackground(const QByteArray& xml,const ThemeContext
             }
             if(!bg)continue;
             if(depth==bg+1&&ns==p&&name==QStringLiteral("bgPr"))props=depth;
+            else if(depth==bg+1&&ns==p&&name==QStringLiteral("bgRef")){
+                ref=depth;bool ok=false;styleIndex=r.attributes().value("idx").toInt(&ok);
+                if(!ok||styleIndex<1001)unsupported=true;
+            }
             else if(props&&depth==props+1&&ns==a&&name==QStringLiteral("solidFill"))fill=depth;
             else if(props&&depth==props+1&&ns==a&&name==QStringLiteral("effectLst")){} // Empty effect list is normal.
-            else if(fill&&depth==fill+1&&ns==a&&(name==QStringLiteral("srgbClr")||name==QStringLiteral("schemeClr"))){
+            else if(((fill&&depth==fill+1)||(ref&&depth==ref+1))&&ns==a&&(name==QStringLiteral("srgbClr")||name==QStringLiteral("schemeClr"))){
                 const auto value=r.attributes().value("val").toString();
                 if(++colors!=1)unsupported=true;
                 result.color=name==QStringLiteral("srgbClr")&&value.size()==6?QColor("#"+value):
@@ -77,6 +81,7 @@ inline BackgroundChoice solidBackground(const QByteArray& xml,const ThemeContext
             }else if(depth>bg)unsupported=true;
         }else if(r.isEndElement()){
             if(depth==fill)fill=0;
+            if(depth==ref){result.color=theme.backgroundStyleColor(styleIndex,result.color);ref=0;}
             if(depth==props)props=0;
             if(depth==bg)bg=0;
             --depth;
