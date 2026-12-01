@@ -66,7 +66,7 @@ struct DraftDocument {
 };
 bool sameJournal(const ObjectChanges& a,const ObjectChanges& b){
     if(a.text.size()!=b.text.size()||a.images.size()!=b.images.size()||a.deletedImages.size()!=b.deletedImages.size()||a.assets.size()!=b.assets.size())return false;
-    for(qsizetype i=0;i<a.assets.size();++i){const auto& x=a.assets[i];const auto& y=b.assets[i];if(x.page!=y.page||x.selected!=y.selected||x.center!=y.center||x.widthPercent!=y.widthPercent||x.pixels.cacheKey()!=y.pixels.cacheKey())return false;}
+    for(qsizetype i=0;i<a.assets.size();++i){const auto& x=a.assets[i];const auto& y=b.assets[i];if(x.page!=y.page||x.selected!=y.selected||x.center!=y.center||x.widthPercent!=y.widthPercent||x.overrideBounds!=y.overrideBounds||x.pixels.cacheKey()!=y.pixels.cacheKey())return false;}
     for(qsizetype i=0;i<a.deletedImages.size();++i)if(a.deletedImages[i].page!=b.deletedImages[i].page||a.deletedImages[i].selected!=b.deletedImages[i].selected)return false;
     for(qsizetype i=0;i<a.text.size();++i){
         const auto& x=a.text[i];const auto& y=b.text[i];
@@ -259,6 +259,31 @@ QRectF PreviewSource::textBounds(const ObjectChanges& journal,int page,const Tex
     }
 #endif
     return {};
+}
+QRectF PreviewSource::assetBounds(const ObjectChanges::ImageAsset& asset)const{
+#ifdef DUNG_HAVE_PDFIUM_EDIT
+    QMutexLocker lock(&mutex);
+    if(!m_native||!m_native->document||asset.page<1||asset.page>FPDF_GetPageCount(m_native->document)||asset.pixels.isNull())return {};
+    Page page{FPDF_LoadPage(m_native->document,asset.page-1)};
+    if(!page.p)return {};
+    const double pw=FPDF_GetPageWidthF(page.p),ph=FPDF_GetPageHeightF(page.p);
+    if(!std::isfinite(pw)||!std::isfinite(ph)||pw<=0||ph<=0||FPDFPage_GetRotation(page.p)!=0)return {};
+    if(!asset.overrideBounds.isEmpty())return asset.overrideBounds;
+    double w=pw*asset.widthPercent/100,h=w*asset.pixels.height()/asset.pixels.width();
+    QPointF center=asset.center;
+    if(asset.selected){
+        const auto original=inspectImageDocument(m_native->document,asset.page,*asset.selected);
+        if(!original.error.isEmpty()||original.bounds.isEmpty())return {};
+        const double fit=qMin(original.bounds.width()*pw/asset.pixels.width(),original.bounds.height()*ph/asset.pixels.height());
+        w=asset.pixels.width()*fit;h=asset.pixels.height()*fit;center=original.bounds.center();
+    }
+    const double scale=qMin(1.,qMin(pw/w,ph/h));w*=scale;h*=scale;
+    if(!std::isfinite(w)||!std::isfinite(h)||w<=0||h<=0)return {};
+    return QRectF(qBound(0.,center.x()-w/(2*pw),qMax(0.,1-w/pw)),
+                  qBound(0.,center.y()-h/(2*ph),qMax(0.,1-h/ph)),w/pw,h/ph);
+#else
+    return {};
+#endif
 }
 TextInventory PreviewSource::inspectText(int page)const{
 #ifdef DUNG_HAVE_PDFIUM_EDIT
@@ -826,7 +851,15 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
             if(!std::isfinite(w)||!std::isfinite(h)||w<=0||h<=0||!std::isfinite(center.x())||!std::isfinite(center.y()))return fail(QStringLiteral("Kích thước ảnh không hợp lệ."));
             const double x=qBound(0.,center.x()-w/(2*pw),qMax(0.,1-w/pw));
             const double y=qBound(0.,center.y()-h/(2*ph),qMax(0.,1-h/ph));
-            placements.append({index,QRectF(x,y,w/pw,h/ph),asset.pixels});
+            QRectF bounds(x,y,w/pw,h/ph);
+            if(!asset.overrideBounds.isNull()){
+                const auto r=asset.overrideBounds;
+                if(r.isEmpty()||!QRectF(0,0,1,1).contains(r)||
+                   std::abs((r.width()*pw)/(r.height()*ph)-double(asset.pixels.width())/asset.pixels.height())>.001)
+                    return fail(QStringLiteral("Biến đổi ảnh chèn hoặc thay thế không hợp lệ."));
+                bounds=r;
+            }
+            placements.append({index,bounds,asset.pixels});
         }
         for(auto image=imageTargets.cbegin();image!=imageTargets.cend();++image){
             const auto r=image.value();
