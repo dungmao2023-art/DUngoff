@@ -52,6 +52,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
+          python3 tests/pdf/test_fetch_pdfium_sdk.py
           python3 scripts/fetch-pdfium-sdk.py linux build/pdfium | tee report/linux-pdfium-sdk.log
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_PDFIUM_ROOT="$PWD/build/pdfium" 2>&1 | tee report/linux-configure.log
           cmake --build build 2>&1 | tee report/linux-build.log
@@ -453,6 +454,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          python tests/pdf/test_fetch_pdfium_sdk.py
+          if ($LASTEXITCODE) { exit 1 }
           python scripts/fetch-pdfium-sdk.py windows build/pdfium *>&1 | Tee-Object report/windows-pdfium-sdk.log
           if ($LASTEXITCODE) { exit 1 }
           cmake -S . -B build/out -G Ninja -DCMAKE_BUILD_TYPE=Release "-DDUNG_PDFIUM_ROOT=$PWD/build/pdfium" -DDUNG_BUILD_PPT_NATIVE_PROBE=ON *>&1 | Tee-Object report/windows-configure.log
@@ -1027,6 +1030,13 @@ jobs:
           & $player $advance --qa-auto-advance
           if ($LASTEXITCODE) { throw "Packaged automatic slide advance failed" }
           if ((Get-FileHash $advance).Hash -ne $advanceHash) { throw "Advance source modified" }
+          python tests/ppt/make_motion_fixture.py build/native-package-effects.pptx --no-morph --picture-effects
+          if ($LASTEXITCODE) { throw "Picture effects fixture creation failed" }
+          $effects = (Resolve-Path build/native-package-effects.pptx).Path
+          $effectsHash = (Get-FileHash $effects).Hash
+          & $player $effects --qa-picture-effects
+          if ($LASTEXITCODE) { throw "Packaged picture effects failed" }
+          if ((Get-FileHash $effects).Hash -ne $effectsHash) { throw "Picture effects source modified" }
       - name: Kiểm tra từ điển tiếng Việt tách riêng khỏi ứng dụng và engine
         run: |
           $app = "build/dist/DungOffice"
