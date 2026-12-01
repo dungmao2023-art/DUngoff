@@ -343,34 +343,68 @@ begin
   Result := SafeOrdinaryPath(Parent + '\' + Tail, False);
 end;
 
+// Reject partial, oversized or duplicate inventories before deleting anything.
+function ReadProgramInventory(const Root: String; var Lines: TArrayOfString): Boolean;
+var
+  Manifest, Hash, Rel: String;
+  Size: Int64;
+  Names: TStringList;
+  I: Integer;
+begin
+  Result := False;
+  SetArrayLength(Lines, 0);
+  Manifest := Root + '\PROGRAM-FILES.sha256';
+  if not SafeOrdinaryPath(Root, True) or not SafeOrdinaryPath(Manifest, False) then Exit;
+  if not FileSize64(Manifest, Size) then Exit;
+  if (Size <= 0) or (Size > 12 * 1024 * 1024) then Exit;
+  if not LoadStringsFromFile(Manifest, Lines) then Exit;
+  if (GetArrayLength(Lines) = 0) or (GetArrayLength(Lines) > 10000) then Exit;
+  Names := TStringList.Create;
+  try
+    Names.Sorted := True;
+    for I := 0 to GetArrayLength(Lines) - 1 do
+    begin
+      if not ParseProgramEntry(Lines[I], Hash, Rel) then Exit;
+      Rel := Lowercase(Rel);
+      if Names.IndexOf(Rel) >= 0 then Exit;
+      Names.Add(Rel);
+    end;
+    Result := Names.IndexOf('dungoffice.exe') >= 0;
+  finally
+    Names.Free;
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  Root, Manifest: String;
+  Root: String;
 begin
   Result := '';
-  SetArrayLength(PreviousProgramFiles, 0);
   Root := ExpandConstant('{app}');
-  Manifest := Root + '\PROGRAM-FILES.sha256';
-  if SafeOrdinaryPath(Root, True) and SafeOrdinaryPath(Manifest, False) then
-    if not LoadStringsFromFile(Manifest, PreviousProgramFiles) then
-      SetArrayLength(PreviousProgramFiles, 0);
-  if GetArrayLength(PreviousProgramFiles) > 10000 then
+  if not ReadProgramInventory(Root, PreviousProgramFiles) then
+  begin
     SetArrayLength(PreviousProgramFiles, 0);
+    Log('Program cleanup skipped: previous inventory missing or invalid');
+  end;
 end;
 
 procedure CleanObsoleteProgramFiles;
 var
-  Root, Manifest, Hash, Rel, Target: String;
+  Root, Hash, Rel, Target: String;
+  MainVerified, NativeVerified: Boolean;
   CurrentFiles: TArrayOfString;
   CurrentNames: TStringList;
   I: Integer;
 begin
   if GetArrayLength(PreviousProgramFiles) = 0 then Exit;
   Root := ExpandConstant('{app}');
-  Manifest := Root + '\PROGRAM-FILES.sha256';
-  if not SafeOrdinaryPath(Root, True) or not SafeOrdinaryPath(Manifest, False) then Exit;
-  if not LoadStringsFromFile(Manifest, CurrentFiles) then Exit;
-  if (GetArrayLength(CurrentFiles) = 0) or (GetArrayLength(CurrentFiles) > 10000) then Exit;
+  if not ReadProgramInventory(Root, CurrentFiles) then
+  begin
+    Log('Program cleanup skipped: replacement inventory missing or invalid');
+    Exit;
+  end;
+  MainVerified := False;
+  NativeVerified := False;
   CurrentNames := TStringList.Create;
   try
     CurrentNames.Sorted := True;
@@ -378,12 +412,31 @@ begin
     begin
       // Abort all cleanup if the replacement inventory is malformed.
       if not ParseProgramEntry(CurrentFiles[I], Hash, Rel) then Exit;
-      CurrentNames.Add(Lowercase(Rel));
+      Rel := Lowercase(Rel);
+      CurrentNames.Add(Rel);
+      if (Rel = 'dungoffice.exe') or (Rel = 'ppt-native\dung-pptnativeprobe.exe') then
+      begin
+        if not SafeProgramPath(Root, Rel) then Exit;
+        try
+          if CompareText(GetSHA256OfFile(Root + '\' + Rel), Hash) <> 0 then Exit;
+        except
+          Exit;
+        end;
+        if Rel = 'dungoffice.exe' then MainVerified := True
+        else NativeVerified := True;
+      end;
     end;
-    if CurrentNames.IndexOf('dungoffice.exe') < 0 then Exit;
+    if not MainVerified or not NativeVerified then
+    begin
+      Log('Program cleanup skipped: replacement executables not verified');
+      Exit;
+    end;
     for I := 0 to GetArrayLength(PreviousProgramFiles) - 1 do
       if ParseProgramEntry(PreviousProgramFiles[I], Hash, Rel) then
-        if CurrentNames.IndexOf(Lowercase(Rel)) < 0 then
+        // The retired browser tree has its own ownership checks below.
+        // Do not erase its marker files before those checks run.
+        if (CurrentNames.IndexOf(Lowercase(Rel)) < 0) and
+           (Pos('ppt-player\', Lowercase(Rel)) <> 1) then
           if SafeProgramPath(Root, Rel) then
           begin
             Target := Root + '\' + Rel;
