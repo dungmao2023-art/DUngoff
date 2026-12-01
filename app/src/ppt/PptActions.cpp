@@ -693,11 +693,24 @@ static bool startNativePptxProcess(QWidget* parent,const QString& source,int sta
 }
 #endif
 
+bool canOpenNativePptxReadOnly(const QString& path){
+#ifdef Q_OS_WIN
+    const QFileInfo info(path);
+    return path.endsWith(QStringLiteral(".pptx"),Qt::CaseInsensitive)&&
+        info.isFile()&&info.isReadable()&&info.size()>0&&info.size()<=128LL*1024*1024;
+#else
+    Q_UNUSED(path);
+    return false;
+#endif
+}
+
 bool openNativePptxReadOnly(QWidget* parent,const QString& path){
 #ifdef Q_OS_WIN
-    if(!path.endsWith(QStringLiteral(".pptx"),Qt::CaseInsensitive))return false;
-    const QFileInfo info(path);
-    if(!info.isFile()||info.size()<=0||info.size()>128LL*1024*1024)return false;
+    if(!canOpenNativePptxReadOnly(path)){
+        QMessageBox::warning(parent,QObject::tr("Bộ phát OOXML"),
+            QObject::tr("Tệp PPTX không đọc được, rỗng hoặc vượt giới hạn 128 MB."));
+        return true;
+    }
     QString error;
     if(ppttransition::slideEntries(path,&error).isEmpty()){
         QMessageBox::warning(parent,QObject::tr("Bộ phát OOXML"),error);
