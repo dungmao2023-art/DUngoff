@@ -42,15 +42,15 @@ jobs:
       - name: Create synthetic reference slides
         run: |
           python -m pip install python-pptx lxml pillow
-          python tools/pptx-player-probe/make_motion_fixture.py native-motion.pptx
-          python tools/pptx-player-probe/make_motion_fixture.py native-static.pptx --no-morph
-          python tools/pptx-player-probe/make_motion_fixture.py native-group.pptx --no-morph --group
-          python tools/pptx-player-probe/make_motion_fixture.py native-group-morph.pptx --group
-          python tools/pptx-player-probe/make_motion_fixture.py native-crop.pptx --no-morph --crop
-          python tools/pptx-player-probe/make_motion_fixture.py native-text.pptx --no-morph --rich-text
-          python tools/pptx-player-probe/make_motion_fixture.py native-entrance.pptx --no-morph --entrance-fixture
-          python tools/pptx-player-probe/make_motion_fixture.py native-picture-effects.pptx --no-morph --picture-effects
-          python tools/pptx-player-probe/make_motion_fixture.py native-creation.pptx --creation-id
+          python tests/ppt/make_motion_fixture.py native-motion.pptx
+          python tests/ppt/make_motion_fixture.py native-static.pptx --no-morph
+          python tests/ppt/make_motion_fixture.py native-group.pptx --no-morph --group
+          python tests/ppt/make_motion_fixture.py native-group-morph.pptx --group
+          python tests/ppt/make_motion_fixture.py native-crop.pptx --no-morph --crop
+          python tests/ppt/make_motion_fixture.py native-text.pptx --no-morph --rich-text
+          python tests/ppt/make_motion_fixture.py native-entrance.pptx --no-morph --entrance-fixture
+          python tests/ppt/make_motion_fixture.py native-picture-effects.pptx --no-morph --picture-effects
+          python tests/ppt/make_motion_fixture.py native-creation.pptx --creation-id
       - name: Verify model and rendered Morph geometry
         env:
           QT_QUICK_BACKEND: software
@@ -133,7 +133,7 @@ jobs:
         run: |
           python -m pip install python-pptx lxml pillow
           if ($LASTEXITCODE) { exit 1 }
-          python tools/pptx-player-probe/make_motion_fixture.py native-motion.pptx --creation-id
+          python tests/ppt/make_motion_fixture.py native-motion.pptx --creation-id
           if ($LASTEXITCODE) { exit 1 }
           $fixture = (Resolve-Path native-motion.pptx).Path
           $hash = (Get-FileHash $fixture).Hash
