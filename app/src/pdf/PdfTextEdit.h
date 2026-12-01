@@ -5,6 +5,7 @@
 #include <QRectF>
 #include <QVector>
 #include <QImage>
+#include <QColor>
 #include <optional>
 #include <memory>
 namespace pdfedit {
@@ -61,6 +62,7 @@ struct TextChange {
     int page=0;
     QString oldText,newText;
     std::optional<QPointF> selected;
+    QColor fillColor; // invalid: preserve original PDF fill color
 };
 struct ImageChange {int page=0;QPointF selected;QRectF bounds;};
 struct ObjectChanges {
