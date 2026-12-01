@@ -1512,6 +1512,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     auto* bottom=new QHBoxLayout;root->addLayout(bottom);
     auto* copy=new QPushButton(tr("Sao chép"),w);copy->setToolTip(tr("Sao chép chữ đã chọn (Ctrl+C)"));copy->setEnabled(false);bottom->addWidget(copy);
     auto snapshot=std::make_shared<std::optional<PdfSourceSnapshot>>();
+    auto pageCache=std::make_shared<printrender::PagePreviewCache>();
     auto* edit=new QPushButton(tr("Sửa chữ"),w);edit->setToolTip(tr("Thay đối tượng chữ gốc đã chọn"));bottom->addWidget(edit);edit->setEnabled(false);
     auto* annotate=new QPushButton(tr("Thêm ghi chú"),w);annotate->setObjectName("pdfAddNote");annotate->setCheckable(true);annotate->setEnabled(false);bottom->addWidget(annotate);
     auto* addText=new QPushButton(tr("Chèn chữ"),w);addText->setObjectName("pdfInsertText");addText->setCheckable(true);addText->setEnabled(false);bottom->addWidget(addText);
@@ -1584,7 +1585,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         ocrPage->setEnabled(row>=0&&!session->active());
         if(row>=0){QSignalBlocker guard(jump);jump->setValue(list->item(row)->data(Qt::UserRole).toInt());}
     };
-    auto clear=[=]{selectionIdentity->clear();highlight->setEnabled(false);underline->setEnabled(false);snapshot->reset();*browsing=false;list->clear();text->setExtraSelections({});text->clear();canvas->setPage({});copy->setEnabled(false);edit->setEnabled(false);annotate->setChecked(false);annotate->setEnabled(false);insertImage->setChecked(false);insertImage->setEnabled(false);moveImage->setChecked(false);moveImage->setEnabled(false);replaceImage->setChecked(false);replaceImage->setEnabled(false);deleteImage->setChecked(false);deleteImage->setEnabled(false);addText->setChecked(false);addText->setEnabled(false);status->clear();refreshNav();};
+    auto clear=[=]{pageCache->clear();selectionIdentity->clear();highlight->setEnabled(false);underline->setEnabled(false);snapshot->reset();*browsing=false;list->clear();text->setExtraSelections({});text->clear();canvas->setPage({});copy->setEnabled(false);edit->setEnabled(false);annotate->setChecked(false);annotate->setEnabled(false);insertImage->setChecked(false);insertImage->setEnabled(false);moveImage->setChecked(false);moveImage->setEnabled(false);replaceImage->setChecked(false);replaceImage->setEnabled(false);deleteImage->setChecked(false);deleteImage->setEnabled(false);addText->setChecked(false);addText->setEnabled(false);status->clear();refreshNav();};
     auto openRange=[=](int page){
         clear();
         const QString path=m_searchFile->text();
@@ -2043,8 +2044,12 @@ QWidget* PdfToolsDialog::buildSearch() {
             rejectStale();return;
         }
         const QString needleForPage=*browsing?QString():query->text();
-        auto preview=printrender::previewText(snapshot->value().path,item->data(Qt::UserRole).toInt(),QSize(1800,2520),needleForPage,match->isChecked());
+        const int page=item->data(Qt::UserRole).toInt();
+        printrender::PagePreview preview;
+        const bool cached=*browsing&&pageCache->get(page,&preview);
+        if(!cached)preview=printrender::previewText(snapshot->value().path,page,QSize(1800,2520),needleForPage,match->isChecked());
         if(!snapshot->value().unchanged()){rejectStale();return;}
+        if(!cached&&*browsing)pageCache->put(page,preview);
         const QString extracted=preview.text;
         if(!preview.error.isEmpty())status->setText(preview.error);
         else {canvas->setPage(std::move(preview));fitPage();
