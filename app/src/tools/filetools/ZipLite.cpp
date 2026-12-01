@@ -71,8 +71,19 @@ bool ZipReader::open(const QString& path, QString* err)
     const QByteArray tail = f.read(tailLen);
     if(tail.size()!=tailLen)return bad(QObject::tr("Cuối tệp ZIP bị cụt"));
     int eocd = -1;
-    for (int i = int(tail.size()) - 22; i >= 0; --i)
-        if (u32(tail, i) == 0x06054b50u && i+22+u16(tail,i+20)==tail.size()) { eocd = i; break; }
+    for(int i=int(tail.size())-22;i>=0;--i){
+        if(u32(tail,i)!=0x06054b50u||i+22+u16(tail,i+20)!=tail.size())continue;
+        const auto candidateSize=u32(tail,i+12),candidateOffset=u32(tail,i+16);
+        const auto candidateCount=u16(tail,i+10);
+        // EOCD magic can also occur in a legal archive comment. A normal
+        // central directory must end exactly at its own EOCD, not earlier.
+        // Preserve the explicit ZIP64 rejection for genuine sentinel fields.
+        if(candidateSize!=0xFFFFFFFFu&&candidateOffset!=0xFFFFFFFFu&&candidateCount!=0xFFFF&&
+           (qint64(candidateOffset)+candidateSize!=size-tailLen+i||
+            quint64(candidateCount)*46>candidateSize))continue;
+        if(eocd>=0)return bad(QObject::tr("ZIP có nhiều vị trí kết thúc mơ hồ"));
+        eocd=i;
+    }
     if (eocd < 0) return bad(QObject::tr("không phải tệp ZIP hợp lệ (không thấy bảng thư mục trung tâm)"));
     const quint16 total = u16(tail, eocd + 10);
     if(u16(tail,eocd+4)!=0||u16(tail,eocd+6)!=0||u16(tail,eocd+8)!=total)
@@ -106,7 +117,8 @@ bool ZipReader::open(const QString& path, QString* err)
         m_entries.push_back(e);
         p += 46 + nlen + elen + clen;
     }
-    return true;
+    if(p!=cd.size())return bad(QObject::tr("Bảng thư mục ZIP có dữ liệu dư chưa hỗ trợ"));
+    if(err)err->clear();return true;
 }
 
 const ZipEntryInfo* ZipReader::find(const QString& name) const
