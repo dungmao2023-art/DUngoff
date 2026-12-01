@@ -93,9 +93,16 @@ def verify(folder):
     folder = Path(folder)
     report = json.loads((folder/"render-report.json").read_text())
     assert report["completed"] and report["slideCount"] == 1
+    assert report["captureSpace"] == "slide-pixels", "QA must sample slide coordinates, not the window"
+    frame = next(f for f in report["slides"][0]["frames"] if f["file"] == "slide-001-final.png")
+    assert frame["saved"] and frame["width"] > 0 and frame["height"] > 0, frame
+    assert 0 <= frame["slideCropX"] and frame["slideCropX"] + frame["width"] <= frame["windowWidth"], frame
+    assert 0 <= frame["slideCropY"] and frame["slideCropY"] + frame["height"] <= frame["windowHeight"], frame
     assert not any("shadow" in w.lower() for w in report["slides"][0]["warnings"]), report
     with Image.open(folder/"slide-001-final.png") as raw:
         im = raw.convert("RGB")
+        assert im.size == (frame["width"], frame["height"]), (im.size, frame)
+        assert abs(im.width - im.height * 16/9) <= 4, ("slide aspect ratio", im.size)
         def pixel(x,y):
             return im.getpixel((round(im.width*x/10),round(im.height*y/5.625)))
         red = pixel(4.5,2.75)
@@ -123,9 +130,11 @@ def verify(folder):
         big_corner = pixel(1.06,4.06)
         small_corner = pixel(4.06,4.06)
         center = pixel(2,4.5)
+        small_center = pixel(5,4.5)
         assert min(big_corner)>240, ("large corner should be transparent",big_corner)
         assert small_corner[1]>120 and small_corner[0]<30 and small_corner[2]<30, ("small corner should be green",small_corner)
         assert center[1]>120 and center[0]<30 and center[2]<30, ("rounded rectangle center",center)
+        assert small_center[1]>120 and small_center[0]<30 and small_center[2]<30, ("small rounded rectangle center",small_center)
     print("PASS retained native picture shadow, transparency mask and bounded extent")
 
 if __name__ == "__main__":
