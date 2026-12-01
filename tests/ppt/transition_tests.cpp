@@ -310,11 +310,27 @@ int main(int argc, char** argv) {
               dung::pptmodel::compileAnimationGroups(scheduleTree,&groups)&&groups.size()==1&&
               groups[0].effects.size()==2&&groups[0].span==1100,
               "Same-object sequential emphasis retains independent delays");
-        const auto ambiguous=scheduleHead+groupXml(false,
-            wrapEffect("clickEffect","entr",0,appear)+wrapEffect("withEffect","emph",0,spin))+scheduleTail;
-        check(dung::pptmodel::readTimingTree(ambiguous,&scheduleTree)&&
+        const auto combined=scheduleHead+groupXml(false,
+            wrapEffect("clickEffect","entr",0,appear)+wrapEffect("withEffect","emph",0,spin)+
+            wrapEffect("withEffect","path",100,motion))+scheduleTail;
+        check(dung::pptmodel::readTimingTree(combined,&scheduleTree)&&
+              dung::pptmodel::compileAnimationGroups(scheduleTree,&groups)&&groups.size()==1&&
+              groups[0].effects.size()==3&&!groups[0].effects[0].emphasis&&
+              !groups[0].effects[0].exit&&groups[0].effects[1].rotationBy==90&&
+              groups[0].effects[2].motion&&groups[0].span==700,
+              "Entrance combines with Spin and delayed Motion Path");
+        const auto reordered=scheduleHead+groupXml(false,
+            wrapEffect("clickEffect","emph",0,spin)+wrapEffect("withEffect","entr",100,appear))+scheduleTail;
+        check(dung::pptmodel::readTimingTree(reordered,&scheduleTree)&&
+              dung::pptmodel::compileAnimationGroups(scheduleTree,&groups)&&groups.size()==1&&
+              groups[0].effects.size()==2&&!groups[0].effects[0].emphasis&&
+              groups[0].effects[0].startMs==100&&groups[0].effects[1].emphasis&&groups[0].span==500,
+              "Compound schedule establishes visibility before additive channels without losing delays");
+        const auto duplicate=scheduleHead+groupXml(false,
+            wrapEffect("clickEffect","entr",0,appear)+wrapEffect("afterEffect","entr",200,appear))+scheduleTail;
+        check(dung::pptmodel::readTimingTree(duplicate,&scheduleTree)&&
               !dung::pptmodel::compileAnimationGroups(scheduleTree,&groups),
-              "Do not silently accept unsupported simultaneous entrance and emphasis");
+              "Reject multiple visibility effects in the same group");
     }
     // Numeric and formula zero keyframes must produce the same native Zoom.
     auto zoomLeaf=[](const QByteArray& property,bool exit,bool numeric){
