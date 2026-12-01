@@ -1,3 +1,5 @@
+#include <QAbstractItemModel>
+#include <QTextCursor>
 // SPDX-License-Identifier: MPL-2.0
 #include "pdf/PdfToolsDialog.h"
 #include "pdf/PdfOps.h"
@@ -137,6 +139,24 @@ int main(int argc,char** argv){
         check(pageList->isHidden(),"hide page list without losing document");
         next->click();
         check(page->value()==2&&extracted->toPlainText().contains("PAGE TWO"),"navigate to real second page");
+        auto* jump=dlg->findChild<QPushButton*>("pdfReaderJump");
+        check(jump!=nullptr,"direct page jump control present");
+        if(jump){
+            int resets=0,removals=0,insertions=0;
+            auto* model=pageList->model();
+            const auto reset=QObject::connect(model,&QAbstractItemModel::modelReset,dlg,[&]{++resets;});
+            const auto removed=QObject::connect(model,&QAbstractItemModel::rowsRemoved,dlg,[&]{++removals;});
+            const auto inserted=QObject::connect(model,&QAbstractItemModel::rowsInserted,dlg,[&]{++insertions;});
+            auto cursor=extracted->textCursor();cursor.select(QTextCursor::Document);extracted->setTextCursor(cursor);
+            jump->click();
+            check(extracted->textCursor().hasSelection()&&page->value()==2,"same-page jump preserves reader text selection");
+            page->setValue(1);jump->click();
+            check(extracted->toPlainText().contains("PAGE ONE"),"jump back to first page");
+            page->setValue(2);jump->click();
+            check(extracted->toPlainText().contains("PAGE TWO")&&resets==0&&removals==0&&insertions==0,
+                  "direct in-window jumps reuse page list without resets");
+            QObject::disconnect(reset);QObject::disconnect(removed);QObject::disconnect(inserted);
+        }
         auto* ocrPage=dlg->findChild<QPushButton*>("pdfReaderOcrPage");
         auto* ocrFirst=dlg->findChild<QSpinBox*>("pdfOcrFirst");
         auto* ocrLast=dlg->findChild<QSpinBox*>("pdfOcrLast");
