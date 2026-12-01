@@ -2705,7 +2705,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 if(status)status->setText(QObject::tr("Không khởi động được bộ phát thử OOXML."));
                 process->deleteLater();
             });
-            note->setText(onlyGroup?QObject::tr("Phát thử nhóm %1. Nhấn R để xem lại; Esc để đóng. Chưa lưu bản nháp.").arg(selectedGroup+1):QObject::tr("Phát thử slide %1. Nhấp chuột để chạy nhóm tiếp theo; Esc để đóng. Chưa lưu bản nháp.").arg(page));
+            note->setText(onlyGroup?QObject::tr("Phát thử nhóm %1. Space: dừng/phát; ←/→: tua 0,1 giây; Shift: 1 giây; Ctrl: 16 ms; R: phát lại; Esc: đóng. Chưa lưu bản nháp.").arg(selectedGroup+1):QObject::tr("Phát thử slide %1. Nhấp chuột để chạy nhóm tiếp theo; Esc để đóng. Chưa lưu bản nháp.").arg(page));
             process->start();
         };
         QObject::connect(previewDraft,&QPushButton::clicked,&dialog,[&]{launchDraftPreview(false);});
