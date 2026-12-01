@@ -89,6 +89,53 @@ inline void paintMotionLayer(QPainter& painter,const QRectF& slide,const QImage&
     }
     painter.save();painter.setClipRect(slide,Qt::IntersectClip);painter.drawImage(target,layer,QRectF(bounds));painter.restore();
 }
+// Shared geometric reveal mask for the retained and raster players.
+inline QPainterPath transitionRevealMask(const QRectF& r,const TransitionPlan& plan,qreal progress){
+    const qreal t=qBound(qreal(0),progress,qreal(1));
+    if(t<=0)return {};
+    if(t>=1){QPainterPath full;full.addRect(r);return full;}
+    QPainterPath mask;mask.setFillRule(Qt::WindingFill);
+    const auto center=r.center();
+    if(plan.kind==TransitionKind::Blinds){
+        constexpr int count=8;
+        for(int i=0;i<count;++i){
+            if(plan.dx)mask.addRect(QRectF(r.left()+i*r.width()/count,r.top(),r.width()*t/count,r.height()));
+            else mask.addRect(QRectF(r.left(),r.top()+i*r.height()/count,r.width(),r.height()*t/count));
+        }
+    }else if(plan.kind==TransitionKind::Circle){
+        const qreal radius=std::hypot(r.width(),r.height())*.5*t;
+        mask.addEllipse(center,radius,radius);
+    }else if(plan.kind==TransitionKind::Diamond){
+        mask.moveTo(center+QPointF(0,-r.height()*t));mask.lineTo(center+QPointF(r.width()*t,0));
+        mask.lineTo(center+QPointF(0,r.height()*t));mask.lineTo(center-QPointF(r.width()*t,0));mask.closeSubpath();
+    }else if(plan.kind==TransitionKind::Wheel){
+        const qreal radius=std::hypot(r.width(),r.height())*.5+1;
+        const QRectF disk(center-QPointF(radius,radius),QSizeF(2*radius,2*radius));
+        for(int i=0;i<4;++i){mask.moveTo(center);mask.arcTo(disk,90*i,90*t);mask.closeSubpath();}
+    }else if(plan.kind==TransitionKind::Checkerboard){
+        constexpr int cols=10,rows=6;
+        for(int y=0;y<rows;++y)for(int x=0;x<cols;++x){
+            const qreal phase=(x+y)%2?.3:0;
+            const qreal f=qBound(qreal(0),(t-phase)/(1-phase),qreal(1));
+            const QRectF cell(r.left()+x*r.width()/cols,r.top()+y*r.height()/rows,r.width()/cols,r.height()/rows);
+            mask.addRect(QRectF(cell.topLeft(),QSizeF(cell.width()*(plan.dx?f:1),cell.height()*(plan.dx?1:f))));
+        }
+    }else{
+        if(plan.dy<0){
+            if(plan.dx){
+                const qreal w=r.width()*t/2;
+                mask.addRect(QRectF(r.left(),r.top(),w,r.height()));
+                mask.addRect(QRectF(r.right()-w,r.top(),w,r.height()));
+            }else{
+                const qreal h=r.height()*t/2;
+                mask.addRect(QRectF(r.left(),r.top(),r.width(),h));
+                mask.addRect(QRectF(r.left(),r.bottom()-h,r.width(),h));
+            }
+        }else if(plan.dx)mask.addRect(QRectF(center.x()-r.width()*t/2,r.top(),r.width()*t,r.height()));
+        else mask.addRect(QRectF(r.left(),center.y()-r.height()*t/2,r.width(),r.height()*t));
+    }
+    return mask;
+}
 // Pure renderer; input images are immutable. Unknown transitions use a cut.
 inline void paintTransition(QPainter& painter,const QRectF& r,const QImage& oldFrame,
                             const QImage& newFrame,const TransitionPlan& plan,qreal progress){
@@ -119,36 +166,7 @@ inline void paintTransition(QPainter& painter,const QRectF& r,const QImage& oldF
         }else if(plan.kind==TransitionKind::Blinds||plan.kind==TransitionKind::Circle||
                  plan.kind==TransitionKind::Diamond||plan.kind==TransitionKind::Wheel||
                  plan.kind==TransitionKind::Checkerboard||plan.kind==TransitionKind::Split){
-            QPainterPath mask;mask.setFillRule(Qt::WindingFill);
-            const auto center=r.center();
-            if(plan.kind==TransitionKind::Blinds){
-                constexpr int count=8;
-                for(int i=0;i<count;++i){
-                    if(plan.dx)mask.addRect(QRectF(r.left()+i*r.width()/count,r.top(),r.width()*t/count,r.height()));
-                    else mask.addRect(QRectF(r.left(),r.top()+i*r.height()/count,r.width(),r.height()*t/count));
-                }
-            }else if(plan.kind==TransitionKind::Circle){
-                const qreal radius=std::hypot(r.width(),r.height())*.5*t;
-                mask.addEllipse(center,radius,radius);
-            }else if(plan.kind==TransitionKind::Diamond){
-                mask.moveTo(center+QPointF(0,-r.height()*t));mask.lineTo(center+QPointF(r.width()*t,0));
-                mask.lineTo(center+QPointF(0,r.height()*t));mask.lineTo(center-QPointF(r.width()*t,0));mask.closeSubpath();
-            }else if(plan.kind==TransitionKind::Wheel){
-                const qreal radius=std::hypot(r.width(),r.height())*.5+1;
-                const QRectF disk(center-QPointF(radius,radius),QSizeF(2*radius,2*radius));
-                for(int i=0;i<4;++i){mask.moveTo(center);mask.arcTo(disk,90*i,90*t);mask.closeSubpath();}
-            }else if(plan.kind==TransitionKind::Checkerboard){
-                constexpr int cols=10,rows=6;
-                for(int y=0;y<rows;++y)for(int x=0;x<cols;++x){
-                    const qreal phase=(x+y)%2?.3:0;
-                    const qreal f=qBound(qreal(0),(t-phase)/(1-phase),qreal(1));
-                    const QRectF cell(r.left()+x*r.width()/cols,r.top()+y*r.height()/rows,r.width()/cols,r.height()/rows);
-                    mask.addRect(QRectF(cell.topLeft(),QSizeF(cell.width()*(plan.dx?f:1),cell.height()*(plan.dx?1:f))));
-                }
-            }else{
-                if(plan.dx)mask.addRect(QRectF(center.x()-r.width()*t/2,r.top(),r.width()*t,r.height()));
-                else mask.addRect(QRectF(r.left(),center.y()-r.height()*t/2,r.width(),r.height()*t));
-            }
+            const auto mask=transitionRevealMask(r,plan,t);
             painter.setClipPath(mask,Qt::IntersectClip);painter.drawImage(r,newFrame);
         }else if(plan.kind==TransitionKind::SilkWave){
             // Alternating silk ribbons reveal the destination with a travelling phase.
