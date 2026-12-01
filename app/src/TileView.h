@@ -28,6 +28,7 @@ public:
 
     // ---- Dành cho kiểm thử/chẩn đoán ----
     bool hasCaret() const { return m_hasCaret; }
+    bool caretBlinkActive() const { return m_blink.isActive(); }
     bool interactionActive() const { return m_pressButtons!=0 || m_dragPending || m_graphicDrag!=0; }
     bool renderPending() const { return !m_deferredPaint.isEmpty() || m_tilePaintTimer.isActive(); }
     int peakTilesPerPaint() const { return m_peakTilesPerPaint; }
