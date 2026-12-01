@@ -80,6 +80,13 @@ def make(dest):
     from copy import deepcopy
     text_effects.append(deepcopy(shadow))
     run._r.get_or_add_rPr().append(text_effects)
+    # Compare the same green rectangle with two authored corner radii.
+    for x,adj in ((1,0.5),(4,0.05)):
+        rounded = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(x), Inches(4), Inches(2), Inches(1))
+        rounded.adjustments[0] = adj
+        rounded.fill.solid()
+        rounded.fill.fore_color.rgb = RGBColor(0,160,0)
+        rounded.line.fill.background()
     deck.save(dest)
 
 def verify(folder):
@@ -112,6 +119,13 @@ def verify(folder):
         dark = sum(1 for r,g,b in colors if max(r,g,b)<210 and max(r,g,b)-min(r,g,b)<8)
         white = sum(1 for r,g,b in colors if min(r,g,b)>245)
         assert dark>30 and white>len(colors)*0.4, ("text shadow glyph mask",dark,white)
+        # Same local coordinate, different authored corner adjustments.
+        big_corner = pixel(1.06,4.06)
+        small_corner = pixel(4.06,4.06)
+        center = pixel(2,4.5)
+        assert min(big_corner)>240, ("large corner should be transparent",big_corner)
+        assert small_corner[1]>120 and small_corner[0]<30 and small_corner[2]<30, ("small corner should be green",small_corner)
+        assert center[1]>120 and center[0]<30 and center[2]<30, ("rounded rectangle center",center)
     print("PASS retained native picture shadow, transparency mask and bounded extent")
 
 if __name__ == "__main__":
