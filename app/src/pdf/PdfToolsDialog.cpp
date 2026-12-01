@@ -303,8 +303,9 @@ private:
         if(!inlineField||r.isEmpty())return;
         const auto b=inlineBounds;
         const int x=qBound(0,qRound(r.left()+b.left()*r.width()),qMax(0,width()-100));
-        const int w=qMin(qMax(100,qRound(b.width()*r.width())+20),width()-x);
-        const int heightPx=qBound(22,qRound(b.height()*r.height())+8,90);
+        const double relative=draftScale/initialScale;
+        const int w=qMin(qMax(100,qRound(b.width()*r.width()*relative)+20),width()-x);
+        const int heightPx=qBound(22,qRound(b.height()*r.height()*relative)+8,120);
         const int y=qBound(0,qRound(r.top()+b.top()*r.height())-4,qMax(0,height()-heightPx));
         auto font=inlineField->font();font.setPixelSize(qBound(12,heightPx-8,64));inlineField->setFont(font);
         inlineField->setGeometry(x,y,w,heightPx);
