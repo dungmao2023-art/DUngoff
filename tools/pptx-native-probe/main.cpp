@@ -229,15 +229,23 @@ private:
     qreal m_emuScale=1;
     bool m_isNode=false;
 };
+static bool usesRevealMask(slideshow::TransitionKind kind){
+    using K=slideshow::TransitionKind;
+    return kind==K::Dissolve||kind==K::Split||kind==K::Blinds||kind==K::Checkerboard||
+           kind==K::Circle||kind==K::Diamond||kind==K::Wheel;
+}
 class DissolveMask final : public QQuickPaintedItem {
 public:
-    DissolveMask(QImage frame,QQuickItem* parent):QQuickPaintedItem(parent),m_frame(std::move(frame)){setAntialiasing(false);}
+    DissolveMask(QImage frame,const slideshow::TransitionPlan& plan,QQuickItem* parent):QQuickPaintedItem(parent),m_frame(std::move(frame)),m_plan(plan){setAntialiasing(false);}
     void setProgress(qreal progress){m_progress=qBound(qreal(0),progress,qreal(1));update();}
     void paint(QPainter* p) override{
         const QRectF rect=boundingRect();
         if(m_frame.isNull()||rect.isEmpty()||m_progress>=1)return;
         QPainterPath mask;mask.setFillRule(Qt::WindingFill);
-        for(int i=0;i<1024;++i){
+        if(m_plan.kind!=slideshow::TransitionKind::Dissolve){
+            QPainterPath full;full.addRect(rect);
+            mask=full.subtracted(slideshow::transitionRevealMask(rect,m_plan,m_progress));
+        }else for(int i=0;i<1024;++i){
             if(((i*613+193)&1023)<int(m_progress*1024))continue;
             mask.addRect(QRectF((i%32)*rect.width()/32,(i/32)*rect.height()/32,rect.width()/32,rect.height()/32));
         }
@@ -245,6 +253,7 @@ public:
     }
 private:
     QImage m_frame;
+    slideshow::TransitionPlan m_plan;
     qreal m_progress=0;
 };
 class Preview final : public QQuickWindow {
@@ -275,7 +284,7 @@ public:
         const auto incoming=forward?readNativeTransition(incomingXml):NativeTransition{};
         bool transitionReady=morphMs<=0&&incoming.supported&&incoming.plan.durationMs>0&&incoming.plan.kind!=slideshow::TransitionKind::Cut;
         m_dissolveFrame={};
-        if(transitionReady&&incoming.plan.kind==slideshow::TransitionKind::Dissolve){
+        if(transitionReady&&usesRevealMask(incoming.plan.kind)){
             const QImage window=grabWindow();
             if(!window.isNull()&&width()>0&&height()>0){
                 const qreal sx=qreal(window.width())/width(),sy=qreal(window.height())/height();
@@ -283,7 +292,7 @@ public:
                 const QRect crop=QRectF(pageRect.x()*sx,pageRect.y()*sy,pageRect.width()*sx,pageRect.height()*sy).toAlignedRect().intersected(window.rect());
                 if(!crop.isEmpty())m_dissolveFrame=window.copy(crop);
             }
-            if(m_dissolveFrame.isNull()){transitionReady=false;qWarning()<<"Dissolve capture failed; cut";}
+            if(m_dissolveFrame.isNull()){transitionReady=false;qWarning()<<"Geometric transition capture failed; cut";}
         }
         if(forward&&morphMs<=0&&incoming.present&&!incoming.supported)qWarning()<<"Unsupported transition, cut:"<<incoming.name;
         const auto children=m_page->childItems();
@@ -628,8 +637,8 @@ private:
         m_transitionOld=new QQuickItem(m_page);m_transitionOld->setSize(m_page->size());
         m_transitionNew=new QQuickItem(m_page);m_transitionNew->setSize(m_page->size());m_transitionNew->setZ(1);
         for(auto* item:all)item->setParentItem(m_oldChildren.contains(item)?m_transitionOld:m_transitionNew);
-        if(plan.kind==slideshow::TransitionKind::Dissolve&&!m_dissolveFrame.isNull()){
-            m_dissolveMask=new DissolveMask(std::move(m_dissolveFrame),m_page);
+        if(usesRevealMask(plan.kind)&&!m_dissolveFrame.isNull()){
+            m_dissolveMask=new DissolveMask(std::move(m_dissolveFrame),plan,m_page);
             m_dissolveMask->setSize(m_page->size());m_dissolveMask->setZ(3);
         }
         m_morphDuration=plan.durationMs;applySlideTransition(0);m_morphClock.start();m_morphTimer.start();
@@ -638,7 +647,7 @@ private:
     void applySlideTransition(qreal t){
         const qreal w=m_page->width(),h=m_page->height();
         using K=slideshow::TransitionKind;
-        if(m_slideTransition.kind==K::Dissolve){if(m_dissolveMask)m_dissolveMask->setProgress(t);}
+        if(usesRevealMask(m_slideTransition.kind)){if(m_dissolveMask)m_dissolveMask->setProgress(t);}
         else if(m_slideTransition.kind==K::Fade)m_transitionNew->setOpacity(t);
         else if(m_slideTransition.kind==K::Push){
             const QPointF delta(m_slideTransition.dx*w,m_slideTransition.dy*h);
