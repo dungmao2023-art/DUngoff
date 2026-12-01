@@ -644,15 +644,12 @@ void TileView::handleEvent(int type, const QString& payload) {
         break;
     }
     case LOK_CALLBACK_CELL_CURSOR: {
+        const auto parsed=caretgeom::parseCursorPayload(payload);
+        const QRect next=parsed.valid?parsed.rect:QRect();
+        if(next==m_cellCursor&&parsed.valid==m_hasCell)break;
         const auto old=selectionPaintRegion();
-        const auto oldCursor=m_cellCursor;
-        const bool oldValid=m_hasCell;
-        {
-            const caretgeom::Parsed pc = caretgeom::parseCursorPayload(payload);
-            m_hasCell = pc.valid;
-            m_cellCursor = pc.valid ? pc.rect : QRect();
-        }
-        if(oldCursor==m_cellCursor&&oldValid==m_hasCell)break;
+        m_hasCell=parsed.valid;
+        m_cellCursor=next;
         if (m_hasCell) {
             // Tự cuộn để ô đang chọn luôn nhìn thấy
             const QRect v = toView(m_cellCursor);
@@ -699,9 +696,11 @@ void TileView::handleEvent(int type, const QString& payload) {
     }
     case LOK_CALLBACK_CELL_AUTO_FILL_AREA: {
         if(!m_isCalc)break;
-        const auto old=selectionPaintRegion();
         const auto parsed=caretgeom::parseCursorPayload(payload);
-        m_autoFillArea=(parsed.valid&&parsed.rect.width()>0&&parsed.rect.height()>0)?parsed.rect:QRect();
+        const QRect next=(parsed.valid&&parsed.rect.width()>0&&parsed.rect.height()>0)?parsed.rect:QRect();
+        if(next==m_autoFillArea)break;
+        const auto old=selectionPaintRegion();
+        m_autoFillArea=next;
         viewport()->update(old|selectionPaintRegion());
         break;
     }
@@ -917,6 +916,9 @@ void TileView::flushDragMove() {
     const QPoint pos=m_dragTwips;
     const int buttons=m_dragButtons,modifiers=m_dragModifiers;
     clearDragMove();
+    // Only ordinary, unmodified canvas moves enter this queue. A repeated
+    // document position cannot extend the selection; avoid waking the engine.
+    if(pos==m_lastDragTwips)return;
     const UiTiming timing("drag");
     ++m_dragDispatches;
     m_doc->postMouse(LOK_MOUSEEVENT_MOUSEMOVE,pos.x(),pos.y(),1,buttons,modifiers);
@@ -991,7 +993,11 @@ void TileView::mouseMoveEvent(QMouseEvent* e) {
         m_lastDragTwips=toTwips(pos);
         return;
     }
-    m_dragTwips=toTwips(pos);
+    const QPoint next=toTwips(pos);
+    if((m_dragPending&&next==m_dragTwips)||(!m_dragPending&&next==m_lastDragTwips))return;
+    // Returning to the last dispatched point cancels the pending excursion.
+    if(next==m_lastDragTwips){clearDragMove();return;}
+    m_dragTwips=next;
     m_dragButtons=toLokButtons(e->buttons());
     m_dragModifiers=toLokModifiers(e->modifiers());
     m_dragPending=true;
