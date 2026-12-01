@@ -105,21 +105,24 @@ public:
     std::function<bool()> canReorder;
     std::function<void(int)> reorder;
     std::function<bool()> canResize;
-    std::function<void(int)> resizeDuration;
+    std::function<void(int)> resizeDuration,shiftDelay;
 protected:
     void mousePressEvent(QMouseEvent* event)override{
         const auto pos=event->position().toPoint();
         auto* row=itemAt(pos);
-        if(event->button()==Qt::LeftButton&&row&&row==currentItem()&&canResize&&canResize()&&row->data(Qt::UserRole+12).toBool()){
+        if(event->button()==Qt::LeftButton&&row&&row==currentItem()&&canResize&&canResize()){
             const auto rect=visualItemRect(row);
             const int scale=qMax(1,row->data(Qt::UserRole+25).toInt());
-            const int end=row->data(Qt::UserRole+24).toInt();
+            const int end=row->data(Qt::UserRole+24).toInt(),start=row->data(Qt::UserRole+23).toInt();
             const int track=qMax(1,rect.width()-16);
             const int edge=rect.left()+8+qRound(qreal(track)*end/scale);
-            if(pos.y()>=rect.top()+58&&pos.y()<=rect.top()+78&&qAbs(pos.x()-edge)<=10){
-                m_resizeSource=QPersistentModelIndex(currentIndex());m_resizeX=pos.x();
-                m_resizeBase=row->data(Qt::UserRole+11).toInt();m_resizeScale=scale;m_resizeWidth=track;
-                m_resizeFactor=qMax(1,row->data(Qt::UserRole+13).toInt())*(row->data(Qt::UserRole+14).toBool()?2:1);
+            const int left=rect.left()+8+qRound(qreal(track)*start/scale);
+            const bool resize=row->data(Qt::UserRole+12).toBool()&&qAbs(pos.x()-edge)<=8;
+            const bool shift=pos.x()>=left-4&&pos.x()<=edge+4;
+            if(pos.y()>=rect.top()+58&&pos.y()<=rect.top()+78&&(resize||shift)){
+                m_resizeSource=QPersistentModelIndex(currentIndex());m_resizeX=pos.x();m_shiftDelay=!resize;
+                m_resizeBase=row->data(Qt::UserRole+(resize?11:10)).toInt();m_resizeScale=scale;m_resizeWidth=track;
+                m_resizeFactor=resize?qMax(1,row->data(Qt::UserRole+13).toInt())*(row->data(Qt::UserRole+14).toBool()?2:1):1;
                 viewport()->setCursor(Qt::SizeHorCursor);event->accept();return;
             }
         }
@@ -130,8 +133,8 @@ protected:
             if(currentIndex()==m_resizeSource&&resizeDuration&&(event->buttons()&Qt::LeftButton)){
                 const qreal delta=qreal(event->position().x()-m_resizeX)*m_resizeScale/(m_resizeWidth*m_resizeFactor);
                 const int snap=event->modifiers().testFlag(Qt::AltModifier)?1:50;
-                const int value=qBound(100,qRound((m_resizeBase+delta)/snap)*snap,10000);
-                resizeDuration(value);
+                const int value=qBound(m_shiftDelay?0:100,qRound((m_resizeBase+delta)/snap)*snap,m_shiftDelay?30000:10000);
+                if(m_shiftDelay){if(shiftDelay)shiftDelay(value);}else resizeDuration(value);
             }
             event->accept();return;
         }
@@ -197,6 +200,7 @@ private:
     }
     QPersistentModelIndex m_source,m_destination,m_resizeSource;
     int m_marker=-1,m_resizeX=0,m_resizeBase=0,m_resizeScale=1,m_resizeWidth=1,m_resizeFactor=1;
+    bool m_shiftDelay=false;
 };
 class AnimationTimelineRow final:public QWidget {
 public:
@@ -206,7 +210,9 @@ public:
         setAccessibleName(m_label+QStringLiteral(" · ")+m_target+QStringLiteral(" · ")+m_details);
     }
     void setSequenceDraft(int start,int end,int scale,bool draft){
-        m_start=start;m_end=end;m_scale=qMax(1,scale);m_draft=draft;update();
+        scale=qMax(1,scale);
+        if(m_start==start&&m_end==end&&m_scale==scale&&m_draft==draft)return;
+        m_start=start;m_end=end;m_scale=scale;m_draft=draft;update();
     }
     void setNativeTiming(int start,int duration,int scale,bool draft){
         m_start=start;m_end=start+duration;m_scale=qMax(1,scale);m_draft=draft;
@@ -1853,12 +1859,45 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 inlineApply->setEnabled(dirty&&valid);inlineReset->setEnabled(dirty);
                 const int row=m_animationList->row(item);
                 inlineUp->setEnabled(!dirty&&row>0);inlineDown->setEnabled(!dirty&&row+1<m_animationList->count());
-                if(auto* graphic=dynamic_cast<AnimationTimelineRow*>(m_animationList->itemWidget(item))){
-                    const int start=item->data(Qt::UserRole+23).toInt(),oldEnd=item->data(Qt::UserRole+24).toInt();
-                    const int span=timed?qRound(inlineDuration->value()*1000)*repeats*(reverse?2:1):1;
-                    const int originalSpan=timed?item->data(Qt::UserRole+11).toInt()*qMax(1,item->data(Qt::UserRole+13).toInt())*(item->data(Qt::UserRole+14).toBool()?2:1):1;
-                    const int end=qMax(start+1,oldEnd+span-originalSpan);
-                    graphic->setSequenceDraft(start,end,qMax(end,item->data(Qt::UserRole+25).toInt()),dirty);
+                // Recalculate the complete sequence from the cached source
+                // metadata, not the zip or the renderer, while editing.
+                QList<ppttransition::AnimationOptions> candidate;
+                for(int i=0;i<m_animationList->count();++i){
+                    const auto* entry=m_animationList->item(i);
+                    if(!entry->data(Qt::UserRole+26).isValid())break;
+                    ppttransition::AnimationOptions o;
+                    o.shapeId=entry->data(Qt::UserRole+8).toUInt();
+                    o.delayMs=entry->data(Qt::UserRole+10).toInt();o.durationMs=entry->data(Qt::UserRole+11).toInt();
+                    o.repeatCount=entry->data(Qt::UserRole+13).toInt();o.autoReverse=entry->data(Qt::UserRole+14).toBool();
+                    o.spinDegrees=entry->data(Qt::UserRole+16).toInt();o.scalePercent=entry->data(Qt::UserRole+17).toInt();
+                    o.smoothStart=entry->data(Qt::UserRole+18).toInt();o.smoothEnd=entry->data(Qt::UserRole+19).toInt();
+                    o.holdFinal=entry->data(Qt::UserRole+20).toBool();
+                    o.trigger=ppttransition::AnimationTrigger(entry->data(Qt::UserRole+21).toInt());o.motionPath=entry->data(Qt::UserRole+22).toString();
+                    o.filter=ppttransition::AnimationFilter(entry->data(Qt::UserRole+26).toInt());
+                    o.fade=entry->data(Qt::UserRole+27).toBool();o.exit=entry->data(Qt::UserRole+28).toBool();
+                    if(i==row){
+                        o.delayMs=qRound(inlineDelay->value()*1000);if(timed)o.durationMs=qRound(inlineDuration->value()*1000);
+                        if(row>0)o.trigger=ppttransition::AnimationTrigger(inlineTrigger->currentData().toInt());
+                        if(motion)o.motionPath=inlinePath->text().trimmed();
+                        if(spin)o.spinDegrees=inlineSpin->value();if(scale)o.scalePercent=inlineScale->value();
+                        if(emphasis){o.repeatCount=repeats;o.autoReverse=reverse;o.holdFinal=inlineHold->isChecked();o.smoothStart=inlineStart->value();o.smoothEnd=inlineEnd->value();}
+                    }
+                    candidate.append(o);
+                }
+                QList<ppttransition::AnimationTiming> plan;
+                const auto planned=ppttransition::planAnimation(candidate,&plan);
+                const bool previewValid=valid&&candidate.size()==m_animationList->count()&&planned.ok;
+                if(valid&&!previewValid){inlineApply->setEnabled(false);inlineHint->setText(planned.ok?tr("Danh sách timing chưa đầy đủ."):planned.error);}
+                QHash<int,int> scales;
+                if(previewValid)for(const auto& timing:plan)scales[timing.click]=qMax(scales.value(timing.click,1000),timing.endMs);
+                for(int i=0;i<m_animationList->count();++i){
+                    auto* entry=m_animationList->item(i);
+                    auto* graphic=dynamic_cast<AnimationTimelineRow*>(m_animationList->itemWidget(entry));if(!graphic)continue;
+                    const int oldStart=entry->data(Qt::UserRole+23).toInt(),oldEnd=entry->data(Qt::UserRole+24).toInt();
+                    const int oldScale=entry->data(Qt::UserRole+25).toInt();
+                    if(previewValid){
+                        const auto& t=plan[i];graphic->setSequenceDraft(t.startMs,t.endMs,scales.value(t.click,1000),dirty&&(i==row||t.startMs!=oldStart||t.endMs!=oldEnd));
+                    }else graphic->setSequenceDraft(oldStart,oldEnd,oldScale,false);
                 }
             };
             auto inlineLoad=[=]{
@@ -1959,7 +1998,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             sequenceList->reorder=commitInline;
             sequenceList->canResize=[=]{return inlineSelected()!=nullptr&&!inlineReset->isEnabled()&&!property("pptActionBusy").toBool();};
             sequenceList->resizeDuration=[=](int ms){if(inlineSelected())inlineDuration->setValue(ms/1000.0);};
-            sequenceList->setToolTip(tr("Kéo dòng để đổi thứ tự. Chọn hiệu ứng rồi kéo đầu phải thanh thời gian để đổi thời lượng; giữ Alt để chỉnh từng mili giây. Bấm Áp dụng để lưu."));
+            sequenceList->shiftDelay=[=](int ms){if(inlineSelected())inlineDelay->setValue(ms/1000.0);};
+            sequenceList->setToolTip(tr("Kéo dòng để đổi thứ tự. Chọn hiệu ứng rồi kéo thân thanh để chỉnh độ trễ hoặc đầu phải để chỉnh thời lượng. Alt: bước 1 ms. Bấm Áp dụng để lưu."));
             auto* clear=new QPushButton(tr("Xóa Animation…"),m_animationPane);
             connect(clear,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.clearAnimationCopy"));});
             layout->addWidget(clear);
@@ -3023,6 +3063,7 @@ void DocumentTab::refreshAnimationPane(){
                 item->setData(Qt::UserRole+19,effect.authorSmoothEnd);item->setData(Qt::UserRole+20,effect.authorHold);
                 item->setData(Qt::UserRole+21,effect.authorTrigger);item->setData(Qt::UserRole+22,effect.authorPath);
                 item->setData(Qt::UserRole+23,effect.startMs);item->setData(Qt::UserRole+24,effect.endMs);item->setData(Qt::UserRole+25,groupScale.value(effect.clickGroup,1000));
+                item->setData(Qt::UserRole+26,effect.authorFilter);item->setData(Qt::UserRole+27,effect.authorFade);item->setData(Qt::UserRole+28,effect.authorExit);
             }
         }
         if(automatic&&effect.targetNumber>0){
