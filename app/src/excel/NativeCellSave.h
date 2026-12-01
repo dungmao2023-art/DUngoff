@@ -4,14 +4,13 @@
 #include "../word/PageMargins.h"
 #include <QFileInfo>
 namespace dung::excel {
-struct PlainCellChange {int row=-1,column=-1;QString replacement;};
 // Publish a new file only. Workbooks with formulas, charts, tables, pivot
 // caches, signatures or other dependency-bearing data are intentionally
 // left to the full editor until native calculation and dependency QA exist.
 inline bool savePlainCellCopy(const QString& source,const QByteArray& expected,int sheetIndex,
                               const QVector<PlainCellChange>& changes,const QString& destination,
                               QString* error=nullptr){
-    if(expected.size()!=32||ooxml::fingerprint(source)!=expected||changes.isEmpty()||changes.size()>64)
+    if(expected.size()!=32||ooxml::fingerprint(source)!=expected||changes.isEmpty()||changes.size()>nativeEditLimit)
         return ooxml::fail(error,"Source changed or invalid edit batch");
     const QFileInfo target(destination);
     if(target.exists()||target.isSymLink()||!destination.endsWith(".xlsx",Qt::CaseInsensitive))
@@ -35,11 +34,17 @@ inline bool savePlainCellCopy(const QString& source,const QByteArray& expected,i
            !plainWorksheetForSave(xml,error))return false;
         if(i==sheetIndex)edited=std::move(xml);
     }
+    QMap<quint64,PlainCellChange> lastChanges;
     for(const auto& change:changes){
-        QByteArray next;
-        if(!patchScalarCell(edited,change.row,change.column,change.replacement,&next,error))return false;
-        edited=std::move(next);
+        if(change.row<0||change.row>=maxRows||change.column<0||change.column>=maxColumns)
+            return ooxml::fail(error,"Invalid edited cell address");
+        lastChanges.insert(cellKey(change.row,change.column),change);
     }
+    QVector<PlainCellChange> batch;
+    for(const auto& change:lastChanges)batch.append(change);
+    QByteArray patched;
+    if(!patchScalarBatch(edited,batch,&patched,error))return false;
+    edited=std::move(patched);
     if(ooxml::fingerprint(source)!=expected)return ooxml::fail(error,"Source changed during edit");
     const auto part=book.sheets().at(sheetIndex).part;
     if(!dung::word::replaceZipEntries(source,destination,{{part,edited}},error))return false;
