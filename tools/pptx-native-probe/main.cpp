@@ -229,6 +229,24 @@ private:
     qreal m_emuScale=1;
     bool m_isNode=false;
 };
+class DissolveMask final : public QQuickPaintedItem {
+public:
+    DissolveMask(QImage frame,QQuickItem* parent):QQuickPaintedItem(parent),m_frame(std::move(frame)){setAntialiasing(false);}
+    void setProgress(qreal progress){m_progress=qBound(qreal(0),progress,qreal(1));update();}
+    void paint(QPainter* p) override{
+        const QRectF rect=boundingRect();
+        if(m_frame.isNull()||rect.isEmpty()||m_progress>=1)return;
+        QPainterPath mask;mask.setFillRule(Qt::WindingFill);
+        for(int i=0;i<1024;++i){
+            if(((i*613+193)&1023)<int(m_progress*1024))continue;
+            mask.addRect(QRectF((i%32)*rect.width()/32,(i/32)*rect.height()/32,rect.width()/32,rect.height()/32));
+        }
+        p->setClipPath(mask);p->drawImage(rect,m_frame);
+    }
+private:
+    QImage m_frame;
+    qreal m_progress=0;
+};
 class Preview final : public QQuickWindow {
 public:
     Preview(){
@@ -255,7 +273,18 @@ public:
         const bool forward=isVisible()&&index==m_index+1&&m_model.slideXml(index,&incomingXml);
         const int morphMs=forward?slideshow::nativeSlideTiming(incomingXml).morphMs:-1;
         const auto incoming=forward?readNativeTransition(incomingXml):NativeTransition{};
-        const bool transitionReady=morphMs<=0&&incoming.supported&&incoming.plan.durationMs>0&&incoming.plan.kind!=slideshow::TransitionKind::Cut;
+        bool transitionReady=morphMs<=0&&incoming.supported&&incoming.plan.durationMs>0&&incoming.plan.kind!=slideshow::TransitionKind::Cut;
+        m_dissolveFrame={};
+        if(transitionReady&&incoming.plan.kind==slideshow::TransitionKind::Dissolve){
+            const QImage window=grabWindow();
+            if(!window.isNull()&&width()>0&&height()>0){
+                const qreal sx=qreal(window.width())/width(),sy=qreal(window.height())/height();
+                const QRectF pageRect(m_page->position(),m_page->size()*m_page->scale());
+                const QRect crop=QRectF(pageRect.x()*sx,pageRect.y()*sy,pageRect.width()*sx,pageRect.height()*sy).toAlignedRect().intersected(window.rect());
+                if(!crop.isEmpty())m_dissolveFrame=window.copy(crop);
+            }
+            if(m_dissolveFrame.isNull()){transitionReady=false;qWarning()<<"Dissolve capture failed; cut";}
+        }
         if(forward&&morphMs<=0&&incoming.present&&!incoming.supported)qWarning()<<"Unsupported transition, cut:"<<incoming.name;
         const auto children=m_page->childItems();
         if((morphMs>0||transitionReady)&&!children.isEmpty()){
@@ -599,13 +628,18 @@ private:
         m_transitionOld=new QQuickItem(m_page);m_transitionOld->setSize(m_page->size());
         m_transitionNew=new QQuickItem(m_page);m_transitionNew->setSize(m_page->size());m_transitionNew->setZ(1);
         for(auto* item:all)item->setParentItem(m_oldChildren.contains(item)?m_transitionOld:m_transitionNew);
+        if(plan.kind==slideshow::TransitionKind::Dissolve&&!m_dissolveFrame.isNull()){
+            m_dissolveMask=new DissolveMask(std::move(m_dissolveFrame),m_page);
+            m_dissolveMask->setSize(m_page->size());m_dissolveMask->setZ(3);
+        }
         m_morphDuration=plan.durationMs;applySlideTransition(0);m_morphClock.start();m_morphTimer.start();
         qInfo()<<"Native slide transition"<<int(plan.kind)<<"duration"<<plan.durationMs;
     }
     void applySlideTransition(qreal t){
         const qreal w=m_page->width(),h=m_page->height();
         using K=slideshow::TransitionKind;
-        if(m_slideTransition.kind==K::Fade)m_transitionNew->setOpacity(t);
+        if(m_slideTransition.kind==K::Dissolve){if(m_dissolveMask)m_dissolveMask->setProgress(t);}
+        else if(m_slideTransition.kind==K::Fade)m_transitionNew->setOpacity(t);
         else if(m_slideTransition.kind==K::Push){
             const QPointF delta(m_slideTransition.dx*w,m_slideTransition.dy*h);
             m_transitionOld->setPosition(-delta*t);m_transitionNew->setPosition(delta*(1-t));
@@ -631,6 +665,7 @@ private:
     }
     void finishMorph(bool startEntrance){
         m_morphTimer.stop();
+        delete m_dissolveMask;m_dissolveMask=nullptr;m_dissolveFrame={};
         if(m_oldChildren.isEmpty())return;
         if(m_transitionNew){
             for(auto* child:m_transitionNew->childItems()){
@@ -815,6 +850,7 @@ private:
     QTimer m_morphTimer;QElapsedTimer m_morphClock;
     QQuickItem* m_morphBackground=nullptr;int m_morphDuration=0;
     QQuickItem* m_transitionOld=nullptr;QQuickItem* m_transitionNew=nullptr;
+    DissolveMask* m_dissolveMask=nullptr;QImage m_dissolveFrame;
     QHash<QQuickItem*,QPointF> m_transitionPositions;
     slideshow::TransitionPlan m_slideTransition;
     QHash<unsigned,Visual> m_visuals;
