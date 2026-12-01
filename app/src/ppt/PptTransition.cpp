@@ -596,7 +596,9 @@ Result planAnimation(const QList<AnimationOptions>& effects,QList<AnimationTimin
             return fail(QStringLiteral("Thông số Animation không hợp lệ."));
         const bool motion=!o.motionPath.isEmpty(),emphasis=emphasisEffect(o);
         if(o.repeatCount<1||o.repeatCount>20)return fail(QStringLiteral("Số lần lặp phải từ 1 đến 20."));
-        if(!emphasis&&(o.autoReverse||!o.holdFinal||o.repeatCount!=1))return fail(QStringLiteral("Lặp, đảo chiều và giữ trạng thái chỉ áp dụng cho Emphasis hoặc Motion Path."));
+        if(o.smoothStart<0||o.smoothEnd<0||o.smoothStart>100||o.smoothEnd>100||o.smoothStart+o.smoothEnd>100)
+            return fail(QStringLiteral("Tổng Smooth Start và Smooth End không được vượt 100%."));
+        if(!emphasis&&(o.autoReverse||!o.holdFinal||o.repeatCount!=1||o.smoothStart||o.smoothEnd))return fail(QStringLiteral("Lặp, đảo chiều và giữ trạng thái chỉ áp dụng cho Emphasis hoặc Motion Path."));
         if(emphasis&&(o.exit||o.fade||o.filter!=AnimationFilter::None||
            int(motion)+int(o.spinDegrees!=0)+int(o.scalePercent!=0)!=1||
            o.spinDegrees< -3600||o.spinDegrees>3600||o.scalePercent<0||o.scalePercent>1000))
@@ -706,11 +708,13 @@ Result patchAnimationSequenceXml(const QByteArray& xml, const QList<AnimationOpt
                 .arg(id).arg(o.durationMs).arg(target,property,from,to);
         };
         const auto emphasisCommon=[&]{
-            return QStringLiteral("<p:cBhvr><p:cTn id=\"%1\" dur=\"%2\" fill=\"%3\"%4%5/>%6</p:cBhvr>")
+            return QStringLiteral("<p:cBhvr><p:cTn id=\"%1\" dur=\"%2\" fill=\"%3\"%4%5%6%7/>%8</p:cBhvr>")
                 .arg(visibilityId).arg(o.durationMs)
                 .arg(o.holdFinal?QStringLiteral("hold"):QStringLiteral("remove"))
                 .arg(o.autoReverse?QStringLiteral(" autoRev=\"1\""):QString())
-                .arg(o.repeatCount>1?QStringLiteral(" repeatCount=\"%1\"").arg(o.repeatCount*1000):QString()).arg(target);
+                .arg(o.repeatCount>1?QStringLiteral(" repeatCount=\"%1\"").arg(o.repeatCount*1000):QString())
+                .arg(o.smoothStart?QStringLiteral(" accel=\"%1\"").arg(o.smoothStart*1000):QString())
+                .arg(o.smoothEnd?QStringLiteral(" decel=\"%1\"").arg(o.smoothEnd*1000):QString()).arg(target);
         };
         if(!o.motionPath.isEmpty()){
             presetId=0;presetSubtype=0;
@@ -915,6 +919,13 @@ Result readAnimationSequenceXml(const QByteArray& xml,QList<AnimationOptions>* e
                         if(!ok||count%1000||count<2000||count>20000)return unsupported();
                         o.repeatCount=count/1000;
                     }
+                    auto readSmooth=[&](const QString& key,int& value){
+                        const auto raw=attrs.value(key);if(raw.isEmpty())return true;
+                        bool ok=false;const int n=raw.toInt(&ok);
+                        if(!ok||n<0||n>100000||n%1000)return false;
+                        value=n/1000;return true;
+                    };
+                    if(!readSmooth(QStringLiteral("accel"),o.smoothStart)||!readSmooth(QStringLiteral("decel"),o.smoothEnd))return unsupported();
                 }
             }
         }else if(r.isEndElement()){
