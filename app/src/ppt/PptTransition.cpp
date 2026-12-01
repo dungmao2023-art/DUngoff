@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "PptTransition.h"
+#include "../ooxml/Package.h"
 #include "model/MotionPath.h"
 #include "SlideNavigation.h"
 #include "PptxAutomaticPlayback.h"
@@ -34,11 +35,7 @@ bool read(ft::ZipReader& z, const QString& name, QByteArray* out, QString* error
 }
 }
 QByteArray sourceFingerprint(const QString& source) {
-    QFile file(source);
-    if (!file.open(QIODevice::ReadOnly)) return {};
-    QCryptographicHash hash(QCryptographicHash::Sha256);
-    if (!hash.addData(&file) || file.error()!=QFileDevice::NoError) return {};
-    return hash.result();
+    return dung::ooxml::fingerprint(source);
 }
 static bool unchanged(const QString& source,const QByteArray& expected) {
     return expected.size()==32 && sourceFingerprint(source)==expected;
