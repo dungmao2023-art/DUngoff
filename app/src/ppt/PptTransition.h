@@ -15,6 +15,20 @@ struct Result { bool ok = false; QString error; };
 QByteArray sourceFingerprint(const QString& source);
 // Slide order is from presentation.xml and its relationships, NOT slide file names.
 QStringList slideEntries(const QString& source, QString* error);
+// Editor part count is required for a re-export, not for read-only playback
+// of original OOXML bytes. Ambiguous current-slide mappings require consent
+// to restart at slide one; never clamp to an arbitrary different slide.
+enum class PlaybackHandoff { Refuse, Ready, ConfirmFromStart };
+inline PlaybackHandoff playbackHandoff(int count,int engineCount,int start,int transitionTarget,
+                                       bool immutableOriginal,bool originalOnly){
+    if(count<=0||(!immutableOriginal&&!originalOnly&&count!=engineCount))
+        return PlaybackHandoff::Refuse;
+    if(start<0||start>=count||transitionTarget>=count||transitionTarget< -1||
+       ((originalOnly||count!=engineCount)&&(start!=0||transitionTarget>=0)))
+        return PlaybackHandoff::ConfirmFromStart;
+    return PlaybackHandoff::Ready;
+}
+
 // Duplicate a simple slide without an engine roundtrip; original notes stay
 // attached to the original slide. Unsupported dependent parts are rejected.
 Result createDuplicateSlideCopy(const QString& source,const QString& destination,int slide1,const QByteArray& expectedSource={});
