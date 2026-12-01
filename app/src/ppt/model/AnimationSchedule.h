@@ -9,7 +9,7 @@
 namespace dung::pptmodel {
 struct ScheduledEffect {
     unsigned shapeId=0;
-    int startMs=0,durationMs=1,repeatCount=1;
+    int startMs=0,durationMs=1,repeatCount=1,cycleMs=0;
     int accel=0,decel=0;
     bool exit=false,turnAndGrow=false,emphasis=false,hold=true,autoReverse=false;
     qreal rotationBy=0,scaleX=1,scaleY=1;
@@ -23,10 +23,12 @@ struct AnimationGroup {bool automatic=false;int span=0;QVector<ScheduledEffect> 
 // At the exact end, preserve the last cycle's endpoint rather than wrapping.
 inline qreal emphasisProgress(const ScheduledEffect& effect,int elapsed){
     const int span=qMax(1,effect.durationMs);
-    const int cycle=qMax(1,span/qMax(1,effect.repeatCount));
+    const int cycle=qMax(1,effect.cycleMs>0?effect.cycleMs:span/qMax(1,effect.repeatCount));
     const int local=qBound(0,elapsed-effect.startMs,span);
     if(local>=span&&!effect.hold)return 0;
-    const qreal progress=local>=span?1.:qreal(local%cycle)/cycle;
+    const int phase=local%cycle;
+    // A fractional repeat holds its actual last pose, not a full cycle.
+    const qreal progress=local>=span&&phase==0?1.:qreal(phase)/cycle;
     const qreal t=effect.autoReverse?1-qAbs(2*progress-1):progress;
     const qreal a=effect.accel/100000.0,b=effect.decel/100000.0;
     const qreal speed=1/(1-(a+b)/2);
@@ -82,10 +84,11 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
             if(!rev.isEmpty()&&rev!="0"&&rev!="1"&&rev!="true"&&rev!="false")return false;
             e.autoReverse=rev=="1"||rev=="true";
             const auto repeat=t->attr("repeatCount");
+            int repeatMilli=1000;
             if(!repeat.isEmpty()){
-                bool repeatOk=false;const int count=repeat.toInt(&repeatOk);
-                if(!repeatOk||count%1000||count<1000||count>20000)return false;
-                e.repeatCount=count/1000;
+                bool repeatOk=false;repeatMilli=repeat.toInt(&repeatOk);
+                if(!repeatOk||repeatMilli<1||repeatMilli>20000)return false;
+                e.repeatCount=(repeatMilli+999)/1000;
             }
             auto fraction=[&](const QString& key,int& value){
                 const auto raw=t->attr(key);if(raw.isEmpty())return true;
@@ -94,7 +97,11 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
                 value=n;return true;
             };
             if(!fraction(QStringLiteral("accel"),e.accel)||!fraction(QStringLiteral("decel"),e.decel)||e.accel+e.decel>100000)return false;
-            e.durationMs=duration*(e.autoReverse?2:1)*e.repeatCount;
+            e.cycleMs=duration*(e.autoReverse?2:1);
+            const int scaled=e.cycleMs*repeatMilli;
+            // The native clock works in milliseconds; keep exact cycle
+            // length and round only the total active time.
+            e.durationMs=qMax(1,(scaled+500)/1000);
             if(cls=="path"){
                 // Layout-origin paths are relative to the object center in
                 // PowerPoint. Parent-origin/absolute and rotation paths wait.
