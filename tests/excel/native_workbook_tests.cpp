@@ -99,6 +99,19 @@ int main(int argc,char** argv){
     const auto beforeSeries=series;
     check(!extendGridSeries("A001","B002",2,&series,&error)&&series==beforeSeries&&
           !extendGridSeries("1","2",nativeEditLimit+1,&series,&error),"Refuse ambiguous and oversized series atomically");
+    NativeGeometryChanges geometry;geometry.rows.insert(0,30);geometry.rows.insert(1,22.5);geometry.columns.insert(1,18);
+    const QByteArray geometryXml=R"(<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="1" max="3" width="10" style="2"/></cols><sheetData><row r="1" ht="15"><c r="A1"><v>8</v></c></row><row r="3"/></sheetData></worksheet>)";
+    check(patchNativeGeometry(geometryXml,geometry,&patched,&error)&&
+          patched.contains("min=\"1\" max=\"1\" width=\"10\" style=\"2\"")&&
+          patched.contains("min=\"2\" max=\"2\" width=\"18\" style=\"2\"")&&
+          patched.contains("min=\"3\" max=\"3\" width=\"10\" style=\"2\"")&&
+          patched.contains("r=\"1\" ht=\"30\"")&&patched.contains("r=\"2\" ht=\"22.5\"")&&
+          patched.contains("<c r=\"A1\"><v>8</v></c>"),"Geometry edits split column ranges and preserve original cells");
+    check(patchNativeGeometry(empty,geometry,&patched,&error)&&patched.contains("<cols>")&&
+          patched.contains("<row r=\"2\""),"Geometry edits create missing metadata in empty sheets");
+    NativeGeometryChanges invalidGeometry;invalidGeometry.rows.insert(maxRows,20);
+    const auto originalGeometry=patched;
+    check(!patchNativeGeometry(empty,invalidGeometry,&patched,&error)&&patched==originalGeometry,"Invalid geometry does not publish a partial result");
     QVector<PlainCellChange> large;
     for(int rr=0;rr<128;++rr)for(int cc=0;cc<16;++cc)
         large.append({rr,cc,QString::number(rr*16+cc)});
@@ -192,6 +205,9 @@ int main(int argc,char** argv){
             check(!savePlainCellCopy(plainPath,plainHash,0,{{1,1,"9"}},savedPath,&error),
                 "Refuse overwriting an existing XLSX copy");
         }
+        NativeGeometryChanges sizeOnly;sizeOnly.rows.insert(0,33);sizeOnly.columns.insert(1,17);
+        const auto sizedPath=temp.filePath("resized.xlsx");
+        check(savePlainCellCopy(plainPath,plainHash,0,{},sizedPath,&error,sizeOnly),"Geometry-only XLSX save passes reopen verification");
         check(plainHash==dung::ooxml::fingerprint(plainPath),"Native save never modifies source");
     }
     check(hash.size()==32&&hash==dung::ooxml::fingerprint(path),"Source unchanged");
