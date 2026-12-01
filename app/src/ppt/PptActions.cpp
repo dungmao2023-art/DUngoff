@@ -6,6 +6,7 @@
 #include "../EngineHost.h"
 #include "SlideShow.h"
 #include "PptTransition.h"
+#include "model/AnimationSchedule.h"
 #include "PptEffectVerification.h"
 #include "SlideNavigation.h"
 #include "PptxAutomaticPlayback.h"
@@ -2480,7 +2481,9 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         undoDraft->setToolTip(QObject::tr("Hoàn tác thay đổi danh sách hoặc Timeline đang soạn, chưa sửa tệp."));
         redoDraft->setToolTip(QObject::tr("Làm lại thay đổi vừa hoàn tác."));
         undoDraft->setEnabled(false);redoDraft->setEnabled(false);
-        historyRow->addWidget(undoDraft);historyRow->addWidget(redoDraft);historyRow->addStretch(1);
+        auto* previewDraft=new QPushButton(QObject::tr("▶ Phát thử slide"),&dialog);
+        previewDraft->setToolTip(QObject::tr("Mở bản nháp Animation trong bộ phát OOXML, không lưu hoặc thay đổi tài liệu đang chỉnh."));
+        historyRow->addWidget(undoDraft);historyRow->addWidget(redoDraft);historyRow->addStretch(1);historyRow->addWidget(previewDraft);
         sequenceLayout->addLayout(historyRow);
         auto* order = new QHBoxLayout;
         auto* up = new QPushButton(QObject::tr("↑ Lên"), &dialog); auto* down = new QPushButton(QObject::tr("↓ Xuống"), &dialog);
@@ -2638,6 +2641,62 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             return false;
         };
         list->canReorder=allowSequenceChange;
+        QObject::connect(previewDraft,&QPushButton::clicked,&dialog,[&]{
+            if(!allowSequenceChange())return;
+            const QString playerRoot=QCoreApplication::applicationDirPath()+"/ppt-native";
+            const QString executable=playerRoot+"/dung-pptnativeprobe.exe";
+            if(!QFileInfo(executable).isFile()){
+                note->setText(QObject::tr("Thiếu bộ phát OOXML. Cài hoặc Repair Dũng Office để phát thử."));return;
+            }
+            auto candidate=effects;
+            if(appendPending||candidate.isEmpty())candidate.append(read());
+            QList<ppttransition::AnimationTiming> plan;
+            const auto valid=ppttransition::planAnimation(candidate,&plan);
+            if(!valid.ok){note->setText(valid.error);return;}
+            const auto handoff=std::make_shared<QTemporaryDir>();
+            const QString copy=handoff->filePath("animation-preview.pptx");
+            if(!handoff->isValid()){
+                note->setText(QObject::tr("Không tạo được thư mục xem thử."));return;
+            }
+            // Apply only to a disposable package. Never reload the editor or
+            // modify its undo history when previewing an uncommitted draft.
+            const auto result=(editing||replacing)?
+                ppttransition::createReplaceAnimationSequenceCopy(source,copy,page,candidate,expectedSource):
+                ppttransition::createAnimationSequenceCopy(source,copy,page,candidate,expectedSource);
+            if(!result.ok){note->setText(result.error);return;}
+            ft::ZipReader zip;QString why;QByteArray xml;
+            if(!zip.open(copy,&why)){note->setText(why);return;}
+            const auto* entry=zip.find(slides.at(page-1));
+            dung::pptmodel::TimingTree timing;
+            QVector<dung::pptmodel::AnimationGroup> groups;
+            if(!entry||!zip.read(*entry,&xml,&why,32LL*1024*1024)||
+               !dung::pptmodel::readTimingTree(xml,&timing)||
+               !dung::pptmodel::compileAnimationGroups(timing,&groups)){
+                note->setText(QObject::tr("Bộ phát OOXML chưa hỗ trợ đầy đủ chuỗi này. Không thay bằng Fade hoặc bỏ qua hiệu ứng."));return;
+            }
+            auto* process=new QProcess(qApp);
+            const QPointer<QPushButton> button(previewDraft);
+            const QPointer<QLabel> status(note);
+            previewDraft->setEnabled(false);
+            process->setWorkingDirectory(playerRoot);
+            process->setProgram(executable);
+            process->setArguments({copy,QString::number(page-1)});
+            QObject::connect(process,&QProcess::finished,process,[process,handoff,button,status](int code,QProcess::ExitStatus state){
+                if(button)button->setEnabled(true);
+                if(status)status->setText(state==QProcess::NormalExit&&code==0?
+                    QObject::tr("Đã đóng bản phát thử. Bản nháp chưa được lưu."):
+                    QObject::tr("Bộ phát thử kết thúc bất thường. Bản nháp vẫn được giữ nguyên."));
+                process->deleteLater();
+            });
+            QObject::connect(process,&QProcess::errorOccurred,process,[process,handoff,button,status](QProcess::ProcessError error){
+                if(error!=QProcess::FailedToStart)return;
+                if(button)button->setEnabled(true);
+                if(status)status->setText(QObject::tr("Không khởi động được bộ phát thử OOXML."));
+                process->deleteLater();
+            });
+            note->setText(QObject::tr("Phát thử slide %1. Nhấp chuột để chạy nhóm tiếp theo; Esc để đóng. Chưa lưu bản nháp.").arg(page));
+            process->start();
+        });
         auto refresh = [&](int row) {
             formRow=-1;
             { QSignalBlocker block(list);list->clear();
