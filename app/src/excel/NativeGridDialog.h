@@ -5,6 +5,8 @@
 #include "NativeGridDelegate.h"
 #include "NativeCellSave.h"
 #include <QInputDialog>
+#include <QListWidget>
+#include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QApplication>
@@ -85,7 +87,9 @@ public:
         auto* pasteStyle=new QPushButton(tr("Áp định dạng"),this);
         copyStyle->setToolTip(tr("Lấy font, màu, viền, căn lề và định dạng số của ô hiện tại."));
         pasteStyle->setToolTip(tr("Áp định dạng đã lấy vào các ô có sẵn trong vùng chọn; không đổi dữ liệu."));
-        top->addWidget(copyStyle);top->addWidget(pasteStyle);
+        auto* styleGallery=new QPushButton(tr("Định dạng ô…"),this);
+        top->addWidget(styleGallery);top->addWidget(copyStyle);top->addWidget(pasteStyle);
+        connect(styleGallery,&QPushButton::clicked,this,[this]{chooseStyle();});
         connect(copyStyle,&QPushButton::clicked,this,[this]{captureStyle();});
         connect(pasteStyle,&QPushButton::clicked,this,[this]{applyCapturedStyle();});
         auto* fillDown=new QPushButton(tr("Điền xuống"),this);
@@ -261,6 +265,67 @@ private:
                 changes.append({row+(right?0:i+2),col+(right?i+2:0),values[i]});
         }
         stageBatch(changes);
+    }
+    void chooseStyle(){
+        if(m_editXml.isEmpty()||m_model->styleCount()<=0||!m_view->isEnabled()){
+            m_status->setText(tr("Workbook chưa có định dạng native có thể áp dụng."));return;
+        }
+        QDialog dialog(this);dialog.setWindowTitle(tr("Định dạng ô từ workbook"));dialog.resize(640,500);
+        auto* layout=new QVBoxLayout(&dialog);
+        auto* search=new QLineEdit(&dialog);search->setPlaceholderText(tr("Tìm mã style, font, màu hoặc định dạng số…"));
+        auto* list=new QListWidget(&dialog);
+        auto* hint=new QLabel(&dialog);hint->setWordWrap(true);
+        auto* sample=new QLabel(&dialog);sample->setMinimumHeight(72);sample->setMargin(8);
+        sample->setWordWrap(true);sample->setFrameShape(QFrame::StyledPanel);
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+        buttons->button(QDialogButtonBox::Ok)->setText(tr("Áp dụng vùng chọn"));
+        layout->addWidget(search);layout->addWidget(list,1);layout->addWidget(hint);layout->addWidget(sample);layout->addWidget(buttons);
+        const auto ix=m_view->currentIndex();
+        const auto* current=m_model->storedCell(ix);
+        const int initial=current?current->style:0;
+        auto preview=[&]{
+            auto* item=list->currentItem();
+            buttons->button(QDialogButtonBox::Ok)->setEnabled(item!=nullptr);
+            if(!item){sample->clear();return;}
+            const int style=item->data(Qt::UserRole).toInt();
+            sample->setTextFormat(Qt::PlainText);
+            sample->setText(m_model->stylePreview(ix,style,Qt::DisplayRole).toString());
+            const auto f=m_model->stylePreview(ix,style,Qt::FontRole);
+            sample->setFont(f.isValid()?f.value<QFont>():dialog.font());
+            QPalette p=dialog.palette();
+            const auto fg=m_model->stylePreview(ix,style,Qt::ForegroundRole);
+            const auto bg=m_model->stylePreview(ix,style,Qt::BackgroundRole);
+            if(fg.isValid())p.setBrush(QPalette::WindowText,fg.value<QBrush>());
+            if(bg.isValid())p.setBrush(QPalette::Window,bg.value<QBrush>());
+            sample->setAutoFillBackground(true);sample->setPalette(p);
+            const auto align=m_model->stylePreview(ix,style,Qt::TextAlignmentRole);
+            sample->setAlignment(align.isValid()?Qt::Alignment(align.toInt()):Qt::AlignCenter);
+        };
+        auto populate=[&]{
+            QSignalBlocker blocked(list);list->clear();
+            const auto filter=search->text().trimmed();
+            int matched=0,selected=-1;
+            for(int style=0;style<m_model->styleCount();++style){
+                const auto description=m_model->styleDescription(style);
+                if(!filter.isEmpty()&&!description.contains(filter,Qt::CaseInsensitive))continue;
+                ++matched;if(list->count()>=256)continue;
+                auto* item=new QListWidgetItem(description,list);item->setData(Qt::UserRole,style);
+                if(style==initial)selected=list->count()-1;
+            }
+            hint->setText(tr("%1 định dạng phù hợp · hiển thị tối đa 256 · xem trước theo giá trị ô đang chọn").arg(matched));
+            if(list->count())list->setCurrentRow(selected>=0?selected:0);
+            preview();
+        };
+        connect(search,&QLineEdit::textChanged,&dialog,[&]{populate();});
+        connect(list,&QListWidget::currentRowChanged,&dialog,[&]{preview();});
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        populate();
+        if(dialog.exec()!=QDialog::Accepted||!list->currentItem())return;
+        const int previous=m_capturedStyle;
+        m_capturedStyle=list->currentItem()->data(Qt::UserRole).toInt();
+        applyCapturedStyle();
+        m_capturedStyle=previous;
     }
     void captureStyle(){
         const auto* cell=m_model->storedCell(m_view->currentIndex());
