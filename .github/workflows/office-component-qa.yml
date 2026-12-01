@@ -179,7 +179,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Verify retained native renderer on exact source commit
+      - name: Verify retained native renderer and background pixels on exact source commit
         env:
           QT_QUICK_BACKEND: software
         run: |
