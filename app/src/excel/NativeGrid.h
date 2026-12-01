@@ -30,6 +30,7 @@ public:
         if(role==Qt::EditRole)return formulaOrValue(index);
         if(role==Qt::DisplayRole){
             if(c->type=="b")return c->value=="1"?QStringLiteral("TRUE"):QStringLiteral("FALSE");
+            if(c->type.isEmpty()||c->type=="n")return formattedNumber(c->value,c->style,m_data.formats);
             return c->value;
         }
         if(role==Qt::ToolTipRole&&!c->formula.isEmpty())return QStringLiteral("=")+c->formula;
@@ -73,11 +74,18 @@ public:
         emit dataChanged(index,index,{Qt::DisplayRole,Qt::ToolTipRole});
         return true;
     }
+    QString rawValue(const QModelIndex& index)const{
+        const auto* c=storedCell(index);
+        if(!c)return {};
+        if(c->type=="b")return c->value=="1"?QStringLiteral("TRUE"):QStringLiteral("FALSE");
+        return c->value;
+    }
     QString formulaOrValue(const QModelIndex& index)const{
         if(!index.isValid())return {};
         const auto* c=m_data.cell(index.row(),index.column());
         if(!c)return {};
-        return c->formula.isEmpty()?data(index).toString():QStringLiteral("=")+c->formula;
+        if(!c->formula.isEmpty())return QStringLiteral("=")+c->formula;
+        return rawValue(index);
     }
 private:
     NativeSheetData m_data;
