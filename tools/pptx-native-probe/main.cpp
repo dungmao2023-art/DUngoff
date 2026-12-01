@@ -631,6 +631,24 @@ public:
         qInfo()<<(cropQa?"CROP_QA":"GROUP_QA")<<ok<<"pixels"<<count<<"bounds"<<left<<top<<right<<bottom;
         return ok;
     }
+    bool runSignatureQa(){
+        if(m_model.slideCount()<2)return false;
+        for(int i=int(slideshow::SignatureStyle::SilkWave);i<=int(slideshow::SignatureStyle::HologramScan);++i){
+            if(m_index!=0&&!showSlide(0))return false;
+            m_signature=static_cast<slideshow::SignatureStyle>(i);
+            if(!showSlide(1)||!m_signatureFrame||!m_morphTimer.isActive())return false;
+            m_morphTimer.stop();
+            auto frame=[&](qreal progress){m_signatureFrame->setProgress(progress);return grabWindow();};
+            const auto before=frame(0),middle=frame(.5),after=frame(1);
+            const bool ok=!before.isNull()&&!middle.isNull()&&!after.isNull()&&
+                before!=after&&middle!=before&&middle!=after;
+            qInfo()<<"SIGNATURE_QA"<<i<<ok;
+            finishMorph(false);
+            if(!ok)return false;
+        }
+        m_signature=slideshow::SignatureStyle::Native;
+        return true;
+    }
     bool runMorphQa(){
         if(m_model.slideCount()!=2||m_index!=0||!showSlide(1)||!m_morphTimer.isActive()||m_moving.isEmpty())return false;
         m_morphTimer.stop();
@@ -815,6 +833,7 @@ private:
         m_signatureFrame=new SignatureFrame(
             m_dissolveFrame.scaled(bounded,Qt::KeepAspectRatio,Qt::SmoothTransformation),
             after.scaled(bounded,Qt::KeepAspectRatio,Qt::SmoothTransformation),plan,m_page);
+        m_dissolveFrame={};
         m_signatureFrame->setSize(m_page->size());
         m_signatureFrame->setTextureSize(bounded);
         m_signatureFrame->setZ(100000);
@@ -1189,11 +1208,12 @@ int main(int argc,char** argv){
     const bool groupQa=args.contains("--qa-group")||cropQa;
     const bool textQa=args.contains("--qa-text");
     const bool pictureQa=args.contains("--qa-picture-effects");
+    const bool signatureQa=args.contains("--qa-signature");
     const bool entranceQa=args.contains("--qa-entrance");
     const int deckArg=args.indexOf("--render-deck");
     const bool deckQa=deckArg>=0;
     if(deckQa&&args.value(deckArg+1).isEmpty())return 2;
-    const bool qa=args.contains("--qa-morph")||groupQa||textQa||deckQa||entranceQa||pictureQa;
+    const bool qa=args.contains("--qa-morph")||groupQa||textQa||deckQa||entranceQa||pictureQa||signatureQa;
     Preview window;
     if(!window.open(args[1],ok?index:0,!qa&&args.contains("--skip-hidden")))return 1;
     const int previewArg=args.indexOf("--preview-group");
@@ -1237,7 +1257,7 @@ int main(int argc,char** argv){
         if(args.contains("--fullscreen"))window.setGeometry(screen->geometry());
     }
     if(!qa&&args.contains("--fullscreen"))window.showFullScreen();else window.show();
-    if(qa)QTimer::singleShot(400,&window,[&]{app.exit((deckQa?window.runDeckQa(args.value(deckArg+1)):pictureQa?window.runPictureEffectsQa():entranceQa?window.runEntranceQa():textQa?window.runTextQa():groupQa?window.runGroupQa(cropQa):window.runMorphQa())?0:1);});
+    if(qa)QTimer::singleShot(400,&window,[&]{app.exit((deckQa?window.runDeckQa(args.value(deckArg+1)):signatureQa?window.runSignatureQa():pictureQa?window.runPictureEffectsQa():entranceQa?window.runEntranceQa():textQa?window.runTextQa():groupQa?window.runGroupQa(cropQa):window.runMorphQa())?0:1);});
     else if(transitionArg>=0)QTimer::singleShot(400,&window,[&]{
         if(!window.previewIncomingTransition(transitionTarget)){
             qWarning()<<"Incoming transition preview is not supported";app.exit(1);
