@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 #include "../ooxml/Package.h"
+#include "NativeNumberFormats.h"
 #include <QFileInfo>
 #include <QDateTime>
 #include <QVector>
@@ -29,6 +30,7 @@ struct NativeSheet {
 struct NativeSheetData {
     QHash<quint64,NativeCell> cells;
     int rows=0,columns=0;
+    NativeNumberFormats formats;
     const NativeCell* cell(int row,int column)const{
         if(row<0||row>=maxRows||column<0||column>=maxColumns)return nullptr;
         const auto it=cells.constFind(cellKey(row,column));
@@ -58,6 +60,9 @@ public:
             r.readNext();if(r.isDTD())return ooxml::fail(error,"DTD is unsupported");
             if(r.isStartElement()){
                 if(++depth==1){root=r.namespaceUri()==spreadsheetNs&&r.name()==QLatin1String("workbook");if(!root)return ooxml::fail(error,"Invalid workbook root");}
+                if(depth==2&&r.namespaceUri()==spreadsheetNs&&r.name()==QLatin1String("workbookPr")){
+                    const auto date=r.attributes().value("date1904");next.m_formats.date1904=date==QLatin1String("1")||date==QLatin1String("true");
+                }
                 if(depth==2&&r.namespaceUri()==spreadsheetNs&&r.name()==QLatin1String("sheets"))inSheets=true;
                 if(inSheets&&depth==3&&r.namespaceUri()==spreadsheetNs&&r.name()==QLatin1String("sheet")){
                     const auto a=r.attributes();const auto rel=rels.value(a.value(officeRelNs,"id").toString());
@@ -77,6 +82,15 @@ public:
                 return ooxml::fail(error,"Invalid shared strings relationship");
             next.m_stringsPart=rel.target;
         }
+        QString stylePart;
+        for(const auto& rel:rels)if(rel.type==officeRelNs+"/styles"){
+            if(!stylePart.isEmpty()||rel.external||rel.target.isEmpty())return ooxml::fail(error,"Invalid styles relationship");
+            stylePart=rel.target;
+        }
+        if(!stylePart.isEmpty()){
+            if(!ooxml::readPart(next.m_zip,stylePart,&xml,error,4LL*1024*1024)||
+               !parseNumberFormats(xml,&next.m_formats,error))return false;
+        }
         if(!next.sourcePresent())return ooxml::fail(error,"Workbook changed during open");
         *this=std::move(next);if(error)error->clear();return true;
     }
@@ -89,7 +103,7 @@ public:
         if(!out||index<0||index>=m_sheets.size()||!sourcePresent())return ooxml::fail(error,"Invalid sheet or workbook changed");
         QByteArray xml;
         if(!ooxml::readPart(m_zip,m_sheets[index].part,&xml,error,64LL*1024*1024))return false;
-        NativeSheetData result;
+        NativeSheetData result;result.formats=m_formats;
         QXmlStreamReader r(xml);int depth=0;bool root=false,inData=false,inRow=false,inCell=false;
         NativeCell cell;int row=-1,column=-1;qsizetype textBudget=0;
         while(!r.atEnd()){
@@ -162,7 +176,7 @@ private:
         m_strings=std::move(values);m_stringsLoaded=true;return true;
     }
     QString m_path,m_stringsPart;ft::ZipReader m_zip;
-    QVector<NativeSheet> m_sheets;QStringList m_strings;
+    QVector<NativeSheet> m_sheets;QStringList m_strings;NativeNumberFormats m_formats;
     bool m_stringsLoaded=false;qint64 m_size=-1,m_mtime=-1;
 };
 }
