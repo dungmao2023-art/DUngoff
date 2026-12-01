@@ -31,6 +31,10 @@ struct NativeSheetData {
     QHash<quint64,NativeCell> cells;
     int rows=0,columns=0;
     NativeNumberFormats formats;
+    double defaultRowPoints=15,defaultColumnChars=8.43;
+    QHash<int,double> rowPoints,columnChars;
+    QSet<int> hiddenRows,hiddenColumns;
+    bool geometryLimited=false;
     const NativeCell* cell(int row,int column)const{
         if(row<0||row>=maxRows||column<0||column>=maxColumns)return nullptr;
         const auto it=cells.constFind(cellKey(row,column));
@@ -111,7 +115,41 @@ public:
             if(r.isStartElement()){
                 if(++depth==1){root=r.namespaceUri()==spreadsheetNs&&r.name()==QLatin1String("worksheet");if(!root)return ooxml::fail(error,"Invalid worksheet root");}
                 if(depth==2&&r.namespaceUri()==spreadsheetNs&&r.name()==QLatin1String("sheetData"))inData=true;
-                if(inData&&depth==3&&r.namespaceUri()==spreadsheetNs&&r.name()==QLatin1String("row"))inRow=true;
+                if(r.namespaceUri()==spreadsheetNs){
+                    const auto a=r.attributes();
+                    if(depth==2&&r.name()==QLatin1String("sheetFormatPr")){
+                        bool ok=false;const double h=a.value("defaultRowHeight").toDouble(&ok);
+                        if(ok&&std::isfinite(h)&&h>0&&h<=409)result.defaultRowPoints=h;
+                        const double w=a.value("defaultColWidth").toDouble(&ok);
+                        if(ok&&std::isfinite(w)&&w>0&&w<=255)result.defaultColumnChars=w;
+                    }
+                    if(depth==3&&r.name()==QLatin1String("col")&&!inData){
+                        bool aok=false,bok=false,wok=false;
+                        const int first=a.value("min").toInt(&aok),last=a.value("max").toInt(&bok);
+                        const double width=a.value("width").toDouble(&wok);
+                        const auto hidden=a.value("hidden");
+                        if(aok&&bok&&first>=1&&last>=first&&last<=maxColumns){
+                            for(int c=first-1;c<last;++c){
+                                if(wok&&std::isfinite(width)&&width>=0&&width<=255)result.columnChars.insert(c,width);
+                                if(hidden==QLatin1String("1")||hidden==QLatin1String("true"))result.hiddenColumns.insert(c);
+                            }
+                        }
+                    }
+                    if(inData&&depth==3&&r.name()==QLatin1String("row")){
+                        inRow=true;
+                        bool rok=false,hok=false;const int rr=a.value("r").toInt(&rok)-1;
+                        const double h=a.value("ht").toDouble(&hok);
+                        const auto hidden=a.value("hidden");
+                        if(rok&&rr>=0&&rr<maxRows){
+                            const bool hide=hidden==QLatin1String("1")||hidden==QLatin1String("true");
+                            const bool custom=hok&&std::isfinite(h)&&h>=0&&h<=409;
+                            if(hide||custom){
+                                if(result.hiddenRows.size()+result.rowPoints.size()>=10000)result.geometryLimited=true;
+                                else{if(hide)result.hiddenRows.insert(rr);if(custom)result.rowPoints.insert(rr,h);}
+                            }
+                        }
+                    }
+                }
                 if(inRow&&depth==4&&r.namespaceUri()==spreadsheetNs&&r.name()==QLatin1String("c")){
                     const auto a=r.attributes();
                     if(!parseAddress(a.value("r").toString(),&row,&column))return ooxml::fail(error,"Invalid cell address");
