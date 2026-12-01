@@ -16,6 +16,7 @@
 #include "PptxAutomaticPlayback.h"
 #include <QElapsedTimer>
 #include <QGuiApplication>
+#include <QScreen>
 #include <QQuickWindow>
 #include <QQuickPaintedItem>
 #include <QPainter>
@@ -1059,6 +1060,18 @@ int main(int argc,char** argv){
     if(previewArg>=0){
         bool groupOk=false;const int group=args.value(previewArg+1).toInt(&groupOk);
         if(qa||!groupOk||!window.setPreviewGroup(group)){qCritical()<<"Invalid preview group";return 2;}
+    }
+    const int screenArg=args.indexOf("--screen");
+    if(screenArg>=0){
+        bool screenOk=false;
+        const int screenIndex=args.value(screenArg+1).toInt(&screenOk);
+        const auto screens=QGuiApplication::screens();
+        if(qa||!screenOk||screenIndex<0||screenIndex>=screens.size()){
+            qCritical()<<"Invalid presentation screen";return 2;
+        }
+        auto* screen=screens.at(screenIndex);
+        window.setScreen(screen);
+        if(args.contains("--fullscreen"))window.setGeometry(screen->geometry());
     }
     if(!qa&&args.contains("--fullscreen"))window.showFullScreen();else window.show();
     if(qa)QTimer::singleShot(400,&window,[&]{app.exit((deckQa?window.runDeckQa(args.value(deckArg+1)):pictureQa?window.runPictureEffectsQa():entranceQa?window.runEntranceQa():textQa?window.runTextQa():groupQa?window.runGroupQa(cropQa):window.runMorphQa())?0:1);});
