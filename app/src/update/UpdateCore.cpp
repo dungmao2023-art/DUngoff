@@ -223,25 +223,37 @@ int cleanDownloadCache(const QString& cacheRoot,const QString& keepVersion,QStri
     int removed=0;
     QDir root(top.absoluteFilePath());
     const auto current=parseVersion(keepVersion);
+    // A corrupt/unknown installed version must never authorize deletion.
+    if(!current.valid||!safeReleaseSegment(keepVersion))return 0;
     const auto dirs=root.entryInfoList(QDir::Dirs|QDir::NoDotAndDotDot|QDir::NoSymLinks);
+    const QRegularExpression setup(QStringLiteral("^DungOffice-Setup-[A-Za-z0-9.+-]+-x64\\.exe$"),QRegularExpression::CaseInsensitiveOption);
+    const auto safeDirectory=[](const QFileInfo& dir){
+        return safeReleaseSegment(dir.fileName())&&!dir.isSymLink()&&!dir.isJunction()&&
+            QDir::cleanPath(dir.canonicalFilePath()).compare(QDir::cleanPath(dir.absoluteFilePath()),Qt::CaseInsensitive)==0;
+    };
     QString previous;
     for(const auto& dir:dirs){
-        if(!current.valid||!safeReleaseSegment(dir.fileName())||dir.isJunction()||
-           QDir::cleanPath(dir.canonicalFilePath()).compare(QDir::cleanPath(dir.absoluteFilePath()),Qt::CaseInsensitive)!=0)continue;
+        if(!safeDirectory(dir))continue;
         const auto version=parseVersion(dir.fileName());
         if(compare(version,current)>=0)continue;
         // Only a directory containing a plausible full installer is a rollback candidate.
         const QDir d(dir.absoluteFilePath());
-        const auto installers=d.entryInfoList({QStringLiteral("DungOffice-Setup-*-x64.exe")},QDir::Files|QDir::NoSymLinks);
-        if(installers.isEmpty())continue;
+        bool hasInstaller=false;
+        for(const auto& file:d.entryInfoList(QDir::Files|QDir::NoSymLinks)){
+            if(!file.isJunction()&&file.size()>0&&safeAssetName(file.fileName())&&setup.match(file.fileName()).hasMatch()){
+                hasInstaller=true;break;
+            }
+        }
+        if(!hasInstaller)continue;
         if(previous.isEmpty()||compare(version,parseVersion(previous))>0)previous=dir.fileName();
     }
     for(const auto& dir:dirs){
-        if(!safeReleaseSegment(dir.fileName())||dir.fileName()==keepVersion||dir.fileName()==previous||dir.isJunction()||
-           QDir::cleanPath(dir.canonicalFilePath()).compare(QDir::cleanPath(dir.absoluteFilePath()),Qt::CaseInsensitive)!=0)continue;
+        if(!safeDirectory(dir)||dir.fileName()==previous)continue;
+        // Retain current aliases (v1.2.3, 1.2.3+build) and every newer
+        // download, including an installer awaiting user approval.
+        if(compare(parseVersion(dir.fileName()),current)>=0)continue;
         QDir version(dir.absoluteFilePath());
         for(const auto& file:version.entryInfoList(QDir::Files|QDir::NoSymLinks)){
-            static const QRegularExpression setup(QStringLiteral("^DungOffice-Setup-[A-Za-z0-9.+-]+-x64\\.exe$"),QRegularExpression::CaseInsensitiveOption);
             if(!safeAssetName(file.fileName())||file.isJunction()||
                (!setup.match(file.fileName()).hasMatch()&&file.fileName()!=QStringLiteral("DungOffice-Templates-ppt-offline-design.zip")))continue;
             if(QFile::remove(file.absoluteFilePath()))++removed;
