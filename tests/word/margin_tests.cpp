@@ -134,6 +134,19 @@ void testScan() {
         check(!c.hasPgMar && c.left == -1, "phần 3: chưa có pgMar");
     }
     check(r.hasBodySectPr, "nhận ra sectPr cuối thân tài liệu");
+    check(!uniformEditableMargins(r),"Không giả định lề chung cho DOCX nhiều section khác nhau");
+    QByteArray patched;
+    const auto patch=patchDocumentXml(multiDoc(),vn(),&patched);
+    const auto uniform=uniformEditableMargins(readDocumentXmlMargins(patched));
+    check(patch.ok&&uniform&&uniform->left==vn().left&&uniform->right==vn().right&&
+          uniform->top==vn().top&&uniform->bottom==vn().bottom,
+          "Đọc đúng lề chung của mọi section từ DOCX");
+    check(!uniformEditableMargins(ReadResult{}),"Không suy đoán lề khi DOCX chưa đọc được");
+    auto invalid=readDocumentXmlMargins(patched);
+    if(!invalid.sections.isEmpty()){
+        invalid.sections[0].left=mmToTwips(101);
+        check(!uniformEditableMargins(invalid),"Không ép lề ngoài giới hạn hộp thoại");
+    }
 }
 
 void testPatchXml() {
