@@ -466,6 +466,15 @@ jobs:
             Select-String -Path report/windows-build.log -Pattern "error" | Select-Object -First 10 | ForEach-Object { Write-Host "::error::$($_.Line)" }
             exit 1
           }
+      - name: Kiểm thử lưới XLSX native trên Windows (bắt buộc)
+        run: |
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $exe = Get-ChildItem build/out -Recurse -Filter dung-nativexlsxtest.exe | Select-Object -First 1
+          if (-not $exe) { throw "Native XLSX test executable missing" }
+          python tests/excel/make_native_fixture.py build/native-workbook.xlsx
+          if ($LASTEXITCODE) { throw "Native XLSX fixture creation failed" }
+          & $exe.FullName build/native-workbook.xlsx *>&1 | Tee-Object report/windows-native-xlsx.log
+          if ($LASTEXITCODE) { throw "Native XLSX model and editing regressions failed" }
       - name: Tạo và xác minh mẫu PowerPoint có hoạt ảnh
         run: |
           python scripts/build-ppt-animations.py templates
