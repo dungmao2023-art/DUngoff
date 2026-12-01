@@ -64,9 +64,16 @@ if(DUNG_BUILD_APP)
   add_subdirectory(app)
 endif()
 
-# Independent native PPTX preview; opt-in so the existing installer and
-# Qt Widgets-only build do not acquire a Qt Quick runtime dependency.
-option(DUNG_BUILD_PPT_NATIVE_PROBE "Build native OOXML Qt Quick preview" OFF)
+# OOXML playback is part of the Windows desktop application. Headless and
+# Linux-only QA can still select the standalone renderer explicitly.
+set(DUNG_PPT_NATIVE_DEFAULT OFF)
+if(WIN32 AND DUNG_BUILD_APP)
+  set(DUNG_PPT_NATIVE_DEFAULT ON)
+endif()
+option(DUNG_BUILD_PPT_NATIVE_PROBE "Build native OOXML PPTX player" ${DUNG_PPT_NATIVE_DEFAULT})
+if(WIN32 AND DUNG_BUILD_APP AND NOT DUNG_BUILD_PPT_NATIVE_PROBE)
+  message(FATAL_ERROR "Windows DungOffice requires the native OOXML PPTX player")
+endif()
 if(DUNG_BUILD_PPT_NATIVE_PROBE)
   find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Quick)
   add_executable(dung-pptnativeprobe
