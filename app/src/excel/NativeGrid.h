@@ -31,6 +31,10 @@ public:
         const auto* c=m_data.cell(index.row(),index.column());
         if(!c)return {};
         if(role==Qt::EditRole)return formulaOrValue(index);
+        return visualData(*c,role);
+    }
+    QVariant visualData(const NativeCell& cell,int role)const{
+        const auto* c=&cell;
         if(role==Qt::DisplayRole){
             if(c->type=="b")return c->value=="1"?QStringLiteral("TRUE"):QStringLiteral("FALSE");
             if(c->type.isEmpty()||c->type=="n")return formattedNumber(c->value,c->style,m_data.formats);
@@ -94,6 +98,48 @@ public:
         return true;
     }
     int styleCount()const{return int(m_data.formats.cellXfs.size());}
+    QString styleDescription(int style)const{
+        if(style<0||style>=styleCount())return {};
+        QStringList parts{QStringLiteral("#%1").arg(style)};
+        const int id=m_data.formats.formatId(style);
+        QString number=m_data.formats.custom.value(id);
+        if(number.isEmpty()){
+            switch(id){
+            case 0:number=QStringLiteral("General");break;
+            case 1:case 2:case 3:case 4:number=QStringLiteral("Number");break;
+            case 9:case 10:number=QStringLiteral("Percent");break;
+            case 14:case 15:case 16:case 17:case 22:number=QStringLiteral("Date");break;
+            case 18:case 19:case 20:case 21:number=QStringLiteral("Time");break;
+            case 49:number=QStringLiteral("Text");break;
+            default:number=QStringLiteral("Format %1").arg(id);break;
+            }
+        }
+        parts.append(number);
+        if(const auto* v=m_data.formats.visual(style)){
+            if(v->font>=0&&v->font<m_data.formats.fonts.size()){
+                const auto& f=m_data.formats.fonts.at(v->font);
+                if(!f.family.isEmpty())parts.append(f.family);
+                if(f.pointSize>0)parts.append(QString::number(f.pointSize)+" pt");
+                if(f.bold)parts.append(QStringLiteral("Bold"));
+                if(f.italic)parts.append(QStringLiteral("Italic"));
+                if(!f.rgb.isEmpty())parts.append(f.rgb);
+            }
+            if(v->fill>=0&&v->fill<m_data.formats.fills.size()&&!m_data.formats.fills.at(v->fill).rgb.isEmpty())
+                parts.append(m_data.formats.fills.at(v->fill).rgb);
+            if(!v->horizontal.isEmpty())parts.append(v->horizontal);
+            if(v->wrap)parts.append(QStringLiteral("Wrap"));
+        }
+        return parts.join(QStringLiteral(" · "));
+    }
+    QVariant stylePreview(const QModelIndex& ix,int style,int role)const{
+        if(style<0||style>=styleCount())return {};
+        NativeCell sample;
+        if(const auto* c=storedCell(ix))sample=*c;
+        else{sample.type="n";sample.value="1234.5";}
+        sample.style=style;
+        return visualData(sample,role);
+    }
+
     bool wraps(const QModelIndex& index)const{
         const auto* cell=storedCell(index);
         const auto* visual=cell?m_data.formats.visual(cell->style):nullptr;
