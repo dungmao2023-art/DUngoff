@@ -2343,6 +2343,29 @@ QWidget* PdfToolsDialog::buildSearch() {
             if(session->active()&&session->current==source.path&&session->identity==identity&&*browsing){
                 if(!ensureNativeSource(source.path,identity))return;
                 auto changes=ram->history[ram->cursor];
+                int assetHit=-1;
+                for(int i=0;i<changes.assets.size();++i)if(changes.assets[i].page==page&&previewSource->assetBounds(changes.assets[i]).contains(point)){
+                    if(assetHit>=0){status->setText(tr("Có nhiều ảnh bản nháp chồng nhau."));return;}
+                    assetHit=i;
+                }
+                if(assetHit>=0){
+                    const auto asset=changes.assets[assetHit];
+                    QRectF dirty=previewSource->assetBounds(asset);
+                    if(asset.selected){
+                        const auto original=previewSource->inspectImage(page,*asset.selected);
+                        if(!original.error.isEmpty()){status->setText(original.error);return;}
+                        dirty=dirty.united(original.bounds);
+                        changes.deletedImages.append({page,*asset.selected});
+                    }
+                    changes.assets.removeAt(assetHit);
+                    if(!showRam(changes,dirty))return;
+                    while(ram->history.size()>ram->cursor+1)ram->history.removeLast();
+                    ram->history.append(changes);++ram->cursor;
+                    if(ram->history.size()>32){ram->history.removeAt(1);--ram->cursor;}
+                    canvas->clearSelection();syncSession();
+                    status->setText(tr("Đã xóa ảnh bản nháp. Ctrl+Z để hoàn tác."));
+                    return;
+                }
                 int moved=-1;
                 for(int i=0;i<changes.images.size();++i)if(changes.images[i].page==page&&changes.images[i].bounds.contains(point)){
                     if(moved>=0){status->setText(tr("Có nhiều ảnh chồng nhau."));return;}
