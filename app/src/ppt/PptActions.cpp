@@ -187,6 +187,64 @@ protected:
 
 // The graphic represents only the rows actually drawn in the current click
 // group. Selecting a bar must use those indices, never an inferred shape ID.
+class MotionPathCanvas final : public QWidget {
+public:
+    explicit MotionPathCanvas(QWidget* parent=nullptr):QWidget(parent){
+        setMinimumSize(320,220);setCursor(Qt::CrossCursor);
+    }
+    QImage image;QSizeF page;QPointF anchor;
+    QString original;QList<QPointF> points;int mode=0;bool closed=false;
+    std::function<void()> changed;
+    QRectF viewport()const{
+        if(page.width()<=0||page.height()<=0)return {};
+        const qreal scale=qMin(qMax(1.,width()-24.)/page.width(),qMax(1.,height()-24.)/page.height());
+        const QSizeF size=page*scale;return QRectF(QPointF((width()-size.width())/2,(height()-size.height())/2),size);
+    }
+    QString pathText()const{
+        if(points.isEmpty())return original;
+        auto xy=[](QPointF p){return QString::number(p.x(),'f',6)+QStringLiteral(" ")+QString::number(p.y(),'f',6);};
+        QString out=QStringLiteral("M 0 0");
+        if(mode==2){
+            if(points.size()!=3)return {};
+            out+=QStringLiteral(" C ")+xy(points[0])+QStringLiteral(" ")+xy(points[1])+QStringLiteral(" ")+xy(points[2]);
+        }else for(const auto& point:points)out+=QStringLiteral(" L ")+xy(point);
+        if(closed)out+=QStringLiteral(" Z");
+        return out+QStringLiteral(" E");
+    }
+    void reset(int newMode){mode=newMode;points.clear();original.clear();notify();}
+    void undo(){if(!points.isEmpty())points.removeLast();else original.clear();notify();}
+    void notify(){update();if(changed)changed();}
+protected:
+    void paintEvent(QPaintEvent*)override{
+        QPainter p(this);p.fillRect(rect(),QColor("#E8EEF4"));p.setRenderHint(QPainter::Antialiasing);
+        const auto v=viewport();if(v.isEmpty())return;
+        p.fillRect(v,Qt::white);if(!image.isNull())p.drawImage(v,image);
+        p.setPen(QColor("#94A3B8"));p.drawRect(v);
+        const auto origin=v.topLeft()+QPointF(anchor.x()*v.width(),anchor.y()*v.height());
+        QTransform transform;transform.translate(origin.x(),origin.y());transform.scale(v.width(),v.height());
+        QPainterPath path;
+        if(dung::pptmodel::parseMotionPath(pathText(),&path)){
+            p.setPen(QPen(QColor("#FFFFFF"),5));p.drawPath(transform.map(path));
+            p.setPen(QPen(QColor("#2563EB"),2.5));p.drawPath(transform.map(path));
+        }
+        if(mode==2&&!points.isEmpty()){
+            p.setPen(QPen(QColor("#2563EB"),1,Qt::DashLine));
+            QPointF last=origin;for(const auto& point:points){const auto next=transform.map(point);p.drawLine(last,next);last=next;}
+        }
+        p.setPen(QPen(Qt::white,2));p.setBrush(QColor("#16A34A"));p.drawEllipse(origin,6,6);
+        for(const auto& point:points){p.setBrush(QColor("#2563EB"));p.drawEllipse(transform.map(point),5,5);}
+    }
+    void mousePressEvent(QMouseEvent* event)override{
+        if(event->button()!=Qt::LeftButton)return;
+        const auto v=viewport();if(!v.contains(event->position()))return;
+        const QPointF pt((event->position().x()-v.x())/v.width()-anchor.x(),
+                         (event->position().y()-v.y())/v.height()-anchor.y());
+        if(mode==0)points.clear();
+        if(mode==2&&points.size()>=3)points.clear();
+        if(points.size()>=100)return;
+        original.clear();points.append(pt);notify();event->accept();
+    }
+};
 class AnimationTimelineGraphic final : public QLabel {
 public:
     using QLabel::QLabel;
@@ -2294,8 +2352,63 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         form->addRow(QObject::tr("Kiểu"),direction);
         auto* pathInput=new QLineEdit(QStringLiteral("M 0 0 L 0.25 0 E"),&dialog);
         pathInput->setMaxLength(4096);pathInput->setToolTip(QObject::tr("Đường di chuyển tương đối theo chiều rộng/cao slide: M 0 0 L 0.25 0 E là sang phải 25% slide. Hỗ trợ L, C, Z, E."));
-        form->addRow(QObject::tr("Motion Path"),pathInput);
-        auto updatePathControls=[&]{const bool motion=effect->currentIndex()==16;pathInput->setEnabled(motion);direction->setEnabled(!motion);};
+        auto* drawPath=new QPushButton(QObject::tr("Vẽ đường di chuyển…"),&dialog);
+        form->addRow(QObject::tr("Motion Path"),pathInput);form->addRow(QString(),drawPath);
+        auto updatePathControls=[&]{const bool motion=effect->currentIndex()==16;pathInput->setEnabled(motion);drawPath->setEnabled(motion);direction->setEnabled(!motion);};
+        QObject::connect(drawPath,&QPushButton::clicked,&dialog,[&]{
+            ft::ZipReader zip;QString error;QByteArray slideXml,presXml;
+            if(!zip.open(source,&error)){QMessageBox::warning(&dialog,QObject::tr("Motion Path"),error);return;}
+            const auto* entry=zip.find(slides.at(page-1));
+            const auto* pres=zip.find(QStringLiteral("ppt/presentation.xml"));
+            QList<ppttransition::NativeGeometry> objects;
+            if(!entry||!pres||!zip.read(*entry,&slideXml,&error,32LL*1024*1024)||
+               !zip.read(*pres,&presXml,&error,32LL*1024*1024)||
+               !ppttransition::nativeGeometry(slideXml,&objects).ok){
+                QMessageBox::warning(&dialog,QObject::tr("Motion Path"),QObject::tr("Không đọc được hình học slide."));return;
+            }
+            const auto pageEmu=slideshow::nativePageEmu(presXml);
+            QPointF center;bool found=false;
+            for(const auto& g:objects)if(g.shapeId==shape->currentData().toUInt()){
+                center=QPointF(g.x+g.w/2.,g.y+g.h/2.);found=true;break;
+            }
+            if(!found||pageEmu.width()<=0||pageEmu.height()<=0){
+                QMessageBox::information(&dialog,QObject::tr("Motion Path"),QObject::tr("Đối tượng không có tọa độ trực tiếp đã xác minh. Có thể nhập đường tương đối thủ công."));return;
+            }
+            QDialog editor(&dialog);editor.setWindowTitle(QObject::tr("Vẽ Motion Path · %1").arg(shape->currentText()));editor.resize(760,540);
+            auto* layout=new QVBoxLayout(&editor);
+            auto* hint=new QLabel(&editor);hint->setWordWrap(true);layout->addWidget(hint);
+            auto* modes=new QHBoxLayout;auto* mode=new QComboBox(&editor);
+            mode->addItems({QObject::tr("Đường thẳng"),QObject::tr("Nhiều điểm"),QObject::tr("Bézier bậc ba")});
+            auto* closed=new QCheckBox(QObject::tr("Khép kín"),&editor);
+            auto* undo=new QPushButton(QObject::tr("Bỏ điểm cuối"),&editor);
+            auto* reset=new QPushButton(QObject::tr("Vẽ lại"),&editor);
+            modes->addWidget(mode);modes->addWidget(closed);modes->addWidget(undo);modes->addWidget(reset);layout->addLayout(modes);
+            auto* canvas=new MotionPathCanvas(&editor);canvas->page=pageEmu;
+            canvas->anchor=QPointF(center.x()/pageEmu.width(),center.y()/pageEmu.height());canvas->original=pathInput->text().trimmed();
+            long w=0,h=0;d->documentSize(w,h);
+            if(w>0&&h>0&&w<=std::numeric_limits<int>::max()&&h<=std::numeric_limits<int>::max()){
+                const auto size=QSize(int(w),int(h)).scaled(960,540,Qt::KeepAspectRatio);
+                if(!size.isEmpty()){
+                    QImage image(size,QImage::Format_ARGB32_Premultiplied);
+                    if(!image.isNull()){image.fill(Qt::white);if(d->paintPartTile(image.bits(),page-1,size.width(),size.height(),0,0,int(w),int(h)))canvas->image=std::move(image);}
+                }
+            }
+            layout->addWidget(canvas,1);
+            auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&editor);layout->addWidget(buttons);
+            canvas->changed=[&]{
+                QPainterPath parsed;buttons->button(QDialogButtonBox::Ok)->setEnabled(dung::pptmodel::parseMotionPath(canvas->pathText(),&parsed)&&parsed.pointAtPercent(0)==QPointF());
+                hint->setText(mode->currentIndex()==2?QObject::tr("Chấm xanh lá là tâm đối tượng. Chọn lần lượt 2 điểm điều khiển và điểm cuối."):
+                    QObject::tr("Chấm xanh lá là tâm đối tượng. Nhấp trên slide để đặt điểm đến hoặc các điểm nối."));
+            };
+            QObject::connect(mode,&QComboBox::currentIndexChanged,&editor,[&](int index){canvas->reset(index);});
+            QObject::connect(closed,&QCheckBox::toggled,&editor,[&](bool value){canvas->closed=value;canvas->notify();});
+            QObject::connect(undo,&QPushButton::clicked,&editor,[&]{canvas->undo();});
+            QObject::connect(reset,&QPushButton::clicked,&editor,[&]{canvas->reset(mode->currentIndex());});
+            QObject::connect(buttons,&QDialogButtonBox::accepted,&editor,&QDialog::accept);
+            QObject::connect(buttons,&QDialogButtonBox::rejected,&editor,&QDialog::reject);
+            canvas->notify();
+            if(editor.exec()==QDialog::Accepted)pathInput->setText(canvas->pathText());
+        });
         QObject::connect(effect,&QComboBox::currentIndexChanged,&dialog,[&](int){updatePathControls();});updatePathControls();
         form->addRow(QObject::tr("Bắt đầu"),trigger); form->addRow(QObject::tr("Thời lượng"),duration); form->addRow(QObject::tr("Độ trễ"),delay); settingsLayout->addLayout(form);
         auto* previewRow=new QHBoxLayout;
