@@ -42,6 +42,12 @@ int main(int argc, char** argv) {
         check(inheritedBackground(empty,empty,master,theme).color==QColor("#123ABC"),"Native PPTX inherits solid master theme background");
         check(inheritedBackground(empty,layout,master,theme).color==QColor("#E8D4C2"),"Layout background overrides master");
         check(inheritedBackground(slide,layout,master,theme).color==QColor("#AABBCC"),"Slide background overrides layout");
+        const QByteArray themeXml=R"XML(<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:fmtScheme><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:gradFill/><a:solidFill><a:srgbClr val="ABCDEF"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"><a:tint val="50000"/></a:schemeClr></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>)XML";
+        theme.solidBackgroundStyles=readSolidBackgroundStyles(themeXml);
+        auto reference=[&](int index){return start+"<p:bg><p:bgRef idx=\""+QByteArray::number(index)+"\"><a:schemeClr val=\"bg1\"/></p:bgRef></p:bg>"+end;};
+        check(theme.solidBackgroundStyles.size()==2&&solidBackground(reference(1001),theme).color==QColor("#123ABC"),"Master background reference uses theme placeholder color");
+        check(solidBackground(reference(1003),theme).color==QColor("#ABCDEF"),"Theme style indexes preserve skipped gradient entries");
+        check(!solidBackground(reference(1002),theme).color.isValid()&&!solidBackground(reference(1004),theme).warning.isEmpty(),"Unsupported gradient and transformed theme styles remain explicit warnings");
         const auto unsupported=inheritedBackground(bg("<a:gradFill/>"),layout,master,theme);
         check(unsupported.present&&!unsupported.color.isValid()&&!unsupported.warning.isEmpty(),"Unsupported explicit background is not mistaken for inherited solid color");
     }
