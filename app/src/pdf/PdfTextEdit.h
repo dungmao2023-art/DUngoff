@@ -6,6 +6,7 @@
 #include <QVector>
 #include <QImage>
 #include <optional>
+#include <memory>
 namespace pdfedit {
 bool available();
 // Bounded, value-only model: no PDFium handle crosses the library mutex.
@@ -85,8 +86,13 @@ public:
     // Render a subrectangle at the same scale and origin as the full page.
     // Caller must composite only into a raster of the same source/scale.
     TextPreview renderRegion(const ObjectChanges& changes,int page,QSize pixels,QRect region)const;
-    void clear(){m_bytes.clear();m_path.clear();m_identity.clear();}
+    // Read-only parsed PDFium document, reused for native object hit tests.
+    TextInventory inspectText(int page)const;
+    ImageSelection inspectImage(int page,QPointF point)const;
+    void clear(){m_native.reset();m_bytes.clear();m_path.clear();m_identity.clear();}
 private:
+    struct NativeReadState;
+    std::shared_ptr<NativeReadState> m_native;
     QByteArray m_bytes,m_identity;
     QString m_path;
 };
