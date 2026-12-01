@@ -47,6 +47,21 @@ struct ReadResult {
     bool hasBodySectPr = false;         // có w:sectPr cuối thân tài liệu
 };
 
+// Only expose a common editable margin when every saved section agrees.
+inline std::optional<MarginSpec> uniformEditableMargins(const ReadResult& result) {
+    if(!result.ok||result.sections.isEmpty())return std::nullopt;
+    const auto& first=result.sections.first();
+    for(const qint32 v:{first.left,first.right,first.top,first.bottom})
+        if(v<0||twipsToMm(v)>100)return std::nullopt;
+    for(const auto& section:result.sections)
+        if(!section.hasPgMar||section.left!=first.left||section.right!=first.right||
+           section.top!=first.top||section.bottom!=first.bottom)return std::nullopt;
+    MarginSpec margins;
+    margins.left=first.left;margins.right=first.right;
+    margins.top=first.top;margins.bottom=first.bottom;
+    return margins;
+}
+
 struct PatchResult {
     bool ok = false;
     QString error;
