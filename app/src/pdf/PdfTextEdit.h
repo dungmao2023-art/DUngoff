@@ -63,6 +63,7 @@ struct TextChange {
     QString oldText,newText;
     std::optional<QPointF> selected;
     QColor fillColor; // invalid: preserve original PDF fill color
+    double scale=1.0; // uniform size relative to original text transform, baseline retained
 };
 struct ImageChange {int page=0;QPointF selected;QRectF bounds;};
 struct ObjectChanges {
