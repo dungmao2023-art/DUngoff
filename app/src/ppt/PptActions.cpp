@@ -2422,8 +2422,10 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         auto* reverseEffect=new QCheckBox(QObject::tr("Tự đảo chiều"),&dialog);
         reverseEffect->setToolTip(QObject::tr("Phát xuôi rồi ngược; tổng thời gian gấp đôi thời lượng nhập."));
         auto* holdEffect=new QCheckBox(QObject::tr("Giữ trạng thái cuối"),&dialog);holdEffect->setChecked(true);
+        auto* repeatEffect=new QSpinBox(&dialog);repeatEffect->setRange(1,20);repeatEffect->setValue(1);repeatEffect->setSuffix(QObject::tr(" lần"));
+        form->addRow(QObject::tr("Số lần lặp"),repeatEffect);
         form->addRow(QString(),reverseEffect);form->addRow(QString(),holdEffect);
-        auto updatePathControls=[&]{const int kind=effect->currentIndex();const bool motion=kind==16;pathInput->setEnabled(motion);drawPath->setEnabled(motion);direction->setEnabled(kind<16);spinAmount->setEnabled(kind==17);scaleAmount->setEnabled(kind==18);reverseEffect->setEnabled(kind>=16);holdEffect->setEnabled(kind>=16);};
+        auto updatePathControls=[&]{const int kind=effect->currentIndex();const bool motion=kind==16;pathInput->setEnabled(motion);drawPath->setEnabled(motion);direction->setEnabled(kind<16);spinAmount->setEnabled(kind==17);scaleAmount->setEnabled(kind==18);reverseEffect->setEnabled(kind>=16);holdEffect->setEnabled(kind>=16);repeatEffect->setEnabled(kind>=16);};
         QObject::connect(drawPath,&QPushButton::clicked,&dialog,[&]{
             ft::ZipReader zip;QString error;QByteArray slideXml,presXml;
             if(!zip.open(source,&error)){QMessageBox::warning(&dialog,QObject::tr("Motion Path"),error);return;}
@@ -2728,11 +2730,11 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             else if(effect->currentIndex()==17){o.exit=false;o.spinDegrees=spinAmount->value();if(!o.spinDegrees)o.spinDegrees=3601;}
             else if(effect->currentIndex()==18){o.exit=false;o.scalePercent=scaleAmount->value();}
             else if(effect->currentIndex()>1)o.filter=static_cast<ppttransition::AnimationFilter>(effect->currentIndex()-1);
-            if(ppttransition::emphasisEffect(o)){o.autoReverse=reverseEffect->isChecked();o.holdFinal=holdEffect->isChecked();}
+            if(ppttransition::emphasisEffect(o)){o.autoReverse=reverseEffect->isChecked();o.holdFinal=holdEffect->isChecked();o.repeatCount=repeatEffect->value();}
             o.durationMs=qRound(duration->value()*1000); o.delayMs=qRound(delay->value()*1000); o.trigger=ppttransition::AnimationTrigger(trigger->currentIndex()); return o;
         };
         auto sameEffect=[](const ppttransition::AnimationOptions& x,const ppttransition::AnimationOptions& y){
-            return x.shapeId==y.shapeId&&x.fade==y.fade&&x.exit==y.exit&&x.filter==y.filter&&x.motionPath==y.motionPath&&x.spinDegrees==y.spinDegrees&&x.scalePercent==y.scalePercent&&x.autoReverse==y.autoReverse&&x.holdFinal==y.holdFinal&&
+            return x.shapeId==y.shapeId&&x.fade==y.fade&&x.exit==y.exit&&x.filter==y.filter&&x.motionPath==y.motionPath&&x.spinDegrees==y.spinDegrees&&x.scalePercent==y.scalePercent&&x.autoReverse==y.autoReverse&&x.holdFinal==y.holdFinal&&x.repeatCount==y.repeatCount&&
                 x.trigger==y.trigger&&x.delayMs==y.delayMs&&(!ppttransition::timedEffect(x)||x.durationMs==y.durationMs);
         };
         auto drawTimeline=[&]{
@@ -2996,7 +2998,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             auto& o=proposed[row];
             if(resizeEnd){
                 if(!ppttransition::timedEffect(o))return {false,QObject::tr("Hiệu ứng tức thời không có thời lượng.")};
-                o.durationMs=qBound(100,o.durationMs+qRound(deltaMs/(o.autoReverse?2.0:1.0)),10000);
+                o.durationMs=qBound(100,o.durationMs+qRound(deltaMs/((o.autoReverse?2.0:1.0)*o.repeatCount)),10000);
             }else o.delayMs=qBound(0,o.delayMs+deltaMs,30000);
             return ppttransition::planAnimation(proposed,&plan);
         };
@@ -3013,7 +3015,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             bar=QRectF(left,timelineGraphic->selectedBar.y(),qBound(3.0,end-left,544.0-left),12);
             message=QObject::tr("%1: %2 s · Thả chuột để cập nhật")
                 .arg(resizeEnd?QObject::tr("Thời lượng"):QObject::tr("Độ trễ"))
-                .arg((resizeEnd?o.durationMs*(o.autoReverse?2:1):o.delayMs)/1000.0,0,'f',3);
+                .arg((resizeEnd?o.durationMs*(o.autoReverse?2:1)*o.repeatCount:o.delayMs)/1000.0,0,'f',3);
             return true;
         };
         timelineGraphic->timingDragged=[&](int row,int deltaMs,bool resizeEnd){
@@ -3084,7 +3086,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 shape->setCurrentIndex(shape->findData(o.shapeId));
                 effect->setCurrentIndex(effectIndex(o));
                 direction->setCurrentIndex(o.exit?1:0);
-                pathInput->setText(o.motionPath.isEmpty()?QStringLiteral("M 0 0 L 0.25 0 E"):o.motionPath);spinAmount->setValue(o.spinDegrees?o.spinDegrees:360);scaleAmount->setValue(o.scalePercent?o.scalePercent:150);reverseEffect->setChecked(o.autoReverse);holdEffect->setChecked(o.holdFinal);updatePathControls();
+                pathInput->setText(o.motionPath.isEmpty()?QStringLiteral("M 0 0 L 0.25 0 E"):o.motionPath);spinAmount->setValue(o.spinDegrees?o.spinDegrees:360);scaleAmount->setValue(o.scalePercent?o.scalePercent:150);reverseEffect->setChecked(o.autoReverse);holdEffect->setChecked(o.holdFinal);repeatEffect->setValue(o.repeatCount);updatePathControls();
                 duration->setValue(o.durationMs/1000.0);
                 delay->setValue(o.delayMs/1000.0);
                 trigger->setCurrentIndex(int(o.trigger));
