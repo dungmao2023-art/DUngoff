@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "../../app/src/excel/NativeGrid.h"
-#include "../../app/src/excel/NativeCellEdit.h"
+#include "../../app/src/excel/NativeGridBatch.h"
 #include <QCoreApplication>
 #include <QDebug>
 #include <QElapsedTimer>
@@ -57,6 +57,20 @@ int main(int argc,char** argv){
           !patchScalarCell(sparse,1,0,"7",&patched,&error)&&
           !patchScalarCell(sparse,0,0,"=A1+1",&patched,&error),
           "Reject dimension expansion, new rows and formula input until supported");
+    QVector<PlainCellChange> batch;
+    check(parseGridTsv("001\t\"A \"\"B\"\"\"\r\n3\t4\r\n",0,0,&batch,&error)&&
+          batch.size()==4&&batch[0].replacement=="001"&&batch[1].replacement=="A \"B\""&&
+          batch[3].row==1&&batch[3].column==1,"Parse rectangular quoted TSV and CRLF clipboard");
+    check(!parseGridTsv("1\t2\n3",0,0,&batch,&error)&&!parseGridTsv("=A1\t2",0,0,&batch,&error)&&
+          !parseGridTsv("1\t2",0,maxColumns-1,&batch,&error),"Reject ragged, formula and overflowing clipboard batches");
+    QByteArray atomic;
+    check(verifyGridBatch(sparse,{{0,0,"5"},{0,1,"001"}},&atomic,&error)&&
+          atomic.contains("<v>5</v>")&&atomic.contains("r=\"B1\" t=\"inlineStr\""),
+          "Validate multiple cells before publishing a batch");
+    const auto previous=atomic;
+    check(!verifyGridBatch(sparse,{{0,0,"5"},{1,1,"6"}},&atomic,&error)&&atomic==previous,
+          "Failed batch never publishes partial worksheet");
+    check(!verifyGridBatch(sparse,{{0,0,"5"},{0,0,"6"}},&atomic,&error),"Reject duplicate cell in one batch");
     NativeGridModel model;model.setSheet(data);
     check(model.rowCount()==maxRows&&model.columnCount()==maxColumns,"Virtual grid exposes Excel dimensions");
     const auto blank=model.index(0,5);
