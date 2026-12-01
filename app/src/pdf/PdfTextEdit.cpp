@@ -205,6 +205,13 @@ struct PreviewSource::NativeReadState {
     explicit NativeReadState(const QByteArray&){}
 #endif
 };
+PreviewSource::DraftStats PreviewSource::draftStats()const{
+#ifdef DUNG_HAVE_PDFIUM_EDIT
+    QMutexLocker lock(&mutex);
+    if(m_native)return {m_native->draft.builds,m_native->draft.hits};
+#endif
+    return {};
+}
 TextInventory PreviewSource::inspectText(int page)const{
 #ifdef DUNG_HAVE_PDFIUM_EDIT
     QMutexLocker lock(&mutex);
