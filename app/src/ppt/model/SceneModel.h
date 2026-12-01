@@ -45,6 +45,7 @@ struct SceneNode {
 struct SlideScene {
     QSizeF pageEmu;
     QColor background=Qt::white;
+    QString backgroundMediaPart;
     QVector<SceneNode> nodes;
     QStringList warnings;
 };
@@ -99,6 +100,66 @@ inline BackgroundChoice inheritedBackground(const QByteArray& slide,const QByteA
     if(!result.present&&!master.isEmpty())result=solidBackground(master,theme);
     return result;
 }
+// A conservative first image-background path: internal raster, stretch
+// to page, no tile, crop, color transform or external relationship.
+inline QString simpleBackgroundImageId(const QByteArray& xml){
+    const QString p="http://schemas.openxmlformats.org/presentationml/2006/main",
+        a="http://schemas.openxmlformats.org/drawingml/2006/main",
+        rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    QXmlStreamReader r(xml);int depth=0,bg=0,props=0,fill=0,stretch=0;
+    QString id;bool seen=false,valid=true,hasStretch=false;
+    while(!r.atEnd()){
+        r.readNext();if(r.isDTD())return {};
+        if(r.isStartElement()){
+            if(++depth>96)return {};
+            const auto ns=r.namespaceUri(),name=r.name();
+            if(depth==3&&ns==p&&name==QStringLiteral("bg")){if(seen)return {};seen=true;bg=depth;}
+            if(!bg||depth==bg)continue;
+            if(depth==bg+1&&ns==p&&name==QStringLiteral("bgPr"))props=depth;
+            else if(props&&depth==props+1&&ns==a&&name==QStringLiteral("blipFill"))fill=depth;
+            else if(props&&depth==props+1&&ns==a&&name==QStringLiteral("effectLst")){}
+            else if(fill&&depth==fill+1&&ns==a&&name==QStringLiteral("blip")){
+                if(!id.isEmpty()||!r.attributes().value(rel,"link").isEmpty())valid=false;
+                id=r.attributes().value(rel,"embed").toString();
+            }else if(fill&&depth==fill+1&&ns==a&&name==QStringLiteral("stretch")){
+                if(hasStretch)valid=false;hasStretch=true;stretch=depth;
+            }else if(((stretch&&depth==stretch+1&&name==QStringLiteral("fillRect"))||
+                       (fill&&depth==fill+1&&name==QStringLiteral("srcRect")))&&ns==a){
+                for(const auto& attr:r.attributes()){
+                    bool ok=false;const int n=attr.value().toInt(&ok);
+                    if(!ok||n!=0||!attr.namespaceUri().isEmpty()||
+                       (attr.name()!="l"&&attr.name()!="t"&&attr.name()!="r"&&attr.name()!="b"))valid=false;
+                }
+            }else valid=false;
+        }else if(r.isEndElement()){
+            if(depth==stretch)stretch=0;if(depth==fill)fill=0;if(depth==props)props=0;if(depth==bg)bg=0;--depth;
+        }
+    }
+    return !r.hasError()&&valid&&hasStretch?id:QString();
+}
+inline QString backgroundImagePart(const PresentationModel& model,const QString& owner,const QString& id){
+    if(owner.isEmpty()||id.isEmpty())return {};
+    const QFileInfo info(owner);
+    QByteArray xml;
+    if(!model.readPart(info.path()+"/_rels/"+info.fileName()+".rels",&xml,nullptr,4LL*1024*1024))return {};
+    const QString ns="http://schemas.openxmlformats.org/package/2006/relationships",
+        imageType="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+    QXmlStreamReader r(xml);int depth=0;QString part;bool seen=false;
+    while(!r.atEnd()){
+        r.readNext();if(r.isDTD())return {};
+        if(r.isStartElement()){
+            if(++depth==1&&(r.namespaceUri()!=ns||r.name()!=QStringLiteral("Relationships")))return {};
+            if(depth!=2||r.namespaceUri()!=ns||r.name()!=QStringLiteral("Relationship")||r.attributes().value("Id")!=id)continue;
+            const auto at=r.attributes();
+            if(seen||at.value("Type")!=imageType||(!at.value("TargetMode").isEmpty()&&at.value("TargetMode")!="Internal"))return {};
+            seen=true;const auto raw=at.value("Target").toString();
+            if(raw.isEmpty()||raw.contains(':')||raw.contains(QLatin1Char(0x5c))||raw.contains('%')||raw.contains('?')||raw.contains('#'))return {};
+            part=QDir::cleanPath(raw.startsWith('/')?raw.mid(1):info.path()+"/"+raw);
+            if(!part.startsWith("ppt/media/"))return {};
+        }else if(r.isEndElement())--depth;
+    }
+    return r.hasError()?QString():part;
+}
 inline bool readScene(const PresentationModel& model,int index,SlideScene* out,QString* error=nullptr){
     auto fail=[&](const QString& why){if(error)*error=why;return false;};
     if(!out)return fail("Missing scene output.");
@@ -117,7 +178,17 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
     auto warn=[&](const QString& value){if(!scene.warnings.contains(value))scene.warnings.append(value);};
     const auto background=inheritedBackground(xml,layoutXml,masterXml,theme);
     if(background.color.isValid())scene.background=background.color;
-    if(!background.warning.isEmpty())warn(background.warning);
+    if(!background.warning.isEmpty()){
+        // Choose the same inheritance source as solid backgrounds, never
+        // falling through an explicitly unsupported slide fill.
+        QByteArray ownerXml=xml;QString owner=model.slidePart(index);
+        if(!solidBackground(xml,theme).present){
+            ownerXml=layoutXml;owner=theme.layout;
+            if(!solidBackground(layoutXml,theme).present){ownerXml=masterXml;owner=theme.master;}
+        }
+        scene.backgroundMediaPart=backgroundImagePart(model,owner,simpleBackgroundImageId(ownerXml));
+        if(scene.backgroundMediaPart.isEmpty())warn(background.warning);
+    }
     QHash<QString,QString> media;
     const QFileInfo slide(model.slidePart(index));
     QByteArray relationships;

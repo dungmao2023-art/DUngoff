@@ -223,7 +223,7 @@ QImage renderGroupTexture(const PresentationModel& model,const SceneNode& group,
 }
 class Surface final : public QQuickPaintedItem {
 public:
-    explicit Surface(const QColor& color,QQuickItem* parent):QQuickPaintedItem(parent),m_background(color){}
+    explicit Surface(const QColor& color,QQuickItem* parent,QImage image={}):QQuickPaintedItem(parent),m_background(color),m_image(std::move(image)){}
     Surface(const SceneNode& node,QImage image,qreal emuScale,QQuickItem* parent):
         QQuickPaintedItem(parent),m_node(node),m_image(std::move(image)),m_emuScale(emuScale),m_isNode(true){
         setTransformOrigin(QQuickItem::Center);
@@ -238,7 +238,7 @@ public:
         p->setRenderHint(QPainter::Antialiasing);
         p->setRenderHint(QPainter::SmoothPixmapTransform);
         const QRectF rect(0,0,width(),height());
-        if(!m_isNode){p->fillRect(rect,m_background);return;}
+        if(!m_isNode){p->fillRect(rect,m_background);if(!m_image.isNull())p->drawImage(rect,m_image);return;}
         if(m_revealFraction<=0)return;
         if(m_revealFraction<1){
             QPainterPath mask;mask.setFillRule(Qt::WindingFill);
@@ -407,7 +407,12 @@ public:
         m_currentScene=scene;
         m_index=index;const qreal s=kWidth/scene.pageEmu.width();
         m_page->setSize(QSizeF(kWidth,scene.pageEmu.height()*s));
-        auto* background=new Surface(scene.background,m_page);
+        QImage backgroundImage;
+        if(!scene.backgroundMediaPart.isEmpty()){
+            backgroundImage=decodeSceneImage(m_model,scene.backgroundMediaPart,m_page->size().toSize());
+            if(backgroundImage.isNull())warn("Embedded background image could not be decoded");
+        }
+        auto* background=new Surface(scene.background,m_page,std::move(backgroundImage));
         background->setSize(m_page->size());background->setZ(-1);
         qint64 textureBudget=96LL*1024*1024;
         int visible=0,omitted=0;

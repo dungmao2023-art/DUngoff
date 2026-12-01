@@ -48,6 +48,12 @@ int main(int argc, char** argv) {
         check(theme.solidBackgroundStyles.size()==2&&solidBackground(reference(1001),theme).color==QColor("#123ABC"),"Master background reference uses theme placeholder color");
         check(solidBackground(reference(1003),theme).color==QColor("#ABCDEF"),"Theme style indexes preserve skipped gradient entries");
         check(!solidBackground(reference(1002),theme).color.isValid()&&!solidBackground(reference(1004),theme).warning.isEmpty(),"Unsupported gradient and transformed theme styles remain explicit warnings");
+        const QByteArray imageBg=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:cSld><p:bg><p:bgPr><a:blipFill><a:blip r:embed="rId7"/><a:stretch><a:fillRect/></a:stretch></a:blipFill><a:effectLst/></p:bgPr></p:bg></p:cSld></p:sld>)XML";
+        check(simpleBackgroundImageId(imageBg)=="rId7","Native reader recognizes embedded stretched page background");
+        auto tiled=imageBg;tiled.replace("<a:stretch><a:fillRect/></a:stretch>","<a:tile/>");
+        check(simpleBackgroundImageId(tiled).isEmpty(),"Unsupported tiled background remains unresolved");
+        auto external=imageBg;external.replace("r:embed","r:link");
+        check(simpleBackgroundImageId(external).isEmpty(),"External background image is never requested");
         const auto unsupported=inheritedBackground(bg("<a:gradFill/>"),layout,master,theme);
         check(unsupported.present&&!unsupported.color.isValid()&&!unsupported.warning.isEmpty(),"Unsupported explicit background is not mistaken for inherited solid color");
     }
