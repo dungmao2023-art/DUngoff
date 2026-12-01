@@ -31,22 +31,13 @@ Dũng Office (Qt 6) tự vẽ.
 4. **Định dạng chưa bảo toàn được thì chỉ đọc:** `.xls .xlsm .xlsb .csv .doc .ppt .rtf .txt .pdf` mở ở chế độ chỉ đọc kèm cảnh báo. Xuất PDF phải xác nhận vì có mất mát.
 5. **Không im lặng ép kiểu:** CSV được nhập với mọi cột kiểu Văn bản ("00123" giữ nguyên). Mọi khác biệt round-trip đã biết đều được liệt kê công khai trong [docs/DATA_SAFETY.md](docs/DATA_SAFETY.md).
 
-## Trạng thái hiện tại (v0.1, giai đoạn chứng minh kiến trúc)
+## Trạng thái hiện tại
 
-| Hạng mục | Trạng thái | Bằng chứng |
-|---|---|---|
-| Engine qua LibreOfficeKit: mở/render/sửa/lưu XLSX | ✅ chạy thật | `dung-smoketest`: 46 kiểm tra |
-| Round-trip XLSX: công thức, comment, hyperlink, ô gộp, định dạng số, "00123" | ✅ có 2 khác biệt đã biết (DS-001, DS-002) | `tests/verify_roundtrip.py` |
-| DOCX / PPTX: mở, render, Lưu thành; tạo mới | ✅ mức engine | smoke test |
-| PDF: mở xem (chỉ đọc), xuất PDF có xác nhận | ✅ mức engine | smoke test |
-| Giao diện Qt 6 (Home, thanh bên, ribbon, thẻ, thanh công thức, sheet, status bar) | ✅ chạy thật trên Linux, có ảnh chụp | nhánh `ci-report` |
-| Build trên Windows (MSVC + Qt 6.8) | ✅ biên dịch được | job `windows` |
-| Engine trên Windows với LibreOffice 26.8.3 **chính thức**: khởi động, mở XLSX | ✅ | job `windows` |
-| Engine trên Windows: hiển thị/chỉnh sửa trong giao diện riêng | ❌ bản chính thức thiếu backend headless → cần tự build engine `--enable-headless` | [docs/WINDOWS_ENGINE.md](docs/WINDOWS_ENGINE.md) |
-| Bộ cài OneClick | ⏸ chưa tạo: chỉ tạo khi kiểm thử Windows đạt | |
+Đọc [checklist nghiệm thu](docs/RELEASE_ACCEPTANCE_CHECKLIST.md) và [bảng trạng thái](docs/RELEASE_PROGRESS.csv) trước khi phát triển. Hai tài liệu này thay cho bảng tiến độ v0.1 cũ; không coi tính năng có mã là đã nghiệm thu.
 
-Kết quả CI mới nhất (log và ảnh chụp giao diện) được đẩy lên nhánh
-[`ci-report`](../../tree/ci-report). **Bộ cài chỉ được tạo khi mọi kiểm thử Windows đã đạt.**
+LibreOfficeKit vẫn là engine chỉnh sửa tài liệu. Windows có bộ phát PPTX OOXML riêng (`ppt-native/dung-pptnativeprobe.exe`) với Animation, Transition và Morph; PDF có đường chỉnh sửa native PDFium. Không cần viết lại những thành phần này chỉ vì chưa nghiệm thu bản tích hợp. Phạm vi hỗ trợ và kết quả thực tế phải xác minh trên bộ cài đúng SHA, bao gồm file PPTX Trần Quốc Tuấn. Không cam kết tương thích hoàn toàn MS Office hoặc sửa mọi PDF.
+
+Kết quả CI lịch sử: [ci-report](../../tree/ci-report). Xem [Actions](../../actions) cho kết quả mới; chỉ phát hành khi đủ cổng nghiệm thu và có sự đồng ý của chủ dự án.
 
 ## Build
 
