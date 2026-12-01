@@ -9,8 +9,36 @@
 namespace dung::excel {
 // Read-only format catalogue. Unknown/custom complex formats deliberately
 // display the stored value rather than approximate Excel's full grammar.
+struct NativeFontStyle {
+    QString family, rgb;
+    double pointSize=0;
+    bool bold=false,italic=false,underline=false,strike=false;
+};
+struct NativeFillStyle {QString rgb;};
+struct NativeCellVisual {
+    int font=-1,fill=-1;
+    QString horizontal,vertical;
+    bool wrap=false;
+};
+// Only explicit sRGB values are interpreted here; theme/indexed colors
+// stay unspecified instead of guessing a workbook's theme.
+inline QString nativeRgb(const QXmlStreamAttributes& a){
+    auto rgb=a.value("rgb").toString();
+    if(rgb.size()==8)rgb=rgb.mid(2);
+    if(rgb.size()!=6)return {};
+    for(auto c:rgb)if(!((c>='0'&&c<='9')||(c>='a'&&c<='f')||(c>='A'&&c<='F')))return {};
+    return "#"+rgb.toUpper();
+}
+inline bool styleFlag(const QXmlStreamAttributes& a){
+    const auto v=a.value("val");return v.isEmpty()||v==QLatin1String("1")||v==QLatin1String("true")||
+        v==QLatin1String("single")||v==QLatin1String("double");
+}
 struct NativeNumberFormats {
     QVector<int> cellXfs;
+    QVector<NativeFontStyle> fonts;
+    QVector<NativeFillStyle> fills;
+    QVector<NativeCellVisual> visuals;
+    const NativeCellVisual* visual(int style)const{return style>=0&&style<visuals.size()?&visuals.at(style):nullptr;}
     QHash<int,QString> custom;
     bool date1904=false;
     int formatId(int style)const{return style>=0&&style<cellXfs.size()?cellXfs.at(style):0;}
@@ -20,6 +48,8 @@ inline bool parseNumberFormats(const QByteArray& xml,NativeNumberFormats* out,QS
     NativeNumberFormats next;next.date1904=out->date1904;
     const QString ns="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     QXmlStreamReader r(xml);int depth=0;bool root=false,formats=false,xfs=false,seenXfs=false,seenFormats=false;
+    bool fonts=false,fills=false,inFont=false,inFill=false,solid=false;
+    NativeFontStyle font;NativeFillStyle fill;
     while(!r.atEnd()){
         r.readNext();if(r.isDTD())return ooxml::fail(error,"DTD is unsupported");
         if(r.isStartElement()){
@@ -33,6 +63,25 @@ inline bool parseNumberFormats(const QByteArray& xml,NativeNumberFormats* out,QS
                 if(seenXfs)return ooxml::fail(error,"Duplicate cellXfs");
                 xfs=seenXfs=true;
             }
+            if(depth==2&&own&&name==QLatin1String("fonts"))fonts=true;
+            if(depth==2&&own&&name==QLatin1String("fills"))fills=true;
+            if(depth==3&&own&&fonts&&name==QLatin1String("font")){inFont=true;font={};}
+            if(depth==3&&own&&fills&&name==QLatin1String("fill")){inFill=true;fill={};solid=false;}
+            if(inFont&&depth==4&&own){
+                const auto a=r.attributes();
+                if(name==QLatin1String("name"))font.family=a.value("val").toString().left(128);
+                else if(name==QLatin1String("sz")){
+                    bool ok=false;const double n=a.value("val").toDouble(&ok);
+                    if(ok&&std::isfinite(n)&&n>=1&&n<=409)font.pointSize=n;
+                }else if(name==QLatin1String("b"))font.bold=styleFlag(a);
+                else if(name==QLatin1String("i"))font.italic=styleFlag(a);
+                else if(name==QLatin1String("u"))font.underline=styleFlag(a);
+                else if(name==QLatin1String("strike"))font.strike=styleFlag(a);
+                else if(name==QLatin1String("color"))font.rgb=nativeRgb(a);
+            }
+            if(inFill&&depth==4&&own&&name==QLatin1String("patternFill"))
+                solid=r.attributes().value("patternType")==QLatin1String("solid");
+            if(inFill&&solid&&depth==5&&own&&name==QLatin1String("fgColor"))fill.rgb=nativeRgb(r.attributes());
             if(depth==3&&own&&formats&&name==QLatin1String("numFmt")){
                 bool ok=false;const int id=r.attributes().value("numFmtId").toInt(&ok);
                 const auto code=r.attributes().value("formatCode").toString();
@@ -45,8 +94,20 @@ inline bool parseNumberFormats(const QByteArray& xml,NativeNumberFormats* out,QS
                 const int id=a.isEmpty()?0:a.toInt(&ok);
                 if((!a.isEmpty()&&!ok)||id<0||next.cellXfs.size()>=65536)return ooxml::fail(error,"Invalid cell style");
                 next.cellXfs.append(id);
+                NativeCellVisual v;
+                auto readId=[&](const char* key){bool valid=false;const int n=r.attributes().value(QLatin1String(key)).toInt(&valid);return valid&&n>=0?n:-1;};
+                v.font=readId("fontId");v.fill=readId("fillId");next.visuals.append(v);
             }
-        }else if(r.isEndElement()){if(depth==2){formats=false;xfs=false;}--depth;}
+            if(depth==4&&own&&xfs&&!next.visuals.isEmpty()&&name==QLatin1String("alignment")){
+                auto& v=next.visuals.last();const auto a=r.attributes();
+                v.horizontal=a.value("horizontal").toString();v.vertical=a.value("vertical").toString();
+                const auto wrap=a.value("wrapText");v.wrap=wrap==QLatin1String("1")||wrap==QLatin1String("true");
+            }
+        }else if(r.isEndElement()){
+            if(depth==3&&inFont){if(next.fonts.size()>=65536)return ooxml::fail(error,"Font catalogue too large");next.fonts.append(font);inFont=false;}
+            if(depth==3&&inFill){if(next.fills.size()>=65536)return ooxml::fail(error,"Fill catalogue too large");next.fills.append(fill);inFill=false;}
+            if(depth==2){formats=false;xfs=false;fonts=false;fills=false;}--depth;
+        }
     }
     if(!root||r.hasError())return ooxml::fail(error,"Malformed styles XML");
     *out=std::move(next);if(error)error->clear();return true;
