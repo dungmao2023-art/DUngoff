@@ -1118,6 +1118,26 @@ int main(int argc, char** argv) {
                     }
                     CHECK(cached.render(assetDraft,1,rasterSize).image==insertedPreview.image,
                           "Undo inserted image movement restores prior pixels");
+                    // Removing an inserted asset erases its journal entry;
+                    // removing a replacement converts it to source deletion.
+                    auto removeAssets=transformed;
+                    removeAssets.assets.clear();
+                    removeAssets.deletedImages.append({2,picked.bounds.center()});
+                    const auto cleanAssetPage=cached.render(removeAssets,1,rasterSize);
+                    const auto cleanReplacementPage=cached.render(removeAssets,2,rasterSize);
+                    CHECK(cleanAssetPage.error.isEmpty()&&cleanAssetPage.image==firstPreview.image&&
+                          cleanReplacementPage.error.isEmpty()&&cleanReplacementPage.image==originalBlank.image,
+                          "Delete newly inserted and replacement assets within one RAM journal");
+                    CHECK(cached.render(transformed,1,rasterSize).image==movedAsset.image&&
+                          cached.render(transformed,2,rasterSize).image==resizedAsset.image,
+                          "Undo deleting RAM assets restores moved and resized native images");
+                    auto replacedAgain=transformed;
+                    QImage nextPixels(60,90,QImage::Format_ARGB32);nextPixels.fill(QColor(220,90,20));
+                    replacedAgain.assets[0].pixels=nextPixels;
+                    const auto recolored=cached.render(replacedAgain,1,rasterSize);
+                    CHECK(recolored.error.isEmpty()&&recolored.image!=movedAsset.image&&
+                          cached.assetBounds(replacedAgain.assets[0])==transformed.assets[0].overrideBounds,
+                          "Replace newly inserted RAM image without losing its position or size");
                 }
                 auto assetConflict=assetDraft;assetConflict.deletedImages.append({2,picked.bounds.center()});
                 CHECK(!pdfedit::replacePageObjects(withImage,assetConflict,P("native-asset-conflict.pdf"),identity).ok&&
