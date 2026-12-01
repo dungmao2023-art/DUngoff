@@ -221,7 +221,7 @@ protected:
             const int dx=event->pos().x()-dragX;
             previewActive=qAbs(dx)>=4;
             if(previewActive&&timingPreview){
-                previewValid=timingPreview(dragRow,deltaMs(dx),resizeEnd,previewBar,previewText);
+                previewValid=timingPreview(dragRow,deltaMs(dx,event->modifiers()),resizeEnd,previewBar,previewText);
             }
             update();event->accept();return;
         }
@@ -242,11 +242,15 @@ protected:
                 const int index=(y-22)/19;
                 if(index>=0&&index<visibleRows.size()){
                     const int row=visibleRows.at(index);
+                    // Select on the same press, then start dragging if the
+                    // pointer is over that row's bar. A rejected selection
+                    // (for example unsaved form edits) must not start a drag.
+                    if(row!=selectedRow&&rowSelected)rowSelected(row);
                     if(row==selectedRow&&selectedBar.adjusted(-4,-3,4,3).contains(QPointF(x,y))){
                         dragRow=row;dragX=event->pos().x();dragWidth=width();dragSpan=spanMs;
                         resizeEnd=selectedTimed&&qAbs(x-selectedBar.right())<=8;
                         setCursor(resizeEnd?Qt::SizeHorCursor:Qt::ClosedHandCursor);
-                    }else if(rowSelected)rowSelected(row);
+                    }
                     event->accept();return;
                 }
             }
@@ -259,7 +263,7 @@ protected:
             setCursor(Qt::PointingHandCursor);
             const int dx=event->pos().x()-dragX;
             if(qAbs(dx)>=4&&dragWidth==width()&&selectedRow==row&&timingDragged){
-                timingDragged(row,deltaMs(dx),resizeEnd);
+                timingDragged(row,deltaMs(dx,event->modifiers()),resizeEnd);
             }
             event->accept();return;
         }
@@ -270,9 +274,11 @@ private:
     bool resizeEnd=false,previewActive=false,previewValid=false;
     QRectF previewBar;
     QString previewText;
-    int deltaMs(int dx) const {
-        const double delta=double(dx)*560.0/qMax(1,dragWidth)*dragSpan/468.0;
-        return qRound(qBound(-600000.0,delta,600000.0));
+    int deltaMs(int dx,Qt::KeyboardModifiers modifiers) const {
+        const double delta=qBound(-600000.0,double(dx)*560.0/qMax(1,dragWidth)*dragSpan/468.0,600000.0);
+        // Default to a stable 50 ms grid; Alt retains millisecond precision.
+        const int step=modifiers.testFlag(Qt::AltModifier)?1:50;
+        return qRound(delta/step)*step;
     }
 };
 
@@ -2439,7 +2445,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         timelineGraphic->setAlignment(Qt::AlignCenter);
         timelineGraphic->setScaledContents(true);
         timelineGraphic->setAccessibleName(QObject::tr("Biểu đồ thời gian Animation của nhóm nhấp đang chọn"));
-        timelineGraphic->setToolTip(QObject::tr("Nhấp để chọn. Kéo thanh đang chọn để chỉnh độ trễ; kéo mép phải để chỉnh thời lượng."));
+        timelineGraphic->setToolTip(QObject::tr("Kéo trực tiếp thanh để chỉnh độ trễ; kéo mép phải để chỉnh thời lượng. Bước 50 ms; giữ Alt để chỉnh từng mili giây."));
         timelineGraphic->setCursor(Qt::PointingHandCursor);
         timelineGraphic->rowSelected=[list](int row){if(row>=0&&row<list->count()){list->setCurrentRow(row);list->scrollToItem(list->item(row));}};
         sequenceLayout->addWidget(timelineCaption);sequenceLayout->addWidget(timelineGraphic);
