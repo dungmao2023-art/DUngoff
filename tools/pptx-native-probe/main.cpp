@@ -788,7 +788,8 @@ private:
                 const auto scale=p.uniformScale;
                 const qreal t=qBound(qreal(0),qreal(ms-e.startMs)/qMax(1,e.durationMs),qreal(1));
                 const qreal f=e.exit?1-t:t;
-                p.visible=!e.exit||t<1;
+                // Exit cannot resurrect an object hidden by an earlier group.
+                p.visible=e.exit?(p.visible&&t<1):true;
                 p.opacity=e.kind==slideshow::TransitionKind::Fade?f:1;
                 if(e.kind==slideshow::TransitionKind::Fly){
                     const qreal dx=e.dx<0?-v.size.width()-origin.x():e.dx>0?m_page->width()-origin.x():0;
