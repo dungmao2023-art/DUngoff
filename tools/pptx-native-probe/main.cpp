@@ -612,6 +612,16 @@ public:
         qInfo()<<"MORPH_QA"<<ok<<"centers"<<centerA<<centerB<<centerC<<"widths"<<widthA<<widthB<<widthC;
         finishMorph(false);return ok;
     }
+    bool previewIncomingTransition(int target){
+        if(target<=m_index||target!=visibleFrom(m_index+1,1))return false;
+        QByteArray xml;
+        if(!m_model.slideXml(target,&xml))return false;
+        const auto transition=readNativeTransition(xml);
+        if(slideshow::nativeSlideTiming(xml).morphMs<=0&&
+           (!transition.supported||transition.plan.kind==slideshow::TransitionKind::Cut))return false;
+        if(!showSlide(target))return false;
+        return m_morphTimer.isActive();
+    }
     bool setPreviewGroup(int index){
         if(index<0||index>=m_groups.size())return false;
         m_previewGroup=index;
@@ -1080,6 +1090,13 @@ int main(int argc,char** argv){
         bool groupOk=false;const int group=args.value(previewArg+1).toInt(&groupOk);
         if(qa||!groupOk||!window.setPreviewGroup(group)){qCritical()<<"Invalid preview group";return 2;}
     }
+    const int transitionArg=args.indexOf("--preview-transition");
+    int transitionTarget=-1;
+    if(transitionArg>=0){
+        bool targetOk=false;
+        transitionTarget=args.value(transitionArg+1).toInt(&targetOk);
+        if(qa||previewArg>=0||!targetOk||transitionTarget<=0)return 2;
+    }
     const int screenArg=args.indexOf("--screen");
     if(screenArg>=0){
         bool screenOk=false;
@@ -1094,6 +1111,11 @@ int main(int argc,char** argv){
     }
     if(!qa&&args.contains("--fullscreen"))window.showFullScreen();else window.show();
     if(qa)QTimer::singleShot(400,&window,[&]{app.exit((deckQa?window.runDeckQa(args.value(deckArg+1)):pictureQa?window.runPictureEffectsQa():entranceQa?window.runEntranceQa():textQa?window.runTextQa():groupQa?window.runGroupQa(cropQa):window.runMorphQa())?0:1);});
+    else if(transitionArg>=0)QTimer::singleShot(400,&window,[&]{
+        if(!window.previewIncomingTransition(transitionTarget)){
+            qWarning()<<"Incoming transition preview is not supported";app.exit(1);
+        }
+    });
     else QTimer::singleShot(0,&window,[&window]{window.playAnimations();});
     return app.exec();
 }
