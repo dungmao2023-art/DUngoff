@@ -6,6 +6,8 @@
 #include <QRegularExpression>
 #include <QStringList>
 #include <cmath>
+#include <QVector>
+#include <algorithm>
 namespace dung::pptmodel {
 // OOXML motion path coordinates are fractions of slide dimensions.
 // Parse a single continuous M/L/C/Z/E path, including relative commands.
@@ -45,6 +47,44 @@ inline bool parseMotionPath(const QString& source,QPainterPath* output){
     if(!ended||!moved||path.length()<=0)return false;
     *output=path;return true;
 }
+// Cache cumulative lengths for straight segments. Curved paths retain Qt's
+// arc-length solver, avoiding a lossy approximation of authored Beziers.
+struct PreparedMotionPath {
+    QPainterPath path;
+    qreal length=0;
+    QVector<QPointF> vertices;
+    QVector<qreal> distances;
+    void prepare(const QPainterPath& source,QSizeF page){
+        QTransform transform;transform.scale(page.width(),page.height());
+        path=transform.map(source);length=path.length();
+        vertices.clear();distances.clear();
+        for(int i=0;i<path.elementCount();++i){
+            const auto e=path.elementAt(i);
+            if((i==0&&!e.isMoveTo())||(i>0&&!e.isLineTo())){
+                vertices.clear();distances.clear();return;
+            }
+            const QPointF p(e.x,e.y);
+            if(vertices.isEmpty()){vertices.append(p);distances.append(0);continue;}
+            const auto delta=p-vertices.constLast();
+            const qreal segment=std::hypot(delta.x(),delta.y());
+            if(segment<=0)continue;
+            vertices.append(p);distances.append(distances.constLast()+segment);
+        }
+    }
+    QPointF sample(qreal progress)const{
+        const qreal t=qBound(qreal(0),progress,qreal(1));
+        if(vertices.size()>1){
+            const qreal target=distances.constLast()*t;
+            if(t<=0)return vertices.constFirst();
+            if(t>=1)return vertices.constLast();
+            const auto it=std::lower_bound(distances.cbegin()+1,distances.cend(),target);
+            const auto i=it-distances.cbegin();
+            const qreal f=(target-distances[i-1])/(distances[i]-distances[i-1]);
+            return vertices[i-1]+(vertices[i]-vertices[i-1])*f;
+        }
+        return path.pointAtPercent(length>0?path.percentAtLength(length*t):0);
+    }
+};
 // Convert to slide pixel coordinates before calculating distance: fractions
 // on a widescreen page have different horizontal/vertical physical lengths.
 inline QPointF sampleMotionPath(const QPainterPath& path,QSizeF page,qreal progress){
