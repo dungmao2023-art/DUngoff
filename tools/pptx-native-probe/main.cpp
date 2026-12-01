@@ -621,11 +621,25 @@ public:
             const QString prefix=QStringLiteral("slide-%1").arg(index+1,3,10,QLatin1Char('0'));
             auto capture=[&](const QString& suffix){
                 QElapsedTimer render;render.start();
-                const QImage image=grabWindow();
+                const QImage window=grabWindow();
+                QImage image;
+                QRect crop;
+                // Export the slide, not the surrounding window/letterbox.
+                // The OS can constrain window dimensions and device scaling.
+                // Pixel acceptance must use document coordinates on all OSes.
+                if(!window.isNull()&&width()>0&&height()>0){
+                    const qreal sx=qreal(window.width())/width(),sy=qreal(window.height())/height();
+                    const QRectF pageRect(m_page->position(),m_page->size()*m_page->scale());
+                    crop=QRectF(pageRect.x()*sx,pageRect.y()*sy,pageRect.width()*sx,pageRect.height()*sy).toAlignedRect();
+                    if(!crop.isEmpty()&&window.rect().contains(crop))image=window.copy(crop);
+                }
                 const QString name=prefix+suffix+".png";
                 const bool saved=!image.isNull()&&image.save(dir.filePath(name),"PNG");
                 if(!saved)ok=false;
-                return QJsonObject{{"file",name},{"saved",saved},{"captureMs",double(render.elapsed())}};
+                return QJsonObject{{"file",name},{"saved",saved},{"captureMs",double(render.elapsed())},
+                    {"width",image.width()},{"height",image.height()},
+                    {"windowWidth",window.width()},{"windowHeight",window.height()},
+                    {"slideCropX",crop.x()},{"slideCropY",crop.y()}};
             };
             row.insert("warnings",QJsonArray::fromStringList(m_currentScene.warnings));
             if(!m_currentScene.warnings.isEmpty()){++warningSlides;coverageComplete=false;}
@@ -679,6 +693,7 @@ public:
             results.append(row);
         }
         const QJsonObject report{{"mode","rendered-snapshots-not-reference-comparison"},
+            {"captureSpace","slide-pixels"},
             {"slideCount",m_model.slideCount()},{"completed",ok},{"coverageComplete",ok&&coverageComplete},
             {"warningSlides",warningSlides},{"omittedObjects",totalOmitted},{"visualReviewStillRequired",true},
             {"elapsedMs",double(total.elapsed())},{"animationFrameSampling",animationFrames},
