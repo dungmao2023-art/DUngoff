@@ -120,4 +120,13 @@ with TemporaryDirectory() as td:
                 </p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>"""
                 root.append(ET.fromstring(timing.encode()))
                 data=ET.tostring(root,encoding="UTF-8",xml_declaration=True,standalone=True)
+            if "--auto-advance-fixture" in sys.argv[2:] and entry.filename=="ppt/slides/slide1.xml":
+                root=ET.fromstring(data)
+                ET.SubElement(root,"{"+P+"}transition",advTm="150",advClick="0")
+                # Intentionally invalid timing structure, but well-formed XML.
+                # The native animation parser refuses duplicate timing roots;
+                # the independent slide timer must still be honored.
+                ET.SubElement(root,"{"+P+"}timing")
+                ET.SubElement(root,"{"+P+"}timing")
+                data=ET.tostring(root,encoding="UTF-8",xml_declaration=True,standalone=True)
             dst.writestr(entry,data)
