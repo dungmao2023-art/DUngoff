@@ -100,7 +100,8 @@ endif()
 option(DUNG_BUILD_NATIVE_XLSX_TESTS "Build native XLSX model tests" OFF)
 if((DUNG_BUILD_APP AND DUNG_BUILD_TESTS) OR DUNG_BUILD_NATIVE_XLSX_TESTS)
   find_package(Qt6 6.4 REQUIRED COMPONENTS Core)
-  add_executable(dung-nativexlsxtest tests/excel/native_workbook_tests.cpp app/src/tools/filetools/ZipLite.cpp)
+  add_executable(dung-nativexlsxtest tests/excel/native_workbook_tests.cpp
+    app/src/tools/filetools/ZipLite.cpp app/src/word/PageMargins.cpp)
   target_link_libraries(dung-nativexlsxtest PRIVATE Qt6::Core dung-miniz)
 endif()
 
