@@ -93,6 +93,17 @@ public:
         emit dataChanged(ix,ix,{Qt::DisplayRole,Qt::EditRole,Qt::ToolTipRole,Qt::TextAlignmentRole,Qt::FontRole,Qt::ForegroundRole,Qt::BackgroundRole});
         return true;
     }
+    bool wraps(const QModelIndex& index)const{
+        const auto* cell=storedCell(index);
+        const auto* visual=cell?m_data.formats.visual(cell->style):nullptr;
+        return visual&&visual->wrap;
+    }
+    const NativeBorderStyle* borderStyle(const QModelIndex& index)const{
+        const auto* cell=storedCell(index);
+        const auto* visual=cell?m_data.formats.visual(cell->style):nullptr;
+        return visual&&visual->border>=0&&visual->border<m_data.formats.borders.size()?
+            &m_data.formats.borders.at(visual->border):nullptr;
+    }
     const NativeCell* storedCell(const QModelIndex& index)const{
         return index.isValid()?m_data.cell(index.row(),index.column()):nullptr;
     }
