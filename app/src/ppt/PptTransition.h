@@ -137,6 +137,20 @@ inline bool timedEffect(const AnimationOptions& o){return o.fade||o.filter!=Anim
 struct AnimationTiming { int click=0, startMs=0, endMs=0; };
 // Deterministic timeline: click groups or one verified automatic entrance group.
 Result planAnimation(const QList<AnimationOptions>& effects,QList<AnimationTiming>* timing);
+// Reorder adjacent effects while retaining the trigger at each timeline slot.
+// Invalid entrance/exit dependencies leave the original sequence untouched.
+inline Result moveAnimationSlot(QList<AnimationOptions>* effects,int row,int delta){
+    if(!effects||row<0||row>=effects->size()||(delta!=1&&delta!=-1)||row+delta<0||row+delta>=effects->size())
+        return {false,QStringLiteral("Không thể di chuyển hiệu ứng tới vị trí này.")};
+    auto candidate=*effects;const int next=row+delta;
+    const auto firstTrigger=candidate[row].trigger,secondTrigger=candidate[next].trigger;
+    candidate.swapItemsAt(row,next);
+    candidate[row].trigger=firstTrigger;candidate[next].trigger=secondTrigger;
+    QList<AnimationTiming> plan;
+    const auto valid=planAnimation(candidate,&plan);
+    if(valid.ok)*effects=candidate;
+    return valid;
+}
 // Student-friendly presets: one click per object, one click for a cascade, or all together.
 enum class AnimationPreset { AppearClickEach, ClickEach, Cascade, Together };
 inline Result makeAnimationPreset(const QList<Shape>& shapes, AnimationPreset preset,
