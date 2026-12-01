@@ -51,6 +51,7 @@ public:
         if(ppttransition::sourceFingerprint(source)!=hash)return fail(error,"Source changed during open.");
         m_path=source;m_hash=hash;m_zip=std::move(zip);m_order=order;m_size=size;
         m_changes.clear();m_undo.clear();m_redo.clear();m_historyBytes=0;
+        m_slideCache.clear();m_slideCacheOrder.clear();m_slideCacheBytes=0;
         const QFileInfo info(source);
         m_fileSize=info.size();m_modified=info.lastModified().toMSecsSinceEpoch();
         if(error)error->clear();
@@ -68,7 +69,25 @@ public:
         const auto name=m_order.at(index);
         const auto changed=m_changes.constFind(name);
         if(changed!=m_changes.cend()){*xml=changed.value();if(error)error->clear();return true;}
-        return original(name,xml,error);
+        // Cache immutable original slide parts only; staged edits always take
+        // precedence. Never bypass the source identity check above.
+        const auto cached=m_slideCache.constFind(name);
+        if(cached!=m_slideCache.cend()){
+            *xml=cached.value();
+            m_slideCacheOrder.removeAll(name);m_slideCacheOrder.append(name);
+            if(error)error->clear();return true;
+        }
+        if(!original(name,xml,error))return false;
+        constexpr qint64 cacheBudget=16LL*1024*1024;
+        if(xml->size()<=cacheBudget){
+            while(!m_slideCacheOrder.isEmpty()&&
+                  (m_slideCacheOrder.size()>=4||m_slideCacheBytes+xml->size()>cacheBudget)){
+                const auto oldest=m_slideCacheOrder.takeFirst();
+                m_slideCacheBytes-=m_slideCache.value(oldest).size();m_slideCache.remove(oldest);
+            }
+            m_slideCache.insert(name,*xml);m_slideCacheOrder.append(name);m_slideCacheBytes+=xml->size();
+        }
+        return true;
     }
     // Renderer reads only internal package entries, never filesystem paths
     // or external URLs. Keep compressed media lazy and bounded.
@@ -181,6 +200,9 @@ private:
     QString m_path;QByteArray m_hash;ft::ZipReader m_zip;QStringList m_order;
     QSizeF m_size;qint64 m_fileSize=-1,m_modified=-1,m_historyBytes=0;
     QHash<QString,QByteArray> m_changes;
+    mutable QHash<QString,QByteArray> m_slideCache;
+    mutable QStringList m_slideCacheOrder;
+    mutable qint64 m_slideCacheBytes=0;
     QVector<Command> m_undo,m_redo;
 };
 }
