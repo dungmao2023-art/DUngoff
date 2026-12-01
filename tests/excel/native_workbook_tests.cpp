@@ -109,6 +109,21 @@ int main(int argc,char** argv){
           patched.contains("ref=\"A1:D3\"")&&patched.contains("r=\"A1\" s=\"2\"")&&
           patched.indexOf("r=\"B1\"")<patched.indexOf("r=\"C1\"")&&patched.contains("<row r=\"3\">"),
           "Mixed existing cell replacement and new row insertion preserve style and order");
+    NativeNumberFormats formats;
+    const QByteArray styleXml=R"(<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="3"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/><numFmt numFmtId="165" formatCode="#,##0&quot; ₫&quot;"/><numFmt numFmtId="166" formatCode="unsupported"/></numFmts><cellXfs count="7"><xf numFmtId="0"/><xf numFmtId="4"/><xf numFmtId="10"/><xf numFmtId="164"/><xf numFmtId="165"/><xf numFmtId="166"/><xf numFmtId="21"/></cellXfs></styleSheet>)";
+    check(parseNumberFormats(styleXml,&formats,&error)&&formats.cellXfs.size()==7,"Parse native style-to-number-format catalogue");
+    check(formattedNumber("1234.5",1,formats)=="1,234.50"&&formattedNumber("0.125",2,formats)=="12.50%","Display grouped decimal and percent");
+    check(formattedNumber("60",3,formats)=="1900-02-29"&&formattedNumber("61",3,formats)=="1900-03-01","Preserve Excel 1900 leap-day compatibility");
+    check(formattedNumber("150000",4,formats)==QStringLiteral("150,000 ₫")&&formattedNumber("123.45",5,formats)=="123.45","VND format and unknown format fallback");
+    check(formattedNumber("0.5",6,formats)=="12:00:00","Excel time serial");
+    formats.date1904=true;
+    check(formattedNumber("0",3,formats)=="1904-01-01","1904 date system");
+    NativeGridModel formattedModel;NativeSheetData formattedData;formattedData.formats=formats;
+    NativeCell percent;percent.type="n";percent.style=2;percent.value="0.125";
+    formattedData.cells.insert(cellKey(0,0),percent);formattedModel.setSheet(std::move(formattedData));
+    const auto percentIndex=formattedModel.index(0,0);
+    check(formattedModel.data(percentIndex).toString()=="12.50%"&&formattedModel.formulaOrValue(percentIndex)=="0.125"&&
+          formattedModel.rawValue(percentIndex)=="0.125","Formatted display does not change stored editing or clipboard value");
     NativeGridModel model;model.setSheet(data);
     check(model.rowCount()==maxRows&&model.columnCount()==maxColumns,"Virtual grid exposes Excel dimensions");
     const auto blank=model.index(0,5);
