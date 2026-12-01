@@ -829,6 +829,11 @@ int main(int argc, char** argv) {
     check(tall.width()>=1 && tall.height()<=96,"portrait thumbnail bitmap bounded");
     check(!slideshow::thumbnailSize(0,100).isValid(),"reject invalid thumbnail dimensions");
     const QVector<bool> visible{false,true,false,true,false};
+    check(slideshow::nativeSlideHidden(QByteArray(R"(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" show="0"/>)"))&&
+          slideshow::nativeSlideHidden(QByteArray(R"(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" show="false"/>)"))&&
+          !slideshow::nativeSlideHidden(QByteArray(R"(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" show="1"/>)"))&&
+          !slideshow::nativeSlideHidden(QByteArray(R"(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld/></p:sld>)")),
+          "Native OOXML reads slide visibility without the legacy engine");
     check(slideshow::firstVisible(visible,0)==1,"show skips initial hidden slide");
     check(slideshow::firstVisible(visible,4)==3,"show from hidden last slide falls back");
     check(slideshow::firstVisible({false,false},0)==-1,"all hidden slides never shown");
