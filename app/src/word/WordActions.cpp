@@ -817,7 +817,25 @@ bool handleAction(const QString& id, DocumentTab* tab, QWidget* parent) {
             QDialog dialog(parent);
             dialog.setWindowTitle(QObject::tr("Lề trang tùy chỉnh"));
             auto* layout=new QVBoxLayout(&dialog);
-            auto* hint=new QLabel(QObject::tr("Nhập lề theo mm. Giá trị ban đầu là mẫu hành chính, không phải lề hiện tại. Áp dụng cho toàn bộ tài liệu."),&dialog);
+            // Read the actual saved OOXML sections without opening a second
+            // editor. Never imply that saved margins describe unsaved edits.
+            const QString savedPath=QString::fromStdString(dung::toUtf8(doc->originalPath()));
+            const bool savedDocx=!doc->isNew()&&!doc->modified()&&savedPath.endsWith(QLatin1String(".docx"),Qt::CaseInsensitive);
+            const auto current=savedDocx?readDocxMargins(savedPath):ReadResult{};
+            double defaults[]={30,15,20,20};
+            bool uniform=current.ok&&!current.sections.isEmpty();
+            if(uniform){
+                const auto& first=current.sections.first();
+                const qint32 values[]={first.left,first.right,first.top,first.bottom};
+                for(int i=0;i<4;++i)if(values[i]<0||twipsToMm(values[i])>100)uniform=false;
+                for(const auto& section:current.sections)
+                    if(section.left!=first.left||section.right!=first.right||
+                       section.top!=first.top||section.bottom!=first.bottom)uniform=false;
+                if(uniform)for(int i=0;i<4;++i)defaults[i]=twipsToMm(values[i]);
+            }
+            auto* hint=new QLabel(uniform?
+                QObject::tr("Lề đọc từ DOCX đã lưu: %1 phần có cùng lề. Thay đổi áp dụng cho toàn bộ tài liệu.").arg(current.sections.size()):
+                QObject::tr("Giá trị ban đầu là mẫu hành chính: tài liệu chưa lưu, có nhiều lề khác nhau hoặc chưa đọc được lề. Áp dụng cho toàn bộ tài liệu."),&dialog);
             hint->setWordWrap(true);
             layout->addWidget(hint);
             auto* form=new QFormLayout;
@@ -831,10 +849,10 @@ bool handleAction(const QString& id, DocumentTab* tab, QWidget* parent) {
                 form->addRow(title,field);
                 return field;
             };
-            auto* left=make(QObject::tr("Trái"),30);
-            auto* right=make(QObject::tr("Phải"),15);
-            auto* top=make(QObject::tr("Trên"),20);
-            auto* bottom=make(QObject::tr("Dưới"),20);
+            auto* left=make(QObject::tr("Trái"),defaults[0]);
+            auto* right=make(QObject::tr("Phải"),defaults[1]);
+            auto* top=make(QObject::tr("Trên"),defaults[2]);
+            auto* bottom=make(QObject::tr("Dưới"),defaults[3]);
             layout->addLayout(form);
             auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
             QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
