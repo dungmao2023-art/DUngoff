@@ -183,7 +183,18 @@ void drawNode(QPainter* p,const SceneNode& node,const QImage& image,qreal emuSca
         }
         p->restore();
 }
-bool paintGroupChildren(QPainter& painter,const PresentationModel& model,const SceneNode& group,qreal s,int depth){
+// All slide and group pictures share one bounded decoded/effected cache.
+QImage cachedSceneImage(const PresentationModel& model,const SceneNode& node,QSize decodeSize,QCache<QString,QImage>& cache){
+    const QString key=node.mediaPart+":"+QString::number(decodeSize.width())+"x"+QString::number(decodeSize.height())+pictureEffectsKey(node.pictureEffects);
+    if(const auto* cached=cache.object(key))return *cached;
+    QImage image=applyPictureEffects(decodeSceneImage(model,node.mediaPart,decodeSize),node.pictureEffects);
+    if(!image.isNull()){
+        const auto kib=qMax(qint64(1),qint64((image.sizeInBytes()+1023)/1024));
+        if(kib<=cache.maxCost())cache.insert(key,new QImage(image),qsizetype(kib));
+    }
+    return image;
+}
+bool paintGroupChildren(QPainter& painter,const PresentationModel& model,const SceneNode& group,qreal s,int depth,QCache<QString,QImage>& cache,bool& complete){
     if(depth>16||group.groupChildBounds.isEmpty()||group.children.isEmpty())return false;
     painter.save();
     painter.scale(group.bounds.width()/group.groupChildBounds.width(),group.bounds.height()/group.groupChildBounds.height());
@@ -197,14 +208,15 @@ bool paintGroupChildren(QPainter& painter,const PresentationModel& model,const S
             painter.translate(b.width()/2,b.height()/2);
             painter.scale(child.flipH?-1:1,child.flipV?-1:1);
             painter.translate(-b.width()/2,-b.height()/2);
-            if(!paintGroupChildren(painter,model,child,s,depth+1)){
+            if(!paintGroupChildren(painter,model,child,s,depth+1,cache,complete)){
                 painter.restore();painter.restore();return false;
             }
         }else{
             QImage image;
             if(!child.mediaPart.isEmpty()){
                 const QSize target(qBound(1,qCeil(b.width()),2048),qBound(1,qCeil(b.height()),2048));
-                image=applyPictureEffects(decodeSceneImage(model,child.mediaPart,pictureDecodeSize(child,target)),child.pictureEffects);
+                image=cachedSceneImage(model,child,pictureDecodeSize(child,target),cache);
+                if(image.isNull())complete=false;
             }
             drawNode(&painter,child,image,s,QRectF(QPointF(),b.size()));
         }
@@ -212,13 +224,13 @@ bool paintGroupChildren(QPainter& painter,const PresentationModel& model,const S
     }
     painter.restore();return true;
 }
-QImage renderGroupTexture(const PresentationModel& model,const SceneNode& group,QSize texture,qreal s){
+QImage renderGroupTexture(const PresentationModel& model,const SceneNode& group,QSize texture,qreal s,QCache<QString,QImage>& cache,bool& complete){
     if(texture.isEmpty()||group.bounds.isEmpty()||group.groupChildBounds.isEmpty())return {};
     QImage image(texture,QImage::Format_ARGB32_Premultiplied);if(image.isNull())return {};
     image.fill(Qt::transparent);
     QPainter painter(&image);painter.setRenderHint(QPainter::Antialiasing);painter.setRenderHint(QPainter::SmoothPixmapTransform);
     painter.scale(texture.width()/(group.bounds.width()*s),texture.height()/(group.bounds.height()*s));
-    const bool ok=paintGroupChildren(painter,model,group,s,0);painter.end();
+    const bool ok=paintGroupChildren(painter,model,group,s,0,cache,complete);painter.end();
     return ok?image:QImage{};
 }
 class Surface final : public QQuickPaintedItem {
@@ -427,18 +439,12 @@ public:
             if(cost>textureBudget){++omitted;continue;}
             textureBudget-=cost;
             QImage image;
-            if(node.kind=="grpSp")image=renderGroupTexture(m_model,node,tex,s);
-            else if(!node.mediaPart.isEmpty()){
-                const auto decodeSize=pictureDecodeSize(node,tex);
-                const QString key=node.mediaPart+":"+QString::number(decodeSize.width())+"x"+QString::number(decodeSize.height())+pictureEffectsKey(node.pictureEffects);
-                if(const auto* cached=m_media.object(key))image=*cached;
-                else{
-                    image=applyPictureEffects(decodeSceneImage(m_model,node.mediaPart,decodeSize),node.pictureEffects);
-                    if(!image.isNull()){
-                        const auto kib=qMax(qint64(1),qint64((image.sizeInBytes()+1023)/1024));
-                        if(kib<=m_media.maxCost())m_media.insert(key,new QImage(image),qsizetype(kib));
-                    }
-                }
+            if(node.kind=="grpSp"){
+                bool complete=true;
+                image=renderGroupTexture(m_model,node,tex,s,m_media,complete);
+                if(!complete)warn("Group contains an image that could not be decoded");
+            }else if(!node.mediaPart.isEmpty()){
+                image=cachedSceneImage(m_model,node,pictureDecodeSize(node,tex),m_media);
             }
             if((node.kind=="grpSp"||node.kind=="pic")&&image.isNull()){
                 ++omitted;warn(QStringLiteral("Could not render %1 (shape %2)").arg(node.kind).arg(node.id));continue;
