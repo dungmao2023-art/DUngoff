@@ -90,7 +90,7 @@ inline BackgroundChoice solidBackground(const QByteArray& xml,const ThemeContext
     }
     if(r.hasError())return {true,{},QStringLiteral("Invalid background XML")};
     if(result.present&&(unsupported||colors!=1||!result.color.isValid())){
-        result.color={};result.warning=QStringLiteral("Background fill not resolved");
+        result.color=QColor();result.warning=QStringLiteral("Background fill not resolved");
     }
     return result;
 }
