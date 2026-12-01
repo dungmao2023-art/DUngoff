@@ -632,7 +632,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
     dung::Document* d = tab->document();
     const bool previewAction=id==QLatin1String("ppt.show")||id==QLatin1String("ppt.showHere")||
         id==QLatin1String("ppt.preview")||id==QLatin1String("ppt.previewMorph")||
-        id==QLatin1String("ppt.showTimed")||id==QLatin1String("ppt.showSignature")||id==QLatin1String("ppt.compatibility")||id==QLatin1String("ppt.experimentalPlayer");
+        id==QLatin1String("ppt.showTimed")||id==QLatin1String("ppt.showSignature")||id==QLatin1String("ppt.compatibility");
     if(previewAction&&tab->hasPendingNativeTextDrafts()){
         tab->showPptIntent(3);
         QMessageBox::information(tab,QObject::tr("Chữ chưa áp dụng"),QObject::tr("Áp dụng hoặc bỏ bản nháp chữ trước khi trình chiếu."));
@@ -644,138 +644,57 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
             QObject::tr("Áp dụng hoặc đặt lại bản nháp trong bảng Animation trước khi trình chiếu, để xem đúng thời gian hiệu ứng."));
         return true;
     }
-    bool useOfflinePlayer=id==QLatin1String("ppt.experimentalPlayer");
-    bool useNativeQuick=false;
+    // One primary PPTX player. Keep the in-process renderer only for
+    // operations/formats the OOXML player does not yet support.
 #ifdef Q_OS_WIN
-    // The explicit player action should prefer the packaged native renderer.
-    // Keep the optional browser player available when native is absent.
-    if(useOfflinePlayer&&QFileInfo(QCoreApplication::applicationDirPath()+"/ppt-native/dung-pptnativeprobe.exe").isFile()){
-        useNativeQuick=true;useOfflinePlayer=false;
-    }
-#endif
-#ifdef Q_OS_WIN
-    // Keep the established Qt path available. Offer the separately installed
-    // offline candidate from ordinary presentation commands only when the
-    // original package is current and there is no monitor choice to lose.
     const bool normalShow=id==QLatin1String("ppt.show")||id==QLatin1String("ppt.showHere");
-    if(!useOfflinePlayer&&!useNativeQuick&&normalShow&&d&&!tab->pptMasterMode()&&!tab->pptNotesMode()&&
+    if(normalShow&&d&&!tab->pptMasterMode()&&!tab->pptNotesMode()&&
        !d->isNew()&&QGuiApplication::screens().size()==1){
         d->waitInputIdle();
         const QString source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
         const QFileInfo info(source);
-        const QString root=QCoreApplication::applicationDirPath()+"/ppt-player";
-        const QString quickRoot=QCoreApplication::applicationDirPath()+"/ppt-native";
-        const bool browserReady=QFileInfo(root+"/DungPptPlayer.exe").isFile()&&QFileInfo(root+"/web/index.html").isFile();
-        const bool quickReady=QFileInfo(quickRoot+"/dung-pptnativeprobe.exe").isFile();
-        QString quickVersion=QObject::tr("không rõ bản");
-        QFile quickBuild(quickRoot+"/BUILD-COMMIT.txt");
-        if(quickBuild.open(QIODevice::ReadOnly)&&quickBuild.size()<=128){
-            const auto hash=QString::fromLatin1(quickBuild.readAll()).trimmed();
-            if(QRegularExpression("^[0-9a-f]{40}$").match(hash).hasMatch())quickVersion=hash.left(8);
-        }
         if(d->importSnapshotCurrent()&&source.endsWith(".pptx",Qt::CaseInsensitive)&&
-           info.isFile()&&info.size()>0&&info.size()<=128LL*1024*1024&&
-           (browserReady||quickReady)){
-            // Remember only for this application session. If the chosen
-            // executable is no longer available, offer the selection again.
-            const auto preference=qApp->property("pptSessionPlayer").toString();
-            if(preference=="ooxml"&&quickReady)useNativeQuick=true;
-            else if(preference=="offline"&&browserReady)useOfflinePlayer=true;
-            else if(preference!="compatible"){
-            const QPointer<DocumentTab> owner(tab);
-            QMessageBox choice(QMessageBox::Question,QObject::tr("Bộ phát trình chiếu"),
-                QObject::tr("Ưu tiên Engine OOXML mới để thử Morph và Animation. Bộ phát Qt cũ vẫn có thể chọn khi cần tương thích."),
-                QMessageBox::NoButton,tab);
-            QPushButton* offline=browserReady?choice.addButton(QObject::tr("Player Morph offline"),QMessageBox::AcceptRole):nullptr;
-            QPushButton* quick=quickReady?choice.addButton(QObject::tr("OOXML mới · %1 (QA)").arg(quickVersion),QMessageBox::AcceptRole):nullptr;
-            auto* native=choice.addButton(QObject::tr("Qt cũ (tương thích)"),QMessageBox::RejectRole);
-            auto* cancel=choice.addButton(QMessageBox::Cancel);
-            choice.setDefaultButton(quick?quick:native);
-            choice.setEscapeButton(cancel);
-            auto* remember=new QCheckBox(QObject::tr("Ghi nhớ lựa chọn trong phiên làm việc này"),&choice);
-            choice.setCheckBox(remember);
-            choice.exec();
-            if(!owner||owner->document()!=d||!choice.clickedButton()||choice.clickedButton()==cancel)return true;
-            useOfflinePlayer=offline&&choice.clickedButton()==offline;
-            useNativeQuick=quick&&choice.clickedButton()==quick;
-            if(remember->isChecked())qApp->setProperty("pptSessionPlayer",
-                useNativeQuick?QStringLiteral("ooxml"):useOfflinePlayer?QStringLiteral("offline"):QStringLiteral("compatible"));
+           info.isFile()&&info.size()>0&&info.size()<=128LL*1024*1024){
+            const QString root=QCoreApplication::applicationDirPath()+"/ppt-native";
+            const QString exe=root+"/dung-pptnativeprobe.exe";
+            if(!QFileInfo(exe).isFile()){
+                QMessageBox::warning(tab,QObject::tr("Bộ phát OOXML"),
+                    QObject::tr("Thiếu bộ phát OOXML trong thư mục ppt-native. Hãy Repair hoặc cài lại Dũng Office."));
+                return true;
             }
+            const auto bytes=info.size();
+            const auto handoff=std::make_shared<QTemporaryDir>();
+            const QString copy=handoff->filePath("presentation.pptx");
+            if(!handoff->isValid()||!QFile::copy(source,copy)||
+               QFileInfo(copy).size()!=bytes||!d->importSnapshotCurrent()){
+                QMessageBox::warning(tab,QObject::tr("Bộ phát OOXML"),
+                    QObject::tr("Không tạo được bản trình chiếu độc lập. Tệp gốc chưa bị thay đổi."));
+                return true;
+            }
+            auto* process=new QProcess(qApp);
+            const QPointer<DocumentTab> owner(tab);
+            process->setWorkingDirectory(root);
+            process->setProgram(exe);
+            const int startPart=id==QLatin1String("ppt.show")?0:d->currentPart();
+            process->setArguments({copy,QString::number(startPart),"--fullscreen"});
+            const auto reportError=[owner](const QString& reason){
+                if(owner)QMessageBox::warning(owner.data(),QObject::tr("Lỗi bộ phát OOXML"),reason);
+            };
+            QObject::connect(process,&QProcess::finished,process,[process,handoff,reportError](int code,QProcess::ExitStatus status){
+                if(status==QProcess::CrashExit||code!=0)
+                    reportError(QObject::tr("Bộ phát OOXML kết thúc bất thường (mã %1).").arg(code));
+                process->deleteLater();
+            });
+            QObject::connect(process,&QProcess::errorOccurred,process,[process,handoff,reportError](QProcess::ProcessError error){
+                if(error!=QProcess::FailedToStart)return;
+                reportError(QObject::tr("Không khởi động được bộ phát OOXML."));
+                process->deleteLater();
+            });
+            process->start();
+            return true;
         }
     }
 #endif
-    if(useOfflinePlayer||useNativeQuick){
-#ifdef Q_OS_WIN
-        if(!d||tab->pptMasterMode()||tab->pptNotesMode())return true;
-        d->waitInputIdle();
-        const QString source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
-        if(d->isNew()||!d->importSnapshotCurrent()||
-           !source.endsWith(".pptx",Qt::CaseInsensitive)||!QFileInfo(source).isFile()){
-            QMessageBox::information(tab,QObject::tr("Player thử nghiệm"),
-                QObject::tr("Chỉ mở bản PPTX đã đồng bộ với gói gốc. Lưu và mở lại bản chỉnh sửa trước khi thử; không tự xuất lại làm mất hiệu ứng."));
-            return true;
-        }
-        const QString root=QCoreApplication::applicationDirPath()+(useNativeQuick?"/ppt-native":"/ppt-player");
-        const QString exe=root+(useNativeQuick?"/dung-pptnativeprobe.exe":"/DungPptPlayer.exe");
-        if(!QFileInfo(exe).isFile()||(!useNativeQuick&&!QFileInfo(root+"/web/index.html").isFile())){
-            QMessageBox::information(tab,QObject::tr("Player thử nghiệm"),
-                useNativeQuick?QObject::tr("Thiếu bộ phát OOXML trong thư mục ppt-native. Hãy Repair hoặc cài lại Dũng Office."):
-                QObject::tr("Chưa có player riêng. Giải nén bộ DungPptPlayer-Windows-QA vào thư mục ppt-player cạnh DungOffice.exe."));
-            return true;
-        }
-        // The editor's working copy belongs to the tab and may disappear
-        // before the child process opens it. Give the child an independent
-        // immutable snapshot, held until it exits (including start failure).
-        const auto bytes=QFileInfo(source).size();
-        if(bytes<=0||bytes>128LL*1024*1024){
-            QMessageBox::information(tab,QObject::tr("Player thử nghiệm"),
-                QObject::tr("Player thử nghiệm hỗ trợ PPTX tối đa 128 MiB."));return true;
-        }
-        const auto handoff=std::make_shared<QTemporaryDir>();
-        const QString copy=handoff->filePath("presentation.pptx");
-        if(!handoff->isValid()||!QFile::copy(source,copy)||
-           QFileInfo(copy).size()!=bytes||!d->importSnapshotCurrent()){
-            QMessageBox::warning(tab,QObject::tr("Player thử nghiệm"),
-                QObject::tr("Không tạo được bản trình chiếu độc lập. Tệp gốc chưa bị thay đổi."));return true;
-        }
-        auto* process=new QProcess(qApp);
-        const QPointer<DocumentTab> owner(tab);
-        process->setWorkingDirectory(root);
-        process->setProgram(exe);
-        const int startPart=id==QLatin1String("ppt.show")?0:d->currentPart();
-        if(useNativeQuick)process->setArguments({copy,QString::number(startPart),"--fullscreen"});
-        else process->setArguments({"--document",copy,"--slide",QString::number(startPart)});
-        // The snapshot is retained by the connections, not the editor tab.
-        // Delete the process after exit; its destruction releases the copy.
-        const auto offerFallback=[owner,d,startPart](const QString& reason){
-            // Do not repeatedly launch a failing remembered player.
-            qApp->setProperty("pptSessionPlayer",QVariant());
-            if(!owner||owner->document()!=d)return;
-            if(QMessageBox::question(owner,QObject::tr("Lỗi bộ phát trình chiếu"),
-                reason+QObject::tr("\nMở ngay bằng bộ phát tương thích? Tài liệu gốc không bị thay đổi."),
-                QMessageBox::Yes|QMessageBox::No,QMessageBox::Yes)!=QMessageBox::Yes)return;
-            if(!owner||owner->document()!=d||owner->pptMasterMode()||owner->pptNotesMode()||
-               owner->hasPendingNativeTextDrafts()||owner->hasPendingNativeTimingDrafts()||
-               startPart<0||startPart>=d->partCount())return;
-            d->waitInputIdle();
-            if(owner&&owner->document()==d)new SlideShow(d,startPart,owner.data(),true);
-        };
-        QObject::connect(process,&QProcess::finished,process,[process,handoff,offerFallback](int code,QProcess::ExitStatus status){
-            if(status==QProcess::CrashExit||code!=0)
-                offerFallback(QObject::tr("Bộ phát riêng kết thúc bất thường (mã %1).").arg(code));
-            process->deleteLater();
-        });
-        QObject::connect(process,&QProcess::errorOccurred,process,[process,handoff,offerFallback](QProcess::ProcessError error){
-            if(error!=QProcess::FailedToStart)return;
-            offerFallback(QObject::tr("Không khởi động được bộ phát riêng."));
-            process->deleteLater();
-        });
-        process->start();
-#else
-        QMessageBox::information(tab,QObject::tr("Player thử nghiệm"),QObject::tr("Bản launcher thử nghiệm hiện dành cho Windows."));
-#endif
-        return true;
-    }
     if(id==QLatin1String("ppt.previewMorph")){
         if(!d||tab->pptMasterMode()||tab->pptNotesMode()||!d->importSnapshotCurrent()){
             QMessageBox::information(tab,QObject::tr("Xem Morph"),QObject::tr("Chọn slide thường trong PPTX còn nguyên cấu trúc gốc."));return true;
