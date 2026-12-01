@@ -154,14 +154,15 @@ public:
     QString selectedText;
     std::function<void()> inlineCancelled;
     std::function<void(bool)> inlineStateChanged;
+    std::function<void()> inlineDraftChanged;
     QColor inlineColor()const{return draftColor;}
     double inlineScale()const{return draftScale;}
-    void setInlineScale(double scale){if(inlineEditing()){draftScale=scale;positionInline();inlineField->setFocus();}}
+    void setInlineScale(double scale){if(inlineEditing()){draftScale=scale;positionInline();inlineField->setFocus();if(inlineDraftChanged)inlineDraftChanged();}}
     void setInlineColor(QColor color){
         if(!inlineEditing()||!color.isValid())return;
         draftColor=color;
         applyInlineStyle(color);
-        inlineField->setFocus();
+        inlineField->setFocus();if(inlineDraftChanged)inlineDraftChanged();
     }
     std::function<void(QPointF)> editObjectAt;
     bool directTextMode=false;
@@ -169,9 +170,11 @@ public:
     bool inlineEditing()const{return inlineField&& !inlineField->isHidden();}
     QString inlineDraft()const{return inlineEditing()?inlineField->text():QString();}
     bool applyingInline()const{return inlineApplying;}
+    bool inlineDirty()const{return inlineEditing()&&(inlineField->text()!=initialText||draftColor!=initialColor||draftScale!=initialScale);}
     void closeInline(){
         if(inlineField)inlineField->hide();
-        inlineApply={};draftColor={};draftScale=initialScale=1.;if(inlineStateChanged)inlineStateChanged(false);
+        inlineApply={};draftColor=initialColor={};initialText.clear();draftScale=initialScale=1.;if(inlineStateChanged)inlineStateChanged(false);
+        if(inlineDraftChanged)inlineDraftChanged();
     }
     bool beginInline(const QString& value,const QRectF& bounds,QColor color,double scale,std::function<bool(QString,QColor,double)> apply){
         if(!hasPage()||bounds.isEmpty()||!apply)return false;
@@ -181,35 +184,39 @@ public:
             inlineField->setAccessibleName(tr("Sửa chữ trực tiếp trên trang PDF"));
             inlineField->setStyleSheet(QStringLiteral("QLineEdit{background:white;color:#17294D;border:2px solid #2563EB;padding:2px;}"));
             inlineField->installEventFilter(this);
-            QObject::connect(inlineField,&QLineEdit::returnPressed,this,[this]{
-                if(!inlineEditing()||inlineApplying)return;
-                const auto value=inlineField->text();
-                if(!pdfedit::editableText(value)){
-                    inlineField->setFocus();
-                    QToolTip::showText(inlineField->mapToGlobal(QPoint(0,inlineField->height())),
-                        tr("Nhập chữ in được trên một dòng (1–500 ký tự). Bản nháp vẫn được giữ."),inlineField);
-                    return;
-                }
-                // The callback may clear the field on success or run a nested
-                // event loop. Keep a local copy alive and reject reentrant Enter.
-                const auto apply=inlineApply;const auto color=draftColor;const auto scale=draftScale;
-                QScopedValueRollback<bool> guard(inlineApplying,true);
-                if(apply&&apply(value,color,scale)){
-                    if(inlineEditing())closeInline();
-                    setFocus();
-                }else if(inlineEditing()){
-                    inlineField->setFocus();
-                }
-            });
+            QObject::connect(inlineField,&QLineEdit::returnPressed,this,[this]{commitInline();});
+            QObject::connect(inlineField,&QLineEdit::textChanged,this,[this]{if(inlineDraftChanged)inlineDraftChanged();});
         }
-        inlineBounds=bounds;inlineApply=std::move(apply);draftColor=color;draftScale=initialScale=scale;
+        inlineBounds=bounds;inlineApply=std::move(apply);draftColor=initialColor=color;initialText=value;draftScale=initialScale=scale;
         applyInlineStyle(color);
         // Never truncate existing PDF text merely by opening the editor.
         inlineField->setMaxLength(qMax(500, int(value.size())));
         inlineField->setText(value);positionInline();
         inlineField->show();inlineField->raise();inlineField->setFocus();inlineField->selectAll();
         if(inlineStateChanged)inlineStateChanged(true);
+        if(inlineDraftChanged)inlineDraftChanged();
         return true;
+    }
+    bool commitInline(){
+        if(inlineApplying)return false;
+        if(!inlineEditing())return true;
+        if(!inlineDirty()){closeInline();setFocus();return true;}
+        const auto value=inlineField->text();
+        if(!pdfedit::editableText(value)){
+            inlineField->setFocus();
+            QToolTip::showText(inlineField->mapToGlobal(QPoint(0,inlineField->height())),
+                tr("Nhập chữ in được trên một dòng (1–500 ký tự). Bản nháp vẫn được giữ."),inlineField);
+            return false;
+        }
+        // The callback can close the editor or enter a nested event loop.
+        const auto apply=inlineApply;const auto color=draftColor;const auto scale=draftScale;
+        QScopedValueRollback<bool> guard(inlineApplying,true);
+        if(apply&&apply(value,color,scale)){
+            if(inlineEditing())closeInline();
+            setFocus();return true;
+        }
+        if(inlineEditing())inlineField->setFocus();
+        return false;
     }
     void setPage(printrender::PagePreview p){closeInline();resetLiveImage();imageDragging=false;imageBounds={};stagedImage={};page=std::move(p);selectedText.clear();selection.clear();drag=false;update();}
     void setSelection(const printrender::PageSelection& s){selection=s.bounds;selectedText=s.text;update();}
@@ -340,7 +347,8 @@ private:
     std::function<bool(QString,QColor,double)> inlineApply;
     bool inlineApplying=false;
     double draftScale=1.,initialScale=1.;
-    QColor draftColor;
+    QColor draftColor,initialColor;
+    QString initialText;
     printrender::PagePreview page;
     QImage stagedImage,liveImage;
     QList<QPolygonF> selection;
@@ -1867,6 +1875,12 @@ QWidget* PdfToolsDialog::buildSearch() {
         }
         openRange(qBound(1,page,pages));
     };
+    auto syncDirty=[=]{
+        const bool changed=session->changes>0||ram->pending()||canvas->inlineDirty();
+        finishSession->setEnabled(session->active()&&changed);
+        if(m_embedded&&m_readerDirty!=changed){m_readerDirty=changed;emit readerChanged();}
+    };
+    canvas->inlineDraftChanged=syncDirty;
     auto syncSession=[=]{
         const bool active=session->active();
         const bool pending=ram->pending();
@@ -1885,14 +1899,11 @@ QWidget* PdfToolsDialog::buildSearch() {
             m_toolList->setToolTip(active?tr("Lưu bản cuối hoặc hủy phiên để chuyển công cụ PDF khác."):QString());
         }
         startSession->setVisible(!active);finishSession->setVisible(active);cancelSession->setVisible(active);
-        finishSession->setEnabled(active&&(session->changes>0||pending));
+        syncDirty();
         undoSession->setVisible(active);redoSession->setVisible(active);
         undoSession->setEnabled(active&&(ram->cursor>0||session->canUndo()));redoSession->setEnabled(active&&(ram->cursor+1<ram->history.size()||(!pending&&session->canRedo())));
         m_searchFile->setToolTip(active?tr("Phiên chỉnh sửa tạm của %1").arg(session->original):m_searchFile->text());
-        if(m_embedded){
-            const bool dirty=active&&(session->changes>0||pending);
-            if(m_readerDirty!=dirty){m_readerDirty=dirty;emit readerChanged();}
-        }
+
     };
     auto editDest=[=](const QString& source,const QString& label){
         if(ram->pending()){status->setText(tr("Lưu bản nháp chữ trước khi dùng công cụ khác."));return QString();}
@@ -1922,6 +1933,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         syncSession();return true;
     };
     auto exportSession=[=]{
+        if(!canvas->commitInline())return false;
         if(!session->active()||(!session->changes&&!ram->pending()))return true;
         const auto dest=pickDest(this,session->original,tr("Đã chỉnh sửa"));if(dest.isEmpty())return false;
         if(m_destinationCheck&&!m_destinationCheck(dest))return false;
@@ -2093,6 +2105,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     };
     auto navigateHistory=[=](int delta){
         if(!session->active())return;
+        if(canvas->inlineDirty()){status->setText(tr("Enter áp dụng hoặc Esc hủy bản nháp chữ trước khi đổi lịch sử."));return;}
         const int draft=ram->cursor+delta;
         if(draft>=0&&draft<ram->history.size()){
             if(showRam(ram->history[draft])){ram->cursor=draft;canvas->clearSelection();syncSession();status->setText(tr("Bản nháp chữ · %1 đối tượng chưa lưu.").arg(ram->history[draft].size()));}
@@ -2133,7 +2146,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     canvas->findText=[=]{if(ram->pending())return;findToggle->setChecked(true);query->setFocus(Qt::ShortcutFocusReason);query->selectAll();};
     connect(cancelSession,&QPushButton::clicked,w,[=]{
         if(!session->active())return;
-        if((session->changes||ram->pending())&&QMessageBox::question(this,tr("Hủy phiên PDF"),tr("Bỏ tất cả chỉnh sửa chưa lưu?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+        if((session->changes||ram->pending()||canvas->inlineDirty())&&QMessageBox::question(this,tr("Hủy phiên PDF"),tr("Bỏ tất cả chỉnh sửa chưa lưu?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
         if(endSession(session->original)&&m_embedded)startSession->click();
     });
     if(m_embedded){
@@ -2160,7 +2173,7 @@ QWidget* PdfToolsDialog::buildSearch() {
             return ok;
         };
         m_readerRevision=[=]{
-            if(ram->pending())return QString();
+            if(ram->pending()||canvas->inlineDirty())return QString();
             if(!snapshot->has_value()||!snapshot->value().unchanged())return QString();
             return snapshot->value().path;
         };
@@ -2172,7 +2185,8 @@ QWidget* PdfToolsDialog::buildSearch() {
         m_undoReader=[=](bool redo){navigateHistory(redo?1:-1);};
     }
     m_confirmClose=[=]{
-        if(!session->active()||(!session->changes&&!ram->pending()))return true;
+        if(canvas->applyingInline())return false;
+        if(!canvas->inlineDirty()&&(!session->active()||(!session->changes&&!ram->pending())))return true;
         const auto answer=QMessageBox::warning(this,tr("PDF chưa lưu"),tr("Phiên PDF có chỉnh sửa chưa lưu. Lưu bản cuối trước khi đóng?"),
             QMessageBox::Save|QMessageBox::Discard|QMessageBox::Cancel,QMessageBox::Save);
         if(answer==QMessageBox::Save)return exportSession();
