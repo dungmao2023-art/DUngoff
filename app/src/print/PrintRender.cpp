@@ -85,11 +85,8 @@ static QSize fittedRaster(const QSizeF& pt,const QSize& box) {
     return QSize(std::max(1,int(pt.width()*k)),std::max(1,int(pt.height()*k)));
 }
 
-QImage renderPage(const QString& path, int page1, const QSize& box, QString* error) {
+static QImage renderLoadedPage(QPdfDocument& d,int page1,const QSize& box,QString* error) {
     if(error) error->clear();
-    QPdfDocument d;
-    const auto e = d.load(path);
-    if (e != QPdfDocument::Error::None) { if (error) *error = pdfErr(e); return {}; }
     if (page1 < 1 || page1 > d.pageCount()) { if (error) *error = QObject::tr("Trang %1 không tồn tại.").arg(page1); return {}; }
     const QSizeF pt = d.pagePointSize(page1 - 1);
     const QSize px=fittedRaster(pt,box);
@@ -111,6 +108,13 @@ QImage renderPage(const QString& path, int page1, const QSize& box, QString* err
     return out;
 }
 
+QImage renderPage(const QString& path,int page1,const QSize& box,QString* error){
+    QPdfDocument doc;
+    const auto e=doc.load(path);
+    if(e!=QPdfDocument::Error::None){if(error)*error=pdfErr(e);return {};}
+    return renderLoadedPage(doc,page1,box,error);
+}
+
 static QList<QPolygonF> normalizedBounds(const QPdfSelection& selection,const QSizeF& size){
     QList<QPolygonF> result;
     if(size.width()<=0||size.height()<=0||!selection.isValid())return result;
@@ -127,9 +131,10 @@ PagePreview previewText(const QString& path,int page,const QSize& box,const QStr
     if(e!=QPdfDocument::Error::None){out.error=pdfErr(e);return out;}
     if(page<1||page>doc.pageCount()){out.error=QObject::tr("Trang không tồn tại.");return out;}
     const QSizeF size=doc.pagePointSize(page-1);
-    out.image=renderPage(path,page,box,&out.error);
+    out.image=renderLoadedPage(doc,page,box,&out.error);
     if(out.image.isNull())return out;
     const QString raw=doc.getAllText(page-1).text();
+    out.text=raw;
     const auto needle=query.trimmed().normalized(QString::NormalizationForm_C);
     if(needle.isEmpty()||needle.size()>256)return out;
     const auto cs=matchCase?Qt::CaseSensitive:Qt::CaseInsensitive;
