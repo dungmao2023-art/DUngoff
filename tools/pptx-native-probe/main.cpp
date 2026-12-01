@@ -19,6 +19,7 @@
 #include <QQuickWindow>
 #include <QQuickPaintedItem>
 #include <QPainter>
+#include <QPolygonF>
 #include <QTextLayout>
 #include <QTextCharFormat>
 #include <QFontMetricsF>
@@ -255,6 +256,41 @@ private:
     QImage m_frame;
     slideshow::TransitionPlan m_plan;
     qreal m_progress=0;
+};
+// A lightweight retained control strip, separate from the slide scene.
+// It is created only for group preview, never in ordinary presentation mode.
+class AnimationScrubber final : public QQuickPaintedItem {
+public:
+    explicit AnimationScrubber(QQuickItem* parent):QQuickPaintedItem(parent){setAntialiasing(true);setZ(10000);}
+    QRectF track()const{return QRectF(76,24,qMax(qreal(1),width()-212),8);}
+    int timeAt(qreal x)const{
+        const auto r=track();
+        return qRound(qBound(qreal(0),(x-r.left())/r.width(),qreal(1))*m_span);
+    }
+    void setTime(int elapsed,int span,bool playing){
+        if(m_elapsed==elapsed&&m_span==span&&m_playing==playing)return;
+        m_elapsed=elapsed;m_span=span;m_playing=playing;update();
+    }
+    void paint(QPainter* p)override{
+        p->setRenderHint(QPainter::Antialiasing);
+        p->setPen(Qt::NoPen);p->setBrush(QColor("#101827"));p->drawRect(boundingRect());
+        p->setBrush(QColor("#334155"));p->drawRoundedRect(QRectF(12,10,44,36),8,8);
+        p->setBrush(QColor("#F8FAFC"));
+        if(m_playing){p->drawRoundedRect(QRectF(27,19,4,18),1,1);p->drawRoundedRect(QRectF(37,19,4,18),1,1);}
+        else{QPolygonF triangle;triangle<<QPointF(28,18)<<QPointF(43,28)<<QPointF(28,38);p->drawPolygon(triangle);}
+        const auto r=track();
+        p->setBrush(QColor("#475569"));p->drawRoundedRect(r,4,4);
+        const qreal fraction=qBound(qreal(0),qreal(m_elapsed)/qMax(1,m_span),qreal(1));
+        const qreal x=r.left()+r.width()*fraction;
+        p->setBrush(QColor("#60A5FA"));p->drawRoundedRect(QRectF(r.left(),r.top(),r.width()*fraction,r.height()),4,4);
+        p->setBrush(QColor("#F8FAFC"));p->drawEllipse(QPointF(x,r.center().y()),7,7);
+        p->setPen(QColor("#E2E8F0"));
+        auto font=p->font();font.setPixelSize(12);p->setFont(font);
+        p->drawText(QRectF(width()-126,8,116,40),Qt::AlignCenter,
+                    QStringLiteral("%1 / %2 s").arg(m_elapsed/1000.0,0,'f',2).arg(m_span/1000.0,0,'f',2));
+    }
+private:
+    int m_elapsed=0,m_span=1;bool m_playing=false;
 };
 class Preview final : public QQuickWindow {
 public:
@@ -555,7 +591,9 @@ public:
     }
     bool setPreviewGroup(int index){
         if(index<0||index>=m_groups.size())return false;
-        m_previewGroup=index;return true;
+        m_previewGroup=index;
+        if(!m_scrubber)m_scrubber=new AnimationScrubber(contentItem());
+        fitPage();updatePreviewTitle(0);return true;
     }
     void playAnimations(){
         if(m_morphTimer.isActive())return;
@@ -572,8 +610,32 @@ public:
 protected:
     void resizeEvent(QResizeEvent* event) override{QQuickWindow::resizeEvent(event);fitPage();}
     void mousePressEvent(QMouseEvent* event) override{
-        if(event->button()==Qt::LeftButton){if(m_previewGroup>=0)togglePreviewPlayback();else advance();event->accept();return;}
+        if(event->button()==Qt::LeftButton){
+            if(m_previewGroup>=0){
+                const auto pos=event->position();
+                if(m_scrubber&&pos.y()>=m_scrubber->y()){
+                    if(pos.x()>=12&&pos.x()<=56)togglePreviewPlayback();
+                    else if(m_scrubber->track().adjusted(-10,-18,10,18).contains(QPointF(pos.x(),pos.y()-m_scrubber->y()))){
+                        m_scrubbing=true;seekPreview(m_scrubber->timeAt(pos.x()));
+                    }
+                }else togglePreviewPlayback();
+            }else advance();
+            event->accept();return;
+        }
         QQuickWindow::mousePressEvent(event);
+    }
+    void mouseMoveEvent(QMouseEvent* event)override{
+        if(m_scrubbing&&m_scrubber&&(event->buttons()&Qt::LeftButton)){
+            seekPreview(m_scrubber->timeAt(event->position().x()));event->accept();return;
+        }
+        if(!(event->buttons()&Qt::LeftButton))m_scrubbing=false;
+        QQuickWindow::mouseMoveEvent(event);
+    }
+    void mouseReleaseEvent(QMouseEvent* event)override{
+        if(m_scrubbing&&event->button()==Qt::LeftButton){
+            m_scrubbing=false;seekPreview(m_scrubber->timeAt(event->position().x()));event->accept();return;
+        }
+        QQuickWindow::mouseReleaseEvent(event);
     }
     void keyPressEvent(QKeyEvent* event) override{
         if(m_previewGroup>=0){
@@ -846,6 +908,7 @@ private:
             .arg(m_groups[m_previewGroup].span/1000.0,0,'f',2)
             .arg(m_animationTimer.isActive()?QStringLiteral("Playing"):QStringLiteral("Paused"));
         if(this->title()!=title)setTitle(title);
+        if(m_scrubber)m_scrubber->setTime(elapsed,m_groups[m_previewGroup].span,m_animationTimer.isActive());
     }
     void seekPreview(int elapsed){
         if(m_previewGroup<0)return;
@@ -891,6 +954,7 @@ private:
             const int elapsed=int(qMin<qint64>(span,m_animationClock.elapsed()+(m_previewGroup>=0?m_previewOffset:0)));
             applyGroupFrame(m_group,elapsed);
             if(elapsed>=span){m_animationTimer.stop();if(m_previewGroup>=0)m_previewOffset=span;}
+            if(m_scrubber)m_scrubber->setTime(elapsed,span,m_animationTimer.isActive());
             if(m_previewGroup>=0&&(elapsed>=span||elapsed/100!=m_previewLastTitleTick)){
                 m_previewLastTitleTick=elapsed/100;updatePreviewTitle(elapsed);
             }
@@ -902,9 +966,11 @@ private:
     }
     void fitPage(){
         if(!m_page||m_page->width()<=0||m_page->height()<=0)return;
-        const qreal scale=qMax(qreal(.001),qMin((width()-24.)/m_page->width(),(height()-24.)/m_page->height()));
+        const qreal pageHeight=height()-(m_scrubber?56:0);
+        if(m_scrubber){m_scrubber->setPosition(QPointF(0,pageHeight));m_scrubber->setSize(QSizeF(width(),56));}
+        const qreal scale=qMax(qreal(.001),qMin((width()-24.)/m_page->width(),(pageHeight-24.)/m_page->height()));
         m_page->setTransformOrigin(QQuickItem::TopLeft);m_page->setScale(scale);
-        m_page->setPosition(QPointF((width()-m_page->width()*scale)/2,(height()-m_page->height()*scale)/2));
+        m_page->setPosition(QPointF((width()-m_page->width()*scale)/2,(pageHeight-m_page->height()*scale)/2));
     }
     SlideScene m_currentScene,m_oldScene;
     QList<QQuickItem*> m_oldChildren;
@@ -920,6 +986,7 @@ private:
     QVector<slideshow::PptxEntrance> m_entrances;
     QVector<AnimationGroup> m_groups;int m_group=-1,m_previewGroup=-1;
     int m_previewOffset=0,m_previewLastTitleTick=-1;
+    AnimationScrubber* m_scrubber=nullptr;bool m_scrubbing=false;
     QHash<const ScheduledEffect*,PreparedMotion> m_motionPaths;
     QElapsedTimer m_animationClock;
     QTimer m_animationTimer;
