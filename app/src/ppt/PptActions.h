@@ -5,6 +5,7 @@ class QWidget;
 
 // Read-only native playback when the editing engine cannot import a PPTX.
 // Returns true when the native path handled the request (including errors).
+bool canOpenNativePptxReadOnly(const QString& path);
 bool openNativePptxReadOnly(QWidget* parent,const QString& path);
 
 // Xử lý các hành động ứng dụng "ppt.*" của ribbon PowerPoint.
