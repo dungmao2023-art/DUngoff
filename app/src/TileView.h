@@ -33,6 +33,8 @@ public:
     int peakTilesPerPaint() const { return m_peakTilesPerPaint; }
     int cachedTileCount() const { return int(m_tiles.size()); }
     unsigned visibleAreaDispatches() const { return m_visibleAreaDispatches; }
+    unsigned headerQueries() const { return m_headerQueries; }
+    unsigned headerRepaints() const { return m_headerRepaints; }
     unsigned coalescedDragDispatches() const { return m_dragDispatches; }
     unsigned mouseUpDispatches() const { return m_mouseUpDispatches; }
     unsigned finalDragDispatches() const { return m_finalDragDispatches; }
@@ -146,6 +148,7 @@ private:
     QVector<Header> m_rows, m_cols;
     int m_rowStartPx = 0, m_colStartPx = 0;
     QTimer m_headerTimer;
+    unsigned m_headerQueries=0,m_headerRepaints=0;
     QTimer m_areaTimer;
     QRect m_sentVisibleArea;
     int m_sentTileTwips=0;
