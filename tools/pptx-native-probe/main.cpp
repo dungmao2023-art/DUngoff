@@ -572,14 +572,20 @@ public:
 protected:
     void resizeEvent(QResizeEvent* event) override{QQuickWindow::resizeEvent(event);fitPage();}
     void mousePressEvent(QMouseEvent* event) override{
-        if(event->button()==Qt::LeftButton){advance();event->accept();return;}
+        if(event->button()==Qt::LeftButton){if(m_previewGroup>=0)togglePreviewPlayback();else advance();event->accept();return;}
         QQuickWindow::mousePressEvent(event);
     }
     void keyPressEvent(QKeyEvent* event) override{
         if(m_previewGroup>=0){
+            const int step=event->modifiers().testFlag(Qt::ControlModifier)?16:
+                           event->modifiers().testFlag(Qt::ShiftModifier)?1000:100;
             if(event->key()==Qt::Key_Escape)close();
             else if(event->key()==Qt::Key_R)playAnimations();
-            else if(event->key()==Qt::Key_Space||event->key()==Qt::Key_Right)advance();
+            else if(event->key()==Qt::Key_Space)togglePreviewPlayback();
+            else if(event->key()==Qt::Key_Left)seekPreview(previewElapsed()-step);
+            else if(event->key()==Qt::Key_Right)seekPreview(previewElapsed()+step);
+            else if(event->key()==Qt::Key_Home)seekPreview(0);
+            else if(event->key()==Qt::Key_End)seekPreview(m_groups[m_previewGroup].span);
             event->accept();return;
         }
         switch(event->key()){
@@ -828,8 +834,40 @@ private:
             v.scale->setFactors(p.factors.width(),p.factors.height(),v.size);
         }
     }
+    int previewElapsed()const{
+        if(m_previewGroup<0||m_previewGroup>=m_groups.size())return 0;
+        return int(qBound<qint64>(0,m_previewOffset+(m_animationTimer.isActive()?m_animationClock.elapsed():0),
+                                   m_groups[m_previewGroup].span));
+    }
+    void updatePreviewTitle(int elapsed){
+        if(m_previewGroup<0)return;
+        const auto title=QStringLiteral("Animation %1 | %2 / %3 s | %4 | Space: Play/Pause · ←/→: Seek · R: Replay · Esc: Close")
+            .arg(m_previewGroup+1).arg(elapsed/1000.0,0,'f',2)
+            .arg(m_groups[m_previewGroup].span/1000.0,0,'f',2)
+            .arg(m_animationTimer.isActive()?QStringLiteral("Playing"):QStringLiteral("Paused"));
+        if(this->title()!=title)setTitle(title);
+    }
+    void seekPreview(int elapsed){
+        if(m_previewGroup<0)return;
+        m_animationTimer.stop();
+        m_group=m_previewGroup;
+        m_previewOffset=qBound(0,elapsed,m_groups[m_previewGroup].span);
+        applyGroupFrame(m_group,m_previewOffset);
+        updatePreviewTitle(m_previewOffset);
+    }
+    void togglePreviewPlayback(){
+        if(m_previewGroup<0)return;
+        if(m_animationTimer.isActive()){seekPreview(previewElapsed());return;}
+        if(m_previewOffset>=m_groups[m_previewGroup].span)m_previewOffset=0;
+        m_group=m_previewGroup;
+        applyGroupFrame(m_group,m_previewOffset);
+        m_animationClock.start();m_animationTimer.start();
+        updatePreviewTitle(m_previewOffset);
+    }
     void startGroup(int index){
-        m_group=index;applyGroupFrame(index,0);m_animationClock.start();m_animationTimer.start();
+        m_group=index;m_previewOffset=0;
+        applyGroupFrame(index,0);m_animationClock.start();m_animationTimer.start();
+        updatePreviewTitle(0);
     }
     void finishAllAnimationGroups(){
         if(!m_groups.isEmpty())applyGroupFrame(int(m_groups.size())-1,m_groups.last().span);
@@ -850,9 +888,12 @@ private:
     void tickAnimations(){
         if(!m_groups.isEmpty()&&m_group>=0){
             const int span=m_groups[m_group].span;
-            const int elapsed=int(qMin<qint64>(span,m_animationClock.elapsed()));
+            const int elapsed=int(qMin<qint64>(span,m_animationClock.elapsed()+(m_previewGroup>=0?m_previewOffset:0)));
             applyGroupFrame(m_group,elapsed);
-            if(elapsed>=span)m_animationTimer.stop();
+            if(elapsed>=span){m_animationTimer.stop();if(m_previewGroup>=0)m_previewOffset=span;}
+            if(m_previewGroup>=0&&(elapsed>=span||elapsed/100!=m_previewLastTitleTick)){
+                m_previewLastTitleTick=elapsed/100;updatePreviewTitle(elapsed);
+            }
             return;
         }
         const int elapsed=int(qMin<qint64>(m_span,m_animationClock.elapsed()));
@@ -878,6 +919,7 @@ private:
     QHash<unsigned,Visual> m_visuals;
     QVector<slideshow::PptxEntrance> m_entrances;
     QVector<AnimationGroup> m_groups;int m_group=-1,m_previewGroup=-1;
+    int m_previewOffset=0,m_previewLastTitleTick=-1;
     QHash<const ScheduledEffect*,PreparedMotion> m_motionPaths;
     QElapsedTimer m_animationClock;
     QTimer m_animationTimer;
