@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "../../app/src/excel/NativeGrid.h"
+#include "../../app/src/excel/NativeCellEdit.h"
 #include <QCoreApplication>
 #include <QDebug>
 #include <QElapsedTimer>
@@ -32,10 +33,22 @@ int main(int argc,char** argv){
     check(cc&&cc->value==QStringLiteral("Xin chào"),"Inline text");
     const auto* far=data.cell(maxRows-1,maxColumns-1);
     check(far&&far->value=="42"&&!data.cell(500000,300),"Far cell and empty cell lookup");
+    const QByteArray xml=R"(<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" s="2"><v>42</v></c><c r="B1" t="inlineStr"><is><t>hello</t></is></c></row></sheetData></worksheet>)";
+    QByteArray patched;
+    QByteArray expected=xml;expected.replace("<v>42</v>","<v>123.5</v>");
+    check(patchPlainCell(xml,0,0,"123.5",&patched,&error)&&patched==expected,"Native numeric patch preserves every other XML byte");
+    expected=xml;expected.replace("<t>hello</t>","<t>A &amp; B</t>");
+    check(patchPlainCell(xml,0,1,"A & B",&patched,&error)&&patched==expected,"Native text patch escapes markup and preserves sheet structure");
+    check(!patchPlainCell(xml,0,0,"=SUM(A2)",&patched,&error)&&!patchPlainCell(xml,3,4,"5",&patched,&error),"Reject formulas and absent cells");
+    QByteArray formulaXml=xml;formulaXml.replace("<v>42</v>","<f>1+2</f><v>3</v>");
+    check(!plainWorksheetForSave(formulaXml,&error)&&!patchPlainCell(formulaXml,0,0,"4",&patched,&error),
+          "Reject formula edits and dependency-bearing worksheet saves");
     NativeGridModel model;model.setSheet(data);
     check(model.rowCount()==maxRows&&model.columnCount()==maxColumns,"Virtual grid exposes Excel dimensions");
     check(model.data(model.index(maxRows-1,maxColumns-1)).toString()=="42"&&
           !model.data(model.index(500000,300)).isValid(),"Virtual grid accesses sparse cells");
+    check(model.setPlainValue(model.index(maxRows-1,maxColumns-1),"43")&&model.data(model.index(maxRows-1,maxColumns-1)).toString()=="43"&&
+          model.setPlainValue(model.index(maxRows-1,maxColumns-1),"42"),"Native grid stages and restores scalar edits");
     check(model.formulaOrValue(model.index(0,1))=="=1+2"&&
           model.data(model.index(0,1)).toString()=="3","Formula bar separates formula from cached display value");
     check(model.headerData(maxColumns-1,Qt::Horizontal).toString()=="XFD"&&
