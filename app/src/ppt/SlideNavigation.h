@@ -11,7 +11,10 @@ namespace slideshow {
 // Explicit PPTX timing differs from the engine's zero/default value:
 // advTm="0" is an immediate advance, a missing advTm is manual.
 struct NativeSlideTiming {int advanceMs=-1;int morphMs=-1;};
-inline NativeSlideTiming nativeSlideTiming(const QByteArray& xml){
+// The optional validity result distinguishes a valid slide with no timing
+// from an incomplete/invalid XML scan. Import protection can reuse this scan.
+inline NativeSlideTiming nativeSlideTiming(const QByteArray& xml,bool* valid=nullptr){
+    if(valid)*valid=false;
     const QString p=QStringLiteral("http://schemas.openxmlformats.org/presentationml/2006/main");
     const QString mc=QStringLiteral("http://schemas.openxmlformats.org/markup-compatibility/2006");
     const QString p14=QStringLiteral("http://schemas.microsoft.com/office/powerpoint/2010/main");
@@ -58,7 +61,8 @@ inline NativeSlideTiming nativeSlideTiming(const QByteArray& xml){
             --depth;
         }
     }
-    if(r.hasError()||!root)return {};
+    if(r.hasError()||!root||depth!=0)return {};
+    if(valid)*valid=true;
     if(preferred.morphMs>=0||preferred.advanceMs>=0)return preferred;
     if(direct.advanceMs>=0||direct.morphMs>=0)return direct;
     return legacy;
