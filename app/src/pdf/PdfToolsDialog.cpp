@@ -117,6 +117,14 @@ public:
     std::function<void(int)> turnPage;
     std::function<void()> clearSelection;
     std::function<void(QPointF)> placeNote;
+    std::function<QRectF(QPointF)> pickImage;
+    std::function<void(QPointF,QRectF)> applyImage;
+    void setImageMode(bool on){imageMode=on;imageDragging=false;imageBounds={};update();}
+    QRectF imageFrame()const{
+        const auto r=imageRect();
+        return QRectF(r.left()+imageBounds.x()*r.width(),r.top()+imageBounds.y()*r.height(),
+                      imageBounds.width()*r.width(),imageBounds.height()*r.height());
+    }
     void setNoteMode(bool on){noteMode=on;drag=false;setCursor(on?Qt::CrossCursor:Qt::IBeamCursor);update();}
     bool hasPage() const{return !page.image.isNull();}
     void setStagedImage(QImage image){stagedImage=std::move(image);setSelection({});update();}
@@ -166,7 +174,7 @@ public:
         inlineField->show();inlineField->raise();inlineField->setFocus();inlineField->selectAll();
         return true;
     }
-    void setPage(printrender::PagePreview p){closeInline();stagedImage={};page=std::move(p);selectedText.clear();selection.clear();drag=false;update();}
+    void setPage(printrender::PagePreview p){closeInline();imageDragging=false;imageBounds={};stagedImage={};page=std::move(p);selectedText.clear();selection.clear();drag=false;update();}
     void setSelection(const printrender::PageSelection& s){selection=s.bounds;selectedText=s.text;update();}
 protected:
     bool eventFilter(QObject* object,QEvent* event)override{
@@ -200,11 +208,28 @@ protected:
         p.setBrush(QColor(35,115,235,110));for(const auto& polygon:selection)p.drawPolygon(polygon);
         p.restore();
         if(drag){p.setBrush(QColor(35,115,235,35));p.setPen(QColor(35,115,235));p.drawRect(QRectF(start,current).normalized());}
+        if(imageMode&&!imageBounds.isEmpty()){
+            const auto frame=imageFrame();
+            p.setPen(QPen(QColor(37,99,235),2));p.setBrush(QColor(37,99,235,32));p.drawRect(frame);
+            p.setBrush(Qt::white);p.drawRect(QRectF(frame.bottomRight()-QPointF(5,5),QSizeF(10,10)));
+        }
     }
     void mousePressEvent(QMouseEvent* e)override{
         if(e->button()!=Qt::LeftButton||!imageRect().contains(e->position()))return;
         if(inlineEditing()){inlineField->setFocus();return;}
         setFocus();
+        if(imageMode){
+            if(imageRect().isEmpty())return;
+            const QPointF hit=point(e->position());
+            const auto handle=imageFrame().bottomRight();
+            const bool resize=!imageBounds.isEmpty()&&QLineF(handle,e->position()).length()<=12;
+            if(!resize&&!imageBounds.contains(hit)){
+                imageBounds=pickImage?pickImage(hit):QRectF();
+                imageOriginal=imageBounds;
+            }
+            if(imageBounds.isEmpty()){update();return;}
+            imageGestureStart=hit;imageGestureBase=imageBounds;imageResizing=resize;imageDragging=true;update();return;
+        }
         if(noteMode){if(placeNote)placeNote(point(e->position()));return;}
         if(clearSelection)clearSelection();
         start=current=e->position();drag=true;selectedText.clear();selection.clear();update();
@@ -213,8 +238,19 @@ protected:
         if(e->button()!=Qt::LeftButton||noteMode||inlineEditing()||!editObjectAt||!imageRect().contains(e->position()))return;
         drag=false;editObjectAt(point(e->position()));e->accept();
     }
-    void mouseMoveEvent(QMouseEvent* e)override{if(drag){current=e->position();update();}}
+    void mouseMoveEvent(QMouseEvent* e)override{
+        if(imageDragging){imageBounds=pdfedit::imageGestureBounds(imageGestureBase,point(e->position())-imageGestureStart,imageResizing);update();return;}
+        if(drag){current=e->position();update();}
+    }
     void mouseReleaseEvent(QMouseEvent* e)override{
+        if(imageDragging&&e->button()==Qt::LeftButton){
+            imageDragging=false;
+            imageBounds=pdfedit::imageGestureBounds(imageGestureBase,point(e->position())-imageGestureStart,imageResizing);
+            const auto before=imageOriginal;const auto after=imageBounds;
+            update();
+            if(!after.isEmpty()&&after!=before&&applyImage)applyImage(before.center(),after);
+            return;
+        }
         if(!drag||e->button()!=Qt::LeftButton)return;
         drag=false;update();if(select&&!imageRect().isEmpty())select(point(start),point(e->position()));
     }
@@ -251,6 +287,9 @@ private:
     QImage stagedImage;
     QList<QPolygonF> selection;
     QPointF start,current;bool drag=false,noteMode=false;
+    bool imageMode=false,imageDragging=false,imageResizing=false;
+    QRectF imageBounds,imageOriginal,imageGestureBase;
+    QPointF imageGestureStart;
 };
 QString human(qint64 b) {
     if (b < 1024) return QStringLiteral("%1 B").arg(b);
@@ -1619,10 +1658,10 @@ QWidget* PdfToolsDialog::buildSearch() {
         if(active)status->setText(tr("Nhấp vào vị trí muốn đặt tâm ảnh trên trang. Nhấn Esc hoặc bấm lại nút để hủy."));
     });
     connect(moveImage,&QPushButton::toggled,w,[=](bool active){
-        imageStart->reset();imageIdentity->clear();
+        imageStart->reset();imageIdentity->clear();canvas->setImageMode(active);
         if(active){addText->setChecked(false);annotate->setChecked(false);insertImage->setChecked(false);replaceImage->setChecked(false);deleteImage->setChecked(false);enterMode();}
         canvas->setNoteMode(active||annotate->isChecked()||insertImage->isChecked()||replaceImage->isChecked()||deleteImage->isChecked()||addText->isChecked());
-        if(active)status->setText(tr("Nhấp vào ảnh cần chỉnh, sau đó nhấp vào tâm vị trí mới. Nhấn Esc hoặc bấm lại nút để hủy."));
+        if(active)status->setText(tr("Nhấp chọn ảnh, kéo để di chuyển hoặc kéo góc dưới phải để đổi kích thước. Thả chuột để áp dụng. Esc hủy."));
     });
     connect(replaceImage,&QPushButton::toggled,w,[=](bool active){
         if(active){addText->setChecked(false);annotate->setChecked(false);insertImage->setChecked(false);moveImage->setChecked(false);deleteImage->setChecked(false);enterMode();}
@@ -1984,6 +2023,28 @@ QWidget* PdfToolsDialog::buildSearch() {
     };
     connect(highlight,&QPushButton::clicked,w,[=]{saveMarkup(dungpdf::MarkupKind::Highlight);});
     connect(underline,&QPushButton::clicked,w,[=]{saveMarkup(dungpdf::MarkupKind::Underline);});
+    canvas->pickImage=[=](QPointF point){
+        imageIdentity->clear();
+        if(ram->pending()||!list->currentItem()||!snapshot->has_value()||!snapshot->value().unchanged())return QRectF();
+        const auto source=snapshot->value();
+        const auto identity=session->active()&&session->current==source.path?session->identity:dungpdf::fingerprint(source.path);
+        const auto result=pdfedit::inspectImageAt(source.path,list->currentItem()->data(Qt::UserRole).toInt(),point,identity);
+        if(!result.error.isEmpty()){status->setText(result.error);return QRectF();}
+        *imageIdentity=identity;*imageStart=point;
+        return result.bounds;
+    };
+    canvas->applyImage=[=](QPointF selected,QRectF bounds){
+        if(ram->pending()||!list->currentItem()||!snapshot->has_value()||!snapshot->value().unchanged()){rejectStale();return;}
+        const auto source=snapshot->value();const int page=list->currentItem()->data(Qt::UserRole).toInt();
+        const auto identity=*imageIdentity;const auto hit=imageStart->value_or(selected);
+        moveImage->setChecked(false);
+        if(identity.size()!=32||dungpdf::fingerprint(source.path)!=identity){rejectStale();return;}
+        const auto original=pdfedit::inspectImageAt(source.path,page,hit,identity);
+        if(!original.error.isEmpty()){status->setText(original.error);return;}
+        const double width=qAbs(original.bounds.width()-bounds.width())<.000001?0.:bounds.width()*100.;
+        const auto dest=editDest(source.path,tr("Chỉnh ảnh"));if(dest.isEmpty())return;
+        continueEditing(pdfedit::moveImage(source.path,page,hit,bounds.center(),width,identity,dest),tr("Chỉnh ảnh PDF"),page);
+    };
     canvas->placeNote=[=](QPointF point){
         if(addText->isChecked()){
             addText->setChecked(false);
@@ -2024,26 +2085,6 @@ QWidget* PdfToolsDialog::buildSearch() {
             if(!source.unchanged()||dungpdf::fingerprint(source.path)!=identity){rejectStale();return;}
             const auto dest=editDest(source.path,tr("Thay ảnh"));if(dest.isEmpty())return;
             continueEditing(runWithPasswords({source.path},[=]{return pdfedit::replaceImage(source.path,page,point,image,identity,dest);}),tr("Thay ảnh PDF"),page);
-            return;
-        }
-        if(moveImage->isChecked()){
-            if(!list->currentItem()||!snapshot->has_value()||!snapshot->value().unchanged()){rejectStale();return;}
-            const auto source=snapshot->value();const int page=list->currentItem()->data(Qt::UserRole).toInt();
-            if(!imageStart->has_value()){
-                *imageIdentity=dungpdf::fingerprint(source.path);
-                if(imageIdentity->size()!=32||!source.unchanged()){rejectStale();return;}
-                *imageStart=point;status->setText(tr("Đã chọn vị trí ảnh. Nhấp vào tâm vị trí mới."));return;
-            }
-            const QPointF selected=imageStart->value();const auto identity=*imageIdentity;
-            moveImage->setChecked(false);
-            bool ok=false;
-            const int width=QInputDialog::getInt(this,tr("Chỉnh kích thước ảnh"),
-                tr("Chiều rộng mới (% trang). Nhập 0 để giữ kích thước hiện có; hoặc 5–100."),0,0,100,5,&ok);
-            if(!ok)return;
-            if(width>0&&width<5){status->setText(tr("Chiều rộng phải từ 5% đến 100% hoặc bằng 0."));return;}
-            if(!source.unchanged()||dungpdf::fingerprint(source.path)!=identity){rejectStale();return;}
-            const auto dest=editDest(source.path,tr("Chỉnh ảnh"));if(dest.isEmpty())return;
-            continueEditing(runWithPasswords({source.path},[=]{return pdfedit::moveImage(source.path,page,selected,point,width,identity,dest);}),tr("Chỉnh ảnh PDF"),page);
             return;
         }
         const bool imageMode=insertImage->isChecked();
