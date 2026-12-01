@@ -570,6 +570,16 @@ bool handleAction(const QString& id, DocumentTab* tab, QWidget* parent) {
         auto* lock=new QCheckBox(QObject::tr("Giữ tỷ lệ"),&dlg);lock->setChecked(true);
         form->addRow(QObject::tr("Rộng:"),width);form->addRow(QObject::tr("Cao:"),height);
         root->addLayout(form);root->addWidget(lock);
+        const auto widthRange=lockedImageRange(oldW,oldH),heightRange=lockedImageRange(oldH,oldW);
+        auto updateSizeLimits=[&](bool locked){
+            const QSignalBlocker blockW(width),blockH(height);
+            width->setRange(locked?widthRange.minimum/100.:0.01,locked?widthRange.maximum/100.:100.);
+            height->setRange(locked?heightRange.minimum/100.:0.01,locked?heightRange.maximum/100.:100.);
+            if(locked)height->setValue(width->value()*oldH/oldW);
+        };
+        if(widthRange.maximum==0||heightRange.maximum==0){lock->setChecked(false);lock->setEnabled(false);}
+        updateSizeLimits(lock->isChecked());
+        QObject::connect(lock,&QCheckBox::toggled,&dlg,updateSizeLimits);
         QObject::connect(width,&QDoubleSpinBox::valueChanged,&dlg,[&](double v){
             if(lock->isChecked()){QSignalBlocker blocker(height);height->setValue(v*oldH/oldW);}
         });
@@ -588,7 +598,7 @@ bool handleAction(const QString& id, DocumentTab* tab, QWidget* parent) {
             return true;
         }
         const int newW=qRound(width->value()*1440/2.54),newH=qRound(height->value()*1440/2.54);
-        if(lock->isChecked()&&qAbs(double(newW)/w-double(newH)/h)>0.02){
+        if(lock->isChecked()&&!validLockedImageSize(w,h,newW,newH)){
             QMessageBox::warning(live.data(),QObject::tr("Kích thước ảnh"),QObject::tr("Kích thước vượt giới hạn giữ tỷ lệ."));
             return true;
         }
