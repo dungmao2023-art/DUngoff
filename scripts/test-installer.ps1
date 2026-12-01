@@ -173,6 +173,8 @@ if (-not $dir1) { $dir1 = Join-Path $env:LOCALAPPDATA "Programs\DungOffice" }
 $dir1 = $dir1.TrimEnd('\')
 Ok ($dir1 -like "$env:LOCALAPPDATA\Programs\DungOffice") "[full] cài vào thư mục mặc định ($dir1)"
 Ok (Test-Path -LiteralPath "$dir1\DungOffice.exe") "[full] có DungOffice.exe"
+Ok (-not (Test-Path -LiteralPath (Join-Path $DistApp "ppt-player"))) "[full] không đóng gói player trình duyệt đã gỡ"
+Ok (-not (Test-Path -LiteralPath (Join-Path $dir1 "ppt-player"))) "[full] không cài player trình duyệt đã gỡ"
 $inst = FileSet $dir1
 $missing = @($srcFiles | Where-Object { $inst -notcontains $_ })
 Ok ($missing.Count -eq 0) "[full] đủ mọi tệp ứng dụng (thiếu $($missing.Count))"
