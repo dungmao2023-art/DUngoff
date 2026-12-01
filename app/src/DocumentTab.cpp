@@ -63,6 +63,7 @@
 #include <QDragMoveEvent>
 #include <QDragLeaveEvent>
 #include <QDropEvent>
+#include <QMouseEvent>
 #include <QPersistentModelIndex>
 #include <functional>
 #include <QMessageBox>
@@ -103,7 +104,45 @@ public:
     }
     std::function<bool()> canReorder;
     std::function<void(int)> reorder;
+    std::function<bool()> canResize;
+    std::function<void(int)> resizeDuration;
 protected:
+    void mousePressEvent(QMouseEvent* event)override{
+        const auto pos=event->position().toPoint();
+        auto* row=itemAt(pos);
+        if(event->button()==Qt::LeftButton&&row&&row==currentItem()&&canResize&&canResize()&&row->data(Qt::UserRole+12).toBool()){
+            const auto rect=visualItemRect(row);
+            const int scale=qMax(1,row->data(Qt::UserRole+25).toInt());
+            const int end=row->data(Qt::UserRole+24).toInt();
+            const int track=qMax(1,rect.width()-16);
+            const int edge=rect.left()+8+qRound(qreal(track)*end/scale);
+            if(pos.y()>=rect.top()+58&&pos.y()<=rect.top()+78&&qAbs(pos.x()-edge)<=10){
+                m_resizeSource=QPersistentModelIndex(currentIndex());m_resizeX=pos.x();
+                m_resizeBase=row->data(Qt::UserRole+11).toInt();m_resizeScale=scale;m_resizeWidth=track;
+                m_resizeFactor=qMax(1,row->data(Qt::UserRole+13).toInt())*(row->data(Qt::UserRole+14).toBool()?2:1);
+                viewport()->setCursor(Qt::SizeHorCursor);event->accept();return;
+            }
+        }
+        QListWidget::mousePressEvent(event);
+    }
+    void mouseMoveEvent(QMouseEvent* event)override{
+        if(m_resizeSource.isValid()){
+            if(currentIndex()==m_resizeSource&&resizeDuration&&(event->buttons()&Qt::LeftButton)){
+                const qreal delta=qreal(event->position().x()-m_resizeX)*m_resizeScale/(m_resizeWidth*m_resizeFactor);
+                const int snap=event->modifiers().testFlag(Qt::AltModifier)?1:50;
+                const int value=qBound(100,qRound((m_resizeBase+delta)/snap)*snap,10000);
+                resizeDuration(value);
+            }
+            event->accept();return;
+        }
+        QListWidget::mouseMoveEvent(event);
+    }
+    void mouseReleaseEvent(QMouseEvent* event)override{
+        if(m_resizeSource.isValid()){
+            m_resizeSource=QPersistentModelIndex();viewport()->unsetCursor();event->accept();return;
+        }
+        viewport()->unsetCursor();QListWidget::mouseReleaseEvent(event);
+    }
     void startDrag(Qt::DropActions)override{
         if(!canReorder||!canReorder()||!currentIndex().isValid())return;
         m_source=QPersistentModelIndex(currentIndex());m_destination=QPersistentModelIndex();
@@ -156,8 +195,8 @@ private:
     bool accepts(const QDropEvent* event)const{
         return event->source()==this&&m_source.isValid()&&event->mimeData()->hasFormat(QStringLiteral("application/x-dung-animation-row"));
     }
-    QPersistentModelIndex m_source,m_destination;
-    int m_marker=-1;
+    QPersistentModelIndex m_source,m_destination,m_resizeSource;
+    int m_marker=-1,m_resizeX=0,m_resizeBase=0,m_resizeScale=1,m_resizeWidth=1,m_resizeFactor=1;
 };
 class AnimationTimelineRow final:public QWidget {
 public:
@@ -165,6 +204,9 @@ public:
         :QWidget(parent),m_label(std::move(label)),m_target(std::move(target)),m_details(std::move(details)),m_start(start),m_end(end),m_scale(qMax(1,scale)),m_exit(exit){
         setAttribute(Qt::WA_TransparentForMouseEvents);
         setAccessibleName(m_label+QStringLiteral(" · ")+m_target+QStringLiteral(" · ")+m_details);
+    }
+    void setSequenceDraft(int start,int end,int scale,bool draft){
+        m_start=start;m_end=end;m_scale=qMax(1,scale);m_draft=draft;update();
     }
     void setNativeTiming(int start,int duration,int scale,bool draft){
         m_start=start;m_end=start+duration;m_scale=qMax(1,scale);m_draft=draft;
@@ -1811,6 +1853,13 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 inlineApply->setEnabled(dirty&&valid);inlineReset->setEnabled(dirty);
                 const int row=m_animationList->row(item);
                 inlineUp->setEnabled(!dirty&&row>0);inlineDown->setEnabled(!dirty&&row+1<m_animationList->count());
+                if(auto* graphic=dynamic_cast<AnimationTimelineRow*>(m_animationList->itemWidget(item))){
+                    const int start=item->data(Qt::UserRole+23).toInt(),oldEnd=item->data(Qt::UserRole+24).toInt();
+                    const int span=timed?qRound(inlineDuration->value()*1000)*repeats*(reverse?2:1):1;
+                    const int originalSpan=timed?item->data(Qt::UserRole+11).toInt()*qMax(1,item->data(Qt::UserRole+13).toInt())*(item->data(Qt::UserRole+14).toBool()?2:1):1;
+                    const int end=qMax(start+1,oldEnd+span-originalSpan);
+                    graphic->setSequenceDraft(start,end,qMax(end,item->data(Qt::UserRole+25).toInt()),dirty);
+                }
             };
             auto inlineLoad=[=]{
                 const auto* item=inlineSelected();inlineSequence->setVisible(item!=nullptr);
@@ -1834,7 +1883,13 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 }
                 inlineUpdate();
             };
-            connect(m_animationList,&QListWidget::currentItemChanged,this,[=](QListWidgetItem*,QListWidgetItem*){inlineLoad();});
+            connect(m_animationList,&QListWidget::currentItemChanged,this,[=](QListWidgetItem*,QListWidgetItem* previous){
+                if(previous&&previous->data(Qt::UserRole+23).isValid()){
+                    if(auto* graphic=dynamic_cast<AnimationTimelineRow*>(m_animationList->itemWidget(previous)))
+                        graphic->setSequenceDraft(previous->data(Qt::UserRole+23).toInt(),previous->data(Qt::UserRole+24).toInt(),previous->data(Qt::UserRole+25).toInt(),false);
+                }
+                inlineLoad();
+            });
             connect(inlineReset,&QPushButton::clicked,this,inlineLoad);
             connect(inlineDelay,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[=](double){inlineUpdate();});
             connect(inlineDuration,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[=](double){inlineUpdate();});
@@ -1902,7 +1957,9 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             connect(inlineDown,&QPushButton::clicked,this,[=]{commitInline(1);});
             sequenceList->canReorder=[=]{return inlineSelected()!=nullptr&&!inlineReset->isEnabled()&&!property("pptActionBusy").toBool()&&!hasPendingNativeTextDrafts()&&!hasPendingNativeTimingDrafts();};
             sequenceList->reorder=commitInline;
-            sequenceList->setToolTip(tr("Kéo hiệu ứng tới dòng đích để đổi thứ tự. Chỉ áp dụng với timing có thể chỉnh sửa."));
+            sequenceList->canResize=[=]{return inlineSelected()!=nullptr&&!inlineReset->isEnabled()&&!property("pptActionBusy").toBool();};
+            sequenceList->resizeDuration=[=](int ms){if(inlineSelected())inlineDuration->setValue(ms/1000.0);};
+            sequenceList->setToolTip(tr("Kéo dòng để đổi thứ tự. Chọn hiệu ứng rồi kéo đầu phải thanh thời gian để đổi thời lượng; giữ Alt để chỉnh từng mili giây. Bấm Áp dụng để lưu."));
             auto* clear=new QPushButton(tr("Xóa Animation…"),m_animationPane);
             connect(clear,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.clearAnimationCopy"));});
             layout->addWidget(clear);
@@ -2965,6 +3022,7 @@ void DocumentTab::refreshAnimationPane(){
                 item->setData(Qt::UserRole+17,effect.authorScale);item->setData(Qt::UserRole+18,effect.authorSmoothStart);
                 item->setData(Qt::UserRole+19,effect.authorSmoothEnd);item->setData(Qt::UserRole+20,effect.authorHold);
                 item->setData(Qt::UserRole+21,effect.authorTrigger);item->setData(Qt::UserRole+22,effect.authorPath);
+                item->setData(Qt::UserRole+23,effect.startMs);item->setData(Qt::UserRole+24,effect.endMs);item->setData(Qt::UserRole+25,groupScale.value(effect.clickGroup,1000));
             }
         }
         if(automatic&&effect.targetNumber>0){
