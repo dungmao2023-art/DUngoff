@@ -414,6 +414,11 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
                     if(!supported)warn("Picture outer shadow parameters not resolved");
                     --depth;continue;
                 }
+                if(node.kind=="sp"&&runDepth&&textProps&&depth==textProps+2&&parents.isEmpty()){
+                    bool supported=false;node.shadow=readPictureShadow(r,theme,&supported);
+                    if(!supported)warn("Text outer shadow parameters not resolved");
+                    --depth;continue;
+                }
                 warn(textProps?QStringLiteral("Text outer shadow not resolved"):QStringLiteral("Shape or grouped picture outer shadow not resolved"));
             }
             if(ns==a&&(name==QStringLiteral("innerShdw")||name==QStringLiteral("glow")||
@@ -506,6 +511,10 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
                 }
                 if(!node.hasTransform)warn("Object requires inherited layout geometry");
                 if(node.kind=="pic"&&node.mediaPart.isEmpty())warn("Embedded picture unavailable");
+                if(node.kind=="sp"&&node.shadow.color.isValid()&&
+                   (node.textRuns.size()!=1||node.textRuns.first().start!=0||node.textRuns.first().length!=node.text.size())){
+                    node.shadow=PictureShadow{};warn("Mixed text-run outer shadow not resolved");
+                }
                 if(node.fontFamily.isEmpty())node.fontFamily=theme.minorLatin;
                 if(node.kind=="grpSp"&&(node.groupChildBounds.isEmpty()||node.children.isEmpty()))warn("Group child geometry not resolved");
                 if(parents.isEmpty()){scene.nodes.append(std::move(node));obj=0;}

@@ -65,6 +65,21 @@ def make(dest):
     line = sp.find("{http://schemas.openxmlformats.org/drawingml/2006/main}ln")
     if line is None: sp.append(gradient)
     else: sp.insert(sp.index(line),gradient)
+    # Single-run text box with visible offset; the actual reference deck
+    # uses this same supported rPr/effectLst/outerShdw structure.
+    textbox = slide.shapes.add_textbox(Inches(6), Inches(2), Inches(2), Inches(1.5))
+    tf = textbox.text_frame
+    tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+    run = tf.paragraphs[0].add_run()
+    run.text = "HH"
+    from pptx.util import Pt
+    run.font.name = "DejaVu Sans"
+    run.font.size = Pt(54)
+    run.font.color.rgb = RGBColor(0,0,255)
+    text_effects = OxmlElement("a:effectLst")
+    from copy import deepcopy
+    text_effects.append(deepcopy(shadow))
+    run._r.get_or_add_rPr().append(text_effects)
     deck.save(dest)
 
 def verify(folder):
@@ -89,6 +104,14 @@ def verify(folder):
         assert blue[0]<20 and blue[1]<20 and blue[2]>235, ("opaque gradient stop",blue)
         assert fading[0]>180 and fading[1]>180 and fading[2]>235, ("transparent gradient stop",fading)
         assert not any("gradient" in w.lower() for w in report["slides"][0]["warnings"]), report
+        # Count actual dark shadow pixels in the text region, not glyph
+        # foreground (blue). A glyph mask must leave most of the box white.
+        box = im.crop((round(im.width*6/10),round(im.height*2/5.625),
+                       round(im.width*8.4/10),round(im.height*3.5/5.625)))
+        colors = list(box.getdata())
+        dark = sum(1 for r,g,b in colors if max(r,g,b)<210 and max(r,g,b)-min(r,g,b)<8)
+        white = sum(1 for r,g,b in colors if min(r,g,b)>245)
+        assert dark>30 and white>len(colors)*0.4, ("text shadow glyph mask",dark,white)
     print("PASS retained native picture shadow, transparency mask and bounded extent")
 
 if __name__ == "__main__":

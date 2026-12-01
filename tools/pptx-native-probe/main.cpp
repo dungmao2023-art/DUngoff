@@ -290,6 +290,24 @@ ShadowRaster pictureShadowRaster(const SceneNode& node,const QImage& source,QSiz
     const QPointF delta(std::cos(angle)*node.shadow.distance*scale,std::sin(angle)*node.shadow.distance*scale);
     return {mask,QRectF(delta-QPointF(pad/ratio,pad/ratio),QSizeF(w/ratio,h/ratio))};
 }
+ShadowRaster textShadowRaster(const SceneNode& node,QSizeF size,qreal scale){
+    if(size.isEmpty()||node.text.isEmpty()||!node.shadow.color.isValid())return {};
+    const qreal ratio=qMin(qreal(1),1024./qMax(size.width(),size.height()));
+    const QSize pixels(qMax(1,qCeil(size.width()*ratio)),qMax(1,qCeil(size.height()*ratio)));
+    QImage glyphs(pixels,QImage::Format_ARGB32_Premultiplied);
+    if(glyphs.isNull())return {};
+    glyphs.fill(Qt::transparent);
+    SceneNode mask=node;
+    mask.fill=QColor();mask.stroke=QColor();mask.gradient=LinearShapeFill{};
+    {
+        QPainter p(&glyphs);p.setRenderHint(QPainter::Antialiasing);p.setRenderHint(QPainter::TextAntialiasing);
+        p.scale(pixels.width()/size.width(),pixels.height()/size.height());
+        drawNode(&p,mask,QImage{},scale,QRectF(QPointF(),size));
+    }
+    // drawNode already applied the flips. Do not repeat them on the glyph mask.
+    mask.flipH=false;mask.flipV=false;mask.imageCrop=QRectF(0,0,1,1);
+    return pictureShadowRaster(mask,glyphs,size,scale);
+}
 class Surface final : public QQuickPaintedItem {
 public:
     explicit Surface(const QColor& color,QQuickItem* parent,QImage image={}):QQuickPaintedItem(parent),m_background(color),m_image(std::move(image)){}
@@ -523,9 +541,9 @@ public:
             auto* poseScale=new PoseScale(clip);
             ShadowRaster shadow;
             if(node.shadow.color.isValid()){
-                shadow=pictureShadowRaster(node,image,b.size(),s);
+                shadow=node.kind=="sp"?textShadowRaster(node,b.size(),s):pictureShadowRaster(node,image,b.size(),s);
                 if(shadow.image.isNull()||shadow.image.sizeInBytes()>textureBudget){
-                    shadow={};warn("Picture outer shadow exceeds native raster budget");
+                    shadow={};warn("Outer shadow exceeds native raster budget");
                 }else textureBudget-=shadow.image.sizeInBytes();
             }
             auto* item=new Surface(node,std::move(image),s,clip);
