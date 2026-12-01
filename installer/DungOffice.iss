@@ -282,6 +282,127 @@ begin
   end;
 end;
 
+// The package inventory records only program binaries with their original
+// SHA-256. Never recurse-delete an install tree or remove user files.
+var
+  PreviousProgramFiles: TArrayOfString;
+
+function SafeOrdinaryPath(const Path: String; Directory: Boolean): Boolean;
+var
+  Entry: TFindRec;
+begin
+  Result := False;
+  if FindFirst(Path, Entry) then
+  begin
+    Result := ((Entry.Attributes and $400) = 0) and
+      (((Entry.Attributes and $10) <> 0) = Directory);
+    FindClose(Entry);
+  end;
+end;
+
+function ParseProgramEntry(const Line: String; var Hash, Rel: String): Boolean;
+var
+  I: Integer;
+  Ext: String;
+begin
+  Result := False;
+  if (Length(Line) < 67) or (Length(Line) > 1024) then Exit;
+  if Copy(Line, 65, 2) <> '  ' then Exit;
+  Hash := Lowercase(Copy(Line, 1, 64));
+  for I := 1 to 64 do
+    if Pos(Hash[I], '0123456789abcdef') = 0 then Exit;
+  Rel := Copy(Line, 67, Length(Line));
+  if (Rel = '') or (Rel <> Trim(Rel)) or (Rel[1] = '\') or
+    (Pos('..', Rel) > 0) or (Pos(':', Rel) > 0) or (Pos('/', Rel) > 0) or
+    (Pos('*', Rel) > 0) or (Pos('?', Rel) > 0) then Exit;
+  Ext := Lowercase(ExtractFileExt(Rel));
+  Result := (Ext = '.exe') or (Ext = '.dll') or (Ext = '.pyd');
+end;
+
+function SafeProgramPath(const Root, Rel: String): Boolean;
+var
+  Parent, Tail, Segment: String;
+  P: Integer;
+begin
+  Result := False;
+  if not SafeOrdinaryPath(Root, True) then Exit;
+  Parent := Root;
+  Tail := Rel;
+  P := Pos('\', Tail);
+  while P > 0 do
+  begin
+    Segment := Copy(Tail, 1, P - 1);
+    if (Segment = '') or (Segment = '.') or (Segment <> Trim(Segment)) or
+       (Copy(Segment, Length(Segment), 1) = '.') then Exit;
+    Parent := Parent + '\' + Segment;
+    if not SafeOrdinaryPath(Parent, True) then Exit;
+    Delete(Tail, 1, P);
+    P := Pos('\', Tail);
+  end;
+  if (Tail = '') or (Tail = '.') or (Tail <> Trim(Tail)) then Exit;
+  Result := SafeOrdinaryPath(Parent + '\' + Tail, False);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Root, Manifest: String;
+begin
+  Result := '';
+  SetArrayLength(PreviousProgramFiles, 0);
+  Root := ExpandConstant('{app}');
+  Manifest := Root + '\PROGRAM-FILES.sha256';
+  if SafeOrdinaryPath(Root, True) and SafeOrdinaryPath(Manifest, False) then
+    if not LoadStringsFromFile(Manifest, PreviousProgramFiles) then
+      SetArrayLength(PreviousProgramFiles, 0);
+  if GetArrayLength(PreviousProgramFiles) > 10000 then
+    SetArrayLength(PreviousProgramFiles, 0);
+end;
+
+procedure CleanObsoleteProgramFiles;
+var
+  Root, Manifest, Hash, Rel, Target: String;
+  CurrentFiles: TArrayOfString;
+  CurrentNames: TStringList;
+  I: Integer;
+begin
+  if GetArrayLength(PreviousProgramFiles) = 0 then Exit;
+  Root := ExpandConstant('{app}');
+  Manifest := Root + '\PROGRAM-FILES.sha256';
+  if not SafeOrdinaryPath(Root, True) or not SafeOrdinaryPath(Manifest, False) then Exit;
+  if not LoadStringsFromFile(Manifest, CurrentFiles) then Exit;
+  if (GetArrayLength(CurrentFiles) = 0) or (GetArrayLength(CurrentFiles) > 10000) then Exit;
+  CurrentNames := TStringList.Create;
+  try
+    CurrentNames.Sorted := True;
+    for I := 0 to GetArrayLength(CurrentFiles) - 1 do
+    begin
+      // Abort all cleanup if the replacement inventory is malformed.
+      if not ParseProgramEntry(CurrentFiles[I], Hash, Rel) then Exit;
+      CurrentNames.Add(Lowercase(Rel));
+    end;
+    if CurrentNames.IndexOf('dungoffice.exe') < 0 then Exit;
+    for I := 0 to GetArrayLength(PreviousProgramFiles) - 1 do
+      if ParseProgramEntry(PreviousProgramFiles[I], Hash, Rel) then
+        if CurrentNames.IndexOf(Lowercase(Rel)) < 0 then
+          if SafeProgramPath(Root, Rel) then
+          begin
+            Target := Root + '\' + Rel;
+            try
+              if CompareText(GetSHA256OfFile(Target), Hash) = 0 then
+              begin
+                if DeleteFile(Target) then Log('OBSOLETE_PROGRAM_REMOVED: ' + Rel)
+                else Log('Obsolete program retained (in use): ' + Rel);
+              end
+              else Log('Obsolete program retained (modified): ' + Rel);
+            except
+              Log('Obsolete program retained (verification failed): ' + Rel);
+            end;
+          end;
+  finally
+    CurrentNames.Free;
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   OldPlayer: String;
@@ -290,6 +411,7 @@ var
 begin
   if CurStep <> ssPostInstall then
     Exit;
+  CleanObsoleteProgramFiles;
   OldPlayer := ExpandConstant('{app}\ppt-player');
   if not DirExists(OldPlayer) then
     Exit;
