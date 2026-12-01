@@ -23,6 +23,8 @@ jobs:
               target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
             });
       - uses: actions/checkout@v4
+      - name: Verify pinned PDFium download retry and integrity offline
+        run: python3 tests/pdf/test_fetch_pdfium_sdk.py
       - name: Engine-only Morph recognition (no Qt or Office engine)
         run: |
           cmake -S . -B headless-check -DDUNG_BUILD_APP=OFF -DDUNG_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release
