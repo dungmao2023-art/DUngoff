@@ -98,6 +98,13 @@ int main(int argc, char** argv) {
             b.shadow.distance=0;
             check(!sameMorphAppearance(a,b),"Changed shadow requires independent Morph appearance");
         }
+        {
+            SceneNode a,b;a.geometry=b.geometry="roundRect";
+            a.roundRectAdjust=.5;b.roundRectAdjust=.13429;
+            check(!sameMorphAppearance(a,b),"Rounded rectangle adjustment participates in Morph appearance");
+            b.roundRectAdjust=a.roundRectAdjust;
+            check(sameMorphAppearance(a,b),"Equal rounded rectangles retain Morph appearance");
+        }
         const auto unsupported=inheritedBackground(bg("<a:gradFill/>"),layout,master,theme);
         check(unsupported.present&&!unsupported.color.isValid()&&!unsupported.warning.isEmpty(),"Unsupported explicit background is not mistaken for inherited solid color");
     }

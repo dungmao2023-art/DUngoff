@@ -120,7 +120,7 @@ struct SceneNode {
     QVector<SceneNode> children;
     QVector<SceneTextRun> textRuns;
     qreal rotation=0;
-    qreal strokeEmu=9525,connectorBend=.5;
+    qreal strokeEmu=9525,connectorBend=.5,roundRectAdjust=1./6.;
     bool connectorSupported=true;
     bool flipH=false,flipV=false,hidden=false;
     QColor fill,stroke,textColor;
@@ -376,6 +376,13 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
                     --depth;continue;
                 }
                 if(name==QStringLiteral("pattFill"))warn("Complex shape fill not resolved");
+            }
+            if(node.geometry=="roundRect"&&props&&depth==props+3&&ns==a&&name==QStringLiteral("gd")&&at.value("name")==QStringLiteral("adj")){
+                const auto formula=at.value("fmla").toString();
+                bool valid=false;const auto adjust=formula.mid(4).toDouble(&valid);
+                if(formula.startsWith("val ")&&valid&&std::isfinite(adjust))
+                    node.roundRectAdjust=qBound(qreal(0),adjust/100000.,qreal(.5));
+                else warn("Rounded rectangle adjustment not resolved");
             }
             if(node.kind=="cxnSp"&&props&&ns==a){
                 if(name==QStringLiteral("gd")&&at.value("name")==QStringLiteral("adj1")){

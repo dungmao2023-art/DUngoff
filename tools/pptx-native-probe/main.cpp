@@ -166,7 +166,10 @@ void drawNode(QPainter* p,const SceneNode& node,const QImage& image,qreal emuSca
             }else p->setBrush(node.fill.isValid()?QBrush(node.fill):QBrush(Qt::NoBrush));
             p->setPen(node.stroke.isValid()?QPen(node.stroke,1):QPen(Qt::NoPen));
             if(node.geometry=="ellipse")p->drawEllipse(rect);
-            else if(node.geometry=="roundRect")p->drawRoundedRect(rect,8,8);
+            else if(node.geometry=="roundRect"){
+                const qreal radius=qMin(rect.width(),rect.height())*node.roundRectAdjust;
+                p->drawRoundedRect(rect,radius,radius);
+            }
             else p->drawRect(rect);
             if(!node.text.isEmpty()){
                 QFont font(node.fontFamily.isEmpty()?QStringLiteral("Sans Serif"):node.fontFamily);
