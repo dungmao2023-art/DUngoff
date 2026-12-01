@@ -1694,6 +1694,11 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             auto* inlineHint=new QLabel(inlineSequence);inlineHint->setWordWrap(true);inlineLayout->addWidget(inlineHint);
             auto* inlineApply=new QPushButton(tr("Áp dụng"),inlineSequence);
             auto* inlineReset=new QPushButton(tr("Hoàn tác nhập"),inlineSequence);
+            auto* orderRow=new QHBoxLayout;
+            auto* inlineUp=new QPushButton(tr("↑ Lên"),inlineSequence);auto* inlineDown=new QPushButton(tr("↓ Xuống"),inlineSequence);
+            inlineUp->setToolTip(tr("Đưa hiệu ứng lên một dòng, giữ chế độ bắt đầu tại từng vị trí."));
+            inlineDown->setToolTip(tr("Đưa hiệu ứng xuống một dòng, giữ chế độ bắt đầu tại từng vị trí."));
+            orderRow->addWidget(inlineUp,1);orderRow->addWidget(inlineDown,1);inlineLayout->addLayout(orderRow);
             auto* inlineActions=new QHBoxLayout;inlineActions->addWidget(inlineReset);inlineActions->addWidget(inlineApply,1);
             inlineLayout->addLayout(inlineActions);layout->addWidget(inlineSequence);inlineSequence->hide();
             auto inlineSelected=[this]()->QListWidgetItem*{
@@ -1707,7 +1712,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             };
             auto inlineUpdate=[=]{
                 const auto* item=inlineSelected();
-                if(!item){inlineApply->setEnabled(false);inlineReset->setEnabled(false);return;}
+                if(!item){inlineApply->setEnabled(false);inlineReset->setEnabled(false);inlineUp->setEnabled(false);inlineDown->setEnabled(false);return;}
                 const bool timed=item->data(Qt::UserRole+12).toBool();
                 const bool emphasis=item->data(Qt::UserRole+15).toBool();
                 const bool spin=item->data(Qt::UserRole+16).toInt()!=0,scale=item->data(Qt::UserRole+17).toInt()!=0;
@@ -1730,6 +1735,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 const bool valid=(!spin||inlineSpin->value()!=0)&&(!emphasis||inlineStart->value()+inlineEnd->value()<=100)&&(!motion||!inlinePath->text().trimmed().isEmpty());
                 if(!valid)inlineHint->setText(tr("Kiểm tra góc xoay, Motion Path và tổng Smooth Start/End (tối đa 100%)."));
                 inlineApply->setEnabled(dirty&&valid);inlineReset->setEnabled(dirty);
+                const int row=m_animationList->row(item);
+                inlineUp->setEnabled(!dirty&&row>0);inlineDown->setEnabled(!dirty&&row+1<m_animationList->count());
             };
             auto inlineLoad=[=]{
                 const auto* item=inlineSelected();inlineSequence->setVisible(item!=nullptr);
@@ -1761,8 +1768,9 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             for(auto* field:{inlineReverse,inlineHold})connect(field,&QCheckBox::toggled,this,[=](bool){inlineUpdate();});
             connect(inlineTrigger,&QComboBox::currentIndexChanged,this,[=](int){inlineUpdate();});
             connect(inlinePath,&QLineEdit::textChanged,this,[=](const QString&){inlineUpdate();});
-            connect(inlineApply,&QPushButton::clicked,this,[=]{
+            auto commitInline=[=](int move){
                 if(property("pptActionBusy").toBool())return;
+                if(move&&inlineReset->isEnabled()){inlineHint->setText(tr("Áp dụng hoặc hoàn tác thông số trước khi đổi thứ tự."));return;}
                 if(hasPendingNativeTextDrafts()||hasPendingNativeTimingDrafts()){
                     inlineHint->setText(tr("Áp dụng hoặc đặt lại bản nháp khác trước."));return;
                 }
@@ -1804,6 +1812,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                     option.repeatCount=repeat;option.autoReverse=reverse;option.holdFinal=hold;
                     option.smoothStart=start;option.smoothEnd=end;
                 }
+                if(move){const auto moved=ppttransition::moveAnimationSlot(&options,row,move);if(!moved.ok){inlineHint->setText(moved.error);return;}}
                 QList<ppttransition::AnimationTiming> plan;
                 const auto valid=ppttransition::planAnimation(options,&plan);
                 if(!valid.ok){inlineHint->setText(valid.error);return;}
@@ -1813,7 +1822,10 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 const auto result=ppttransition::createReplaceAnimationSequenceCopy(source,dest,part+1,options,fingerprint);
                 if(!result.ok){inlineHint->setText(result.error);return;}
                 emit applyPresentationRequested(dest,part,0);
-            });
+            };
+            connect(inlineApply,&QPushButton::clicked,this,[=]{commitInline(0);});
+            connect(inlineUp,&QPushButton::clicked,this,[=]{commitInline(-1);});
+            connect(inlineDown,&QPushButton::clicked,this,[=]{commitInline(1);});
             auto* clear=new QPushButton(tr("Xóa Animation…"),m_animationPane);
             connect(clear,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.clearAnimationCopy"));});
             layout->addWidget(clear);
