@@ -397,6 +397,22 @@ int runWordTests(const fs::path& program, const fs::path& out) {
     html = selHtml(d);
     check(has(html, "<table"), "Chèn bảng 3x2", snippet(html, 120));
 
+    step("giới hạn giữ tỷ lệ ảnh");
+    const auto landscapeWidth=w::lockedImageRange(40.,10.);
+    const auto landscapeHeight=w::lockedImageRange(10.,40.);
+    const auto portraitWidth=w::lockedImageRange(10.,40.);
+    const auto square=w::lockedImageRange(1.,1.);
+    check(landscapeWidth.minimum==4&&landscapeWidth.maximum==10000&&
+          landscapeHeight.minimum==1&&landscapeHeight.maximum==2500&&
+          portraitWidth.maximum==2500&&square.minimum==1&&square.maximum==10000,
+          "Giới hạn cả hai chiều khi giữ tỷ lệ ảnh ngang/dọc/vuông");
+    check(w::lockedImageRange(0.,1.).maximum==0&&w::lockedImageRange(1.,20000.).maximum==0,
+          "Từ chối tỷ lệ không hợp lệ hoặc ngoài giới hạn");
+    check(w::validLockedImageSize(1440,720,2880,1440)&&
+          w::validLockedImageSize(1440,720,2835,1417)&&
+          !w::validLockedImageSize(1440,720,2880,1500)&&
+          !w::validLockedImageSize(0,720,2880,1440),
+          "Chỉ chấp nhận sai số làm tròn khi giữ tỷ lệ");
     step("chèn ảnh");
     run(d, ".uno:GoToEndOfDoc");
     static const unsigned char kPng[] = {0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A,0x00,0x00,0x00,0x0D,0x49,0x48,0x44,0x52,0x00,0x00,0x00,0x01,0x00,0x00,0x00,0x01,
