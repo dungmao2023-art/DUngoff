@@ -74,6 +74,58 @@ QStringList texts(FPDF_PAGE p,FPDF_TEXTPAGE t){
 }
 }
 #endif
+TextInventory inspectTextObjects(const QString& source,int page,const QByteArray& expectedSource){
+    TextInventory result;
+    auto reject=[&](const QString& message){result.objects.clear();result.error=message;return result;};
+#ifndef DUNG_HAVE_PDFIUM_EDIT
+    return reject(QStringLiteral("Bản cài chưa có PDFium Editing SDK."));
+#else
+    QFile input(source);
+    if(expectedSource.size()!=32||!input.open(QIODevice::ReadOnly)||input.size()<=0||input.size()>128LL*1024*1024)
+        return reject(QStringLiteral("Không đọc được nguồn PDF."));
+    const auto bytes=input.readAll();
+    if(input.error()!=QFileDevice::NoError||bytes.size()!=input.size()||
+       QCryptographicHash::hash(bytes,QCryptographicHash::Sha256)!=expectedSource)
+        return reject(QStringLiteral("PDF nguồn đã thay đổi."));
+    input.close();
+    QMutexLocker lock(&mutex);Session session;
+    Doc doc{FPDF_LoadMemDocument64(bytes.constData(),size_t(bytes.size()),nullptr)};
+    if(!doc.p||FPDF_GetSecurityHandlerRevision(doc.p)!=-1||FPDF_GetSignatureCount(doc.p)!=0||
+       FPDF_GetFormType(doc.p)!=FORMTYPE_NONE)
+        return reject(QStringLiteral("Chưa hỗ trợ chỉnh PDF mã hóa, có chữ ký hoặc form."));
+    if(page<1||page>FPDF_GetPageCount(doc.p))return reject(QStringLiteral("Trang không hợp lệ."));
+    Page pg{FPDF_LoadPage(doc.p,page-1)};
+    if(!pg.p)return reject(QStringLiteral("Không mở được trang."));
+    const double pw=FPDF_GetPageWidthF(pg.p),ph=FPDF_GetPageHeightF(pg.p);
+    FS_RECTF box{};
+    if(FPDFPage_GetRotation(pg.p)!=0||!FPDF_GetPageBoundingBox(pg.p,&box)||
+       !std::isfinite(pw)||!std::isfinite(ph)||pw<=0||ph<=0||
+       std::abs(box.left)>.01||std::abs(box.bottom)>.01||
+       std::abs(box.right-pw)>.01||std::abs(box.top-ph)>.01)
+        return reject(QStringLiteral("Chưa hỗ trợ chọn đối tượng trên trang xoay hoặc có gốc tọa độ khác 0."));
+    const int count=FPDFPage_CountObjects(pg.p);
+    if(count<0||count>50000)return reject(QStringLiteral("Trang quá phức tạp."));
+    Text tp{FPDFText_LoadPage(pg.p)};
+    if(!tp.p)return reject(QStringLiteral("Không đọc được lớp chữ."));
+    for(int i=0;i<count;++i){
+        auto object=FPDFPage_GetObject(pg.p,i);
+        if(!object||FPDFPageObj_GetType(object)!=FPDF_PAGEOBJ_TEXT||
+           FPDFTextObj_GetTextRenderMode(object)!=FPDF_TEXTRENDERMODE_FILL)continue;
+        FS_MATRIX matrix{};
+        if(!FPDFPageObj_GetMatrix(object,&matrix)||matrix.a<=0||matrix.d<=0||
+           std::abs(matrix.b)>.0001||std::abs(matrix.c)>.0001)continue;
+        const auto text=readText(object,tp.p);
+        if(!editableText(text))continue;
+        float l=0,b=0,r=0,t=0;
+        if(!FPDFPageObj_GetBounds(object,&l,&b,&r,&t)||
+           !std::isfinite(l)||!std::isfinite(b)||!std::isfinite(r)||!std::isfinite(t)||
+           l<0||b<0||r>pw||t>ph||r<=l||t<=b)continue;
+        if(result.objects.size()>=10000)return reject(QStringLiteral("Quá nhiều đối tượng chữ."));
+        result.objects.append({text,QRectF(l/pw,1-t/ph,(r-l)/pw,(t-b)/ph)});
+    }
+    return result;
+#endif
+}
 static dungpdf::Result editImage(const QString& source,int page,const QString& imagePath,
                            std::optional<QPointF> selected,QPointF center,
                            double widthPercent,const QByteArray& expectedSource,const QString& dest,bool deleting=false){
