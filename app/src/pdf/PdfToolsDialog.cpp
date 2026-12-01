@@ -1865,7 +1865,19 @@ QWidget* PdfToolsDialog::buildSearch() {
     struct RamRaster {QString path;QByteArray identity;pdfedit::ObjectChanges changes;QImage image;};
     auto rasters=std::make_shared<QHash<int,RamRaster>>();
     auto previewSource=std::make_shared<pdfedit::PreviewSource>();
-    auto showRam=[=](const pdfedit::ObjectChanges& changes){
+    auto sameChanges=[](const pdfedit::ObjectChanges& a,const pdfedit::ObjectChanges& b){
+        if(a.text.size()!=b.text.size()||a.images.size()!=b.images.size())return false;
+        for(int i=0;i<a.text.size();++i){
+            const auto& x=a.text[i];const auto& y=b.text[i];
+            if(x.page!=y.page||x.oldText!=y.oldText||x.newText!=y.newText||x.selected!=y.selected)return false;
+        }
+        for(int i=0;i<a.images.size();++i){
+            const auto& x=a.images[i];const auto& y=b.images[i];
+            if(x.page!=y.page||x.selected!=y.selected||x.bounds!=y.bounds)return false;
+        }
+        return true;
+    };
+    auto showRam=[=](const pdfedit::ObjectChanges& changes,QRectF imageDirty=QRectF()){
         if(changes.size()>256){status->setText(tr("Tối đa 256 đối tượng trong một phiên sửa chữ."));return false;}
         pdfedit::ObjectChanges local;
         const int page=list->currentItem()?list->currentItem()->data(Qt::UserRole).toInt():0;
@@ -1877,15 +1889,28 @@ QWidget* PdfToolsDialog::buildSearch() {
         }
         if(!session->active()||!snapshot->has_value()||snapshot->value().path!=session->current||!snapshot->value().unchanged())return false;
         const auto cached=rasters->constFind(page);
-        if(cached!=rasters->cend()&&cached->path==session->current&&cached->identity==session->identity&&
-           cached->image.size()==canvas->naturalSize()&&cached->changes.text.size()==local.text.size()&&cached->changes.images.size()==local.images.size()){
-            bool same=true;
-            for(int i=0;i<local.text.size();++i){
-                const auto& a=local.text[i];const auto& b=cached->changes.text[i];
-                if(a.oldText!=b.oldText||a.newText!=b.newText||a.selected!=b.selected){same=false;break;}
+        const bool cacheCurrent=cached!=rasters->cend()&&cached->path==session->current&&cached->identity==session->identity&&
+           cached->image.size()==canvas->naturalSize();
+        if(cacheCurrent&&sameChanges(cached->changes,local)){
+            canvas->setStagedImage(cached->image);return true;
+        }
+        // Only a single verified image gesture can request a dirty rectangle.
+        // The previous raster must match the exact preceding journal state;
+        // text replacements and history navigation always fall back to full render.
+        QRect patch;QImage previousRaster;
+        if(cacheCurrent&&!imageDirty.isEmpty()){
+            pdfedit::ObjectChanges before;
+            for(const auto& change:ram->history[ram->cursor].text)if(change.page==page)before.text.append(change);
+            for(const auto& change:ram->history[ram->cursor].images)if(change.page==page)before.images.append(change);
+            if(sameChanges(cached->changes,before)){
+                const auto size=canvas->naturalSize();
+                const QRect full(QPoint(0,0),size);
+                patch=QRectF(imageDirty.x()*size.width(),imageDirty.y()*size.height(),
+                             imageDirty.width()*size.width(),imageDirty.height()*size.height()).toAlignedRect()
+                    .adjusted(-8,-8,8,8).intersected(full);
+                if(!patch.isEmpty()&&qint64(patch.width())*patch.height()<qint64(size.width())*size.height()*3/5)
+                    previousRaster=cached->image;
             }
-            for(int i=0;same&&i<local.images.size();++i){const auto& a=local.images[i];const auto& b=cached->changes.images[i];if(a.selected!=b.selected||a.bounds!=b.bounds)same=false;}
-            if(same){canvas->setStagedImage(cached->image);return true;}
         }
         // Cache one immutable source revision; the worker owns a value-only
         // copy of the journal and never touches widgets or the session.
@@ -1899,6 +1924,15 @@ QWidget* PdfToolsDialog::buildSearch() {
         QEventLoop loop;
         auto* worker=QThread::create([=,&preview]{
             if(!previewSource->matches(path,identity)&&!previewSource->load(path,identity,&preview.error))return;
+            if(!previousRaster.isNull()){
+                auto piece=previewSource->renderRegion(local,page,pixels,patch);
+                if(piece.error.isEmpty()&&piece.image.size()==patch.size()){
+                    QImage composed=previousRaster.copy();
+                    QPainter painter(&composed);painter.setCompositionMode(QPainter::CompositionMode_Source);
+                    painter.drawImage(patch.topLeft(),piece.image);painter.end();
+                    preview.image=std::move(composed);return;
+                }
+            }
             preview=previewSource->render(local,page,pixels);
         });
         connect(worker,&QThread::finished,&loop,&QEventLoop::quit);
@@ -2082,10 +2116,13 @@ QWidget* PdfToolsDialog::buildSearch() {
         if(!original.error.isEmpty()){status->setText(original.error);return;}
         if(session->active()&&session->current==source.path&&session->identity==identity&&*browsing){
             auto changes=ram->history[ram->cursor];
+            QRectF dirty=original.bounds.united(bounds);
             for(int i=changes.images.size()-1;i>=0;--i)
-                if(changes.images[i].page==page&&original.bounds.contains(changes.images[i].selected))changes.images.removeAt(i);
+                if(changes.images[i].page==page&&original.bounds.contains(changes.images[i].selected)){
+                    dirty=dirty.united(changes.images[i].bounds);changes.images.removeAt(i);
+                }
             if(bounds!=original.bounds)changes.images.append({page,original.bounds.center(),bounds});
-            if(!showRam(changes))return;
+            if(!showRam(changes,dirty))return;
             while(ram->history.size()>ram->cursor+1)ram->history.removeLast();
             ram->history.append(changes);++ram->cursor;
             if(ram->history.size()>32){ram->history.removeAt(1);--ram->cursor;}
