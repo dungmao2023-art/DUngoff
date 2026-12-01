@@ -61,11 +61,22 @@ struct TextChange {
     QString oldText,newText;
     std::optional<QPointF> selected;
 };
+struct ImageChange {int page=0;QPointF selected;QRectF bounds;};
+struct ObjectChanges {
+    QVector<TextChange> text;
+    QVector<ImageChange> images;
+    bool isEmpty()const{return text.isEmpty()&&images.isEmpty();}
+    qsizetype size()const{return text.size()+images.size();}
+};
+dungpdf::Result replacePageObjects(const QString& source,const ObjectChanges& changes,
+                                  const QString& dest,const QByteArray& expectedSource);
 dungpdf::Result replaceObjects(const QString& source,const QVector<TextChange>& changes,
                                const QString& dest,const QByteArray& expectedSource);
 // Render an actual PDFium page with staged object changes, without writing
 // a PDF file. The original source is never modified.
 struct TextPreview {QImage image;QString error;};
+TextPreview previewPageObjects(const QString& source,const ObjectChanges& changes,
+                               int page,QSize pixels,const QByteArray& expectedSource);
 TextPreview previewTextChanges(const QString& source,const QVector<TextChange>& changes,
                                int page,QSize pixels,const QByteArray& expectedSource);
 dungpdf::Result replaceObject(const QString& source,int page,const QString& oldText,const QString& newText,const QString& dest,
