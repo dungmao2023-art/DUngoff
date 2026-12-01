@@ -553,11 +553,16 @@ public:
         qInfo()<<"MORPH_QA"<<ok<<"centers"<<centerA<<centerB<<centerC<<"widths"<<widthA<<widthB<<widthC;
         finishMorph(false);return ok;
     }
+    bool setPreviewGroup(int index){
+        if(index<0||index>=m_groups.size())return false;
+        m_previewGroup=index;return true;
+    }
     void playAnimations(){
         if(m_morphTimer.isActive())return;
         m_animationTimer.stop();
         if(!m_groups.isEmpty()){
             m_group=-1;applyGroupFrame(-1,0);
+            if(m_previewGroup>=0){startGroup(m_previewGroup);return;}
             if(m_groups.first().automatic)startGroup(0);
             return;
         }
@@ -571,6 +576,12 @@ protected:
         QQuickWindow::mousePressEvent(event);
     }
     void keyPressEvent(QKeyEvent* event) override{
+        if(m_previewGroup>=0){
+            if(event->key()==Qt::Key_Escape)close();
+            else if(event->key()==Qt::Key_R)playAnimations();
+            else if(event->key()==Qt::Key_Space||event->key()==Qt::Key_Right)advance();
+            event->accept();return;
+        }
         switch(event->key()){
         case Qt::Key_Right:case Qt::Key_PageDown:
             advance();break;
@@ -832,6 +843,7 @@ private:
             else applyAnimationFrame(m_span);
             return;
         }
+        if(m_previewGroup>=0){startGroup(m_previewGroup);return;}
         if(m_group+1<m_groups.size()){startGroup(m_group+1);return;}
         if(m_index+1<m_model.slideCount())showSlide(m_index+1);
     }
@@ -865,7 +877,7 @@ private:
     slideshow::TransitionPlan m_slideTransition;
     QHash<unsigned,Visual> m_visuals;
     QVector<slideshow::PptxEntrance> m_entrances;
-    QVector<AnimationGroup> m_groups;int m_group=-1;
+    QVector<AnimationGroup> m_groups;int m_group=-1,m_previewGroup=-1;
     QHash<const ScheduledEffect*,PreparedMotion> m_motionPaths;
     QElapsedTimer m_animationClock;
     QTimer m_animationTimer;
@@ -900,6 +912,11 @@ int main(int argc,char** argv){
     const bool qa=args.contains("--qa-morph")||groupQa||textQa||deckQa||entranceQa||pictureQa;
     Preview window;
     if(!window.open(args[1],ok?index:0))return 1;
+    const int previewArg=args.indexOf("--preview-group");
+    if(previewArg>=0){
+        bool groupOk=false;const int group=args.value(previewArg+1).toInt(&groupOk);
+        if(qa||!groupOk||!window.setPreviewGroup(group)){qCritical()<<"Invalid preview group";return 2;}
+    }
     if(!qa&&args.contains("--fullscreen"))window.showFullScreen();else window.show();
     if(qa)QTimer::singleShot(400,&window,[&]{app.exit((deckQa?window.runDeckQa(args.value(deckArg+1)):pictureQa?window.runPictureEffectsQa():entranceQa?window.runEntranceQa():textQa?window.runTextQa():groupQa?window.runGroupQa(cropQa):window.runMorphQa())?0:1);});
     else QTimer::singleShot(0,&window,[&window]{window.playAnimations();});
