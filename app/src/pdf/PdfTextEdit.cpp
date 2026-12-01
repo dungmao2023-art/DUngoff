@@ -58,8 +58,9 @@ struct Doc{FPDF_DOCUMENT p;~Doc(){if(p)FPDF_CloseDocument(p);}};
 struct DraftDocument {
     FPDF_DOCUMENT document=nullptr;
     ObjectChanges changes;
-    quint64 hits=0,builds=0;
-    void clear(){if(document)FPDF_CloseDocument(document);document=nullptr;changes={};}
+    quint64 hits=0,builds=0,updates=0;
+    QMap<int,QMap<int,QRectF>> imageTargets;
+    void clear(){if(document)FPDF_CloseDocument(document);document=nullptr;changes={};imageTargets.clear();}
 };
 bool sameJournal(const ObjectChanges& a,const ObjectChanges& b){
     if(a.text.size()!=b.text.size()||a.images.size()!=b.images.size())return false;
@@ -208,7 +209,7 @@ struct PreviewSource::NativeReadState {
 PreviewSource::DraftStats PreviewSource::draftStats()const{
 #ifdef DUNG_HAVE_PDFIUM_EDIT
     QMutexLocker lock(&mutex);
-    if(m_native)return {m_native->draft.builds,m_native->draft.hits};
+    if(m_native)return {m_native->draft.builds,m_native->draft.hits,m_native->draft.updates};
 #endif
     return {};
 }
@@ -451,6 +452,67 @@ static dungpdf::Result renderDraftDocument(FPDF_DOCUMENT document,int page,QSize
     dungpdf::Result ok;ok.ok=true;return ok;
 }
 #endif
+#ifdef DUNG_HAVE_PDFIUM_EDIT
+// Fast path only for one already-staged image on an otherwise identical
+// journal. Resolve its verified object index using the preceding bounds,
+// not the original click coordinates (which no longer match a moved image).
+static bool updateDraftImage(DraftDocument& draft,const ObjectChanges& batch){
+    if(!draft.document||draft.changes.images.size()!=batch.images.size()||
+       draft.changes.text.size()!=batch.text.size())return false;
+    ObjectChanges comparable=batch;
+    int changed=-1;
+    for(qsizetype i=0;i<batch.images.size();++i){
+        const auto& old=draft.changes.images[i];const auto& next=batch.images[i];
+        if(old.page!=next.page||old.selected!=next.selected)return false;
+        if(old.bounds!=next.bounds){
+            if(changed>=0)return false;
+            changed=int(i);comparable.images[i].bounds=old.bounds;
+        }
+    }
+    if(changed<0||!sameJournal(draft.changes,comparable))return false;
+    const auto old=draft.changes.images[changed];const auto next=batch.images[changed];
+    const auto targets=draft.imageTargets.value(old.page);
+    int index=-1;
+    for(auto it=targets.cbegin();it!=targets.cend();++it)if(it.value()==old.bounds){
+        if(index>=0)return false;
+        index=it.key();
+    }
+    if(index<0)return false;
+    // Every operation below is under the shared PDFium lock. Invalidate
+    // a partially mutated draft only after the page handle has closed.
+    bool mutated=false,ok=false;
+    {
+        Page pg{FPDF_LoadPage(draft.document,old.page-1)};
+        if(!pg.p||index>=FPDFPage_CountObjects(pg.p))return false;
+        const double w=FPDF_GetPageWidthF(pg.p),h=FPDF_GetPageHeightF(pg.p);
+        auto object=FPDFPage_GetObject(pg.p,index);FS_MATRIX m{};
+        if(!object||FPDFPageObj_GetType(object)!=FPDF_PAGEOBJ_IMAGE||
+           !FPDFPageObj_GetMatrix(object,&m)||!std::isfinite(w)||!std::isfinite(h)||w<=0||h<=0||
+           std::abs(m.a-old.bounds.width()*w)>.1||std::abs(m.d-old.bounds.height()*h)>.1||
+           std::abs(m.e-old.bounds.x()*w)>.1||std::abs(m.f-(1-old.bounds.bottom())*h)>.1||
+           std::abs(m.b)>.0001||std::abs(m.c)>.0001||m.a<=0||m.d<=0)return false;
+        const auto r=next.bounds;
+        if(std::abs((r.width()*w)/(r.height()*h)-m.a/m.d)>.001)return false;
+        mutated=true;
+        ok=FPDFImageObj_SetMatrix(object,r.width()*w,0,0,r.height()*h,r.x()*w,(1-r.bottom())*h)&&FPDFPage_GenerateContent(pg.p);
+    }
+    if(ok){
+        Page pg{FPDF_LoadPage(draft.document,old.page-1)};
+        const auto r=next.bounds;
+        auto object=pg.p&&index<FPDFPage_CountObjects(pg.p)?FPDFPage_GetObject(pg.p,index):nullptr;
+        FS_MATRIX m{};
+        const double w=pg.p?FPDF_GetPageWidthF(pg.p):0,h=pg.p?FPDF_GetPageHeightF(pg.p):0;
+        ok=object&&FPDFPageObj_GetType(object)==FPDF_PAGEOBJ_IMAGE&&FPDFPageObj_GetMatrix(object,&m)&&
+           std::abs(m.a-r.width()*w)<=.1&&std::abs(m.d-r.height()*h)<=.1&&
+           std::abs(m.e-r.x()*w)<=.1&&std::abs(m.f-(1-r.bottom())*h)<=.1&&
+           std::abs(m.b)<=.0001&&std::abs(m.c)<=.0001;
+    }
+    if(!ok){if(mutated)draft.clear();return false;}
+    draft.imageTargets[old.page][index]=next.bounds;
+    draft.changes=batch;++draft.updates;
+    return true;
+}
+#endif
 static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges& batch,
     const QString& dest,const QByteArray& expectedSource,int previewPage=0,QSize pixels={},QImage* preview=nullptr,const QByteArray* memory=nullptr,QRect region={},void* retainedDraft=nullptr){
 #ifndef DUNG_HAVE_PDFIUM_EDIT
@@ -497,6 +559,10 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
     if(draft&&draft->document&&sameJournal(draft->changes,batch)){
         const auto result=renderDraftDocument(draft->document,previewPage,pixels,region,preview);
         if(result.ok)++draft->hits;
+        return result;
+    }
+    if(draft&&updateDraftImage(*draft,batch)){
+        const auto result=renderDraftDocument(draft->document,previewPage,pixels,region,preview);
         return result;
     }
     Doc doc{FPDF_LoadMemDocument64(bytes.constData(),size_t(bytes.size()),nullptr)};
@@ -617,7 +683,7 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
         // Failed mutations never replace the previous renderable document.
         if(draft){
             draft->clear();
-            draft->changes=batch;draft->document=doc.p;doc.p=nullptr;++draft->builds;
+            draft->changes=batch;draft->imageTargets=expectedImages;draft->document=doc.p;doc.p=nullptr;++draft->builds;
         }
         return result;
     }
