@@ -2919,7 +2919,9 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         effect->addItems({QObject::tr("Không hiệu ứng"), QObject::tr("Mờ dần"), QObject::tr("Đẩy sang trái"), QObject::tr("Quét sang trái"), QObject::tr("Hòa tan"),
             QObject::tr("Đẩy sang phải"),QObject::tr("Đẩy lên trên"),QObject::tr("Đẩy xuống dưới"),
             QObject::tr("Quét sang phải"),QObject::tr("Quét lên trên"),QObject::tr("Quét xuống dưới"),
-            QObject::tr("Morph · chuyển động đối tượng")});
+            QObject::tr("Morph · chuyển động đối tượng"),
+            QObject::tr("Cover · phủ sang trái"),QObject::tr("Cover · phủ sang phải"),QObject::tr("Cover · phủ lên trên"),QObject::tr("Cover · phủ xuống dưới"),
+            QObject::tr("Pull · kéo sang trái"),QObject::tr("Pull · kéo sang phải"),QObject::tr("Pull · kéo lên trên"),QObject::tr("Pull · kéo xuống dưới")});
         int initialTransition=id==QLatin1String("ppt.transitionPush")?2:id==QLatin1String("ppt.transitionWipe")?3:id==QLatin1String("ppt.transitionDissolve")?4:1;
         if(id.startsWith(QLatin1String("ppt.transitionEffect."))){
             bool ok=false;const int index=id.section(QLatin1Char('.'),-1).toInt(&ok);
@@ -3117,8 +3119,10 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             const slideshow::TransitionPlan choices[]{
                 {},{K::Fade,duration,0,0},{K::Push,duration,1,0},{K::Wipe,duration,1,0},{K::Dissolve,duration,0,0},
                 {K::Push,duration,-1,0},{K::Push,duration,0,1},{K::Push,duration,0,-1},
-                {K::Wipe,duration,-1,0},{K::Wipe,duration,0,1},{K::Wipe,duration,0,-1}};
-            plan=choices[qBound(0,effect->currentIndex(),10)];timer.stop();
+                {K::Wipe,duration,-1,0},{K::Wipe,duration,0,1},{K::Wipe,duration,0,-1}, {},
+                {K::Cover,duration,1,0},{K::Cover,duration,-1,0},{K::Cover,duration,0,1},{K::Cover,duration,0,-1},
+                {K::Pull,duration,1,0},{K::Pull,duration,-1,0},{K::Pull,duration,0,1},{K::Pull,duration,0,-1}};
+            plan=choices[qBound(0,effect->currentIndex(),int(sizeof(choices)/sizeof(choices[0]))-1)];timer.stop();
             if(plan.kind==K::Cut){draw(1);return;}
             clock.start();draw(0);timer.start();
         };
