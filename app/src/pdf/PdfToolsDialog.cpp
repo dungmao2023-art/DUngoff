@@ -1585,14 +1585,31 @@ QWidget* PdfToolsDialog::buildSearch() {
         ocrPage->setEnabled(row>=0&&!session->active());
         if(row>=0){QSignalBlocker guard(jump);jump->setValue(list->item(row)->data(Qt::UserRole).toInt());}
     };
-    auto clear=[=]{pageCache->clear();selectionIdentity->clear();highlight->setEnabled(false);underline->setEnabled(false);snapshot->reset();*browsing=false;list->clear();text->setExtraSelections({});text->clear();canvas->setPage({});copy->setEnabled(false);edit->setEnabled(false);annotate->setChecked(false);annotate->setEnabled(false);insertImage->setChecked(false);insertImage->setEnabled(false);moveImage->setChecked(false);moveImage->setEnabled(false);replaceImage->setChecked(false);replaceImage->setEnabled(false);deleteImage->setChecked(false);deleteImage->setEnabled(false);addText->setChecked(false);addText->setEnabled(false);status->clear();refreshNav();};
+    auto clear=[=](bool clearCache=true){if(clearCache)pageCache->clear();selectionIdentity->clear();highlight->setEnabled(false);underline->setEnabled(false);snapshot->reset();*browsing=false;list->clear();text->setExtraSelections({});text->clear();canvas->setPage({});copy->setEnabled(false);edit->setEnabled(false);annotate->setChecked(false);annotate->setEnabled(false);insertImage->setChecked(false);insertImage->setEnabled(false);moveImage->setChecked(false);moveImage->setEnabled(false);replaceImage->setChecked(false);replaceImage->setEnabled(false);deleteImage->setChecked(false);deleteImage->setEnabled(false);addText->setChecked(false);addText->setEnabled(false);status->clear();refreshNav();};
     auto openRange=[=](int page){
-        clear();
         const QString path=m_searchFile->text();
         const PdfSourceSnapshot source(path);
+        // The raster cache belongs to an unchanged revision, not to the
+        // 200-page list window. Reuse it on direct jumps in reading mode.
+        const bool sameRevision=*browsing&&snapshot->has_value()&&
+            snapshot->value().path==source.path&&snapshot->value().canonical==source.canonical&&
+            snapshot->value().size==source.size&&snapshot->value().modified==source.modified&&
+            snapshot->value().birth==source.birth&&source.unchanged();
+        if(sameRevision&&page>=1&&page<=jump->maximum()){
+            // In-window jumps use the existing list and avoid reloading
+            // metadata or rebuilding widgets. A jump to the current page
+            // is a no-op, preserving the user's scroll and selection.
+            for(int i=0;i<list->count();++i)if(list->item(i)->data(Qt::UserRole).toInt()==page){
+                list->setCurrentRow(i);refreshNav();return;
+            }
+        }
+        clear(!sameRevision);
         const auto info=printrender::pdfInfo(path);
-        if(!info.ok||!source.unchanged()){status->setText(info.error.isEmpty()?tr("PDF nguồn đã thay đổi."):info.error);return;}
-        if(page<1||page>info.pages)return;
+        if(!info.ok||!source.unchanged()){
+            pageCache->clear();
+            status->setText(info.error.isEmpty()?tr("PDF nguồn đã thay đổi."):info.error);return;
+        }
+        if(page<1||page>info.pages){pageCache->clear();return;}
         // Populate a bounded page window. Jump can reach any page of the
         // document, including pages beyond the first 200.
         const int a=((page-1)/200)*200+1,b=qMin(a+199,info.pages);
