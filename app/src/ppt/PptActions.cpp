@@ -2314,7 +2314,13 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         const auto slides = ppttransition::slideEntries(source, &error);
         if (slides.isEmpty()) { QMessageBox::warning(tab, QObject::tr("Animation"), error); return true; }
         const int page=qBound(1,d->currentPart()+1,int(slides.size()));
-        const bool editRequested=id==QLatin1String("ppt.animationEdit");
+        const bool rowEdit=id.startsWith(QLatin1String("ppt.animationEdit.row."));
+        const auto rowParts=id.split(QLatin1Char('.'));bool rowOk=false,partOk=false,targetOk=false;
+        const int requestedRow=rowEdit&&rowParts.size()==6?rowParts[4].toInt(&rowOk):-1;
+        const int requestedSlide=rowEdit&&rowParts.size()==6?rowParts[3].toInt(&partOk):-1;
+        const unsigned requestedTarget=rowEdit&&rowParts.size()==6?rowParts[5].toUInt(&targetOk):0;
+        if(rowEdit&&(!rowOk||!partOk||!targetOk||requestedSlide!=page-1||requestedRow<0||!requestedTarget))return true;
+        const bool editRequested=id==QLatin1String("ppt.animationEdit")||rowEdit;
         const bool replaceRequested=id==QLatin1String("ppt.animationReplace");
         bool hasTiming=false;
         const auto shapes = ppttransition::slideShapes(source,page,&error,true,&hasTiming);
@@ -2326,6 +2332,9 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         if(editing){
             const auto loaded=ppttransition::readAnimationSequence(source,page,&existing);
             if(!loaded.ok){QMessageBox::information(tab,QObject::tr("Chỉnh Animation"),loaded.error);return true;}
+        }
+        if(rowEdit&&(!editing||requestedRow>=existing.size()||existing[requestedRow].shapeId!=requestedTarget)){
+            QMessageBox::information(tab,QObject::tr("Animation"),QObject::tr("Danh sách hiệu ứng đã thay đổi. Mở lại bảng Animation để chọn dòng mới."));return true;
         }
         tab->showAnimationPane(true);
         QDialog dialog(tab); dialog.setWindowTitle((editing?QObject::tr("Chỉnh Animation · Slide %1"):replacing?QObject::tr("Thay danh sách Animation · Slide %1"):QObject::tr("Bảng Animation · Slide %1")).arg(page));
@@ -3292,7 +3301,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             effects=candidate;
             dialog.accept();
         }); QObject::connect(bb,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-        refresh(editing&&!appendMode?0:-1);
+        refresh(editing&&!appendMode?(rowEdit?requestedRow:0):-1);
         if(appendMode&&!effects.isEmpty()&&effects.first().trigger==ppttransition::AnimationTrigger::SlideStart)
             trigger->setCurrentIndex(int(ppttransition::AnimationTrigger::WithPrevious));
         if (appendPending){
