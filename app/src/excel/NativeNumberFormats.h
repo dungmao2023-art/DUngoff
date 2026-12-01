@@ -15,8 +15,10 @@ struct NativeFontStyle {
     bool bold=false,italic=false,underline=false,strike=false;
 };
 struct NativeFillStyle {QString rgb;};
+struct NativeBorderSide {QString style,rgb;};
+struct NativeBorderStyle {NativeBorderSide left,right,top,bottom;};
 struct NativeCellVisual {
-    int font=-1,fill=-1;
+    int font=-1,fill=-1,border=-1;
     QString horizontal,vertical;
     bool wrap=false;
 };
@@ -37,6 +39,7 @@ struct NativeNumberFormats {
     QVector<int> cellXfs;
     QVector<NativeFontStyle> fonts;
     QVector<NativeFillStyle> fills;
+    QVector<NativeBorderStyle> borders;
     QVector<NativeCellVisual> visuals;
     const NativeCellVisual* visual(int style)const{return style>=0&&style<visuals.size()?&visuals.at(style):nullptr;}
     QHash<int,QString> custom;
@@ -50,6 +53,8 @@ inline bool parseNumberFormats(const QByteArray& xml,NativeNumberFormats* out,QS
     QXmlStreamReader r(xml);int depth=0;bool root=false,formats=false,xfs=false,seenXfs=false,seenFormats=false;
     bool fonts=false,fills=false,inFont=false,inFill=false,solid=false;
     NativeFontStyle font;NativeFillStyle fill;
+    bool borders=false,inBorder=false;
+    NativeBorderStyle border;NativeBorderSide* side=nullptr;
     while(!r.atEnd()){
         r.readNext();if(r.isDTD())return ooxml::fail(error,"DTD is unsupported");
         if(r.isStartElement()){
@@ -65,6 +70,17 @@ inline bool parseNumberFormats(const QByteArray& xml,NativeNumberFormats* out,QS
             }
             if(depth==2&&own&&name==QLatin1String("fonts"))fonts=true;
             if(depth==2&&own&&name==QLatin1String("fills"))fills=true;
+            if(depth==2&&own&&name==QLatin1String("borders"))borders=true;
+            if(depth==3&&own&&borders&&name==QLatin1String("border")){inBorder=true;border={};side=nullptr;}
+            if(inBorder&&depth==4&&own){
+                side=nullptr;
+                if(name==QLatin1String("left"))side=&border.left;
+                else if(name==QLatin1String("right"))side=&border.right;
+                else if(name==QLatin1String("top"))side=&border.top;
+                else if(name==QLatin1String("bottom"))side=&border.bottom;
+                if(side)side->style=r.attributes().value("style").toString().left(32);
+            }
+            if(inBorder&&side&&depth==5&&own&&name==QLatin1String("color"))side->rgb=nativeRgb(r.attributes());
             if(depth==3&&own&&fonts&&name==QLatin1String("font")){inFont=true;font={};}
             if(depth==3&&own&&fills&&name==QLatin1String("fill")){inFill=true;fill={};solid=false;}
             if(inFont&&depth==4&&own){
@@ -96,7 +112,7 @@ inline bool parseNumberFormats(const QByteArray& xml,NativeNumberFormats* out,QS
                 next.cellXfs.append(id);
                 NativeCellVisual v;
                 auto readId=[&](const char* key){bool valid=false;const int n=r.attributes().value(QLatin1String(key)).toInt(&valid);return valid&&n>=0?n:-1;};
-                v.font=readId("fontId");v.fill=readId("fillId");next.visuals.append(v);
+                v.font=readId("fontId");v.fill=readId("fillId");v.border=readId("borderId");next.visuals.append(v);
             }
             if(depth==4&&own&&xfs&&!next.visuals.isEmpty()&&name==QLatin1String("alignment")){
                 auto& v=next.visuals.last();const auto a=r.attributes();
@@ -106,7 +122,9 @@ inline bool parseNumberFormats(const QByteArray& xml,NativeNumberFormats* out,QS
         }else if(r.isEndElement()){
             if(depth==3&&inFont){if(next.fonts.size()>=65536)return ooxml::fail(error,"Font catalogue too large");next.fonts.append(font);inFont=false;}
             if(depth==3&&inFill){if(next.fills.size()>=65536)return ooxml::fail(error,"Fill catalogue too large");next.fills.append(fill);inFill=false;}
-            if(depth==2){formats=false;xfs=false;fonts=false;fills=false;}--depth;
+            if(depth==4)side=nullptr;
+            if(depth==3&&inBorder){if(next.borders.size()>=65536)return ooxml::fail(error,"Border catalogue too large");next.borders.append(border);inBorder=false;side=nullptr;}
+            if(depth==2){formats=false;xfs=false;fonts=false;fills=false;borders=false;}--depth;
         }
     }
     if(!root||r.hasError())return ooxml::fail(error,"Malformed styles XML");
