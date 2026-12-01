@@ -6,7 +6,7 @@ id,priority,group,weight,stage,remaining_low_hours,remaining_high_hours,evidence
 "A05","P0","Chung","5","integrated","3","10","Print tests; máy in thật"
 "A06","P0","Chung","5","partial","6","16","CaptureShots; bố cục và DPI"
 "A07","P0","Chung","3","integrated","2","5","#37 merged, offscreen PASS; native"
-"A08","P0","Chung","5","integrated","4","12","Safe cache and SHA receipts 6ee886e; cached Repair 2c5d67f; packaged binary manifest 50ba206/bd204bc; fail-closed inventory and verified replacement binaries 713578c; repair tests bedd96b/0a3c729; Windows build and automatic rollback pending"
+"A08","P0","Chung","5","integrated","4","12","Safe cache and SHA receipts 6ee886e; guarded binary cleanup 713578c/0a3c729; tagged version unified in CMake/app/package/installer 8217a23 with registry checks 02220e3; isolated CMake version rules tested locally 6 cases; full Windows build and automatic rollback pending"
 "A09","P0","Chung","5","partial","6","16","Audit nguồn/license/runtime/SBOM"
 "A10","P0","Chung","5","partial","5","14","#129/#130/#132/#133/#134/#135/#136/#137 merged; Windows/Linux head CI PASS render, drag, cache, ribbon, PDF worker, stacked focus, viewport and live range; #138 pending; actual latency/RAM stress and integrated main acceptance pending"
 "W01","P0","Word","5","integrated","3","8","#27 DOCX CI; #186 both OS FAIL isolated demote; restart extracted #194 CI pending; Windows GUI pending"
