@@ -1744,7 +1744,18 @@ QWidget* PdfToolsDialog::buildSearch() {
     });
     if(!pdfedit::available())edit->setToolTip(tr("Bản cài chưa có PDFium Editing SDK."));
     auto session=std::make_shared<PdfEditSession>();
-    struct RamEdits {QVector<pdfedit::ObjectChanges> history{pdfedit::ObjectChanges{}};int cursor=0;bool pending()const{return cursor>0&&!history[cursor].isEmpty();}void reset(){history.clear();history.append(pdfedit::ObjectChanges{});cursor=0;}};
+    struct RamEdits {
+        QVector<pdfedit::ObjectChanges> history{pdfedit::ObjectChanges{}};
+        int cursor=0;
+        bool pending()const{return cursor>0&&!history[cursor].isEmpty();}
+        void reset(){history.clear();history.append(pdfedit::ObjectChanges{});cursor=0;}
+        void commit(const pdfedit::ObjectChanges& changes){
+            while(history.size()>cursor+1)history.removeLast();
+            history.append(changes);++cursor;
+            // Keep the original revision and the most recent edits.
+            if(history.size()>32){history.removeAt(1);--cursor;}
+        }
+    };
     auto ram=std::make_shared<RamEdits>();
     auto browsing=std::make_shared<bool>(false);
     auto initializedPath=std::make_shared<QString>();
@@ -1950,14 +1961,18 @@ QWidget* PdfToolsDialog::buildSearch() {
         }
         return true;
     };
-    auto showRam=[=](const pdfedit::ObjectChanges& changes,QRectF imageDirty=QRectF(),std::optional<pdfedit::TextChange> textTarget=std::nullopt){
-        if(changes.size()>256){status->setText(tr("Tối đa 256 đối tượng trong một phiên sửa chữ."));return false;}
+    auto changesForPage=[](const pdfedit::ObjectChanges& changes,int page){
         pdfedit::ObjectChanges local;
-        const int page=list->currentItem()?list->currentItem()->data(Qt::UserRole).toInt():0;
         for(const auto& change:changes.text)if(change.page==page)local.text.append(change);
         for(const auto& change:changes.images)if(change.page==page)local.images.append(change);
         for(const auto& change:changes.deletedImages)if(change.page==page)local.deletedImages.append(change);
         for(const auto& change:changes.assets)if(change.page==page)local.assets.append(change);
+        return local;
+    };
+    auto showRam=[=](const pdfedit::ObjectChanges& changes,QRectF imageDirty=QRectF(),std::optional<pdfedit::TextChange> textTarget=std::nullopt){
+        if(changes.size()>256){status->setText(tr("Tối đa 256 đối tượng trong một phiên chỉnh sửa PDF."));return false;}
+        const int page=list->currentItem()?list->currentItem()->data(Qt::UserRole).toInt():0;
+        const auto local=changesForPage(changes,page);
         if(local.isEmpty()){
             if(!session->active()||!previewSource->matches(session->current,session->identity))previewSource->clear();
             canvas->setStagedImage({});return true;
@@ -1974,10 +1989,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         QRect patch;QImage previousRaster;
         pdfedit::ObjectChanges before;
         if(cacheCurrent&&(!imageDirty.isEmpty()||textTarget)){ 
-            for(const auto& change:ram->history[ram->cursor].text)if(change.page==page)before.text.append(change);
-            for(const auto& change:ram->history[ram->cursor].images)if(change.page==page)before.images.append(change);
-            for(const auto& change:ram->history[ram->cursor].deletedImages)if(change.page==page)before.deletedImages.append(change);
-            for(const auto& change:ram->history[ram->cursor].assets)if(change.page==page)before.assets.append(change);
+            before=changesForPage(ram->history[ram->cursor],page);
             if(sameChanges(cached->changes,before)){
                 if(textTarget)previousRaster=cached->image;
                 const auto size=canvas->naturalSize();
@@ -2308,9 +2320,7 @@ QWidget* PdfToolsDialog::buildSearch() {
             if(assetIndex>=changes.assets.size()||changes.assets[assetIndex].page!=page)return;
             changes.assets[assetIndex].overrideBounds=bounds;
             if(!showRam(changes,assetBefore.united(bounds)))return;
-            while(ram->history.size()>ram->cursor+1)ram->history.removeLast();
-            ram->history.append(changes);++ram->cursor;
-            if(ram->history.size()>32){ram->history.removeAt(1);--ram->cursor;}
+            ram->commit(changes);
             canvas->clearSelection();syncSession();
             status->setText(tr("Đã chỉnh ảnh mới trong RAM. Ctrl+Z để hoàn tác."));
             return;
@@ -2329,9 +2339,7 @@ QWidget* PdfToolsDialog::buildSearch() {
             else if(existing>=0)changes.images[existing].bounds=bounds;
             else changes.images.append({page,original.bounds.center(),bounds});
             if(!showRam(changes,dirty))return;
-            while(ram->history.size()>ram->cursor+1)ram->history.removeLast();
-            ram->history.append(changes);++ram->cursor;
-            if(ram->history.size()>32){ram->history.removeAt(1);--ram->cursor;}
+            ram->commit(changes);
             canvas->clearSelection();syncSession();
             status->setText(tr("RAM · %1 đối tượng chữ/ảnh đã sửa, chưa ghi PDF.").arg(changes.size()));
             return;
@@ -2376,9 +2384,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         qint64 total=0;for(auto bytes:buffers)total+=bytes;
         if(total>128LL*1024*1024){status->setText(tr("Lịch sử ảnh vượt 128 MiB. Lưu PDF để giải phóng bộ nhớ."));return;}
         if(!showRam(changes))return;
-        while(ram->history.size()>ram->cursor+1)ram->history.removeLast();
-        ram->history.append(changes);++ram->cursor;
-        if(ram->history.size()>32){ram->history.removeAt(1);--ram->cursor;}
+        ram->commit(changes);
         canvas->clearSelection();syncSession();
         status->setText(tr("Đã cập nhật ảnh trong RAM · Ctrl+Z hoàn tác, Lưu PDF để xuất bản."));
     };
@@ -2426,9 +2432,7 @@ QWidget* PdfToolsDialog::buildSearch() {
                     }
                     changes.assets.removeAt(assetHit);
                     if(!showRam(changes,dirty))return;
-                    while(ram->history.size()>ram->cursor+1)ram->history.removeLast();
-                    ram->history.append(changes);++ram->cursor;
-                    if(ram->history.size()>32){ram->history.removeAt(1);--ram->cursor;}
+                    ram->commit(changes);
                     canvas->clearSelection();syncSession();
                     status->setText(tr("Đã xóa ảnh bản nháp. Ctrl+Z để hoàn tác."));
                     return;
@@ -2453,9 +2457,7 @@ QWidget* PdfToolsDialog::buildSearch() {
                 }
                 changes.deletedImages.append({page,center});
                 if(!showRam(changes,dirty))return;
-                while(ram->history.size()>ram->cursor+1)ram->history.removeLast();
-                ram->history.append(changes);++ram->cursor;
-                if(ram->history.size()>32){ram->history.removeAt(1);--ram->cursor;}
+                ram->commit(changes);
                 canvas->clearSelection();syncSession();
                 status->setText(tr("Đã xóa ảnh trong RAM. Ctrl+Z để hoàn tác; Lưu PDF để xuất bản."));
                 return;
@@ -2577,9 +2579,7 @@ QWidget* PdfToolsDialog::buildSearch() {
                 const auto target=existing>=0&&!original
                     ?std::optional<pdfedit::TextChange>(changes.text[existing]):std::nullopt;
                 if(!showRam(changes,{},target))return;
-                while(ram->history.size()>ram->cursor+1)ram->history.removeLast();
-                ram->history.append(changes);++ram->cursor;
-                if(ram->history.size()>32){ram->history.removeAt(1);--ram->cursor;}
+                ram->commit(changes);
                 canvas->clearSelection();syncSession();
                 status->setText(tr("RAM · %1 đối tượng đã sửa, chưa ghi PDF. Nhấp đúp để sửa tiếp, Lưu PDF để xuất bản.").arg(changes.size()));
                 return;
