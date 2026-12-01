@@ -367,6 +367,7 @@ public:
     bool showSlide(int index){
         SlideScene scene;QString error;
         if(!readScene(m_model,index,&scene,&error)){qWarning().noquote()<<error;return false;}
+        auto warn=[&](const QString& message){if(!scene.warnings.contains(message))scene.warnings.append(message);};
         // Construct only after parsing succeeds, preserving the previous page
         // on failure. Each shape is an independent retained scene item.
         m_autoTimer.stop();
@@ -393,9 +394,9 @@ public:
                 const QRect crop=QRectF(pageRect.x()*sx,pageRect.y()*sy,pageRect.width()*sx,pageRect.height()*sy).toAlignedRect().intersected(window.rect());
                 if(!crop.isEmpty())m_dissolveFrame=window.copy(crop);
             }
-            if(m_dissolveFrame.isNull()){transitionReady=false;qWarning()<<"Geometric transition capture failed; cut";}
+            if(m_dissolveFrame.isNull()){transitionReady=false;warn("Geometric transition capture failed; cut");}
         }
-        if(forward&&morphMs<=0&&incoming.present&&!incoming.supported)qWarning()<<"Unsupported transition, cut:"<<incoming.name;
+        if(forward&&morphMs<=0&&incoming.present&&!incoming.supported)warn("Unsupported transition, cut: "+incoming.name);
         const auto children=m_page->childItems();
         if((morphMs>0||transitionReady)&&!children.isEmpty()){
             m_oldChildren=children;m_oldVisuals=m_visuals;m_oldScene=m_currentScene;
@@ -434,6 +435,9 @@ public:
                     }
                 }
             }
+            if((node.kind=="grpSp"||node.kind=="pic")&&image.isNull()){
+                ++omitted;warn(QStringLiteral("Could not render %1 (shape %2)").arg(node.kind).arg(node.id));continue;
+            }
             // Transform and clip the retained texture independently. Animation
             // changes item properties, not the slide XML or the texture pixels.
             auto* root=new QQuickItem(m_page);
@@ -465,16 +469,25 @@ public:
             else if(timing.present)scene.warnings.append("Timing tree parsed, playback not supported");
             qInfo()<<"OOXML timing effects"<<timing.effects.size()<<"verified automatic entrances"<<m_entrances.size();
         }else scene.warnings.append("Timing parse failed");
-        m_currentScene.warnings=scene.warnings;m_omitted=omitted;
+        m_omitted=omitted;
         fitPage();
-        setTitle(QStringLiteral("Dũng Office - Native PPTX preview | %1/%2 | %3 cảnh báo | %4 bỏ qua")
-            .arg(index+1).arg(m_model.slideCount()).arg(scene.warnings.size()).arg(omitted));
-        qInfo().noquote()<<title()<<scene.warnings.join("; ");
-        if(morphMs>0&&!m_oldChildren.isEmpty()&&startMorph(morphMs,background))return true;
-        if(transitionReady&&!m_oldChildren.isEmpty()){
-            if(signature){if(startSignature(incoming.plan))return true;}
-            else{startTransition(incoming.plan);return true;}
+        auto publishWarnings=[&]{
+            m_currentScene.warnings=scene.warnings;
+            setTitle(QStringLiteral("Dũng Office - Native PPTX preview | %1/%2 | %3 cảnh báo | %4 bỏ qua")
+                .arg(index+1).arg(m_model.slideCount()).arg(scene.warnings.size()).arg(omitted));
+            qInfo().noquote()<<title()<<scene.warnings.join("; ");
+        };
+        if(morphMs>0){
+            if(!m_oldChildren.isEmpty()&&startMorph(morphMs,background)){publishWarnings();return true;}
+            warn("Native Morph could not start; cut instead");
         }
+        if(transitionReady&&!m_oldChildren.isEmpty()){
+            if(signature){
+                if(startSignature(incoming.plan)){publishWarnings();return true;}
+                warn("Signature transition could not start; cut instead");
+            }else{startTransition(incoming.plan);publishWarnings();return true;}
+        }
+        publishWarnings();
         finishMorph(false);
         if(isVisible())playAnimations();else if(!m_groups.isEmpty())applyGroupFrame(-1,0);else applyAnimationFrame(0);
         return true;
