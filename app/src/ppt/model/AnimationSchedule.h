@@ -3,6 +3,7 @@
 #include "TimingModel.h"
 #include "MotionPath.h"
 #include <cmath>
+#include <QHash>
 #include "../PptxAutomaticPlayback.h"
 namespace dung::pptmodel {
 struct ScheduledEffect {
@@ -174,15 +175,20 @@ inline bool compileAnimationGroups(const TimingTree& tree,QVector<AnimationGroup
         if(!indefinite)return false;
         AnimationGroup ag;ag.automatic=automatic;
         const auto* wrappers=g->first("childTnLst");if(!wrappers)return false;
-        QSet<unsigned> used;
+        // Permit independent emphasis/path channels on a single shape.
+        // Entrance/exit combinations remain rejected until their visibility
+        // ordering is supported by the retained renderer.
+        QHash<unsigned,bool> emphasisOnly;
         for(const auto& wrapper:wrappers->children){
             const auto* w=wrapper.first("cTn");int base=0;
             if(wrapper.name!="par"||!w||!plainTiming(*w)||!simpleDelay(*w,&base))return false;
             const auto* effects=w->first("childTnLst");if(!effects)return false;
             for(const auto& effect:effects->children){
                 const auto* e=effect.first("cTn");ScheduledEffect item;
-                if(effect.name!="par"||!e||!decodeScheduledEffect(*e,base,&item)||used.contains(item.shapeId)||++count>512)return false;
-                used.insert(item.shapeId);ag.span=qMax(ag.span,item.startMs+item.durationMs);ag.effects.append(item);
+                if(effect.name!="par"||!e||!decodeScheduledEffect(*e,base,&item)||++count>512)return false;
+                if(emphasisOnly.contains(item.shapeId)&&(!emphasisOnly.value(item.shapeId)||!item.emphasis))return false;
+                emphasisOnly.insert(item.shapeId,item.emphasis);
+                ag.span=qMax(ag.span,item.startMs+item.durationMs);ag.effects.append(item);
             }
         }
         if(ag.effects.isEmpty())return false;
