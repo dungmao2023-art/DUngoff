@@ -176,10 +176,10 @@ inline bool compileAnimationGroups(const TimingTree& tree,QVector<AnimationGroup
         if(!indefinite)return false;
         AnimationGroup ag;ag.automatic=automatic;
         const auto* wrappers=g->first("childTnLst");if(!wrappers)return false;
-        // One visibility effect (entrance or exit) may compose with independent
-        // emphasis/path channels. Multiple visibility effects still require
-        // explicit lifecycle ordering and are rejected.
+        // Permit one entrance and one exit per shape when their time ranges
+        // do not overlap. Independent emphasis may run before the exit.
         QHash<unsigned,int> shapeChannels;
+        QHash<unsigned,int> entranceStart,entranceEnd,exitStart;
         for(const auto& wrapper:wrappers->children){
             const auto* w=wrapper.first("cTn");int base=0;
             if(wrapper.name!="par"||!w||!plainTiming(*w)||!simpleDelay(*w,&base))return false;
@@ -189,16 +189,27 @@ inline bool compileAnimationGroups(const TimingTree& tree,QVector<AnimationGroup
                 if(effect.name!="par"||!e||!decodeScheduledEffect(*e,base,&item)||++count>512)return false;
                 const int previous=shapeChannels.value(item.shapeId,0);
                 const int channel=item.emphasis?1:item.exit?4:2;
-                if(channel!=1&&(previous&6))return false;
+                if(channel!=1&&(previous&channel))return false;
+                if(channel==2){entranceStart.insert(item.shapeId,item.startMs);entranceEnd.insert(item.shapeId,item.startMs+item.durationMs);}
+                if(channel==4)exitStart.insert(item.shapeId,item.startMs);
                 shapeChannels.insert(item.shapeId,previous|channel);
                 ag.span=qMax(ag.span,item.startMs+item.durationMs);ag.effects.append(item);
             }
         }
         if(ag.effects.isEmpty())return false;
-        // Establish visibility/base pose before applying additive transforms.
-        // Stable ordering preserves the relative order of emphasis channels.
-        std::stable_partition(ag.effects.begin(),ag.effects.end(),
-                              [](const ScheduledEffect& e){return !e.emphasis;});
+        auto paired=[&](unsigned id){return (shapeChannels.value(id)&6)==6;};
+        for(auto it=exitStart.cbegin();it!=exitStart.cend();++it)
+            if(paired(it.key())&&entranceEnd.value(it.key())>it.value())return false;
+        for(const auto& e:ag.effects)
+            if(e.emphasis&&paired(e.shapeId)&&
+                (e.startMs<entranceStart.value(e.shapeId)||e.startMs+e.durationMs>exitStart.value(e.shapeId)))return false;
+        // A paired exit must see the held pose produced by its entrance and
+        // emphasis channels. Other shapes keep the existing composition order.
+        auto rank=[&](const ScheduledEffect& e){
+            return e.emphasis?1:(e.exit&&paired(e.shapeId)?2:0);
+        };
+        std::stable_sort(ag.effects.begin(),ag.effects.end(),
+                         [&](const ScheduledEffect& a,const ScheduledEffect& b){return rank(a)<rank(b);});
         result.append(std::move(ag));
     }
     *out=std::move(result);return !out->isEmpty();
