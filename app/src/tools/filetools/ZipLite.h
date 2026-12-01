@@ -5,6 +5,7 @@
 #include <QByteArray>
 #include <QString>
 #include <QVector>
+#include <QHash>
 
 namespace ft {
 
@@ -29,6 +30,7 @@ public:
 private:
     QString m_path;
     QVector<ZipEntryInfo> m_entries;
+    QHash<QString,qsizetype> m_entryIndex;
 };
 
 } // namespace ft

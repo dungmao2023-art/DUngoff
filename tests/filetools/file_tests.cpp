@@ -12,6 +12,7 @@
 #include <QFileInfo>
 #include <QTemporaryDir>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QRandomGenerator>
 #include <iostream>
 
@@ -514,6 +515,32 @@ int main(int argc, char** argv)
         CHECK(z.read(*z.find("b.bin"), &d2, &ze) && d2 == rnd, "đọc mục lưu nguyên");
         CHECK(z.read(*z.find("c.txt"), &d3, &ze) && d3 == shortD, "đọc mục ngắn");
         CHECK(!z.read(*z.find(QString::fromUtf8("a/Tên tệp.txt")), &d1, &ze, 100) && d1.isEmpty(), "mục lớn hơn giới hạn → từ chối");
+        CHECK(!z.read(*z.find("b.bin"),&d1,&ze,-1)&&d1.isEmpty(),"Reject negative ZIP read limit");
+        CHECK(!z.read(*z.find("b.bin"),nullptr,&ze),"Reject missing ZIP output buffer");
+        auto oversized=*z.find("c.txt");oversized.csize=4*1024*1024;
+        CHECK(!z.read(oversized,&d1,&ze,1024)&&d1.isEmpty()&&ze.contains("nén"),"Reject oversized compressed input before allocation");
+        {
+            QVector<ZEnt> parts;
+            for(int i=0;i<10000;++i)parts.append({QStringLiteral("ppt/media/image%1.png").arg(i),QByteArray("x"),0,0});
+            parts.append({parts.first().name,QByteArray("duplicate"),0,0});
+            const auto largePath=R+"/indexed.zip";
+            ZipReader indexed;
+            const bool loaded=put(largePath,makeZip(parts))&&indexed.open(largePath,&ze);
+            CHECK(loaded&&indexed.entries().size()==10001,"Index 10,001 ZIP entries without changing package order");
+            if(loaded){
+                QElapsedTimer timer;timer.start();bool correct=true;
+                for(int repeat=0;repeat<5;++repeat)for(int i=9999;i>=0;--i){
+                    const auto* e=indexed.find(parts[i].name);
+                    if(e!=&indexed.entries().at(i))correct=false;
+                }
+                CHECK(correct&&!indexed.find("missing"),"50,000 indexed ZIP lookups retain first-match semantics");
+                NOTE(QString("50,000 ZIP lookups: %1 ms").arg(timer.elapsed()));
+                QByteArray first;
+                CHECK(indexed.read(*indexed.find(parts.first().name),&first,&ze)&&first=="x","Duplicate names retain original first-match behavior");
+                CHECK(!indexed.open(R+"/missing.zip",&ze)&&!indexed.find(parts.first().name)&&indexed.entries().isEmpty(),"Failed reopen clears ZIP lookup index");
+                CHECK(indexed.open(zp,&ze)&&indexed.find("b.bin")&&!indexed.find(parts.first().name),"Reopen rebuilds ZIP index");
+            }
+        }
         QFile zb(R + "/crc.zip"); zb.open(QIODevice::WriteOnly); zb.write(makeZip({{"x.txt", shortD, 8, 9}}, 0xDEADBEEFu, true)); zb.close();
         ZipReader zc; QByteArray dd;
         CHECK(zc.open(R + "/crc.zip", &ze) && !zc.read(zc.entries()[0], &dd, &ze) && ze.contains("CRC"), "CRC sai → báo lỗi, không đưa dữ liệu");

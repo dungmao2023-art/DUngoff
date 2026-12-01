@@ -59,9 +59,9 @@ static quint16 u16(const QByteArray& b, int o) { return quint16(quint8(b[o]) | (
 
 bool ZipReader::open(const QString& path, QString* err)
 {
-    m_entries.clear();
+    m_entries.clear();m_entryIndex.clear();
     m_path = path;
-    auto bad = [&](const QString& m) { if (err) *err = m; m_entries.clear(); return false; };
+    auto bad = [&](const QString& m) { if (err) *err = m; m_entries.clear();m_entryIndex.clear();m_path.clear(); return false; };
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return bad(QObject::tr("không mở được tệp: %1").arg(f.errorString()));
     const qint64 size = f.size();
@@ -81,6 +81,7 @@ bool ZipReader::open(const QString& path, QString* err)
     const QByteArray cd = f.read(cdSize);
     if (cd.size() != int(cdSize)) return bad(QObject::tr("không đọc đủ bảng thư mục ZIP"));
     int p = 0;
+    m_entries.reserve(total);m_entryIndex.reserve(total);
     for (int i = 0; i < total; ++i) {
         if (p + 46 > cd.size() || u32(cd, p) != 0x02014b50u) return bad(QObject::tr("mục thư mục ZIP hỏng"));
         ZipEntryInfo e;
@@ -95,6 +96,9 @@ bool ZipReader::open(const QString& path, QString* err)
         e.zip64 = e.csize == 0xFFFFFFFFu || e.usize == 0xFFFFFFFFu || e.localOffset == 0xFFFFFFFFu;
         if (p + 46 + nlen + elen + clen > cd.size()) return bad(QObject::tr("mục thư mục ZIP bị cụt"));
         e.name = QString::fromUtf8(cd.constData() + p + 46, nlen);
+        // Preserve first-match semantics for general ZIP callers. OOXML
+        // readers separately reject duplicate package entries.
+        if(!m_entryIndex.contains(e.name))m_entryIndex.insert(e.name,m_entries.size());
         m_entries.push_back(e);
         p += 46 + nlen + elen + clen;
     }
@@ -103,16 +107,25 @@ bool ZipReader::open(const QString& path, QString* err)
 
 const ZipEntryInfo* ZipReader::find(const QString& name) const
 {
-    for (const auto& e : m_entries) if (e.name == name) return &e;
-    return nullptr;
+    const auto it=m_entryIndex.constFind(name);
+    return it==m_entryIndex.cend()?nullptr:&m_entries.at(it.value());
 }
 
 bool ZipReader::read(const ZipEntryInfo& e, QByteArray* out, QString* err, qint64 maxSize) const
 {
+    if(!out){if(err)*err=QObject::tr("Thiếu bộ đệm ZIP");return false;}
     auto bad = [&](const QString& m) { if (err) *err = m; out->clear(); return false; };
+    if(maxSize<0)return bad(QObject::tr("Giới hạn ZIP không hợp lệ"));
     if (e.encrypted) return bad(QObject::tr("'%1' được mã hoá").arg(e.name));
     if (e.zip64) return bad(QObject::tr("'%1' dùng ZIP64 (chưa hỗ trợ)").arg(e.name));
     if (e.usize > quint64(maxSize)) return bad(QObject::tr("'%1' quá lớn (%2 byte)").arg(e.name).arg(e.usize));
+    // Bound the input allocation too; an attacker can declare a tiny output
+    // but a huge compressed stream. Normal incompressible data needs only
+    // small DEFLATE overhead (allow up to 1 MiB or 1% of the caller limit).
+    const quint64 overhead=qMax(quint64(1024*1024),quint64(maxSize)/100);
+    if(e.csize>quint64(maxSize)+overhead)return bad(QObject::tr("Dữ liệu nén quá lớn"));
+    if(e.method!=0&&e.method!=8)return bad(QObject::tr("'%1' dùng phương pháp nén %2 chưa hỗ trợ").arg(e.name).arg(e.method));
+    if(e.method==0&&e.csize!=e.usize)return bad(QObject::tr("'%1': kích thước không khớp").arg(e.name));
     QFile f(m_path);
     if (!f.open(QIODevice::ReadOnly)) return bad(QObject::tr("không mở được tệp: %1").arg(f.errorString()));
     if (!f.seek(qint64(e.localOffset))) return bad(QObject::tr("vị trí mục sai"));
@@ -131,7 +144,7 @@ bool ZipReader::read(const ZipEntryInfo& e, QByteArray* out, QString* err, qint6
         if (!inflateRaw(raw, qint64(e.usize), maxSize, out, &ie)) return bad(QObject::tr("'%1': %2").arg(e.name, ie));
     } else return bad(QObject::tr("'%1' dùng phương pháp nén %2 chưa hỗ trợ").arg(e.name).arg(e.method));
     if (zipCrc32(*out) != e.crc) return bad(QObject::tr("'%1': sai CRC32 (tệp có thể hỏng)").arg(e.name));
-    return true;
+    if(err)err->clear();return true;
 }
 
 } // namespace ft
