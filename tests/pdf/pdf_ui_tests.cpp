@@ -353,6 +353,19 @@ int main(int argc,char** argv){
                         QApplication::sendEvent(canvas,&doubleClick);
                         check(!field->isHidden()&&field->text()==word,"Double click edits whole native text object");
                         QApplication::sendEvent(field,&esc);
+                        auto* direct=dlg->findChild<QPushButton*>("pdfDirectEditMode");
+                        check(direct&&direct->isEnabled(),"Direct PDF edit mode exposed on toolbar before text selection");
+                        if(direct&&direct->isEnabled()){
+                            direct->click();
+                            QMouseEvent click(QEvent::MouseButtonPress,center,canvas->mapToGlobal(center.toPoint()),
+                                Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+                            QApplication::sendEvent(canvas,&click);
+                            check(direct->isChecked()&&!field->isHidden()&&field->text()==word,
+                                  "One click opens native PDF text in direct editing mode");
+                            QApplication::sendEvent(field,&esc);QApplication::sendEvent(canvas,&esc);
+                            check(!direct->isChecked()&&field->isHidden()&&dungpdf::fingerprint(base)==hash,
+                                  "Escape exits direct editing mode without modifying PDF");
+                        }
                     }
                 }
             }
