@@ -1306,6 +1306,20 @@ int main(int argc, char** argv) {
         sequence={firstSlot,leave};
         check(!moveAnimationSlot(&sequence,1,-1).ok&&!sequence[0].exit&&sequence[1].exit,
               "Reject exit before entrance without mutation");
+        AnimationOptions spin=firstSlot;spin.fade=false;spin.spinDegrees=90;spin.trigger=AnimationTrigger::WithPrevious;
+        sequence={firstSlot,secondSlot,spin};
+        check(moveAnimationSlot(&sequence,2,-2).ok&&sequence[0].spinDegrees==90&&
+              sequence[1].shapeId==42&&sequence[2].shapeId==43&&
+              sequence[0].trigger==AnimationTrigger::Click&&
+              sequence[1].trigger==AnimationTrigger::AfterPrevious&&
+              sequence[2].trigger==AnimationTrigger::WithPrevious,
+              "Multi-row drag preserves trigger slots");
+        check(moveAnimationSlot(&sequence,0,2).ok&&sequence[2].spinDegrees==90,
+              "Multi-row drag to later slot");
+        sequence={firstSlot,secondSlot,leave};
+        check(!moveAnimationSlot(&sequence,2,-2).ok&&!sequence[0].exit&&sequence[2].exit,
+              "Reject invalid multi-row drag atomically");
+
     }
     {
         AnimationOptions e;e.shapeId=42;e.spinDegrees=180;e.durationMs=1000;
