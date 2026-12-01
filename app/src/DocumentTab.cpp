@@ -3143,17 +3143,25 @@ void DocumentTab::onEngineEvent(int type, const QString& payload) {
         (type == LOK_CALLBACK_CELL_ADDRESS || type == LOK_CALLBACK_CELL_SELECTION_AREA ||
          type == LOK_CALLBACK_CELL_FORMULA || type == LOK_CALLBACK_SET_PART))
         m_rangeRefresh->start();
-    if(type==LOK_CALLBACK_INVALIDATE_TILES && m_slideRefresh && !m_pptNotes&&!m_pptMaster) {
-        const int row=m_slides->currentRow();
-        if(row>=0&&row<m_slides->count()){
-            m_pendingThumbnails.insert(row);
-            if(isVisible()){
-                const qint64 lastRenderMs=property("pptThumbnailRenderMs").toLongLong();
-                m_slideRefresh->start(int(qBound(qint64(250),lastRenderMs*2,qint64(1200))));
+    const bool modified = m_doc->modified();
+    // Viewport invalidation is not necessarily a document edit. Preserve
+    // completed thumbnails for immutable imported PPTX packages, but refresh
+    // on the first dirty event even when it arrives after tile invalidation.
+    if(m_slideRefresh&&!m_pptNotes&&!m_pptMaster&&
+       (type==LOK_CALLBACK_INVALIDATE_TILES||(modified&&!m_lastMod))){
+        const int row=m_doc->currentPart();
+        auto* item=m_slides->item(row);
+        if(item){
+            const bool immutable=!m_doc->isNew()&&m_doc->importSnapshotCurrent();
+            if(!immutable||item->icon().isNull()){
+                m_pendingThumbnails.insert(row);
+                if(isVisible()&&m_slides->isVisible()){
+                    const qint64 lastRenderMs=property("pptThumbnailRenderMs").toLongLong();
+                    m_slideRefresh->start(int(qBound(qint64(250),lastRenderMs*2,qint64(1200))));
+                }
             }
         }
     }
-    const bool modified = m_doc->modified();
     // The first invalidation can arrive before ModifiedStatus=true.
     // A transition to dirty must independently schedule a recovery snapshot.
     if (modified && (type == LOK_CALLBACK_INVALIDATE_TILES || !m_lastMod))
