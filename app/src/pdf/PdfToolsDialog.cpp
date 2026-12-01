@@ -2042,15 +2042,10 @@ QWidget* PdfToolsDialog::buildSearch() {
         if(!snapshot->has_value()||!snapshot->value().unchanged()){
             rejectStale();return;
         }
-        QString error;
-        const QString extracted=printrender::pageText(snapshot->value().path,item->data(Qt::UserRole).toInt(),&error);
-        if(!snapshot->value().unchanged()){
-            rejectStale();return;
-        }
-        if(!error.isEmpty()){status->setText(error);return;}
         const QString needleForPage=*browsing?QString():query->text();
         auto preview=printrender::previewText(snapshot->value().path,item->data(Qt::UserRole).toInt(),QSize(1800,2520),needleForPage,match->isChecked());
         if(!snapshot->value().unchanged()){rejectStale();return;}
+        const QString extracted=preview.text;
         if(!preview.error.isEmpty())status->setText(preview.error);
         else {canvas->setPage(std::move(preview));fitPage();
             scroll->verticalScrollBar()->setValue(0);scroll->horizontalScrollBar()->setValue(0);
