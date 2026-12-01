@@ -121,7 +121,7 @@ public:
     std::function<void(QPointF,QRectF)> applyImage;
     std::function<void(QRectF)> requestImagePreview;
     std::function<void()> cancelImagePreview;
-    void setLiveImage(QImage image){if(imageDragging){liveImage=std::move(image);update();}}
+    void setLiveImage(QImage image){if(imageDragging){liveImage=std::move(image);setProperty("pdfLivePreviewFrames",property("pdfLivePreviewFrames").toInt()+1);update();}}
     void resetLiveImage(){liveImage={};if(cancelImagePreview)cancelImagePreview();}
     void setImageMode(bool on){resetLiveImage();imageMode=on;imageDragging=false;imageBounds={};update();}
     QRectF imageFrame()const{
@@ -263,6 +263,11 @@ protected:
         drag=false;update();if(select&&!imageRect().isEmpty())select(point(start),point(e->position()));
     }
     void keyPressEvent(QKeyEvent* e)override{
+        // Never allow a pending gesture frame to survive a keyboard action.
+        if(imageDragging){
+            if(e->key()==Qt::Key_Escape){imageDragging=false;resetLiveImage();imageBounds={};if(cancelMode)cancelMode();update();}
+            e->accept();return;
+        }
         if(e->matches(QKeySequence::Copy)){if(copySelection)copySelection();e->accept();return;}
         if(e->matches(QKeySequence::Undo)&&undoEdit){undoEdit();e->accept();return;}
         if(e->matches(QKeySequence::Redo)&&redoEdit){redoEdit();e->accept();return;}
@@ -1637,7 +1642,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     imagePanel->hide();
     imageTools->addWidget(new QLabel(tr("Ảnh:"),imagePanel));
     auto* insertImage=new QPushButton(tr("Chèn ảnh"),w);insertImage->setCheckable(true);insertImage->setEnabled(false);imageTools->addWidget(insertImage);
-    auto* moveImage=new QPushButton(tr("Chỉnh ảnh"),w);moveImage->setCheckable(true);moveImage->setEnabled(false);imageTools->addWidget(moveImage);
+    auto* moveImage=new QPushButton(tr("Chỉnh ảnh"),w);moveImage->setObjectName(QStringLiteral("pdfMoveImage"));moveImage->setCheckable(true);moveImage->setEnabled(false);imageTools->addWidget(moveImage);
     auto* replaceImage=new QPushButton(tr("Thay ảnh"),w);replaceImage->setCheckable(true);replaceImage->setEnabled(false);imageTools->addWidget(replaceImage);
     auto* deleteImage=new QPushButton(tr("Xóa ảnh"),w);deleteImage->setObjectName("pdfDeleteImage");deleteImage->setCheckable(true);deleteImage->setEnabled(false);imageTools->addWidget(deleteImage);imageTools->addStretch();
     connect(imageToggle,&QPushButton::toggled,w,[=](bool on){
