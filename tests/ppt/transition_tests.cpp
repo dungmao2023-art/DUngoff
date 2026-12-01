@@ -29,6 +29,22 @@ int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     int errors = 0;
     auto check = [&](bool ok, const char* msg) { std::cout << (ok ? "PASS " : "FAIL ") << msg << '\n'; if (!ok) ++errors; };
+    {
+        using namespace dung::pptmodel;
+        ThemeContext theme;theme.mapping.insert("bg1","lt1");theme.palette.insert("lt1",QColor("#123ABC"));
+        const QByteArray start="<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><p:cSld>";
+        const QByteArray end="</p:cSld></p:sld>";
+        auto bg=[&](const QByteArray& fill){return start+"<p:bg><p:bgPr>"+fill+"<a:effectLst/></p:bgPr></p:bg>"+end;};
+        const auto empty=start+end;
+        const auto master=bg("<a:solidFill><a:schemeClr val=\"bg1\"/></a:solidFill>");
+        const auto layout=bg("<a:solidFill><a:srgbClr val=\"E8D4C2\"/></a:solidFill>");
+        const auto slide=bg("<a:solidFill><a:srgbClr val=\"AABBCC\"/></a:solidFill>");
+        check(inheritedBackground(empty,empty,master,theme).color==QColor("#123ABC"),"Native PPTX inherits solid master theme background");
+        check(inheritedBackground(empty,layout,master,theme).color==QColor("#E8D4C2"),"Layout background overrides master");
+        check(inheritedBackground(slide,layout,master,theme).color==QColor("#AABBCC"),"Slide background overrides layout");
+        const auto unsupported=inheritedBackground(bg("<a:gradFill/>"),layout,master,theme);
+        check(unsupported.present&&!unsupported.color.isValid()&&!unsupported.warning.isEmpty(),"Unsupported explicit background is not mistaken for inherited solid color");
+    }
     const QByteArray slidePush=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main"><p:cSld><p:spTree/></p:cSld><p:transition p14:dur="750"><p:push dir="l"/></p:transition></p:sld>)XML";
     const auto directPush=dung::pptmodel::readNativeTransition(slidePush);
     check(directPush.present&&directPush.supported&&directPush.plan.kind==slideshow::TransitionKind::Push&&
