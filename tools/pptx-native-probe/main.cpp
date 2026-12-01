@@ -707,12 +707,12 @@ public:
         if(first.root->isVisible()||second.root->isVisible())return false;
         applyGroupFrame(0,500);
         if(!first.root->isVisible()||second.root->isVisible()||qAbs(first.root->opacity()-.5)>.01)return false;
-        applyGroupFrame(1,500);
+        applyGroupFrame(1,700);
         if(!first.root->isVisible()||qAbs(first.root->opacity()-1)>.01||
            !second.root->isVisible()||qAbs(second.root->opacity()-.5)>.01)return false;
         applyGroupFrame(1,0);
         if(second.root->isVisible()||qAbs(first.root->opacity()-1)>.01)return false;
-        applyGroupFrame(1,1000);
+        applyGroupFrame(1,1200);
         if(!second.root->isVisible()||qAbs(second.root->opacity()-1)>.01)return false;
         applyGroupFrame(0,250);
         if(second.root->isVisible()||qAbs(first.root->opacity()-.25)>.01)return false;
