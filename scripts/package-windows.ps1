@@ -161,5 +161,20 @@ $manifest = [ordered]@{
 }
 $manifest | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $app "BUILD-INFO.json") -Encoding UTF8
 Write-Host "BUILD-INFO: checkout=$builtSha, run=$($manifest.run_id), exe=$($manifest.application_sha256)"
+# Record only shipped executable binaries. The installer compares this
+# inventory with the preceding installation; user documents, templates,
+# configuration and dictionaries are never candidates for removal.
+$inventoryRoot = (Resolve-Path -LiteralPath $app).Path.TrimEnd('\')
+$inventory = @(Get-ChildItem -LiteralPath $inventoryRoot -Recurse -File |
+  Where-Object { $_.Extension -in '.dll','.exe','.pyd' } |
+  Sort-Object FullName | ForEach-Object {
+    if (($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "Reparse point in packaged binary: $($_.FullName)" }
+    $relative = $_.FullName.Substring($inventoryRoot.Length + 1)
+    $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$hash  $relative"
+  })
+if ($inventory.Count -eq 0 -or $inventory.Count -gt 10000) { throw "Unexpected packaged binary inventory size" }
+$inventory | Set-Content -LiteralPath (Join-Path $app "PROGRAM-FILES.sha256") -Encoding UTF8
+Write-Host "Program binary inventory: $($inventory.Count) files"
 $size = (Get-ChildItem $app -Recurse | Measure-Object -Property Length -Sum).Sum / 1MB
 Write-Host ("Thư mục chạy được: {0}  ({1:N0} MB)" -f $app, $size)
