@@ -501,7 +501,7 @@ public:
             for(auto* child:m_oldChildren)if(child->z()<0)child->setZ(-2);
         }else for(auto* child:children)delete child;
         m_visuals.clear();m_entrances.clear();m_groups.clear();m_group=-1;m_span=0;
-        m_completedPoses.clear();m_completedGroup=-1;m_poseCacheReady=false;m_motionPaths.clear();
+        m_completedPoses.clear();m_completedGroup=-1;m_lastAppliedGroup=-2;m_poseCacheReady=false;m_motionPaths.clear();
         m_currentScene=scene;
         m_index=index;const qreal s=kWidth/scene.pageEmu.width();
         m_page->setSize(QSizeF(kWidth,scene.pageEmu.height()*s));
@@ -694,6 +694,32 @@ public:
             if(!pass)return false;
         }
         return true;
+    }
+    bool runGroupCacheQa(){
+        if(!showSlide(0)||m_groups.size()!=2)return false;
+        m_animationTimer.stop();m_morphTimer.stop();finishMorph(false);
+        if(m_groups[0].effects.size()!=1||m_groups[1].effects.size()!=1||
+           m_groups[0].effects[0].shapeId==m_groups[1].effects[0].shapeId)return false;
+        const auto first=m_visuals.value(m_groups[0].effects[0].shapeId);
+        const auto second=m_visuals.value(m_groups[1].effects[0].shapeId);
+        if(!first.root||!second.root)return false;
+        applyGroupFrame(-1,0);
+        if(first.root->isVisible()||second.root->isVisible())return false;
+        applyGroupFrame(0,500);
+        if(!first.root->isVisible()||second.root->isVisible()||qAbs(first.root->opacity()-.5)>.01)return false;
+        applyGroupFrame(1,500);
+        if(!first.root->isVisible()||qAbs(first.root->opacity()-1)>.01||
+           !second.root->isVisible()||qAbs(second.root->opacity()-.5)>.01)return false;
+        applyGroupFrame(1,0);
+        if(second.root->isVisible()||qAbs(first.root->opacity()-1)>.01)return false;
+        applyGroupFrame(1,1000);
+        if(!second.root->isVisible()||qAbs(second.root->opacity()-1)>.01)return false;
+        applyGroupFrame(0,250);
+        if(second.root->isVisible()||qAbs(first.root->opacity()-.25)>.01)return false;
+        applyGroupFrame(0,750);
+        const bool pass=!second.root->isVisible()&&qAbs(first.root->opacity()-.75)<.01;
+        qInfo()<<"GROUP_CACHE_QA"<<pass;
+        return pass;
     }
     bool runPictureEffectsQa(){
         for(int index=0;index<2;++index){
@@ -1027,6 +1053,7 @@ private:
         delete m_signatureFrame;m_signatureFrame=nullptr;
         delete m_dissolveMask;m_dissolveMask=nullptr;m_dissolveFrame={};
         if(m_oldChildren.isEmpty())return;
+        m_lastAppliedGroup=-2;
         if(m_transitionNew){
             for(auto* child:m_transitionNew->childItems()){
                 if(m_transitionPositions.contains(child))child->setPosition(m_transitionPositions.value(child));
@@ -1166,10 +1193,19 @@ private:
             ++m_completedGroup;
             evaluateGroupPose(m_completedPoses,m_completedGroup,m_groups[m_completedGroup].span);
         }
-        // Qt's implicitly shared hash detaches on mutation. A scrub or tick
-        // cannot change the cached final pose of any previous group.
-        auto poses=m_completedPoses;
-        if(active>=0&&active<m_groups.size())evaluateGroupPose(poses,active,elapsed);
+        // Full refresh at group boundaries (including backward scrubbing).
+        // During a tick only active targets can change. Copy their base poses
+        // even before their delay elapses, so backward seeks reset them.
+        const bool valid=active>=0&&active<m_groups.size();
+        const bool partial=valid&&active==m_lastAppliedGroup;
+        QHash<unsigned,FramePose> poses;
+        if(partial){
+            poses.reserve(m_groups[active].effects.size());
+            for(const auto& e:m_groups[active].effects)
+                if(!poses.contains(e.shapeId))poses.insert(e.shapeId,m_completedPoses.value(e.shapeId));
+        }else poses=m_completedPoses;
+        if(valid)evaluateGroupPose(poses,active,elapsed);
+        m_lastAppliedGroup=active;
         for(auto it=poses.cbegin();it!=poses.cend();++it){
             const auto v=m_visuals.value(it.key());const auto& p=it.value();
             if(v.root->position()!=p.position)v.root->setPosition(p.position);
@@ -1318,7 +1354,7 @@ private:
     AnimationScrubber* m_scrubber=nullptr;bool m_scrubbing=false;
     QHash<const ScheduledEffect*,PreparedMotion> m_motionPaths;
     QHash<unsigned,FramePose> m_completedPoses;
-    int m_completedGroup=-1;bool m_poseCacheReady=false;
+    int m_completedGroup=-1,m_lastAppliedGroup=-2;bool m_poseCacheReady=false;
     PlaybackClock m_animationClock;
     QTimer m_animationTimer;
     int m_span=0;
@@ -1351,11 +1387,12 @@ int main(int argc,char** argv){
     const bool pictureQa=args.contains("--qa-picture-effects");
     const bool signatureQa=args.contains("--qa-signature");
     const bool entranceQa=args.contains("--qa-entrance");
+    const bool groupCacheQa=args.contains("--qa-group-cache");
     const bool autoAdvanceQa=args.contains("--qa-auto-advance");
     const int deckArg=args.indexOf("--render-deck");
     const bool deckQa=deckArg>=0;
     if(deckQa&&args.value(deckArg+1).isEmpty())return 2;
-    const bool qa=args.contains("--qa-morph")||groupQa||textQa||deckQa||entranceQa||pictureQa||signatureQa||autoAdvanceQa;
+    const bool qa=args.contains("--qa-morph")||groupQa||textQa||deckQa||entranceQa||pictureQa||signatureQa||autoAdvanceQa||groupCacheQa;
     Preview window;
     if(!window.open(args[1],ok?index:0,!qa&&args.contains("--skip-hidden")))return 1;
     const int previewArg=args.indexOf("--preview-group");
@@ -1399,7 +1436,7 @@ int main(int argc,char** argv){
         if(args.contains("--fullscreen"))window.setGeometry(screen->geometry());
     }
     if(!qa&&args.contains("--fullscreen"))window.showFullScreen();else window.show();
-    if(qa)QTimer::singleShot(400,&window,[&]{app.exit((autoAdvanceQa?window.runAutoAdvanceQa():deckQa?window.runDeckQa(args.value(deckArg+1)):signatureQa?window.runSignatureQa():pictureQa?window.runPictureEffectsQa():entranceQa?window.runEntranceQa():textQa?window.runTextQa():groupQa?window.runGroupQa(cropQa):window.runMorphQa())?0:1);});
+    if(qa)QTimer::singleShot(400,&window,[&]{app.exit((groupCacheQa?window.runGroupCacheQa():autoAdvanceQa?window.runAutoAdvanceQa():deckQa?window.runDeckQa(args.value(deckArg+1)):signatureQa?window.runSignatureQa():pictureQa?window.runPictureEffectsQa():entranceQa?window.runEntranceQa():textQa?window.runTextQa():groupQa?window.runGroupQa(cropQa):window.runMorphQa())?0:1);});
     else if(transitionArg>=0)QTimer::singleShot(400,&window,[&]{
         if(!window.previewIncomingTransition(transitionTarget)){
             qWarning()<<"Incoming transition preview is not supported";app.exit(1);
