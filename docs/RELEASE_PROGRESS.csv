@@ -15,7 +15,7 @@ id,priority,group,weight,stage,remaining_low_hours,remaining_high_hours,evidence
 "W04","P0","Word","5","partial","6","16","Single literal selection replacement and Undo tests 4cc5ab5 pending CI; case-sensitive search and Hunspell/Vietnamese dictionary verification pending"
 "W05","P0","Word","5","integrated","4","12","#30; mẫu hành chính và mail merge"
 "W06","P0","Word","5","integrated","8","24","#46/#56/#79 merged; review/Unicode comment roundtrip; GUI selection verification remaining"
-"X01","P0","Excel","8","partial","8","24","Existing cell selection/editing; reproduce selection latency on current Windows build and verify IME/Undo; no verified current timing"
+"X01","P0","Excel","8","partial","8","24","Existing cell selection/editing; duplicate ordinary pointer moves and unchanged Calc selection callbacks filtered 2a7d556; caret regression ec753bc preserves range and release; CI and Windows latency measurement pending"
 "X02","P0","Excel","5","integrated","4","12","#27/#60 merged; sheet identity guards, CI 45905276261 PASS both OS; #152 ribbon moves PASS both OS; port fresh CI/GUI pending"
 "X03","P0","Excel","8","integrated","4","12","#35; hàm engine Windows; GUI"
 "X04","P0","Excel","5","partial","6","18","#74/#131 merged; CI 46019564770 Windows/Linux PASS fill series preview and bounds; native callback and partial drag confirmed both OS CI 46106879141; B4 endpoint and final native mouse move fix pending CI; GUI pending"
