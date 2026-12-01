@@ -110,6 +110,7 @@ public:
         NativeSheetData result;result.formats=m_formats;
         QXmlStreamReader r(xml);int depth=0;bool root=false,inData=false,inRow=false,inCell=false;
         NativeCell cell;int row=-1,column=-1;qsizetype textBudget=0;
+        int columnGeometryBudget=65536;
         while(!r.atEnd()){
             r.readNext();if(r.isDTD())return ooxml::fail(error,"DTD is unsupported");
             if(r.isStartElement()){
@@ -129,9 +130,13 @@ public:
                         const double width=a.value("width").toDouble(&wok);
                         const auto hidden=a.value("hidden");
                         if(aok&&bok&&first>=1&&last>=first&&last<=maxColumns){
+                            if(last-first+1>columnGeometryBudget)result.geometryLimited=true;
+                            else{
+                            columnGeometryBudget-=last-first+1;
                             for(int c=first-1;c<last;++c){
                                 if(wok&&std::isfinite(width)&&width>=0&&width<=255)result.columnChars.insert(c,width);
                                 if(hidden==QLatin1String("1")||hidden==QLatin1String("true"))result.hiddenColumns.insert(c);
+                            }
                             }
                         }
                     }
