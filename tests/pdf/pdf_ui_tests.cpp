@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <QAbstractItemModel>
 #include <QTextCursor>
 // SPDX-License-Identifier: MPL-2.0
@@ -260,6 +261,18 @@ int main(int argc,char** argv){
                     QApplication::sendEvent(field,&esc);
                     check(field->isHidden()&&file->text()==base&&dungpdf::fingerprint(base)==hash,
                           "Escape discards inline draft without mutating source or history");
+                    const auto objects=pdfedit::inspectTextObjects(base,page->value(),hash);
+                    const auto hit=std::find_if(objects.objects.cbegin(),objects.objects.cend(),
+                        [&](const pdfedit::TextObject& object){return object.text==word;});
+                    check(objects.error.isEmpty()&&hit!=objects.objects.cend(),"Real PDFium object available for canvas double click");
+                    if(hit!=objects.objects.cend()){
+                        const auto center=pixel(hit->bounds.center());
+                        QMouseEvent doubleClick(QEvent::MouseButtonDblClick,center,canvas->mapToGlobal(center.toPoint()),
+                            Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+                        QApplication::sendEvent(canvas,&doubleClick);
+                        check(!field->isHidden()&&field->text()==word,"Double click edits whole native text object");
+                        QApplication::sendEvent(field,&esc);
+                    }
                 }
             }
         }
