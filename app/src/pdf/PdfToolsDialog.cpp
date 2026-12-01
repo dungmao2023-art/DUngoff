@@ -119,7 +119,11 @@ public:
     std::function<void(QPointF)> placeNote;
     std::function<QRectF(QPointF)> pickImage;
     std::function<void(QPointF,QRectF)> applyImage;
-    void setImageMode(bool on){imageMode=on;imageDragging=false;imageBounds={};update();}
+    std::function<void(QRectF)> requestImagePreview;
+    std::function<void()> cancelImagePreview;
+    void setLiveImage(QImage image){if(imageDragging){liveImage=std::move(image);update();}}
+    void resetLiveImage(){liveImage={};if(cancelImagePreview)cancelImagePreview();}
+    void setImageMode(bool on){resetLiveImage();imageMode=on;imageDragging=false;imageBounds={};update();}
     QRectF imageFrame()const{
         const auto r=imageRect();
         return QRectF(r.left()+imageBounds.x()*r.width(),r.top()+imageBounds.y()*r.height(),
@@ -174,7 +178,7 @@ public:
         inlineField->show();inlineField->raise();inlineField->setFocus();inlineField->selectAll();
         return true;
     }
-    void setPage(printrender::PagePreview p){closeInline();imageDragging=false;imageBounds={};stagedImage={};page=std::move(p);selectedText.clear();selection.clear();drag=false;update();}
+    void setPage(printrender::PagePreview p){closeInline();resetLiveImage();imageDragging=false;imageBounds={};stagedImage={};page=std::move(p);selectedText.clear();selection.clear();drag=false;update();}
     void setSelection(const printrender::PageSelection& s){selection=s.bounds;selectedText=s.text;update();}
 protected:
     bool eventFilter(QObject* object,QEvent* event)override{
@@ -202,7 +206,7 @@ protected:
     void paintEvent(QPaintEvent*)override{
         QPainter p(this);p.fillRect(rect(),QColor(235,238,243));
         const auto r=imageRect();if(r.isEmpty())return;
-        p.drawImage(r,stagedImage.isNull()?page.image:stagedImage);
+        p.drawImage(r,!liveImage.isNull()?liveImage:stagedImage.isNull()?page.image:stagedImage);
         p.save();p.translate(r.topLeft());p.scale(r.width(),r.height());p.setPen(Qt::NoPen);
         p.setBrush(QColor(255,195,0,100));if(stagedImage.isNull())for(const auto& polygon:page.matches)p.drawPolygon(polygon);
         p.setBrush(QColor(35,115,235,110));for(const auto& polygon:selection)p.drawPolygon(polygon);
@@ -228,7 +232,7 @@ protected:
                 imageOriginal=imageBounds;
             }
             if(imageBounds.isEmpty()){update();return;}
-            imageGestureStart=hit;imageGestureBase=imageBounds;imageResizing=resize;imageDragging=true;update();return;
+            resetLiveImage();imageGestureStart=hit;imageGestureBase=imageBounds;imageResizing=resize;imageDragging=true;update();return;
         }
         if(noteMode){if(placeNote)placeNote(point(e->position()));return;}
         if(clearSelection)clearSelection();
@@ -239,12 +243,16 @@ protected:
         drag=false;editObjectAt(point(e->position()));e->accept();
     }
     void mouseMoveEvent(QMouseEvent* e)override{
-        if(imageDragging){imageBounds=pdfedit::imageGestureBounds(imageGestureBase,point(e->position())-imageGestureStart,imageResizing);update();return;}
+        if(imageDragging){
+            const auto bounds=pdfedit::imageGestureBounds(imageGestureBase,point(e->position())-imageGestureStart,imageResizing);
+            if(bounds!=imageBounds){imageBounds=bounds;if(requestImagePreview)requestImagePreview(bounds);update();}
+            return;
+        }
         if(drag){current=e->position();update();}
     }
     void mouseReleaseEvent(QMouseEvent* e)override{
         if(imageDragging&&e->button()==Qt::LeftButton){
-            imageDragging=false;
+            imageDragging=false;resetLiveImage();
             imageBounds=pdfedit::imageGestureBounds(imageGestureBase,point(e->position())-imageGestureStart,imageResizing);
             const auto before=imageOriginal;const auto after=imageBounds;
             update();
@@ -284,7 +292,7 @@ private:
     QRectF inlineBounds;
     std::function<void(QString)> inlineApply;
     printrender::PagePreview page;
-    QImage stagedImage;
+    QImage stagedImage,liveImage;
     QList<QPolygonF> selection;
     QPointF start,current;bool drag=false,noteMode=false;
     bool imageMode=false,imageDragging=false,imageResizing=false;
@@ -2103,7 +2111,7 @@ QWidget* PdfToolsDialog::buildSearch() {
             if(staged>=0){status->setText(tr("Ảnh đã sửa chồng nhau."));return QRectF();}
             staged=i;
         }
-        if(staged>=0){*imageIdentity=identity;*imageStart=edits[staged].selected;return edits[staged].bounds;}
+        if(staged>=0){if(!ensureNativeSource(source.path,identity))return QRectF();*imageIdentity=identity;*imageStart=edits[staged].selected;return edits[staged].bounds;}
         if(!ensureNativeSource(source.path,identity))return QRectF();
         const auto result=previewSource->inspectImage(page,point);
         if(!result.error.isEmpty()){status->setText(result.error);return QRectF();}
@@ -2112,6 +2120,72 @@ QWidget* PdfToolsDialog::buildSearch() {
         }
         *imageIdentity=identity;*imageStart=result.bounds.center();
         return result.bounds;
+    };
+    // One low-resolution native preview at a time, plus one latest pending
+    // mouse position. The actual editing journal is never changed here.
+    struct DragRequest {
+        quint64 generation=0;
+        QString path;
+        QByteArray identity;
+        int page=0;
+        QSize pixels;
+        pdfedit::ObjectChanges changes;
+        pdfedit::PreviewSource source;
+    };
+    struct DragState {
+        quint64 generation=0;
+        bool busy=false;
+        std::optional<DragRequest> pending;
+    };
+    auto dragState=std::make_shared<DragState>();
+    auto* dragTimer=new QTimer(w);
+    dragTimer->setSingleShot(true);dragTimer->setInterval(32);
+    canvas->cancelImagePreview=[=]{
+        ++dragState->generation;dragState->pending.reset();dragTimer->stop();
+    };
+    connect(dragTimer,&QTimer::timeout,w,[=]{
+        if(dragState->busy||!dragState->pending)return;
+        auto request=std::move(*dragState->pending);dragState->pending.reset();
+        dragState->busy=true;
+        auto result=std::make_shared<pdfedit::TextPreview>();
+        auto* worker=QThread::create([request,result]{
+            *result=request.source.render(request.changes,request.page,request.pixels);
+        });
+        connect(worker,&QThread::finished,worker,&QObject::deleteLater);
+        connect(worker,&QThread::finished,w,[=]{
+            dragState->busy=false;
+            if(request.generation==dragState->generation&&session->active()&&
+               session->current==request.path&&session->identity==request.identity&&
+               snapshot->has_value()&&snapshot->value().unchanged()&&
+               list->currentItem()&&list->currentItem()->data(Qt::UserRole).toInt()==request.page&&
+               result->error.isEmpty()&&!result->image.isNull())
+                canvas->setLiveImage(result->image);
+            if(dragState->pending)dragTimer->start();
+        });
+        worker->start();
+    });
+    canvas->requestImagePreview=[=](QRectF bounds){
+        if(bounds.isEmpty()||!session->active()||!*browsing||!imageStart->has_value()||
+           !snapshot->has_value()||snapshot->value().path!=session->current||!snapshot->value().unchanged()||
+           !list->currentItem()||*imageIdentity!=session->identity||
+           !previewSource->matches(session->current,session->identity))return;
+        const int page=list->currentItem()->data(Qt::UserRole).toInt();
+        // imageStart is the stable source location, even after prior moves.
+        pdfedit::ObjectChanges local;
+        for(const auto& change:ram->history[ram->cursor].text)if(change.page==page)local.text.append(change);
+        bool replaced=false;
+        for(const auto& change:ram->history[ram->cursor].images)if(change.page==page){
+            auto copy=change;
+            if(copy.selected==*imageStart){copy.bounds=bounds;replaced=true;}
+            local.images.append(copy);
+        }
+        if(!replaced)local.images.append({page,*imageStart,bounds});
+        if(local.size()>256)return;
+        const auto pixels=canvas->naturalSize().scaled(QSize(1000,1400),Qt::KeepAspectRatio);
+        if(pixels.isEmpty())return;
+        dragState->pending=DragRequest{dragState->generation,session->current,session->identity,
+                                      page,pixels,std::move(local),*previewSource};
+        if(!dragState->busy&&!dragTimer->isActive())dragTimer->start();
     };
     canvas->applyImage=[=](QPointF selected,QRectF bounds){
         if(!list->currentItem()||!snapshot->has_value()||!snapshot->value().unchanged()){rejectStale();return;}
@@ -2125,11 +2199,14 @@ QWidget* PdfToolsDialog::buildSearch() {
         if(session->active()&&session->current==source.path&&session->identity==identity&&*browsing){
             auto changes=ram->history[ram->cursor];
             QRectF dirty=original.bounds.united(bounds);
-            for(int i=changes.images.size()-1;i>=0;--i)
-                if(changes.images[i].page==page&&original.bounds.contains(changes.images[i].selected)){
-                    dirty=dirty.united(changes.images[i].bounds);changes.images.removeAt(i);
+            int existing=-1;
+            for(int i=0;i<changes.images.size();++i)
+                if(changes.images[i].page==page&&changes.images[i].selected==original.bounds.center()){
+                    dirty=dirty.united(changes.images[i].bounds);existing=i;break;
                 }
-            if(bounds!=original.bounds)changes.images.append({page,original.bounds.center(),bounds});
+            if(bounds==original.bounds){if(existing>=0)changes.images.removeAt(existing);}
+            else if(existing>=0)changes.images[existing].bounds=bounds;
+            else changes.images.append({page,original.bounds.center(),bounds});
             if(!showRam(changes,dirty))return;
             while(ram->history.size()>ram->cursor+1)ram->history.removeLast();
             ram->history.append(changes);++ram->cursor;
