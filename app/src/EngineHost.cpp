@@ -102,10 +102,10 @@ std::unique_ptr<dung::Document> EngineHost::open(const QString& path, QString* e
             if(complete)for(const auto& entry:entries){
                 const auto* item=zip.find(entry);QByteArray xml;
                 if(!item||!zip.read(*item,&xml,&why,32LL*1024*1024)){complete=false;break;}
-                QXmlStreamReader verify(xml);
-                while(!verify.atEnd())verify.readNext();
-                if(verify.hasError()){complete=false;break;}
-                if(slideshow::nativeSlideTiming(xml).morphMs>0)++morphs;
+                bool valid=false;
+                const auto timing=slideshow::nativeSlideTiming(xml,&valid);
+                if(!valid){complete=false;break;}
+                if(timing.morphMs>0)++morphs;
             }
             if(morphs>0)d->addImportFeatureRisk({"pptx-morph","Morph gốc",
                 "Engine có thể bỏ Morph khi xuất lại PPTX. Giữ nguyên tệp gốc; chỉ lưu bản sao sau khi xác nhận.",morphs,false,true});
