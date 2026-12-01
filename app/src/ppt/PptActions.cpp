@@ -2929,7 +2929,22 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             QObject::tr("Pull · chéo trái trên"),
             QObject::tr("Pull · chéo phải trên"),
             QObject::tr("Pull · chéo trái dưới"),
-            QObject::tr("Pull · chéo phải dưới")});
+            QObject::tr("Pull · chéo phải dưới"),
+            QObject::tr("Split · ngang mở ra"),
+            QObject::tr("Split · ngang thu vào"),
+            QObject::tr("Split · dọc mở ra"),
+            QObject::tr("Split · dọc thu vào"),
+            QObject::tr("Blinds · rèm ngang"),
+            QObject::tr("Blinds · rèm dọc"),
+            QObject::tr("Checkerboard · ngang"),
+            QObject::tr("Checkerboard · dọc"),
+            QObject::tr("Circle · vòng tròn"),
+            QObject::tr("Diamond · hình thoi"),
+            QObject::tr("Wheel · 1 nan"),
+            QObject::tr("Wheel · 2 nan"),
+            QObject::tr("Wheel · 3 nan"),
+            QObject::tr("Wheel · 4 nan"),
+            QObject::tr("Wheel · 8 nan")});
         int initialTransition=id==QLatin1String("ppt.transitionPush")?2:id==QLatin1String("ppt.transitionWipe")?3:id==QLatin1String("ppt.transitionDissolve")?4:1;
         if(id.startsWith(QLatin1String("ppt.transitionEffect."))){
             bool ok=false;const int index=id.section(QLatin1Char('.'),-1).toInt(&ok);
@@ -3137,7 +3152,22 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 {K::Pull,duration,1,1},
                 {K::Pull,duration,-1,1},
                 {K::Pull,duration,1,-1},
-                {K::Pull,duration,-1,-1}};
+                {K::Pull,duration,-1,-1},
+                {K::Split,duration,0,0,4},
+                {K::Split,duration,0,-1,4},
+                {K::Split,duration,1,0,4},
+                {K::Split,duration,1,-1,4},
+                {K::Blinds,duration,0,0,4},
+                {K::Blinds,duration,1,0,4},
+                {K::Checkerboard,duration,1,0,4},
+                {K::Checkerboard,duration,0,0,4},
+                {K::Circle,duration,0,0,4},
+                {K::Diamond,duration,0,0,4},
+                {K::Wheel,duration,0,0,1},
+                {K::Wheel,duration,0,0,2},
+                {K::Wheel,duration,0,0,3},
+                {K::Wheel,duration,0,0,4},
+                {K::Wheel,duration,0,0,8}};
             plan=choices[qBound(0,effect->currentIndex(),int(sizeof(choices)/sizeof(choices[0]))-1)];timer.stop();
             if(plan.kind==K::Cut){draw(1);return;}
             clock.start();draw(0);timer.start();
