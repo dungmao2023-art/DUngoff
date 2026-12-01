@@ -15,6 +15,7 @@ struct TransitionPlan {
     int durationMs=0;
     // Direction in screen coordinates, from the incoming edge.
     int dx=0,dy=0;
+    int spokes=4;
 };
 inline TransitionPlan signaturePlan(SignatureStyle style){
     switch(style){
@@ -111,7 +112,9 @@ inline QPainterPath transitionRevealMask(const QRectF& r,const TransitionPlan& p
     }else if(plan.kind==TransitionKind::Wheel){
         const qreal radius=std::hypot(r.width(),r.height())*.5+1;
         const QRectF disk(center-QPointF(radius,radius),QSizeF(2*radius,2*radius));
-        for(int i=0;i<4;++i){mask.moveTo(center);mask.arcTo(disk,90*i,90*t);mask.closeSubpath();}
+        const int spokes=qBound(1,plan.spokes,8);
+        const qreal sector=360.0/spokes;
+        for(int i=0;i<spokes;++i){mask.moveTo(center);mask.arcTo(disk,sector*i,sector*t);mask.closeSubpath();}
     }else if(plan.kind==TransitionKind::Checkerboard){
         constexpr int cols=10,rows=6;
         for(int y=0;y<rows;++y)for(int x=0;x<cols;++x){
