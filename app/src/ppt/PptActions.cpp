@@ -2431,7 +2431,26 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         QObject::connect(smoothStart,&QSpinBox::valueChanged,&dialog,[&](int n){smoothEnd->setMaximum(100-n);});
         QObject::connect(smoothEnd,&QSpinBox::valueChanged,&dialog,[&](int n){smoothStart->setMaximum(100-n);});
         form->addRow(QString(),reverseEffect);form->addRow(QString(),holdEffect);
-        auto updatePathControls=[&]{const int kind=effect->currentIndex();const bool motion=kind==16;pathInput->setEnabled(motion);drawPath->setEnabled(motion);direction->setEnabled(kind<16);spinAmount->setEnabled(kind==17);scaleAmount->setEnabled(kind==18);reverseEffect->setEnabled(kind>=16);holdEffect->setEnabled(kind>=16);repeatEffect->setEnabled(kind>=16);smoothStart->setEnabled(kind>=16);smoothEnd->setEnabled(kind>=16);};
+        auto* advanced=new QToolButton(&dialog);advanced->setText(QObject::tr("Tùy chọn nâng cao"));
+        advanced->setCheckable(true);advanced->setChecked(false);advanced->setArrowType(Qt::RightArrow);
+        advanced->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);advanced->setAutoRaise(true);
+        form->insertRow(form->rowCount()-5,advanced);
+        auto showField=[&](QWidget* field,bool visible){
+            field->setVisible(visible);if(auto* label=form->labelForField(field))label->setVisible(visible);
+        };
+        auto updatePathControls=[&]{
+            const int kind=effect->currentIndex();const bool emphasis=kind>=16;
+            showField(direction,!emphasis);showField(pathInput,kind==16);showField(drawPath,kind==16);
+            showField(spinAmount,kind==17);showField(scaleAmount,kind==18);
+            showField(advanced,emphasis);
+            const bool details=emphasis&&advanced->isChecked();
+            for(QWidget* field:{static_cast<QWidget*>(repeatEffect),static_cast<QWidget*>(smoothStart),static_cast<QWidget*>(smoothEnd),static_cast<QWidget*>(reverseEffect),static_cast<QWidget*>(holdEffect)})
+                showField(field,details);
+            advanced->setArrowType(advanced->isChecked()?Qt::DownArrow:Qt::RightArrow);
+            direction->setEnabled(!emphasis);
+            if(kind==0)duration->setEnabled(false);
+        };
+        QObject::connect(advanced,&QToolButton::toggled,&dialog,[&](bool){updatePathControls();});
         QObject::connect(drawPath,&QPushButton::clicked,&dialog,[&]{
             ft::ZipReader zip;QString error;QByteArray slideXml,presXml;
             if(!zip.open(source,&error)){QMessageBox::warning(&dialog,QObject::tr("Motion Path"),error);return;}
@@ -2517,6 +2536,17 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         });
         QObject::connect(effect,&QComboBox::currentIndexChanged,&dialog,[&](int){updatePathControls();});updatePathControls();
         form->addRow(QObject::tr("Bắt đầu"),trigger); form->addRow(QObject::tr("Thời lượng"),duration); form->addRow(QObject::tr("Độ trễ"),delay); settingsLayout->addLayout(form);
+        auto* totalTime=new QLabel(&dialog);totalTime->setWordWrap(true);settingsLayout->addWidget(totalTime);
+        auto updateTotalTime=[&]{
+            const bool emphasis=effect->currentIndex()>=16;
+            const qreal seconds=effect->currentIndex()==0?0.001:duration->value()*(emphasis?repeatEffect->value()*(reverseEffect->isChecked()?2:1):1);
+            totalTime->setText(QObject::tr("Tổng thời lượng: %1 s · Trễ: %2 s").arg(seconds,0,'f',3).arg(delay->value(),0,'f',3));
+        };
+        QObject::connect(effect,&QComboBox::currentIndexChanged,&dialog,[&](int){updateTotalTime();});
+        QObject::connect(duration,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double){updateTotalTime();});
+        QObject::connect(delay,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double){updateTotalTime();});
+        QObject::connect(repeatEffect,&QSpinBox::valueChanged,&dialog,[&](int){updateTotalTime();});
+        QObject::connect(reverseEffect,&QCheckBox::toggled,&dialog,[&](bool){updateTotalTime();});updateTotalTime();
         auto* previewRow=new QHBoxLayout;
         auto* preview=new QLabel(&dialog);preview->setFixedSize(200,92);
         preview->setAccessibleName(QObject::tr("Minh họa Animation đối tượng"));
@@ -3094,6 +3124,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 direction->setCurrentIndex(o.exit?1:0);
                 pathInput->setText(o.motionPath.isEmpty()?QStringLiteral("M 0 0 L 0.25 0 E"):o.motionPath);spinAmount->setValue(o.spinDegrees?o.spinDegrees:360);scaleAmount->setValue(o.scalePercent?o.scalePercent:150);reverseEffect->setChecked(o.autoReverse);holdEffect->setChecked(o.holdFinal);repeatEffect->setValue(o.repeatCount);
                 {QSignalBlocker a(smoothStart),b(smoothEnd);smoothStart->setMaximum(100);smoothEnd->setMaximum(100);smoothStart->setValue(o.smoothStart);smoothEnd->setValue(o.smoothEnd);smoothStart->setMaximum(100-o.smoothEnd);smoothEnd->setMaximum(100-o.smoothStart);}
+                {QSignalBlocker blockAdvanced(advanced);advanced->setChecked(o.autoReverse||!o.holdFinal||o.repeatCount>1||o.smoothStart||o.smoothEnd);}
                 updatePathControls();
                 duration->setValue(o.durationMs/1000.0);
                 delay->setValue(o.delayMs/1000.0);
@@ -3101,7 +3132,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 duration->setEnabled(effect->currentIndex()>0);
             }
             updateEditMode(row);
-            playSample();
+            updateTotalTime();playSample();
         });
         QObject::connect(discardEdit,&QPushButton::clicked,&dialog,[&]{
             if(formRow>=0&&formRow<effects.size()){
