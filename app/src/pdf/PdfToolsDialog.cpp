@@ -2040,7 +2040,22 @@ QWidget* PdfToolsDialog::buildSearch() {
                 dungpdf::fingerprint(source.path)!=identity){rejectStale();return;}
             const auto dest=editDest(source.path,tr("Sửa chữ"));if(dest.isEmpty())return;
             if(!source.unchanged()){rejectStale();return;}
-            continueEditing(runWithPasswords({source.path},[=]{return pdfedit::replaceObject(source.path,page,old,replacement,dest,identity,selected);}),tr("Sửa chữ PDF"),page);
+            // PDFium rejects encrypted sources and validates the original
+            // content identity itself. Keep its full-file rewrite and qpdf
+            // validation off the UI thread; only publish a successful result.
+            Result result;
+            QProgressDialog progress(tr("Đang áp dụng chỉnh sửa PDF…"),QString(),0,0,this);
+            progress.setCancelButton(nullptr);progress.setWindowModality(Qt::ApplicationModal);
+            progress.setMinimumDuration(200);
+            QEventLoop loop;
+            QThread* worker=QThread::create([&result,source,page,old,replacement,dest,identity,selected]{
+                result=pdfedit::replaceObject(source.path,page,old,replacement,dest,identity,selected);
+            });
+            connect(worker,&QThread::finished,&loop,&QEventLoop::quit);
+            const bool enabled=isEnabled();setEnabled(false);
+            worker->start();loop.exec();worker->wait();delete worker;
+            progress.hide();setEnabled(enabled);
+            continueEditing(result,tr("Sửa chữ PDF"),page);
         };
         if(canvas->beginInline(old,line,apply))
             status->setText(tr("Nhập trực tiếp trên trang · Enter áp dụng · Esc hủy. Chuyển trang bỏ bản nháp chưa áp dụng."));
@@ -2051,11 +2066,17 @@ QWidget* PdfToolsDialog::buildSearch() {
         const auto* item=list->currentItem();
         if(!item){canvas->setSelection({});copy->setEnabled(false);edit->setEnabled(false);return;}
         if(!snapshot->has_value()||!snapshot->value().unchanged()){rejectStale();return;}
-        const auto identity=dungpdf::fingerprint(snapshot->value().path);
-        const auto selected=printrender::selectText(snapshot->value().path,item->data(Qt::UserRole).toInt(),from,to);
+        const auto path=snapshot->value().path;
+        // Private revisions already have a verified content identity. Defer
+        // the expensive full-file hash to the actual mutation, which still
+        // verifies the bytes before applying. External files keep both checks.
+        const bool privateRevision=session->active()&&path==session->current&&session->identity.size()==32;
+        const auto identity=privateRevision?session->identity:dungpdf::fingerprint(path);
+        const auto selected=printrender::selectText(path,item->data(Qt::UserRole).toInt(),from,to);
         if(!snapshot->value().unchanged()){rejectStale();return;}
         canvas->setSelection(selected);copy->setEnabled(!selected.text.isEmpty());
-        const bool verified=identity.size()==32&&!selected.text.isEmpty()&&dungpdf::fingerprint(snapshot->value().path)==identity;
+        const bool verified=identity.size()==32&&!selected.text.isEmpty()&&
+            (privateRevision||dungpdf::fingerprint(path)==identity);
         edit->setEnabled(verified&&pdfedit::available());
         if(verified){
             *selectionIdentity=identity;
