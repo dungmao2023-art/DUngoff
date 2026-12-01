@@ -1877,7 +1877,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         }
         syncSession();status->setText(tr("Đang sửa nhiều lần. Bấm Lưu bản cuối khi hoàn tất. Tệp gốc không đổi."));
     });
-    struct RamRaster {QString path;QByteArray identity;pdfedit::ObjectChanges changes;QImage image;};
+    struct RamRaster {QString path;QByteArray identity;pdfedit::ObjectChanges changes;QImage image;QVector<QRectF> textBounds;};
     auto rasters=std::make_shared<QHash<int,RamRaster>>();
     auto previewSource=std::make_shared<pdfedit::PreviewSource>();
     auto ensureNativeSource=[=](const QString& path,const QByteArray& identity){
@@ -1945,13 +1945,15 @@ QWidget* PdfToolsDialog::buildSearch() {
         const auto identity=session->identity;
         const auto pixels=canvas->naturalSize();
         pdfedit::TextPreview preview;
+        QVector<QRectF> nativeTextBounds;
         QProgressDialog progress(tr("Đang cập nhật trang PDF…"),QString(),0,0,this);
         progress.setCancelButton(nullptr);progress.setWindowModality(Qt::ApplicationModal);
         progress.setMinimumDuration(200);
         QEventLoop loop;
-        auto* worker=QThread::create([=,&preview]{
+        auto* worker=QThread::create([=,&preview,&nativeTextBounds]{
+            auto collectBounds=[&]{for(const auto& change:local.text)nativeTextBounds.append(previewSource->textBounds(local,page,change));};
             if(!previewSource->matches(path,identity)&&!previewSource->load(path,identity,&preview.error))return;
-            QRect renderPatch=patch;
+            QRect renderPatch=textTarget?QRect():patch;
             if(!previousRaster.isNull()&&textTarget){
                 // Only repeated edits of the same existing object qualify.
                 // Use exact native glyph bounds, not an estimated font width.
@@ -1977,10 +1979,11 @@ QWidget* PdfToolsDialog::buildSearch() {
                     QImage composed=previousRaster.copy();
                     QPainter painter(&composed);painter.setCompositionMode(QPainter::CompositionMode_Source);
                     painter.drawImage(renderPatch.topLeft(),piece.image);painter.end();
-                    preview.image=std::move(composed);return;
+                    preview.image=std::move(composed);collectBounds();return;
                 }
             }
             preview=previewSource->render(local,page,pixels);
+            if(preview.error.isEmpty()&&!preview.image.isNull())collectBounds();
         });
         connect(worker,&QThread::finished,&loop,&QEventLoop::quit);
         const bool enabled=isEnabled();setEnabled(false);
@@ -1995,7 +1998,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         // At most three additional full page rasters; a revision or text
         // change invalidates only the corresponding page's cached preview.
         if(!rasters->contains(page)&&rasters->size()>=3)rasters->erase(rasters->begin());
-        rasters->insert(page,{session->current,session->identity,local,preview.image});
+        rasters->insert(page,{session->current,session->identity,local,preview.image,std::move(nativeTextBounds)});
         canvas->setStagedImage(preview.image);return true;
     };
     auto navigateHistory=[=](int delta){
@@ -2549,7 +2552,13 @@ QWidget* PdfToolsDialog::buildSearch() {
             progress.hide();setEnabled(enabled);
             continueEditing(result,tr("Sửa chữ PDF"),page);
         };
-        if(canvas->beginInline(currentText,line,apply))
+        QRectF inlineRect=line;
+        const auto cached=rasters->constFind(page);
+        if(cached!=rasters->cend()&&cached->path==source.path&&cached->identity==identity){
+            for(int i=0;i<cached->changes.text.size()&&i<cached->textBounds.size();++i)
+                if(sameTarget(cached->changes.text[i])&&cached->changes.text[i].newText==currentText&&!cached->textBounds[i].isEmpty())inlineRect=cached->textBounds[i];
+        }
+        if(canvas->beginInline(currentText,inlineRect,apply))
             status->setText(tr("Nhập trực tiếp trên trang · Enter áp dụng · Esc hủy. Chuyển trang bỏ bản nháp chưa áp dụng."));
     });
 
@@ -2569,7 +2578,29 @@ QWidget* PdfToolsDialog::buildSearch() {
         }
         if(!snapshot->value().unchanged()){rejectStale();return;}
         if(!objects->inventory.error.isEmpty()){status->setText(objects->inventory.error);return;}
-        const int index=pdfedit::hitTextObject(objects->inventory.objects,point);
+        int index=-1;
+        // Hit test against the visible draft bounds, but keep the immutable
+        // original selection for safe PDFium mutation and final export.
+        const auto cached=rasters->constFind(page);
+        const auto& journal=ram->history[ram->cursor];
+        for(int i=0;i<objects->inventory.objects.size();++i){
+            const auto& object=objects->inventory.objects[i];
+            QRectF visible=object.bounds;
+            if(cached!=rasters->cend()&&cached->path==path&&cached->identity==identity){
+                for(int k=0;k<cached->changes.text.size()&&k<cached->textBounds.size();++k){
+                    const auto& change=cached->changes.text[k];
+                    if(change.oldText!=object.text||!change.selected||QLineF(*change.selected,object.bounds.center()).length()>=.00001)continue;
+                    bool active=false;
+                    for(const auto& current:journal.text)if(current.page==page&&current.oldText==change.oldText&&
+                        current.selected==change.selected&&current.newText==change.newText){active=true;break;}
+                    if(active&&!cached->textBounds[k].isEmpty())visible=cached->textBounds[k];
+                }
+            }
+            if(visible.contains(point)){
+                if(index>=0){index=-1;break;}
+                index=i;
+            }
+        }
         if(index<0){status->setText(tr("Không tìm thấy một đối tượng chữ độc lập tại vị trí này."));return;}
         const auto object=objects->inventory.objects.at(index);
         printrender::PageSelection selection;selection.text=object.text;selection.bounds.append(QPolygonF(object.bounds));
