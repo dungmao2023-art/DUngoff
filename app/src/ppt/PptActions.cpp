@@ -2419,7 +2419,11 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         auto* spinAmount=new QSpinBox(&dialog);spinAmount->setRange(-3600,3600);spinAmount->setValue(360);spinAmount->setSuffix(QObject::tr("°"));
         auto* scaleAmount=new QSpinBox(&dialog);scaleAmount->setRange(1,1000);scaleAmount->setValue(150);scaleAmount->setSuffix(QStringLiteral("%"));
         form->addRow(QObject::tr("Góc xoay"),spinAmount);form->addRow(QObject::tr("Kích thước đích"),scaleAmount);
-        auto updatePathControls=[&]{const int kind=effect->currentIndex();const bool motion=kind==16;pathInput->setEnabled(motion);drawPath->setEnabled(motion);direction->setEnabled(kind<16);spinAmount->setEnabled(kind==17);scaleAmount->setEnabled(kind==18);};
+        auto* reverseEffect=new QCheckBox(QObject::tr("Tự đảo chiều"),&dialog);
+        reverseEffect->setToolTip(QObject::tr("Phát xuôi rồi ngược; tổng thời gian gấp đôi thời lượng nhập."));
+        auto* holdEffect=new QCheckBox(QObject::tr("Giữ trạng thái cuối"),&dialog);holdEffect->setChecked(true);
+        form->addRow(QString(),reverseEffect);form->addRow(QString(),holdEffect);
+        auto updatePathControls=[&]{const int kind=effect->currentIndex();const bool motion=kind==16;pathInput->setEnabled(motion);drawPath->setEnabled(motion);direction->setEnabled(kind<16);spinAmount->setEnabled(kind==17);scaleAmount->setEnabled(kind==18);reverseEffect->setEnabled(kind>=16);holdEffect->setEnabled(kind>=16);};
         QObject::connect(drawPath,&QPushButton::clicked,&dialog,[&]{
             ft::ZipReader zip;QString error;QByteArray slideXml,presXml;
             if(!zip.open(source,&error)){QMessageBox::warning(&dialog,QObject::tr("Motion Path"),error);return;}
@@ -2724,10 +2728,11 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             else if(effect->currentIndex()==17){o.exit=false;o.spinDegrees=spinAmount->value();if(!o.spinDegrees)o.spinDegrees=3601;}
             else if(effect->currentIndex()==18){o.exit=false;o.scalePercent=scaleAmount->value();}
             else if(effect->currentIndex()>1)o.filter=static_cast<ppttransition::AnimationFilter>(effect->currentIndex()-1);
+            if(ppttransition::emphasisEffect(o)){o.autoReverse=reverseEffect->isChecked();o.holdFinal=holdEffect->isChecked();}
             o.durationMs=qRound(duration->value()*1000); o.delayMs=qRound(delay->value()*1000); o.trigger=ppttransition::AnimationTrigger(trigger->currentIndex()); return o;
         };
         auto sameEffect=[](const ppttransition::AnimationOptions& x,const ppttransition::AnimationOptions& y){
-            return x.shapeId==y.shapeId&&x.fade==y.fade&&x.exit==y.exit&&x.filter==y.filter&&x.motionPath==y.motionPath&&x.spinDegrees==y.spinDegrees&&x.scalePercent==y.scalePercent&&
+            return x.shapeId==y.shapeId&&x.fade==y.fade&&x.exit==y.exit&&x.filter==y.filter&&x.motionPath==y.motionPath&&x.spinDegrees==y.spinDegrees&&x.scalePercent==y.scalePercent&&x.autoReverse==y.autoReverse&&x.holdFinal==y.holdFinal&&
                 x.trigger==y.trigger&&x.delayMs==y.delayMs&&(!ppttransition::timedEffect(x)||x.durationMs==y.durationMs);
         };
         auto drawTimeline=[&]{
@@ -3079,7 +3084,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 shape->setCurrentIndex(shape->findData(o.shapeId));
                 effect->setCurrentIndex(effectIndex(o));
                 direction->setCurrentIndex(o.exit?1:0);
-                pathInput->setText(o.motionPath.isEmpty()?QStringLiteral("M 0 0 L 0.25 0 E"):o.motionPath);spinAmount->setValue(o.spinDegrees?o.spinDegrees:360);scaleAmount->setValue(o.scalePercent?o.scalePercent:150);updatePathControls();
+                pathInput->setText(o.motionPath.isEmpty()?QStringLiteral("M 0 0 L 0.25 0 E"):o.motionPath);spinAmount->setValue(o.spinDegrees?o.spinDegrees:360);scaleAmount->setValue(o.scalePercent?o.scalePercent:150);reverseEffect->setChecked(o.autoReverse);holdEffect->setChecked(o.holdFinal);updatePathControls();
                 duration->setValue(o.durationMs/1000.0);
                 delay->setValue(o.delayMs/1000.0);
                 trigger->setCurrentIndex(int(o.trigger));
