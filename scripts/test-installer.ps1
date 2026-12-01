@@ -267,6 +267,16 @@ Ok (-not (Test-Path -LiteralPath $oldPlayer)) "[repair] removed retired browser 
 Ok ((Select-String -LiteralPath (Join-Path $Report "setup-repair-cleanup.log") -SimpleMatch "RETIRED_PPT_PLAYER_REMOVED" -Quiet)) "[repair] cleanup logged"
 Ok ((Test-Path -LiteralPath $keepFile) -and ((Get-FileHash -LiteralPath $keepFile).Hash -eq $keepHash)) "[repair] user document unchanged"
 Ok (Test-Path -LiteralPath (Join-Path $dir1 "ppt-native\dung-pptnativeprobe.exe")) "[repair] native OOXML retained"
+# A malformed previous inventory must fail closed, not delete even a
+# correctly hashed entry that appeared before the malformed line.
+$invalidFixture = Join-Path $dir1 "ppt-native\cleanup-fixture-invalid.dll"
+Set-Content -LiteralPath $invalidFixture -Value "preserve when inventory invalid"
+$invalidHash = (Get-FileHash -LiteralPath $invalidFixture).Hash.ToLowerInvariant()
+Add-Content -LiteralPath $programManifest -Encoding UTF8 -Value "$invalidHash  ppt-native\cleanup-fixture-invalid.dll","malformed inventory"
+Install "repair-invalid-inventory" "main,dict_vi" $tasksAll $dir1
+Ok ((Test-Path -LiteralPath $invalidFixture) -and ((Get-FileHash -LiteralPath $invalidFixture).Hash.ToLowerInvariant() -eq $invalidHash)) "[repair] malformed old inventory prevents deletion"
+Ok ((Select-String -LiteralPath (Join-Path $Report "setup-repair-invalid-inventory.log") -SimpleMatch "Program cleanup skipped: previous inventory missing or invalid" -Quiet)) "[repair] invalid inventory refusal logged"
+Remove-Item -LiteralPath $invalidFixture -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $keepFile -ErrorAction SilentlyContinue
 
 # Gỡ
