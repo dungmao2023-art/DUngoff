@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "../../app/src/excel/NativeGrid.h"
 #include "../../app/src/excel/NativeGridBatch.h"
+#include "../../app/src/excel/NativeCellSave.h"
 #include <QCoreApplication>
 #include <QDebug>
 #include <QElapsedTimer>
@@ -85,6 +86,19 @@ int main(int argc,char** argv){
     check(!verifyGridBatch(sparse,{{0,0,"5"},{1,1,"=A1"}},&atomic,&error)&&atomic==previous,
           "Failed batch never publishes partial worksheet");
     check(!verifyGridBatch(sparse,{{0,0,"5"},{0,0,"6"}},&atomic,&error),"Reject duplicate cell in one batch");
+    QVector<PlainCellChange> large;
+    for(int rr=0;rr<128;++rr)for(int cc=0;cc<16;++cc)
+        large.append({rr,cc,QString::number(rr*16+cc)});
+    clock.restart();
+    QByteArray largeXml;
+    check(patchScalarBatch(empty,large,&largeXml,&error)&&largeXml.contains("ref=\"A1:P128\"")&&
+          largeXml.count("<c r=")==2048&&largeXml.contains("<c r=\"P128\"><v>2047</v></c>"),
+          "One-pass batch creates 2048 sparse cells in ordered rows");
+    qInfo()<<"2048-cell batch ms"<<clock.elapsed();
+    check(patchScalarBatch(sparse,{{0,0,"A & B"},{0,1,"2"},{0,3,"5"},{2,2,"7"}},&patched,&error)&&
+          patched.contains("ref=\"A1:D3\"")&&patched.contains("r=\"A1\" s=\"2\"")&&
+          patched.indexOf("r=\"B1\"")<patched.indexOf("r=\"C1\"")&&patched.contains("<row r=\"3\">"),
+          "Mixed existing cell replacement and new row insertion preserve style and order");
     NativeGridModel model;model.setSheet(data);
     check(model.rowCount()==maxRows&&model.columnCount()==maxColumns,"Virtual grid exposes Excel dimensions");
     const auto blank=model.index(0,5);
@@ -113,7 +127,7 @@ int main(int argc,char** argv){
     check(plainSaved,"Prepare formula-free workbook using existing ZIP writer");
     if(plainSaved){
         const auto plainHash=dung::ooxml::fingerprint(plainPath);
-        const bool saved=savePlainCellCopy(plainPath,plainHash,0,{{1,1,"001"},{1,2,"12.5"}},savedPath,&error);
+        const bool saved=savePlainCellCopy(plainPath,plainHash,0,{{1,1,"old"},{1,1,"001"},{1,2,"12.5"}},savedPath,&error);
         check(saved,"Save expanded sparse row as verified XLSX copy");
         if(saved){
             NativeWorkbook reopened;NativeSheetData savedData;
