@@ -595,7 +595,8 @@ Result planAnimation(const QList<AnimationOptions>& effects,QList<AnimationTimin
            (o.fade&&o.filter!=AnimationFilter::None))
             return fail(QStringLiteral("Thông số Animation không hợp lệ."));
         const bool motion=!o.motionPath.isEmpty(),emphasis=emphasisEffect(o);
-        if(!emphasis&&(o.autoReverse||!o.holdFinal))return fail(QStringLiteral("Đảo chiều và giữ trạng thái chỉ áp dụng cho Emphasis hoặc Motion Path."));
+        if(o.repeatCount<1||o.repeatCount>20)return fail(QStringLiteral("Số lần lặp phải từ 1 đến 20."));
+        if(!emphasis&&(o.autoReverse||!o.holdFinal||o.repeatCount!=1))return fail(QStringLiteral("Lặp, đảo chiều và giữ trạng thái chỉ áp dụng cho Emphasis hoặc Motion Path."));
         if(emphasis&&(o.exit||o.fade||o.filter!=AnimationFilter::None||
            int(motion)+int(o.spinDegrees!=0)+int(o.scalePercent!=0)!=1||
            o.spinDegrees< -3600||o.spinDegrees>3600||o.scalePercent<0||o.scalePercent>1000))
@@ -624,7 +625,7 @@ Result planAnimation(const QList<AnimationOptions>& effects,QList<AnimationTimin
         else if(o.trigger==AnimationTrigger::AfterPrevious){t.click=plan.last().click;t.startMs=plan.last().endMs+o.delayMs;}
         else return fail(QStringLiteral("Chế độ bắt đầu không hợp lệ."));
         if(automatic&&t.startMs>30000)return fail(QStringLiteral("Độ trễ tự chạy tối đa 30 giây tính từ đầu slide."));
-        t.endMs=t.startMs+(timedEffect(o)?o.durationMs*(o.autoReverse?2:1)+(o.exit?1:0):1);
+        t.endMs=t.startMs+(timedEffect(o)?o.durationMs*(o.autoReverse?2:1)*o.repeatCount+(o.exit?1:0):1);
         if(t.endMs>600000)return fail(QStringLiteral("Mỗi nhóm nhấp chuột tối đa 600 giây."));
         if(o.exit){
             if(entrances.contains(o.shapeId)){
@@ -705,10 +706,11 @@ Result patchAnimationSequenceXml(const QByteArray& xml, const QList<AnimationOpt
                 .arg(id).arg(o.durationMs).arg(target,property,from,to);
         };
         const auto emphasisCommon=[&]{
-            return QStringLiteral("<p:cBhvr><p:cTn id=\"%1\" dur=\"%2\" fill=\"%3\"%4/>%5</p:cBhvr>")
+            return QStringLiteral("<p:cBhvr><p:cTn id=\"%1\" dur=\"%2\" fill=\"%3\"%4%5/>%6</p:cBhvr>")
                 .arg(visibilityId).arg(o.durationMs)
                 .arg(o.holdFinal?QStringLiteral("hold"):QStringLiteral("remove"))
-                .arg(o.autoReverse?QStringLiteral(" autoRev=\"1\""):QString()).arg(target);
+                .arg(o.autoReverse?QStringLiteral(" autoRev=\"1\""):QString())
+                .arg(o.repeatCount>1?QStringLiteral(" repeatCount=\"%1\"").arg(o.repeatCount*1000):QString()).arg(target);
         };
         if(!o.motionPath.isEmpty()){
             presetId=0;presetSubtype=0;
@@ -907,6 +909,12 @@ Result readAnimationSequenceXml(const QByteArray& xml,QList<AnimationOptions>* e
                     if(!reverse.isEmpty()&&reverse!=QLatin1String("1"))return unsupported();
                     if(fill!=QLatin1String("hold")&&fill!=QLatin1String("remove"))return unsupported();
                     o.autoReverse=reverse==QLatin1String("1");o.holdFinal=fill==QLatin1String("hold");
+                    const auto repeat=attrs.value(QStringLiteral("repeatCount"));
+                    if(!repeat.isEmpty()){
+                        bool ok=false;const int count=repeat.toInt(&ok);
+                        if(!ok||count%1000||count<2000||count>20000)return unsupported();
+                        o.repeatCount=count/1000;
+                    }
                 }
             }
         }else if(r.isEndElement()){
