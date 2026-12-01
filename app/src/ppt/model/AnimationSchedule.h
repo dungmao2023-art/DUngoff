@@ -9,7 +9,7 @@
 namespace dung::pptmodel {
 struct ScheduledEffect {
     unsigned shapeId=0;
-    int startMs=0,durationMs=1;
+    int startMs=0,durationMs=1,repeatCount=1;
     bool exit=false,turnAndGrow=false,emphasis=false,hold=true,autoReverse=false;
     qreal rotationBy=0,scaleX=1,scaleY=1;
     QPainterPath motionPath;
@@ -18,6 +18,16 @@ struct ScheduledEffect {
     int dx=0,dy=0,spokes=4;
 };
 struct AnimationGroup {bool automatic=false;int span=0;QVector<ScheduledEffect> effects;};
+// Repeats restart the effect from its original pose, not an accumulated pose.
+// At the exact end, preserve the last cycle's endpoint rather than wrapping.
+inline qreal emphasisProgress(const ScheduledEffect& effect,int elapsed){
+    const int span=qMax(1,effect.durationMs);
+    const int cycle=qMax(1,span/qMax(1,effect.repeatCount));
+    const int local=qBound(0,elapsed-effect.startMs,span);
+    if(local>=span&&!effect.hold)return 0;
+    const qreal progress=local>=span?1.:qreal(local%cycle)/cycle;
+    return effect.autoReverse?1-qAbs(2*progress-1):progress;
+}
 inline bool simpleDelay(const TimingNode& node,int* ms){
     *ms=0;
     const auto* list=node.first("stCondLst");if(!list)return true;
@@ -27,7 +37,7 @@ inline bool simpleDelay(const TimingNode& node,int* ms){
 }
 inline bool plainTiming(const TimingNode& n,bool allowAutoReverse=false){
     for(const auto* k:{"repeatCount","repeatDur","autoRev","accel","decel","endSync"})
-        if(n.attributes.contains(k)&&!(allowAutoReverse&&QString::fromLatin1(k)=="autoRev"))return false;
+        if(n.attributes.contains(k)&&!(allowAutoReverse&&(QString::fromLatin1(k)=="autoRev"||QString::fromLatin1(k)=="repeatCount")))return false;
     return !n.first("endCondLst");
 }
 inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* out){
@@ -65,7 +75,13 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
             const auto rev=t->attr("autoRev");
             if(!rev.isEmpty()&&rev!="0"&&rev!="1"&&rev!="true"&&rev!="false")return false;
             e.autoReverse=rev=="1"||rev=="true";
-            e.durationMs=duration*(e.autoReverse?2:1);
+            const auto repeat=t->attr("repeatCount");
+            if(!repeat.isEmpty()){
+                bool repeatOk=false;const int count=repeat.toInt(&repeatOk);
+                if(!repeatOk||count%1000||count<1000||count>20000)return false;
+                e.repeatCount=count/1000;
+            }
+            e.durationMs=duration*(e.autoReverse?2:1)*e.repeatCount;
             if(cls=="path"){
                 // Layout-origin paths are relative to the object center in
                 // PowerPoint. Parent-origin/absolute and rotation paths wait.
