@@ -8,6 +8,10 @@
 #include "print/PrintRender.h"
 #include <QApplication>
 #include <QFile>
+#include <QVBoxLayout>
+#include <QElapsedTimer>
+#include <QThread>
+#include <QColor>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QPushButton>
@@ -106,6 +110,69 @@ int main(int argc,char** argv){
             if(zoom){reader->zoomReader(0);const int base=zoom->currentIndex();reader->zoomReader(1);check(zoom->currentIndex()==base+1,"native zoom in one step");reader->zoomReader(-1);check(zoom->currentIndex()==base,"native zoom out one step");}
             check(reader->confirmReaderClose()&&dungpdf::fingerprint(source)==hash,"embedded reader clean close protects original");
             delete reader;
+        }
+    }
+    // Drive a real image through the embedded production canvas. The
+    // asynchronous preview must never publish a PDF or enter undo history
+    // until the mouse is released.
+    if(pdfedit::available()){
+        const auto png=temp.filePath("drag-source.png");
+        QImage green(80,40,QImage::Format_RGB32);green.fill(QColor(15,160,40));
+        const auto imagePdf=temp.filePath("drag-source.pdf");
+        check(green.save(png)&&pdfedit::insertImage(source,1,png,QPointF(.35,.45),20,hash,imagePdf).ok,
+              "Create real PDF image drag fixture");
+        const auto imageHash=dungpdf::fingerprint(imagePdf);
+        if(imageHash.size()==32){
+            QWidget host;auto* layout=new QVBoxLayout(&host);
+            auto* reader=PdfToolsDialog::createEmbeddedReader(&host,imagePdf);
+            check(reader!=nullptr,"Open native image gesture fixture");
+            if(reader){
+                layout->addWidget(reader);host.resize(1100,820);host.show();QApplication::processEvents();
+                auto* canvas=reader->findChild<QWidget*>("pdfPageCanvas");
+                auto* toggle=reader->findChild<QPushButton*>("pdfImageToolsToggle");
+                auto* move=reader->findChild<QPushButton*>("pdfMoveImage");
+                auto* file=reader->findChild<QLineEdit*>("pdfReaderSource");
+                auto* undo=reader->findChild<QPushButton*>("pdfSessionUndo");
+                check(canvas&&toggle&&move&&file&&undo,"Native image gesture controls exist");
+                if(canvas&&toggle&&move&&file&&undo){
+                    const auto working=file->text();
+                    toggle->click();move->click();QApplication::processEvents();
+                    const auto raster=printrender::previewText(working,1,QSize(1800,2520),QString()).image;
+                    auto pixel=[&](QPointF normalized){
+                        const auto size=QSizeF(raster.size()).scaled(QSizeF(canvas->size()),Qt::KeepAspectRatio);
+                        return QPointF((canvas->width()-size.width())/2+normalized.x()*size.width(),
+                                       (canvas->height()-size.height())/2+normalized.y()*size.height());
+                    };
+                    auto mouse=[&](QEvent::Type type,QPointF normalized,Qt::MouseButton button,Qt::MouseButtons buttons){
+                        const auto at=pixel(normalized);
+                        QMouseEvent event(type,at,canvas->mapToGlobal(at.toPoint()),button,buttons,Qt::NoModifier);
+                        QApplication::sendEvent(canvas,&event);
+                    };
+                    mouse(QEvent::MouseButtonPress,QPointF(.35,.45),Qt::LeftButton,Qt::LeftButton);
+                    mouse(QEvent::MouseMove,QPointF(.58,.63),Qt::NoButton,Qt::LeftButton);
+                    QElapsedTimer timer;timer.start();
+                    while(!canvas->property("pdfLivePreviewFrames").toInt()&&timer.elapsed()<5000){
+                        QApplication::processEvents();QThread::msleep(10);
+                    }
+                    check(canvas->property("pdfLivePreviewFrames").toInt()>0&&!reader->readerDirty()&&
+                          dungpdf::fingerprint(working)==imageHash,
+                          "Actual PDF drag preview rendered before release without editing file");
+                    QKeyEvent cancel(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
+                    QApplication::sendEvent(canvas,&cancel);
+                    check(!reader->readerDirty()&&!move->isChecked()&&dungpdf::fingerprint(working)==imageHash,
+                          "Escape cancels native live image gesture");
+                    move->click();QApplication::processEvents();
+                    mouse(QEvent::MouseButtonPress,QPointF(.35,.45),Qt::LeftButton,Qt::LeftButton);
+                    mouse(QEvent::MouseMove,QPointF(.58,.63),Qt::NoButton,Qt::LeftButton);
+                    mouse(QEvent::MouseButtonRelease,QPointF(.58,.63),Qt::LeftButton,Qt::NoButton);
+                    check(reader->readerDirty()&&undo->isEnabled()&&dungpdf::fingerprint(working)==imageHash,
+                          "Mouse release commits image gesture only to RAM journal");
+                    if(undo->isEnabled())undo->click();
+                    check(!reader->readerDirty()&&dungpdf::fingerprint(imagePdf)==imageHash,
+                          "Undo image gesture restores clean PDF reader");
+                }
+                delete reader;
+            }
         }
     }
     QTimer::singleShot(0,&app,[&]{
