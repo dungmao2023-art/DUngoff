@@ -46,7 +46,7 @@ jobs:
           grep -F "50,000 ZIP lookups:" component-report/zip.log
           ./component-build/app/dung-filesearchtest | tee component-report/search.log
           ./component-build/app/dung-dataassisttest | tee component-report/dataassist.log
-      - name: Verify PowerPoint native animation, transitions, color transforms and reference image effects
+      - name: Verify native PowerPoint gradients, Morph, transitions and reference image effects
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
