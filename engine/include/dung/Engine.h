@@ -197,6 +197,9 @@ public:
     bool waitFor(int type, const std::function<bool(const std::string&)>& pred, int timeoutMs);
     // Lấy payload gần nhất của một loại sự kiện (vd. LOK_CALLBACK_CELL_ADDRESS).
     std::string lastPayload(int type);
+    // Snapshot of the latest state callbacks, newest first. Unlike queued UI
+    // state, this is readable immediately after waiting for engine input.
+    std::vector<std::string> commandStatePayloads();
 
     bool modified() const { return m_modified || m_importPendingSave; }
     // The immutable import package describes the live document only until
