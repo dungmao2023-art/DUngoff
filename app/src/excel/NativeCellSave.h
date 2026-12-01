@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: MPL-2.0
+#pragma once
+#include "NativeCellEdit.h"
+#include "../word/PageMargins.h"
+#include <QFileInfo>
+namespace dung::excel {
+struct PlainCellChange {int row=-1,column=-1;QString replacement;};
+// Publish a new file only. Workbooks with formulas, charts, tables, pivot
+// caches, signatures or other dependency-bearing data are intentionally
+// left to the full editor until native calculation and dependency QA exist.
+inline bool savePlainCellCopy(const QString& source,const QByteArray& expected,int sheetIndex,
+                              const QVector<PlainCellChange>& changes,const QString& destination,
+                              QString* error=nullptr){
+    if(expected.size()!=32||ooxml::fingerprint(source)!=expected||changes.isEmpty()||changes.size()>64)
+        return ooxml::fail(error,"Source changed or invalid edit batch");
+    const QFileInfo target(destination);
+    if(target.exists()||target.isSymLink()||!destination.endsWith(".xlsx",Qt::CaseInsensitive))
+        return ooxml::fail(error,"Choose a new XLSX destination");
+    NativeWorkbook book;ft::ZipReader zip;
+    if(!book.open(source,error)||!zip.open(source,error)||!ooxml::uniqueEntries(zip,error))return false;
+    if(sheetIndex<0||sheetIndex>=book.sheets().size())return ooxml::fail(error,"Invalid worksheet");
+    for(const auto& entry:zip.entries()){
+        const auto name=entry.name.toLower();
+        if(name.startsWith("_xmlsignatures/")||name.startsWith("xl/charts/")||
+           name.startsWith("xl/pivot")||name.startsWith("xl/tables/")||
+           name.startsWith("xl/externallinks/")||name.startsWith("xl/querytables/")||
+           name.startsWith("xl/metadata")||name.startsWith("xl/richdata/")||
+           name.contains("vbaproject")||name=="xl/calcchain.xml"||name=="xl/connections.xml")
+            return ooxml::fail(error,"Workbook has dependent features; use the full editor");
+    }
+    QByteArray edited;
+    for(int i=0;i<book.sheets().size();++i){
+        QByteArray xml;
+        if(!ooxml::readPart(zip,book.sheets().at(i).part,&xml,error,64LL*1024*1024)||
+           !plainWorksheetForSave(xml,error))return false;
+        if(i==sheetIndex)edited=std::move(xml);
+    }
+    for(const auto& change:changes){
+        QByteArray next;
+        if(!patchPlainCell(edited,change.row,change.column,change.replacement,&next,error))return false;
+        edited=std::move(next);
+    }
+    if(ooxml::fingerprint(source)!=expected)return ooxml::fail(error,"Source changed during edit");
+    const auto part=book.sheets().at(sheetIndex).part;
+    if(!dung::word::replaceZipEntries(source,destination,{{part,edited}},error))return false;
+    if(ooxml::fingerprint(source)!=expected){QFile::remove(destination);return ooxml::fail(error,"Source changed during save");}
+    NativeWorkbook check;NativeSheetData data;
+    if(!check.open(destination,error)||!check.readSheet(sheetIndex,&data,error)){
+        QFile::remove(destination);return false;
+    }
+    QHash<quint64,QString> last;
+    for(const auto& change:changes)last.insert(cellKey(change.row,change.column),change.replacement);
+    for(auto it=last.cbegin();it!=last.cend();++it){
+        const int row=int(it.key()>>14),column=int(it.key()&16383);
+        const auto* cell=data.cell(row,column);
+        if(!cell||cell->value!=it.value()){
+            QFile::remove(destination);return ooxml::fail(error,"Saved cell verification failed");
+        }
+    }
+    if(error)error->clear();return true;
+}
+}
