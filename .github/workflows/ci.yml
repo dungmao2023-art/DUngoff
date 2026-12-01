@@ -55,6 +55,11 @@ jobs:
           python3 scripts/fetch-pdfium-sdk.py linux build/pdfium | tee report/linux-pdfium-sdk.log
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_PDFIUM_ROOT="$PWD/build/pdfium" 2>&1 | tee report/linux-configure.log
           cmake --build build 2>&1 | tee report/linux-build.log
+      - name: Native XLSX sparse workbook and shared OOXML checks
+        run: |
+          set -o pipefail
+          python3 tests/excel/make_native_fixture.py build/native-workbook.xlsx
+          ./build/dung-nativexlsxtest build/native-workbook.xlsx 2>&1 | tee report/linux-native-xlsx.log
       - name: Tạo và xác minh mẫu PowerPoint có hoạt ảnh
         run: |
           python3 scripts/build-ppt-animations.py templates
