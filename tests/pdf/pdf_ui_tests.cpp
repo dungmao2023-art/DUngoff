@@ -377,7 +377,38 @@ int main(int argc,char** argv){
                 QMetaObject::invokeMethod(field,"returnPressed",Qt::DirectConnection);
                 return field->isHidden()&&save->isEnabled()&&file->text()==base&&dungpdf::fingerprint(base)==hash;
             };
-            check(stage(1,"EDIT ONE"),"Stage first page in RAM without a PDF rewrite");
+            const QString longer=QStringLiteral("EDIT ONE EXTENDED WORD");
+            check(stage(1,longer),"Stage first page in RAM without a PDF rewrite");
+            {
+                const auto original=pdfedit::inspectTextObjects(base,1,hash);
+                const auto image=printrender::previewText(base,1,QSize(1800,2520),QString()).image;
+                if(original.objects.size()==1&&!image.isNull()){
+                    const auto sourceBounds=original.objects[0].bounds;
+                    pdfedit::ObjectChanges changes;changes.text.append({1,"PAGE ONE",longer,sourceBounds.center()});
+                    pdfedit::PreviewSource verified;
+                    const bool loaded=verified.load(base,hash);
+                    const auto rendered=verified.render(changes,1,image.size());
+                    const auto expanded=verified.textBounds(changes,1,changes.text[0]);
+                    check(loaded&&rendered.error.isEmpty()&&expanded.right()>sourceBounds.right()+.01,
+                          "Edited PDF text has native bounds beyond original glyphs");
+                    if(expanded.right()>sourceBounds.right()+.01){
+                        const auto size=QSizeF(image.size()).scaled(QSizeF(canvas->size()),Qt::KeepAspectRatio);
+                        const QPointF normalized((expanded.right()+sourceBounds.right())/2,expanded.center().y());
+                        const QPointF hit((canvas->width()-size.width())/2+normalized.x()*size.width(),
+                            (canvas->height()-size.height())/2+normalized.y()*size.height());
+                        QMouseEvent event(QEvent::MouseButtonDblClick,hit,canvas->mapToGlobal(hit.toPoint()),
+                            Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+                        QApplication::sendEvent(canvas,&event);
+                        auto* field=canvas->findChild<QLineEdit*>("pdfInlineTextEditor");
+                        check(field&&!field->isHidden()&&field->text()==longer,
+                              "Double click newly extended glyphs reopens current RAM text");
+                        if(field&&!field->isHidden()){
+                            QKeyEvent esc(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
+                            QApplication::sendEvent(field,&esc);
+                        }
+                    }
+                }else check(false,"Native expanded text fixture available");
+            }
             check(pageList->isEnabled()&&next->isEnabled(),"Page navigation stays enabled with RAM edits");
             check(stage(2,"EDIT TWO"),"Stage second page in same RAM session");
             pageList->setCurrentRow(0);
