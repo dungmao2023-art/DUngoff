@@ -1011,6 +1011,22 @@ jobs:
           & $player $fixture --qa-morph
           if ($LASTEXITCODE) { throw "Packaged Morph playback failed" }
           if ((Get-FileHash $fixture).Hash -ne $hash) { throw "Source PPTX modified" }
+          python tests/ppt/check_native_background.py --make $fixture build/native-package-background.pptx
+          if ($LASTEXITCODE) { throw "Background fixture creation failed" }
+          $background = (Resolve-Path build/native-package-background.pptx).Path
+          $backgroundHash = (Get-FileHash $background).Hash
+          & $player $background --render-deck "$PWD/report/native-package-background"
+          if ($LASTEXITCODE) { throw "Packaged background rendering failed" }
+          python tests/ppt/check_native_background.py --verify report/native-package-background
+          if ($LASTEXITCODE) { throw "Packaged background pixel regression" }
+          if ((Get-FileHash $background).Hash -ne $backgroundHash) { throw "Background source modified" }
+          python tests/ppt/make_motion_fixture.py build/native-package-advance.pptx --no-morph --auto-advance-fixture
+          if ($LASTEXITCODE) { throw "Automatic advance fixture creation failed" }
+          $advance = (Resolve-Path build/native-package-advance.pptx).Path
+          $advanceHash = (Get-FileHash $advance).Hash
+          & $player $advance --qa-auto-advance
+          if ($LASTEXITCODE) { throw "Packaged automatic slide advance failed" }
+          if ((Get-FileHash $advance).Hash -ne $advanceHash) { throw "Advance source modified" }
       - name: Kiểm tra từ điển tiếng Việt tách riêng khỏi ứng dụng và engine
         run: |
           $app = "build/dist/DungOffice"
