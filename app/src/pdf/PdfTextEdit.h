@@ -121,11 +121,14 @@ public:
     // Return native before/after bounds only when the retained draft matches
     // the supplied journal exactly. Empty means render the full page.
     QRectF textBounds(const ObjectChanges& journal,int page,const TextChange& target)const;
+    // One result per journal text entry; other pages or unverified targets stay empty.
+    QVector<QRectF> textBoundsForPage(const ObjectChanges& journal,int page)const;
     QRectF assetBounds(const ObjectChanges::ImageAsset& asset)const;
     TextInventory inspectText(int page)const;
     ImageSelection inspectImage(int page,QPointF point)const;
     void clear(){m_native.reset();m_bytes.clear();m_path.clear();m_identity.clear();}
 private:
+    QVector<QRectF> collectTextBounds(const ObjectChanges& journal,int page,int onlyIndex)const;
     struct NativeReadState;
     std::shared_ptr<NativeReadState> m_native;
     QByteArray m_bytes,m_identity;
