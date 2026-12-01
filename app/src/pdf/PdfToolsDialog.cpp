@@ -1865,6 +1865,12 @@ QWidget* PdfToolsDialog::buildSearch() {
     struct RamRaster {QString path;QByteArray identity;pdfedit::ObjectChanges changes;QImage image;};
     auto rasters=std::make_shared<QHash<int,RamRaster>>();
     auto previewSource=std::make_shared<pdfedit::PreviewSource>();
+    auto ensureNativeSource=[=](const QString& path,const QByteArray& identity){
+        if(previewSource->matches(path,identity))return true;
+        QString error;
+        if(previewSource->load(path,identity,&error))return true;
+        status->setText(error);return false;
+    };
     auto sameChanges=[](const pdfedit::ObjectChanges& a,const pdfedit::ObjectChanges& b){
         if(a.text.size()!=b.text.size()||a.images.size()!=b.images.size())return false;
         for(int i=0;i<a.text.size();++i){
@@ -2098,7 +2104,8 @@ QWidget* PdfToolsDialog::buildSearch() {
             staged=i;
         }
         if(staged>=0){*imageIdentity=identity;*imageStart=edits[staged].selected;return edits[staged].bounds;}
-        const auto result=pdfedit::inspectImageAt(source.path,page,point,identity);
+        if(!ensureNativeSource(source.path,identity))return QRectF();
+        const auto result=previewSource->inspectImage(page,point);
         if(!result.error.isEmpty()){status->setText(result.error);return QRectF();}
         for(const auto& change:edits)if(change.page==page&&result.bounds.contains(change.selected)){
             status->setText(tr("Ảnh đã chuyển khỏi vị trí gốc."));return QRectF();
@@ -2111,8 +2118,9 @@ QWidget* PdfToolsDialog::buildSearch() {
         const auto source=snapshot->value();const int page=list->currentItem()->data(Qt::UserRole).toInt();
         const auto identity=*imageIdentity;const auto hit=imageStart->value_or(selected);
         moveImage->setChecked(false);
-        if(identity.size()!=32||dungpdf::fingerprint(source.path)!=identity){rejectStale();return;}
-        const auto original=pdfedit::inspectImageAt(source.path,page,hit,identity);
+        if(identity.size()!=32||((!session->active()||session->current!=source.path)&&dungpdf::fingerprint(source.path)!=identity)){rejectStale();return;}
+        if(!ensureNativeSource(source.path,identity))return;
+        const auto original=previewSource->inspectImage(page,hit);
         if(!original.error.isEmpty()){status->setText(original.error);return;}
         if(session->active()&&session->current==source.path&&session->identity==identity&&*browsing){
             auto changes=ram->history[ram->cursor];
@@ -2285,7 +2293,8 @@ QWidget* PdfToolsDialog::buildSearch() {
         const auto identity=session->active()&&session->current==path?session->identity:dungpdf::fingerprint(path);
         if(identity.size()!=32){rejectStale();return;}
         if(objects->path!=path||objects->page!=page||objects->identity!=identity){
-            objects->inventory=pdfedit::inspectTextObjects(path,page,identity);
+            if(!ensureNativeSource(path,identity))return;
+            objects->inventory=previewSource->inspectText(page);
             objects->path=path;objects->page=page;objects->identity=identity;
         }
         if(!snapshot->value().unchanged()){rejectStale();return;}
