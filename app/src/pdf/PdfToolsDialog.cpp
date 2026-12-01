@@ -1796,6 +1796,9 @@ QWidget* PdfToolsDialog::buildSearch() {
     };
     auto clear=[=](bool clearCache=true){if(clearCache)pageCache->clear();selectionIdentity->clear();highlight->setEnabled(false);underline->setEnabled(false);snapshot->reset();*browsing=false;list->clear();text->setExtraSelections({});text->clear();canvas->setPage({});directText->setChecked(false);directText->setEnabled(false);copy->setEnabled(false);edit->setEnabled(false);annotate->setChecked(false);annotate->setEnabled(false);insertImage->setChecked(false);insertImage->setEnabled(false);moveImage->setChecked(false);moveImage->setEnabled(false);replaceImage->setChecked(false);replaceImage->setEnabled(false);deleteImage->setChecked(false);deleteImage->setEnabled(false);addText->setChecked(false);addText->setEnabled(false);status->clear();refreshNav();};
     auto openRange=[=](int page){
+        if(canvas->inlineDirty()&&!canvas->applyingInline()){
+            status->setText(tr("Enter áp dụng hoặc Esc hủy chữ đang nhập trước khi chuyển trang."));return;
+        }
         if(ram->pending()&&(!session->active()||m_searchFile->text()!=session->current)){status->setText(tr("Nguồn bản nháp PDF không còn khớp."));return;}
         const QString path=m_searchFile->text();
         const PdfSourceSnapshot source(path);
@@ -1875,8 +1878,25 @@ QWidget* PdfToolsDialog::buildSearch() {
         }
         openRange(qBound(1,page,pages));
     };
+    // While a local text draft exists, preserve the precise enabled state
+    // of controls which can discard it. Do not rerun session setup on typing.
+    auto draftLocks=std::make_shared<QHash<QWidget*,bool>>();
     auto syncDirty=[=]{
-        const bool changed=session->changes>0||ram->pending()||canvas->inlineDirty();
+        const bool inlineDirty=canvas->inlineDirty();
+        const bool changed=session->changes>0||ram->pending()||inlineDirty;
+        if(inlineDirty&&draftLocks->isEmpty()){
+            const QList<QWidget*> controls{previous,next,jump,openPage,list,browse,sourceRow,startSession,
+                ocrPage,findToggle,go,query,first,last,match,edit,directText,annotate,addText,
+                insertImage,moveImage,replaceImage,deleteImage,highlight,underline,undoSession,redoSession};
+            for(auto* control:controls){
+                draftLocks->insert(control,control->isEnabledTo(w));
+                control->setEnabled(false);
+            }
+            if(m_toolList){draftLocks->insert(m_toolList,m_toolList->isEnabled());m_toolList->setEnabled(false);}
+        }else if(!inlineDirty&&!draftLocks->isEmpty()){
+            const auto saved=*draftLocks;draftLocks->clear();
+            for(auto it=saved.cbegin();it!=saved.cend();++it)it.key()->setEnabled(it.value());
+        }
         finishSession->setEnabled(session->active()&&changed);
         if(m_embedded&&m_readerDirty!=changed){m_readerDirty=changed;emit readerChanged();}
     };
@@ -1955,6 +1975,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         status->setText(tr("Đã lưu bản cuối: %1. Tệp gốc không đổi.").arg(dest));return true;
     };
     connect(startSession,&QPushButton::clicked,w,[=]{
+        if(canvas->inlineDirty())return;
         if(!snapshot->has_value()||!snapshot->value().unchanged()){status->setText(tr("Mở PDF trước khi bắt đầu phiên."));return;}
         const auto source=snapshot->value().path;const auto identity=dungpdf::fingerprint(source);
         if(identity.size()!=32){rejectStale();return;}
@@ -2143,10 +2164,11 @@ QWidget* PdfToolsDialog::buildSearch() {
     canvas->undoEdit=[=]{if(session->active()&&undoSession->isEnabled())undoSession->click();};
     canvas->redoEdit=[=]{if(session->active()&&redoSession->isEnabled())redoSession->click();};
     canvas->saveEdit=[=]{if(session->active()&&finishSession->isEnabled())finishSession->click();};
-    canvas->findText=[=]{if(ram->pending())return;findToggle->setChecked(true);query->setFocus(Qt::ShortcutFocusReason);query->selectAll();};
+    canvas->findText=[=]{if(canvas->inlineDirty()||ram->pending())return;findToggle->setChecked(true);query->setFocus(Qt::ShortcutFocusReason);query->selectAll();};
     connect(cancelSession,&QPushButton::clicked,w,[=]{
         if(!session->active())return;
         if((session->changes||ram->pending()||canvas->inlineDirty())&&QMessageBox::question(this,tr("Hủy phiên PDF"),tr("Bỏ tất cả chỉnh sửa chưa lưu?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+        canvas->closeInline();
         if(endSession(session->original)&&m_embedded)startSession->click();
     });
     if(m_embedded){
@@ -2178,7 +2200,7 @@ QWidget* PdfToolsDialog::buildSearch() {
             return snapshot->value().path;
         };
         m_focusReader=[=]{canvas->setFocus(Qt::OtherFocusReason);};
-        m_findReader=[=]{if(ram->pending())return;findToggle->setChecked(true);query->setFocus();query->selectAll();};
+        m_findReader=[=]{if(canvas->inlineDirty()||ram->pending())return;findToggle->setChecked(true);query->setFocus();query->selectAll();};
         m_copyReader=copyCurrent;
         m_stepReader=[=](int delta){canvas->turnPage(delta);};
         m_zoomReader=[=](int delta){if(delta==0)zoom->setCurrentIndex(2);else stepZoom(delta);};
@@ -2659,7 +2681,7 @@ QWidget* PdfToolsDialog::buildSearch() {
                 if(sameTarget(cached->changes.text[i])&&cached->changes.text[i].newText==currentText&&!cached->textBounds[i].isEmpty())inlineRect=cached->textBounds[i];
         }
         if(canvas->beginInline(currentText,inlineRect,currentColor,currentScale,apply))
-            status->setText(tr("Nhập trực tiếp trên trang · Enter áp dụng · Esc hủy. Chuyển trang bỏ bản nháp chưa áp dụng."));
+            status->setText(tr("Nhập trực tiếp trên trang · Enter áp dụng · Esc hủy. Áp dụng hoặc hủy trước khi chuyển trang hoặc đổi công cụ."));
     });
 
     struct ObjectCache {QString path;int page=0;QByteArray identity;pdfedit::TextInventory inventory;};
@@ -2757,13 +2779,13 @@ QWidget* PdfToolsDialog::buildSearch() {
     });
     // Changing search options must not discard the page in normal reading mode.
     // Existing search results, however, must be invalidated before a new search.
-    auto invalidateSearch=[=]{if(ram->pending())return;if(!*browsing&&snapshot->has_value())openRange(qMax(1,jump->value()));};
+    auto invalidateSearch=[=]{if(canvas->inlineDirty()||ram->pending())return;if(!*browsing&&snapshot->has_value())openRange(qMax(1,jump->value()));};
     connect(query,&QLineEdit::textChanged,w,invalidateSearch);
     connect(first,&QSpinBox::valueChanged,w,invalidateSearch);
     connect(last,&QSpinBox::valueChanged,w,invalidateSearch);
     connect(match,&QCheckBox::toggled,w,invalidateSearch);
     connect(go,&QPushButton::clicked,w,[=]{
-        if(ram->pending())return;
+        if(canvas->inlineDirty()||ram->pending())return;
         const int readingPage=qMax(1,jump->value());
         const QString path=m_searchFile->text(),needle=query->text();
         if(needle.trimmed().isEmpty()){status->setText(tr("Nhập chữ cần tìm."));query->setFocus();return;}
@@ -2797,7 +2819,13 @@ QWidget* PdfToolsDialog::buildSearch() {
         if(list->count())list->setCurrentRow(0);
     });
     connect(query,&QLineEdit::returnPressed,go,&QPushButton::click);
-    connect(list,&QListWidget::currentItemChanged,w,[=](QListWidgetItem* item,QListWidgetItem*){
+    connect(list,&QListWidget::currentItemChanged,w,[=](QListWidgetItem* item,QListWidgetItem* prior){
+        if(item&&prior&&canvas->inlineDirty()&&!canvas->applyingInline()){
+            const QSignalBlocker guard(list);
+            list->setCurrentItem(prior);
+            status->setText(tr("Enter áp dụng hoặc Esc hủy chữ đang nhập trước khi chuyển trang."));
+            return;
+        }
         // The draft journal belongs to the session, not the current page.
         selectionIdentity->clear();highlight->setEnabled(false);underline->setEnabled(false);
         text->setExtraSelections({});text->clear();canvas->setPage({});directText->setChecked(false);directText->setEnabled(false);copy->setEnabled(false);edit->setEnabled(false);annotate->setChecked(false);annotate->setEnabled(false);insertImage->setChecked(false);insertImage->setEnabled(false);moveImage->setChecked(false);moveImage->setEnabled(false);replaceImage->setChecked(false);replaceImage->setEnabled(false);deleteImage->setChecked(false);deleteImage->setEnabled(false);addText->setChecked(false);addText->setEnabled(false);refreshNav();if(!item)return;
