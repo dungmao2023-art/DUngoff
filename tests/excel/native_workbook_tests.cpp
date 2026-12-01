@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-#include "../../app/src/excel/NativeWorkbook.h"
+#include "../../app/src/excel/NativeGrid.h"
 #include <QCoreApplication>
 #include <QDebug>
 #include <QElapsedTimer>
@@ -32,6 +32,15 @@ int main(int argc,char** argv){
     check(cc&&cc->value==QStringLiteral("Xin chào"),"Inline text");
     const auto* far=data.cell(maxRows-1,maxColumns-1);
     check(far&&far->value=="42"&&!data.cell(500000,300),"Far cell and empty cell lookup");
+    NativeGridModel model;model.setSheet(data);
+    check(model.rowCount()==maxRows&&model.columnCount()==maxColumns,"Virtual grid exposes Excel dimensions");
+    check(model.data(model.index(maxRows-1,maxColumns-1)).toString()=="42"&&
+          !model.data(model.index(500000,300)).isValid(),"Virtual grid accesses sparse cells");
+    check(model.formulaOrValue(model.index(0,1))=="=1+2"&&
+          model.data(model.index(0,1)).toString()=="3","Formula bar separates formula from cached display value");
+    check(model.headerData(maxColumns-1,Qt::Horizontal).toString()=="XFD"&&
+          model.headerData(maxRows-1,Qt::Vertical).toInt()==maxRows&&
+          cellAddress(maxRows-1,maxColumns-1)=="XFD1048576","Excel grid headers and far-cell navigation");
     check(workbook.readSheet(1,&data,&error)&&data.cells.size()==1,"Load only requested second sheet");
     check(hash.size()==32&&hash==dung::ooxml::fingerprint(path),"Source unchanged");
     return failed?1:0;
