@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 """Fetch only a fixed immutable PDFium release, verify GitHub's asset digest BEFORE extraction."""
-import hashlib, json, os, pathlib, re, shutil, sys, tarfile, tempfile, urllib.request
+import hashlib, json, os, pathlib, re, shutil, sys, tarfile, tempfile, urllib.request, urllib.error, time, uuid, http.client
 TAG = "chromium/8179"
 REPO = "bblanchon/pdfium-binaries"
 def main():
@@ -32,14 +32,28 @@ def main():
         raise RuntimeError("No verified upstream digest")
     with tempfile.TemporaryDirectory() as tmp:
         archive = pathlib.Path(tmp)/asset
-        h=hashlib.sha256(); size=0
-        with urllib.request.urlopen(url,timeout=90) as response, archive.open("wb") as out:
-            while True:
-                block=response.read(1024*1024)
-                if not block: break
-                size+=len(block)
-                if size>100*1024*1024: raise RuntimeError("Archive too large")
-                h.update(block); out.write(block)
+        # Release redirects contain short-lived signed URLs. Bypass stale
+        # redirect caches on every retry; never forward the API token.
+        for attempt in range(4):
+            h=hashlib.sha256(); size=0
+            req=urllib.request.Request(url+"?download=1&nonce="+uuid.uuid4().hex,
+                headers={"User-Agent":"DungOffice-PDFium-SDK","Cache-Control":"no-cache"})
+            try:
+                with urllib.request.urlopen(req,timeout=90) as response, archive.open("wb") as out:
+                    while True:
+                        block=response.read(1024*1024)
+                        if not block: break
+                        size+=len(block)
+                        if size>100*1024*1024: raise RuntimeError("Archive too large")
+                        h.update(block); out.write(block)
+                break
+            except (urllib.error.URLError, TimeoutError, http.client.HTTPException, ConnectionError) as exc:
+                if isinstance(exc,urllib.error.HTTPError) and exc.code not in (408,429,500,502,503,504,618):
+                    raise
+                if attempt==3: raise
+                print("PDFium download retry",attempt+1,"of 3:",type(exc).__name__,getattr(exc,"code",""),flush=True)
+                time.sleep(2**attempt)
+
         if "sha256:"+h.hexdigest()!=digest or size!=a["size"]:
             raise RuntimeError("PDFium archive digest or length mismatch")
         print(TAG,asset,digest,flush=True)
