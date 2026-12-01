@@ -29,6 +29,9 @@ int main(int argc,char** argv){
     if(!workbook.readSheet(0,&data,&error)){qCritical()<<error;return 1;}
     qInfo()<<"Sparse worksheet ms"<<clock.elapsed()<<"stored cells"<<data.cells.size();
     check(data.rows==maxRows&&data.columns==maxColumns&&data.cells.size()==4,"Sparse sheet does not allocate empty grid cells");
+    check(data.defaultRowPoints==18&&data.defaultColumnChars==12&&data.rowPoints.value(0)==24&&
+          data.columnChars.value(0)==20&&data.columnChars.value(1)==20&&data.hiddenColumns.contains(2),
+          "Read native worksheet geometry without dense row allocation");
     const auto* a=data.cell(0,0);const auto* b=data.cell(0,1);const auto* cc=data.cell(0,2);
     check(a&&a->value==QStringLiteral("Tiếng Việt"),"Shared rich text and Vietnamese");
     check(b&&b->formula=="1+2"&&b->value=="3"&&b->style==2,"Preserve formula and cached result separately");
@@ -118,6 +121,20 @@ int main(int argc,char** argv){
     check(formattedNumber("0.5",6,formats)=="12:00:00","Excel time serial");
     formats.date1904=true;
     check(formattedNumber("0",3,formats)=="1904-01-01","1904 date system");
+    const QByteArray visualXml=R"(<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><name val="Arial"/><sz val="12"/><b/><i val="0"/><color rgb="FF123456"/></font></fonts><fills count="1"><fill><patternFill patternType="solid"><fgColor rgb="FFFEDCBA"/></patternFill></fill></fills><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0"><alignment horizontal="center" vertical="top" wrapText="1"/></xf></cellXfs></styleSheet>)";
+    NativeNumberFormats visual;
+    check(parseNumberFormats(visualXml,&visual,&error)&&visual.fonts.size()==1&&visual.fills.size()==1&&visual.visuals.size()==1,"Parse native font and fill catalogue");
+    if(!visual.fonts.isEmpty()&&!visual.fills.isEmpty()&&!visual.visuals.isEmpty()){
+        check(visual.fonts.first().family=="Arial"&&visual.fonts.first().bold&&!visual.fonts.first().italic&&
+              visual.fonts.first().pointSize==12&&visual.fonts.first().rgb=="#123456"&&visual.fills.first().rgb=="#FEDCBA"&&
+              visual.visuals.first().horizontal=="center"&&visual.visuals.first().wrap,"Read font attributes, explicit colors and alignment");
+        NativeSheetData visualData;visualData.formats=visual;
+        NativeCell styled;styled.value="hello";styled.type="inlineStr";visualData.cells.insert(cellKey(0,0),styled);
+        NativeGridModel styledModel;styledModel.setSheet(std::move(visualData));const auto ix=styledModel.index(0,0);
+        check(styledModel.data(ix,Qt::ForegroundRole).value<QBrush>().color()==QColor("#123456")&&
+              styledModel.data(ix,Qt::BackgroundRole).value<QBrush>().color()==QColor("#FEDCBA")&&
+              styledModel.data(ix,Qt::TextAlignmentRole).toInt()==int(Qt::AlignHCenter|Qt::AlignTop),"Native grid paints explicit colors and alignment");
+    }
     NativeGridModel formattedModel;NativeSheetData formattedData;formattedData.formats=formats;
     NativeCell percent;percent.type="n";percent.style=2;percent.value="0.125";
     formattedData.cells.insert(cellKey(0,0),percent);formattedModel.setSheet(std::move(formattedData));
