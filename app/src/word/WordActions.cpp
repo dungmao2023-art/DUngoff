@@ -823,15 +823,12 @@ bool handleAction(const QString& id, DocumentTab* tab, QWidget* parent) {
             const bool savedDocx=!doc->isNew()&&!doc->modified()&&savedPath.endsWith(QLatin1String(".docx"),Qt::CaseInsensitive);
             const auto current=savedDocx?readDocxMargins(savedPath):ReadResult{};
             double defaults[]={30,15,20,20};
-            bool uniform=current.ok&&!current.sections.isEmpty();
+            const auto uniform=uniformEditableMargins(current);
             if(uniform){
-                const auto& first=current.sections.first();
-                const qint32 values[]={first.left,first.right,first.top,first.bottom};
-                for(int i=0;i<4;++i)if(values[i]<0||twipsToMm(values[i])>100)uniform=false;
-                for(const auto& section:current.sections)
-                    if(section.left!=first.left||section.right!=first.right||
-                       section.top!=first.top||section.bottom!=first.bottom)uniform=false;
-                if(uniform)for(int i=0;i<4;++i)defaults[i]=twipsToMm(values[i]);
+                defaults[0]=twipsToMm(*uniform->left);
+                defaults[1]=twipsToMm(*uniform->right);
+                defaults[2]=twipsToMm(*uniform->top);
+                defaults[3]=twipsToMm(*uniform->bottom);
             }
             auto* hint=new QLabel(uniform?
                 QObject::tr("Lề đọc từ DOCX đã lưu: %1 phần có cùng lề. Thay đổi áp dụng cho toàn bộ tài liệu.").arg(current.sections.size()):
