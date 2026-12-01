@@ -620,7 +620,7 @@ void applyNativeCanvasTransform(DocumentTab* tab,int part,const QString& payload
 // The native player owns its immutable input until the child exits.
 // Return false only for documents outside the supported native path.
 static bool launchNativePptx(DocumentTab* tab,dung::Document* d,int start,bool fullscreen,
-                            QScreen* screen=nullptr,int transitionTarget=-1){
+                            QScreen* screen=nullptr,int transitionTarget=-1,bool skipHidden=true){
 #ifdef Q_OS_WIN
     if(!tab||!d||tab->pptMasterMode()||tab->pptNotesMode()||d->isNew())return false;
     const QString source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
@@ -647,7 +647,8 @@ static bool launchNativePptx(DocumentTab* tab,dung::Document* d,int start,bool f
     const QPointer<DocumentTab> owner(tab);
     process->setWorkingDirectory(root);
     process->setProgram(exe);
-    QStringList args{copy,QString::number(start),QStringLiteral("--skip-hidden")};
+    QStringList args{copy,QString::number(start)};
+    if(skipHidden)args<<QStringLiteral("--skip-hidden");
     if(transitionTarget>=0)args<<QStringLiteral("--preview-transition")<<QString::number(transitionTarget);
     if(fullscreen){
         args<<QStringLiteral("--fullscreen");
@@ -671,7 +672,7 @@ static bool launchNativePptx(DocumentTab* tab,dung::Document* d,int start,bool f
     process->start();
     return true;
 #else
-    Q_UNUSED(tab);Q_UNUSED(d);Q_UNUSED(start);Q_UNUSED(fullscreen);Q_UNUSED(screen);Q_UNUSED(transitionTarget);
+    Q_UNUSED(tab);Q_UNUSED(d);Q_UNUSED(start);Q_UNUSED(fullscreen);Q_UNUSED(screen);Q_UNUSED(transitionTarget);Q_UNUSED(skipHidden);
     return false;
 #endif
 }
@@ -1562,7 +1563,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
             do{--start;}while(start>=0&&QString::fromStdString(d->partInfo(start)).contains(hidden));
             if(start<0)return true;
         }
-        if(launchNativePptx(safeTab.data(),d,start,false,nullptr,beforeMorph?previewPart:-1))return true;
+        if(launchNativePptx(safeTab.data(),d,start,false,nullptr,beforeMorph?previewPart:-1,beforeMorph))return true;
         auto* show=new SlideShow(d,start,safeTab.data(),false);
         if(beforeMorph&&!show->previewIncomingTransition(previewPart)){
             show->close();
