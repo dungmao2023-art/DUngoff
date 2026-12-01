@@ -2583,18 +2583,21 @@ void DocumentTab::refreshAnimationPane(){
                 }
                 if(!xml.isEmpty()){
                     inventory=pptpane::inspectAutomaticXml(xml);
-                    if(inventory.available){
+                    automatic=inventory.available;
+                    if(automatic){
                         QList<ppttransition::AnimationOptions> editable;
-                        // Structural editing only for a tree the writer can reproduce.
                         authorable=ppttransition::readAnimationSequenceXml(xml,&editable).ok;
+                    }else{
+                        inventory=pptpane::inspectAuthorableXml(xml);
+                        authorable=inventory.available;
                     }
                 }
-                if(inventory.available){automatic=true;key=nativeKey;}
+                if(inventory.available){key=nativeKey;}
                 else m_animationPane->setProperty("nativeTimingMiss",nativeKey);
             }
         }
     }else m_animationPane->setProperty("nativeTimingMiss",QByteArray());
-    if(!automatic){
+    if(!automatic&&!authorable){
         info=QByteArray::fromStdString(m_doc->presentationInfo());
         const auto slide=ppteffect::slide(info,part);
         inventory=pptpane::inspect(slide);
@@ -2631,7 +2634,7 @@ void DocumentTab::refreshAnimationPane(){
     if(inventory.effects.isEmpty()){
         m_animationSummary->setText(ppteffect::hasAnimation(info,part)?tr("Slide %1 · Có timing chưa phân loại").arg(part+1):tr("Slide %1 · Chưa có Animation").arg(part+1));return;
     }
-    m_animationSummary->setText(tr("Slide %1 · %2 hiệu ứng%3").arg(part+1).arg(inventory.effects.size()).arg(automatic?tr(" · Timing gốc (nhấp đúp để chỉnh)"):inventory.truncated?tr(" (giới hạn hiển thị)"):QString()));
+    m_animationSummary->setText(tr("Slide %1 · %2 hiệu ứng%3").arg(part+1).arg(inventory.effects.size()).arg((automatic||authorable)?tr(" · Timing gốc (nhấp đúp để chỉnh)"):inventory.truncated?tr(" (giới hạn hiển thị)"):QString()));
     QHash<int,int> groupScale;
     for(const auto& effect:inventory.effects)if((automatic||effect.clickGroup>0)&&effect.endMs>=0)
         groupScale[effect.clickGroup]=qMax(groupScale.value(effect.clickGroup,1000),effect.endMs);
@@ -2641,6 +2644,18 @@ void DocumentTab::refreshAnimationPane(){
         if(label=="native-turn-and-grow")label=tr("Xoay và phóng to");
         else if(label=="native-fade")label=tr("Mờ dần");
         else if(label=="native-wipe")label=tr("Quét");
+        else if(label=="native-spin")label=tr("Spin · Xoay");
+        else if(label=="native-grow-shrink")label=tr("Grow/Shrink");
+        else if(label=="native-motion-path")label=tr("Motion Path");
+        else if(label=="native-appear")label=effect.category=="Exit"?tr("Biến mất"):tr("Xuất hiện");
+        else if(label=="native-blinds")label=tr("Rèm sọc");
+        else if(label=="native-diamond")label=tr("Hình thoi");
+        else if(label=="native-dissolve")label=tr("Tan biến");
+        else if(label=="native-wheel")label=tr("Bánh xe");
+        else if(label=="native-checkerboard")label=tr("Ô bàn cờ");
+        else if(label=="native-split")label=tr("Tách đôi");
+        else if(label.startsWith("native-fly-"))label=tr("Bay");
+        else if(label=="native-zoom")label=tr("Phóng to / thu nhỏ");
         else if(label=="ooo-entrance-appear")label=tr("Xuất hiện");
         else if(label=="ooo-entrance-fade-in")label=tr("Mờ dần");
         else if(label=="ooo-entrance-fly-in")label=tr("Bay vào");
@@ -2668,7 +2683,7 @@ void DocumentTab::refreshAnimationPane(){
         const bool known=effect.startMs>=0&&effect.endMs>=effect.startMs;
         if(known){
             const auto range=tr("%1–%2 s").arg(effect.startMs/1000.0,0,'f',2).arg(effect.endMs/1000.0,0,'f',2);
-            details=(automatic?tr("Tự chạy · %1").arg(range):tr("Nhấp %1 · %2").arg(effect.clickGroup).arg(range))+QStringLiteral(" · ")+details;
+            details=(automatic||effect.clickGroup==0?tr("Tự chạy · %1").arg(range):tr("Nhấp %1 · %2").arg(effect.clickGroup).arg(range))+QStringLiteral(" · ")+details;
         }
         else details+=QStringLiteral(" · ")+tr("Chưa rõ vị trí thời gian");
         auto* item=new QListWidgetItem(m_animationList);
@@ -2690,6 +2705,7 @@ void DocumentTab::refreshAnimationPane(){
             effect.category.compare(QStringLiteral("Exit"),Qt::CaseInsensitive)==0||effect.preset.startsWith("ooo-exit-"),m_animationList);
         m_animationList->setItemWidget(item,row);
     }
+    if(authorable&&!automatic&&m_animationList->count()>0)m_animationList->setCurrentRow(0);
     if(automatic&&m_animationList->count()>0){
         refreshNativeTimelinePreview(m_animationList,part);
         int row=0;
