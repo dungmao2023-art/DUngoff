@@ -172,7 +172,7 @@ jobs:
           cmake -S . -B app-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_BUILD_PPT_NATIVE_PROBE=ON
           cmake --build app-build --target DungOffice dung-pdfuitest dung-pptnativeprobe dung-margintest --parallel 2
           ./app-build/dung-margintest 2>&1 | tee creative-report/word-margins.log
-      - name: Verify PDF reader, native object hit testing and inline text editor regressions
+      - name: Verify PDF reader integration with in-memory text drafts and final export
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
