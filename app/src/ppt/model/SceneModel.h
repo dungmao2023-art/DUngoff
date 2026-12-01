@@ -68,6 +68,7 @@ inline BackgroundChoice solidBackground(const QByteArray& xml,const ThemeContext
             if(!bg)continue;
             if(depth==bg+1&&ns==p&&name==QStringLiteral("bgPr"))props=depth;
             else if(props&&depth==props+1&&ns==a&&name==QStringLiteral("solidFill"))fill=depth;
+            else if(props&&depth==props+1&&ns==a&&name==QStringLiteral("effectLst")){} // Empty effect list is normal.
             else if(fill&&depth==fill+1&&ns==a&&(name==QStringLiteral("srgbClr")||name==QStringLiteral("schemeClr"))){
                 const auto value=r.attributes().value("val").toString();
                 if(++colors!=1)unsupported=true;
