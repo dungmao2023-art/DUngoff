@@ -69,6 +69,11 @@ for x in (1,9):
     shape.name=f"Rectangle {x}" if creation_id_only else "!!DungMorphProbe"
     if "--group" in sys.argv[2:]:
         outer.name="!!DungGroupMorphProbe"
+    if "--group-cache-fixture" in sys.argv[2:]:
+        other=shapes.add_shape(MSO_SHAPE.RECTANGLE,Inches(5),Inches(0.5),Inches(1),Inches(1))
+        other.fill.solid()
+        other.fill.fore_color.rgb=RGBColor(230,20,20)
+        other.line.fill.background()
 with TemporaryDirectory() as td:
     source=Path(td)/"base.pptx"
     prs.save(source)
@@ -104,7 +109,7 @@ with TemporaryDirectory() as td:
                 if entry.filename.endswith("slide1.xml"):
                     ET.SubElement(blip,"{"+A+"}alphaModFix",amt="50000")
                 data=ET.tostring(root,encoding="UTF-8",xml_declaration=True,standalone=True)
-            if "--entrance-fixture" in sys.argv[2:] and entry.filename in ("ppt/slides/slide1.xml","ppt/slides/slide2.xml"):
+            if ("--entrance-fixture" in sys.argv[2:] or "--group-cache-fixture" in sys.argv[2:]) and entry.filename in ("ppt/slides/slide1.xml","ppt/slides/slide2.xml"):
                 root=ET.fromstring(data)
                 prop=root.find(".//{"+P+"}sp/{"+P+"}nvSpPr/{"+P+"}cNvPr")
                 sid=prop.get("id")
@@ -118,7 +123,23 @@ with TemporaryDirectory() as td:
                 <p:animEffect transition="in" filter="{filt}"><p:cBhvr><p:cTn id="7" dur="1000"/><p:tgtEl><p:spTgt spid="{sid}"/></p:tgtEl></p:cBhvr></p:animEffect>
                 </p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>
                 </p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>"""
-                root.append(ET.fromstring(timing.encode()))
+                timing_root=ET.fromstring(timing.encode())
+                if "--group-cache-fixture" in sys.argv[2:]:
+                    from copy import deepcopy
+                    ns={"p":P}
+                    targets=root.findall(".//p:sp/p:nvSpPr/p:cNvPr",ns)
+                    main=timing_root.find(".//p:cTn[@nodeType='mainSeq']/p:childTnLst",ns)
+                    group=deepcopy(main[0])
+                    for node in group.findall(".//p:cTn",ns):
+                        node.set("id",str(int(node.get("id"))+10))
+                    conds=group.find("./p:cTn/p:stCondLst",ns)
+                    for cond in list(conds):
+                        if cond.get("evt")=="onBegin":conds.remove(cond)
+                    group.find(".//p:cTn[@nodeType='withEffect']",ns).set("nodeType","clickEffect")
+                    group.find("./p:cTn/p:childTnLst/p:par/p:cTn/p:stCondLst/p:cond",ns).set("delay","200")
+                    for target in group.findall(".//p:spTgt",ns):target.set("spid",targets[1].get("id"))
+                    main.append(group)
+                root.append(timing_root)
                 data=ET.tostring(root,encoding="UTF-8",xml_declaration=True,standalone=True)
             if "--auto-advance-fixture" in sys.argv[2:] and entry.filename=="ppt/slides/slide1.xml":
                 root=ET.fromstring(data)
