@@ -8,6 +8,7 @@ from pptx import Presentation
 from pptx.util import Inches
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.dml.color import RGBColor
+from pptx.enum.shapes import MSO_SHAPE
 
 def make(dest):
     deck = Presentation()
@@ -34,6 +35,36 @@ def make(dest):
     shadow.append(color)
     effects.append(shadow)
     picture._element.spPr.append(effects)
+    # Separate shape tests the gradient painter and transparent color stop
+    # on the same real retained renderer frame as the picture shadow.
+    shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(1), Inches(2), Inches(2), Inches(1))
+    shape.fill.background()
+    shape.line.fill.background()
+    sp = shape._element.spPr
+    for child in list(sp):
+        if child.tag.endswith("}noFill"):
+            sp.remove(child)
+    gradient = OxmlElement("a:gradFill")
+    stops = OxmlElement("a:gsLst")
+    for pos, opacity in (("0","100000"),("50000","100000"),("100000","0")):
+        stop = OxmlElement("a:gs")
+        stop.set("pos",pos)
+        color = OxmlElement("a:srgbClr")
+        color.set("val","0000FF")
+        alpha = OxmlElement("a:alpha")
+        alpha.set("val",opacity)
+        color.append(alpha)
+        stop.append(color)
+        stops.append(stop)
+    gradient.append(stops)
+    linear = OxmlElement("a:lin")
+    linear.set("ang","0")
+    linear.set("scaled","1")
+    gradient.append(linear)
+    # DrawingML fill precedes the line and effects.
+    line = sp.find("{http://schemas.openxmlformats.org/drawingml/2006/main}ln")
+    if line is None: sp.append(gradient)
+    else: sp.insert(sp.index(line),gradient)
     deck.save(dest)
 
 def verify(folder):
@@ -53,6 +84,11 @@ def verify(folder):
         assert max(dark)<180, ("shadow outside source",dark)
         assert min(clear)>235, ("transparent source must not cast rectangle shadow",clear)
         assert min(outside)>245, ("shadow outside bounds",outside)
+        blue = pixel(1.25,2.5)
+        fading = pixel(2.85,2.5)
+        assert blue[0]<20 and blue[1]<20 and blue[2]>235, ("opaque gradient stop",blue)
+        assert fading[0]>180 and fading[1]>180 and fading[2]>235, ("transparent gradient stop",fading)
+        assert not any("gradient" in w.lower() for w in report["slides"][0]["warnings"]), report
     print("PASS retained native picture shadow, transparency mask and bounded extent")
 
 if __name__ == "__main__":
