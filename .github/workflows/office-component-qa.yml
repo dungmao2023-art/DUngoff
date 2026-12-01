@@ -167,7 +167,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qt6-base-dev qt6-base-private-dev ninja-build libgl-dev fonts-noto-core qt6-pdf-dev qt6-declarative-dev qpdf xvfb xauth libgl1-mesa-dri python3-pip
-      - name: Compile full application with incremental Excel header repaint without installer
+      - name: Compile full application with incremental header repaint and inactive caret suspension
         run: |
           cmake -S . -B app-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_BUILD_PPT_NATIVE_PROBE=ON
           cmake --build app-build --target DungOffice dung-pdfuitest dung-pptnativeprobe --parallel 2
