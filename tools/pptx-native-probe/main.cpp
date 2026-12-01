@@ -371,11 +371,13 @@ public:
         m_autoTimer.stop();
         finishMorph(false);
         m_animationTimer.stop();finishAllAnimationGroups();
-        QByteArray incomingXml;
-        const bool forward=isVisible()&&index>m_index&&index==visibleFrom(m_index+1,1)&&m_model.slideXml(index,&incomingXml);
+        QByteArray slideXml;
+        const bool hasSlideXml=m_model.slideXml(index,&slideXml);
+        const auto slideTiming=hasSlideXml?slideshow::nativeSlideTiming(slideXml):slideshow::NativeSlideTiming{};
+        const bool forward=isVisible()&&index>m_index&&index==visibleFrom(m_index+1,1)&&hasSlideXml;
         const bool signature=forward&&m_signature!=slideshow::SignatureStyle::Native;
-        const int morphMs=forward&&!signature?slideshow::nativeSlideTiming(incomingXml).morphMs:-1;
-        auto incoming=forward?readNativeTransition(incomingXml):NativeTransition{};
+        const int morphMs=forward&&!signature?slideTiming.morphMs:-1;
+        auto incoming=forward?readNativeTransition(slideXml):NativeTransition{};
         if(signature){
             incoming.plan=slideshow::signaturePlan(m_signature);
             incoming.supported=true;
@@ -442,10 +444,11 @@ public:
             item->setSize(b.size());item->setTextureSize(tex);
             m_visuals.insert(node.id,{root,clip,item,poseScale,b.size(),b.topLeft(),node.rotation});
         }
-        QByteArray xml;TimingTree timing;
-        m_nativeAdvanceMs=-1;
-        if(m_model.slideXml(index,&xml)&&readTimingTree(xml,&timing,&error)){
-            m_nativeAdvanceMs=slideshow::nativeSlideTiming(xml).advanceMs;
+        TimingTree timing;
+        // Slide advance is independent of whether the animation tree compiles.
+        // Reuse the already loaded slide XML for all playback metadata.
+        m_nativeAdvanceMs=slideTiming.advanceMs;
+        if(hasSlideXml&&readTimingTree(slideXml,&timing,&error)){
             // Reuse only the previously verified automatic-group decoder as
             // a bridge. Other timing trees remain explicitly unsupported.
             bool compiled=compileAnimationGroups(timing,&m_groups);
@@ -454,7 +457,7 @@ public:
             if(!compiled)m_groups.clear();
             else prepareMotionPaths();
             QVector<slideshow::PptxEntrance> plans;
-            bool supported=slideshow::pptxAutomaticEntrances(xml,&plans);
+            bool supported=slideshow::pptxAutomaticEntrances(slideXml,&plans);
             for(const auto& plan:plans)if(!m_visuals.contains(plan.shapeId))supported=false;
             if(!m_groups.isEmpty())qInfo()<<"Native scheduled animation groups"<<m_groups.size();
             else if(supported){m_entrances=std::move(plans);for(const auto& plan:m_entrances)m_span=qMax(m_span,plan.delayMs+plan.plan.durationMs);}
