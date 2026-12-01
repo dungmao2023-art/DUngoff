@@ -27,6 +27,7 @@ env:
   ENGINE_TAG: "engine-26.8.3.2-headless"
   ENGINE_SHA256: "cb7664001dfb51a31467f2b1849e294e6564d607a91baea5c4efa215010ad492"
   QT_VERSION: "6.8.3"
+  DUNG_RELEASE_TAG: ${{ inputs.release_tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
 
 jobs:
   # ------------------------------------------------------------------ Linux: build nhanh + kiểm thử engine + ảnh chụp UI
@@ -1134,8 +1135,14 @@ jobs:
           Invoke-WebRequest https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/Vietnamese.isl -OutFile installer/Vietnamese.isl -ErrorAction Stop
           python installer/prepare_vietnamese.py
           if ($LASTEXITCODE) { exit 1 }
-          & $iscc /DSourceDir="$PWD\build\dist\DungOffice" /DDictDir="$PWD\build\dist\dict-vi" /DAppVersion="0.1.0" installer/DungOffice.iss *>&1 | Tee-Object report/windows-installer.log
+          $info = Get-Content -LiteralPath build/dist/DungOffice/BUILD-INFO.json -Raw | ConvertFrom-Json
+          $version = (Get-Content -LiteralPath build/out/dung-office-version.txt -Raw).Trim()
+          if ($version -ne $info.application_version) { throw "Application/package version mismatch" }
+          if ($env:DUNG_RELEASE_TAG -and ($env:DUNG_RELEASE_TAG -replace '^[vV]', '') -ne $version) { throw "Release tag/version mismatch" }
+          & $iscc /DSourceDir="$PWD\build\dist\DungOffice" /DDictDir="$PWD\build\dist\dict-vi" "/DAppVersion=$version" installer/DungOffice.iss *>&1 | Tee-Object report/windows-installer.log
           if ($LASTEXITCODE) { exit 1 }
+          $installers = @(Get-ChildItem installer/Output/*.exe)
+          if ($installers.Count -ne 1 -or $installers[0].Name -ne "DungOffice-Setup-$version-x64.exe") { throw "Full installer filename/version mismatch" }
           Get-ChildItem installer/Output/*.exe | ForEach-Object { "{0}  {1:N0} MB" -f $_.Name, ($_.Length / 1MB) } | Tee-Object -Append report/windows-installer.log
       - name: Đóng gói cập nhật mẫu PowerPoint độc lập
         if: success() && steps.full.outcome == 'success'
