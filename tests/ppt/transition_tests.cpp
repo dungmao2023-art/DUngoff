@@ -1290,6 +1290,32 @@ int main(int argc, char** argv) {
     check(!patchAnimationSequenceXml(twoShapes,{first,first},&out).ok,"reject duplicate entrance target");
     check(!patchAnimationSequenceXml(sequence,{first,second},&out).ok,"reject existing timing");
     check(!patchAnimationSequenceXml(twoShapes,{},&out).ok,"reject empty sequence");
+    {
+        AnimationOptions move;move.shapeId=42;move.durationMs=900;
+        move.motionPath=QStringLiteral("M 0 0 C 0.1 -0.2 0.2 0.2 0.3 0 E");
+        QByteArray authored,recreated;QList<AnimationOptions> loadedMotion;
+        dung::pptmodel::TimingTree tree;QVector<dung::pptmodel::AnimationGroup> schedule;
+        check(patchAnimationSequenceXml(twoShapes,{move},&authored).ok&&
+              readAnimationSequenceXml(authored,&loadedMotion).ok&&loadedMotion.size()==1&&
+              loadedMotion.first().motionPath==move.motionPath&&loadedMotion.first().durationMs==900&&
+              patchAnimationSequenceXml(twoShapes,loadedMotion,&recreated).ok&&authored==recreated,
+              "Motion Path authoring exact round trip");
+        check(dung::pptmodel::readTimingTree(authored,&tree)&&
+              dung::pptmodel::compileAnimationGroups(tree,&schedule)&&schedule.size()==1&&
+              schedule.first().effects.size()==1&&schedule.first().effects.first().motion&&
+              schedule.first().effects.first().durationMs==900,
+              "Authored Motion Path compiles for native player");
+        move.trigger=AnimationTrigger::AfterPrevious;
+        check(patchAnimationSequenceXml(twoShapes,{first,move},&authored).ok&&
+              dung::pptmodel::readTimingTree(authored,&tree)&&
+              dung::pptmodel::compileAnimationGroups(tree,&schedule)&&schedule.size()==1&&
+              schedule.first().effects.size()==2&&schedule.first().effects.last().startMs==750,
+              "Authored entrance followed by Motion Path");
+        move.trigger=AnimationTrigger::Click;move.motionPath=QStringLiteral("M 0.1 0 L 0.3 0 E");
+        check(!patchAnimationSequenceXml(twoShapes,{move},&authored).ok,"Reject nonzero motion origin");
+        move.motionPath=QStringLiteral("M 0 0 L 0 0 E");
+        check(!patchAnimationSequenceXml(twoShapes,{move},&authored).ok,"Reject zero-length motion");
+    }
     QByteArray threeShapes=twoShapes;
     threeShapes.replace("</p:spTree>","<p:sp><p:nvSpPr><p:cNvPr id=\"44\" name=\"Third\"/></p:nvSpPr></p:sp></p:spTree>");
     AnimationOptions with=second;with.trigger=AnimationTrigger::WithPrevious;with.fade=true;with.durationMs=500;with.delayMs=100;
