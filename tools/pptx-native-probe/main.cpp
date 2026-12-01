@@ -429,7 +429,7 @@ public:
                 else{
                     image=applyPictureEffects(decodeSceneImage(m_model,node.mediaPart,decodeSize),node.pictureEffects);
                     if(!image.isNull()){
-                        const auto kib=qMax<qint64>(1,(image.sizeInBytes()+1023)/1024);
+                        const auto kib=qMax(qint64(1),qint64((image.sizeInBytes()+1023)/1024));
                         if(kib<=m_media.maxCost())m_media.insert(key,new QImage(image),qsizetype(kib));
                     }
                 }
@@ -1063,8 +1063,8 @@ private:
     }
     int previewElapsed()const{
         if(m_previewGroup<0||m_previewGroup>=m_groups.size())return 0;
-        return int(qBound<qint64>(0,m_previewOffset+(m_animationTimer.isActive()?m_animationClock.elapsed():0),
-                                   m_groups[m_previewGroup].span));
+        const qint64 elapsed=qint64(m_previewOffset)+(m_animationTimer.isActive()?m_animationClock.elapsed():qint64(0));
+        return int(qBound(qint64(0),elapsed,qint64(m_groups[m_previewGroup].span)));
     }
     void updatePreviewTitle(int elapsed){
         if(m_previewGroup<0)return;
@@ -1154,7 +1154,7 @@ private:
         if(m_blank)return;
         if(!m_groups.isEmpty()&&m_group>=0){
             const int span=m_groups[m_group].span;
-            const int elapsed=int(qMin<qint64>(span,m_animationClock.elapsed()+(m_previewGroup>=0?m_previewOffset:0)));
+            const int elapsed=int(qMin(qint64(span),m_animationClock.elapsed()+qint64(m_previewGroup>=0?m_previewOffset:0)));
             applyGroupFrame(m_group,elapsed);
             if(elapsed>=span){m_animationTimer.stop();if(m_previewGroup>=0)m_previewOffset=span;else scheduleAdvance();}
             if(m_scrubber)m_scrubber->setTime(elapsed,span,m_animationTimer.isActive());
@@ -1163,7 +1163,7 @@ private:
             }
             return;
         }
-        const int elapsed=int(qMin<qint64>(m_span,m_animationClock.elapsed()));
+        const int elapsed=int(qMin(qint64(m_span),m_animationClock.elapsed()));
         applyAnimationFrame(elapsed);
         if(elapsed>=m_span){m_animationTimer.stop();scheduleAdvance();}
     }
