@@ -998,7 +998,7 @@ jobs:
         run: |
           $dict = if ("${{ steps.dictvi.outcome }}" -eq "success") { "build/dict-vi-src" } else { "" }
           ./scripts/package-windows.ps1 -BuildDir build/out -EngineDir build/lo/engine -QtDir $env:QT_ROOT_DIR -QpdfDir build/qpdf -PdfiumDir build/pdfium -OcrDir build/ocr-runtime -OutDir build/dist -DictViDir $dict *>&1 | Tee-Object report/windows-package.log
-      - name: Verify native PPTX packaged renderer (same main commit, after PPTX save regression)
+      - name: Verify packaged native PPTX slide-coordinate renderer and animation regressions
         shell: pwsh
         env:
           QT_QUICK_BACKEND: software
