@@ -219,7 +219,7 @@ public:
         original=text;points.clear();dragged=-1;mode=0;closed=false;editable=false;
         QPainterPath parsed;
         if(!dung::pptmodel::parseMotionPath(text,&parsed)||parsed.pointAtPercent(0)!=QPointF())return;
-        const auto tokens=text.split(QRegularExpression("[,\\s]+"),Qt::SkipEmptyParts);
+        const auto tokens=text.split(QRegularExpression(QStringLiteral(R"([,\s]+)")),Qt::SkipEmptyParts);
         if(tokens.size()<7||tokens.first()!=QStringLiteral("M")||tokens.last()!=QStringLiteral("E"))return;
         int i=3;QList<QPointF> loaded;
         const int end=int(tokens.size())-1;
@@ -2445,6 +2445,24 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             auto* undo=new QPushButton(QObject::tr("Bỏ điểm cuối"),&editor);
             auto* reset=new QPushButton(QObject::tr("Vẽ lại"),&editor);
             modes->addWidget(mode);modes->addWidget(closed);modes->addWidget(undo);modes->addWidget(reset);layout->addLayout(modes);
+            auto* presetsRow=new QHBoxLayout;
+            auto* pathPreset=new QComboBox(&editor);
+            pathPreset->addItem(QObject::tr("Chọn mẫu quỹ đạo"),QString());
+            pathPreset->addItem(QObject::tr("Sang phải"),QStringLiteral("M 0 0 L 0.25 0 E"));
+            pathPreset->addItem(QObject::tr("Sang trái"),QStringLiteral("M 0 0 L -0.25 0 E"));
+            pathPreset->addItem(QObject::tr("Lên trên"),QStringLiteral("M 0 0 L 0 -0.25 E"));
+            pathPreset->addItem(QObject::tr("Xuống dưới"),QStringLiteral("M 0 0 L 0 0.25 E"));
+            pathPreset->addItem(QObject::tr("Chéo lên phải"),QStringLiteral("M 0 0 L 0.2 -0.2 E"));
+            pathPreset->addItem(QObject::tr("Chéo xuống phải"),QStringLiteral("M 0 0 L 0.2 0.2 E"));
+            pathPreset->addItem(QObject::tr("Zigzag"),QStringLiteral("M 0 0 L 0.08 -0.1 L 0.16 0.1 L 0.24 -0.1 L 0.32 0 E"));
+            pathPreset->addItem(QObject::tr("Bậc thang"),QStringLiteral("M 0 0 L 0.1 0 L 0.1 -0.1 L 0.2 -0.1 L 0.2 -0.2 E"));
+            pathPreset->addItem(QObject::tr("Tam giác"),QStringLiteral("M 0 0 L 0.12 -0.2 L 0.24 0 Z E"));
+            pathPreset->addItem(QObject::tr("Hình chữ nhật"),QStringLiteral("M 0 0 L 0.24 0 L 0.24 -0.16 L 0 -0.16 Z E"));
+            pathPreset->addItem(QObject::tr("Cung vòm"),QStringLiteral("M 0 0 C 0.08 -0.25 0.24 -0.25 0.32 0 E"));
+            pathPreset->addItem(QObject::tr("Đường chữ S"),QStringLiteral("M 0 0 C 0.12 -0.3 0.2 0.3 0.32 0 E"));
+            auto* usePreset=new QPushButton(QObject::tr("Dùng mẫu"),&editor);
+            usePreset->setEnabled(false);
+            presetsRow->addWidget(pathPreset,1);presetsRow->addWidget(usePreset);layout->addLayout(presetsRow);
             auto* canvas=new MotionPathCanvas(&editor);canvas->page=pageEmu;
             canvas->anchor=QPointF(center.x()/pageEmu.width(),center.y()/pageEmu.height());canvas->load(pathInput->text().trimmed());
             mode->setCurrentIndex(canvas->mode);closed->setChecked(canvas->closed);
@@ -2465,6 +2483,14 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                     mode->currentIndex()==2?QObject::tr("Kéo điểm cam để chỉnh độ cong, điểm xanh để chỉnh đích. Chọn 2 điểm điều khiển và điểm cuối khi vẽ mới."):
                     QObject::tr("Nhấp để thêm điểm; kéo điểm xanh để chỉnh vị trí. Chấm xanh lá là tâm đối tượng."));
             };
+            QObject::connect(pathPreset,&QComboBox::currentIndexChanged,&editor,[&](int index){usePreset->setEnabled(index>0);});
+            QObject::connect(usePreset,&QPushButton::clicked,&editor,[&]{
+                const auto value=pathPreset->currentData().toString();
+                if(value.isEmpty())return;
+                canvas->load(value);
+                {QSignalBlocker a(mode),b(closed);mode->setCurrentIndex(canvas->mode);closed->setChecked(canvas->closed);}
+                canvas->notify();
+            });
             QObject::connect(mode,&QComboBox::currentIndexChanged,&editor,[&](int index){canvas->reset(index);});
             QObject::connect(closed,&QCheckBox::toggled,&editor,[&](bool value){canvas->setClosed(value);});
             QObject::connect(undo,&QPushButton::clicked,&editor,[&]{canvas->undo();});
@@ -2766,7 +2792,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 const qreal left=qBound(qreal(axisLeft),x,qreal(axisRight-3));
                 const QRectF bar(left,y+2,qBound(qreal(3),end-left,qreal(axisRight)-left),12);
                 timelineGraphic->visibleBars.insert(row,bar);
-                painter.setBrush(o.exit?QColor("#B45309"):QColor("#0F766E"));
+                painter.setBrush(!o.motionPath.isEmpty()?QColor("#2563EB"):o.exit?QColor("#B45309"):QColor("#0F766E"));
                 painter.setPen(row==selected?QPen(QColor("#172554"),2):QPen(Qt::NoPen));
                 painter.drawRoundedRect(bar,3,3);
                 if(row==list->currentRow()){
