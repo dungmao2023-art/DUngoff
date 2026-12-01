@@ -620,7 +620,7 @@ void applyNativeCanvasTransform(DocumentTab* tab,int part,const QString& payload
 // The native player owns its immutable input until the child exits.
 // Return false only for documents outside the supported native path.
 static bool launchNativePptx(DocumentTab* tab,dung::Document* d,int start,bool fullscreen,
-                            QScreen* screen=nullptr,int transitionTarget=-1,bool skipHidden=true){
+                            QScreen* screen=nullptr,int transitionTarget=-1,bool skipHidden=true,int intervalMs=0){
 #ifdef Q_OS_WIN
     if(!tab||!d||tab->pptMasterMode()||tab->pptNotesMode()||d->isNew())return false;
     const QString source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
@@ -649,6 +649,7 @@ static bool launchNativePptx(DocumentTab* tab,dung::Document* d,int start,bool f
     process->setProgram(exe);
     QStringList args{copy,QString::number(start)};
     if(skipHidden)args<<QStringLiteral("--skip-hidden");
+    if(intervalMs>0)args<<QStringLiteral("--interval-ms")<<QString::number(intervalMs);
     if(transitionTarget>=0)args<<QStringLiteral("--preview-transition")<<QString::number(transitionTarget);
     if(fullscreen){
         args<<QStringLiteral("--fullscreen");
@@ -672,7 +673,7 @@ static bool launchNativePptx(DocumentTab* tab,dung::Document* d,int start,bool f
     process->start();
     return true;
 #else
-    Q_UNUSED(tab);Q_UNUSED(d);Q_UNUSED(start);Q_UNUSED(fullscreen);Q_UNUSED(screen);Q_UNUSED(transitionTarget);Q_UNUSED(skipHidden);
+    Q_UNUSED(tab);Q_UNUSED(d);Q_UNUSED(start);Q_UNUSED(fullscreen);Q_UNUSED(screen);Q_UNUSED(transitionTarget);Q_UNUSED(skipHidden);Q_UNUSED(intervalMs);
     return false;
 #endif
 }
@@ -1722,8 +1723,8 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         safeTab->setPptNotesMode(false);
         d->waitInputIdle();
         const int start=(id==QLatin1String("ppt.show")||id==QLatin1String("ppt.showTimed")||signatureFromStart)?0:d->currentPart();
-        const bool normalShow=id==QLatin1String("ppt.show")||id==QLatin1String("ppt.showHere")||id==QLatin1String("ppt.preview");
-        if(normalShow&&launchNativePptx(safeTab.data(),d,start,fullscreen,screen.data()))return true;
+        const bool normalShow=id==QLatin1String("ppt.show")||id==QLatin1String("ppt.showHere")||id==QLatin1String("ppt.preview")||id==QLatin1String("ppt.showTimed");
+        if(normalShow&&launchNativePptx(safeTab.data(),d,start,fullscreen,screen.data(),-1,true,intervalMs))return true;
         new SlideShow(d,start,safeTab.data(),fullscreen,screen.data(),intervalMs,signature);
     } else if (id == QLatin1String("ppt.notes") || id == QLatin1String("ppt.normal")) {
         tab->setPptNotesMode(id == QLatin1String("ppt.notes"));
