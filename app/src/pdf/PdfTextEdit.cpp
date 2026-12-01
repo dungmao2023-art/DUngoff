@@ -378,14 +378,19 @@ dungpdf::Result removeImage(const QString& source,int page,QPointF selected,
 }
 // All text targets refer to the original immutable page. Resolve them
 // before any mutation, so length changes cannot shift subsequent targets.
-static dungpdf::Result changeTextBatch(const QString& source,const QVector<TextChange>& changes,
+static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges& batch,
     const QString& dest,const QByteArray& expectedSource,int previewPage=0,QSize pixels={},QImage* preview=nullptr){
 #ifndef DUNG_HAVE_PDFIUM_EDIT
     return fail(QStringLiteral("Bản cài chưa có PDFium Editing SDK."));
 #else
-    if(changes.isEmpty()||changes.size()>256)return fail(QStringLiteral("Phiên sửa chữ phải có 1–256 đối tượng."));
+    if(batch.isEmpty()||batch.size()>256)return fail(QStringLiteral("Phiên sửa phải có 1–256 đối tượng."));
     QMap<int,QVector<TextChange>> byPage;
-    for(auto change:changes){
+    QMap<int,QVector<ImageChange>> imagesByPage;
+    for(const auto& change:batch.images){
+        if(change.page<1||!QRectF(0,0,1,1).contains(change.selected)||change.bounds.isEmpty()||!QRectF(0,0,1,1).contains(change.bounds))return fail(QStringLiteral("Vị trí ảnh không hợp lệ."));
+        imagesByPage[change.page].append(change);byPage[change.page];
+    }
+    for(auto change:batch.text){
         change.newText=change.newText.normalized(QString::NormalizationForm_C);
         const auto selected=change.selected;
         if(change.page<1||(selected&&(!std::isfinite(selected->x())||!std::isfinite(selected->y())||
@@ -417,6 +422,7 @@ static dungpdf::Result changeTextBatch(const QString& source,const QVector<TextC
     const int pages=FPDF_GetPageCount(doc.p);
     if(byPage.lastKey()>pages||(preview&&previewPage>pages))return fail(QStringLiteral("Trang không hợp lệ."));
     QMap<int,QStringList> expectedPages;
+    QMap<int,QMap<int,QRectF>> expectedImages;
     for(auto it=byPage.cbegin();it!=byPage.cend();++it){
         Page pg{FPDF_LoadPage(doc.p,it.key()-1)};
         if(!pg.p)return fail(QStringLiteral("Không đọc được trang."));
@@ -462,16 +468,60 @@ static dungpdf::Result changeTextBatch(const QString& source,const QVector<TextC
                 return fail(QStringLiteral("Font hoặc nội dung không hỗ trợ thay chữ."));
             expected[replacement.key()]=value;
         }
+        QMap<int,QRectF> imageTargets;
+        const auto imageChanges=imagesByPage.value(it.key());
+        if(!imageChanges.isEmpty()&&!locate)return fail(QStringLiteral("Chưa hỗ trợ ảnh trên trang xoay hoặc lệch gốc."));
+        for(const auto& change:imageChanges){
+            int found=-1;
+            for(int i=0;i<FPDFPage_CountObjects(pg.p);++i){
+                auto o=FPDFPage_GetObject(pg.p,i);
+                if(!o||FPDFPageObj_GetType(o)!=FPDF_PAGEOBJ_IMAGE)continue;
+                float l=0,b=0,r=0,t=0;
+                if(!FPDFPageObj_GetBounds(o,&l,&b,&r,&t))continue;
+                if(!QRectF(l/pw,1-t/ph,(r-l)/pw,(t-b)/ph).contains(change.selected))continue;
+                if(found>=0)return fail(QStringLiteral("Nhiều ảnh chồng nhau tại vị trí gốc."));
+                found=i;
+            }
+            if(found<0||imageTargets.contains(found))return fail(QStringLiteral("Không xác định được ảnh gốc duy nhất."));
+            auto o=FPDFPage_GetObject(pg.p,found);
+            FS_MATRIX m{};
+            if(!FPDFPageObj_GetMatrix(o,&m)||!std::isfinite(m.a)||!std::isfinite(m.d)||m.a<=0||m.d<=0||
+                std::abs(m.b)>.0001||std::abs(m.c)>.0001)return fail(QStringLiteral("Chưa hỗ trợ biến đổi ảnh xoay hoặc lật."));
+            const auto r=change.bounds;
+            if(std::abs((r.width()*pw)/(r.height()*ph)-m.a/m.d)>.001)
+                return fail(QStringLiteral("Tỷ lệ ảnh thay đổi không hợp lệ."));
+            imageTargets.insert(found,r);
+        }
+        for(auto image=imageTargets.cbegin();image!=imageTargets.cend();++image){
+            const auto r=image.value();
+            if(!FPDFImageObj_SetMatrix(FPDFPage_GetObject(pg.p,image.key()),r.width()*pw,0,0,r.height()*ph,r.x()*pw,(1-r.bottom())*ph))
+                return fail(QStringLiteral("Không cập nhật được ảnh."));
+        }
+        expectedImages.insert(it.key(),imageTargets);
         if(!FPDFPage_GenerateContent(pg.p))return fail(QStringLiteral("Không cập nhật được nội dung trang."));
         // Reopen the page after generation to detect unsupported glyphs
         // before displaying a staged preview, as well as after saving.
         expectedPages.insert(it.key(),expected);
     }
+    auto verifyImages=[&](FPDF_PAGE page,int number){
+        const auto targets=expectedImages.value(number);
+        const double w=FPDF_GetPageWidthF(page),h=FPDF_GetPageHeightF(page);
+        for(auto it=targets.cbegin();it!=targets.cend();++it){
+            if(it.key()<0||it.key()>=FPDFPage_CountObjects(page))return false;
+            auto o=FPDFPage_GetObject(page,it.key());
+            FS_MATRIX m{};
+            if(!o||FPDFPageObj_GetType(o)!=FPDF_PAGEOBJ_IMAGE||!FPDFPageObj_GetMatrix(o,&m))return false;
+            const auto r=it.value();
+            if(std::abs(m.a-r.width()*w)>.1||std::abs(m.d-r.height()*h)>.1||
+               std::abs(m.e-r.x()*w)>.1||std::abs(m.f-(1-r.bottom())*h)>.1)return false;
+        }
+        return true;
+    };
     for(auto it=expectedPages.cbegin();it!=expectedPages.cend();++it){
         Page pg{FPDF_LoadPage(doc.p,it.key()-1)};
         if(!pg.p)return fail(QStringLiteral("Không mở lại được trang đã sửa."));
         Text tp{FPDFText_LoadPage(pg.p)};
-        if(!tp.p||texts(pg.p,tp.p)!=it.value())
+        if(!tp.p||texts(pg.p,tp.p)!=it.value()||!verifyImages(pg.p,it.key()))
             return fail(QStringLiteral("Font gốc không hỗ trợ đủ ký tự mới hoặc chữ không khớp."));
     }
     if(preview){
@@ -503,7 +553,7 @@ static dungpdf::Result changeTextBatch(const QString& source,const QVector<TextC
         for(auto it=expectedPages.cbegin();it!=expectedPages.cend();++it){
             Page pg{FPDF_LoadPage(v.p,it.key()-1)};if(!pg.p)return fail(QStringLiteral("Không mở lại được trang."));
             Text tp{FPDFText_LoadPage(pg.p)};
-            if(!tp.p||texts(pg.p,tp.p)!=it.value())return fail(QStringLiteral("Chữ sau khi mở lại không khớp. PDF nguồn không thay đổi."));
+            if(!tp.p||texts(pg.p,tp.p)!=it.value()||!verifyImages(pg.p,it.key()))return fail(QStringLiteral("Đối tượng sau khi mở lại không khớp. PDF nguồn không thay đổi."));
         }
     }
     const auto info=dungpdf::info(path);
@@ -513,17 +563,27 @@ static dungpdf::Result changeTextBatch(const QString& source,const QVector<TextC
     dungpdf::Result r;r.ok=true;r.files<<target.absoluteFilePath();r.warnings<<QStringLiteral("Kiểm tra bố cục khi độ dài chữ thay đổi.");return r;
 #endif
 }
-dungpdf::Result replaceObjects(const QString& source,const QVector<TextChange>& changes,const QString& dest,const QByteArray& expectedSource){
+dungpdf::Result replacePageObjects(const QString& source,const ObjectChanges& changes,const QString& dest,const QByteArray& expectedSource){
     if(expectedSource.size()!=32)return fail(QStringLiteral("Thiếu định danh phiên PDF."));
     return changeTextBatch(source,changes,dest,expectedSource);
 }
-TextPreview previewTextChanges(const QString& source,const QVector<TextChange>& changes,int page,QSize pixels,const QByteArray& expectedSource){
+TextPreview previewPageObjects(const QString& source,const ObjectChanges& changes,int page,QSize pixels,const QByteArray& expectedSource){
     TextPreview result;
     if(expectedSource.size()!=32){result.error=QStringLiteral("Thiếu định danh phiên PDF.");return result;}
     const auto status=changeTextBatch(source,changes,{},expectedSource,page,pixels,&result.image);
     result.error=status.error;return result;
 }
+dungpdf::Result replaceObjects(const QString& source,const QVector<TextChange>& changes,const QString& dest,const QByteArray& expectedSource){
+    if(expectedSource.size()!=32)return fail(QStringLiteral("Thiếu định danh phiên PDF."));
+    return changeTextBatch(source,{changes,{}},dest,expectedSource);
+}
+TextPreview previewTextChanges(const QString& source,const QVector<TextChange>& changes,int page,QSize pixels,const QByteArray& expectedSource){
+    TextPreview result;
+    if(expectedSource.size()!=32){result.error=QStringLiteral("Thiếu định danh phiên PDF.");return result;}
+    const auto status=changeTextBatch(source,{changes,{}},{},expectedSource,page,pixels,&result.image);
+    result.error=status.error;return result;
+}
 dungpdf::Result replaceObject(const QString& source,int page,const QString& oldText,const QString& replacement,const QString& dest,const QByteArray& expectedSource,std::optional<QPointF> selected){
-    return changeTextBatch(source,{{page,oldText,replacement,selected}},dest,expectedSource);
+    return changeTextBatch(source,{{{page,oldText,replacement,selected}},{}},dest,expectedSource);
 }
 }
