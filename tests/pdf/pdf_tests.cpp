@@ -938,6 +938,32 @@ int main(int argc, char** argv) {
         const auto staleEdit=P("native-stale.pdf");
         CHECK(!pdfedit::replaceObject(source,1,"ORIGINAL 1","REPLACED 1",staleEdit,QByteArray(32,'x')).ok&&
               !QFile::exists(staleEdit),"stale text selection never publishes a changed PDF");
+        const auto batchOutput=P("native-batch.pdf");
+        const QVector<pdfedit::TextChange> batch{{1,"ORIGINAL 1","REPLACED 1",std::nullopt},
+                                                 {2,"ORIGINAL 2","REPLACED 2",std::nullopt}};
+        const auto beforeBatch=fingerprint(source);
+        const auto preview=pdfedit::previewTextChanges(source,batch,1,QSize(595,842),beforeBatch);
+        CHECK(preview.error.isEmpty()&&!preview.image.isNull()&&preview.image.size()==QSize(595,842)&&
+              fingerprint(source)==beforeBatch&&!QFileInfo::exists(batchOutput),
+              "Render real edited page in RAM without generating a PDF file");
+        const auto published=pdfedit::replaceObjects(source,batch,batchOutput,beforeBatch);
+        CHECK(published.ok&&info(batchOutput).pages==2&&fingerprint(source)==beforeBatch,
+              "Apply multiple pages of text changes in one verified export");
+        if(published.ok){
+            const auto first=pdfedit::inspectTextObjects(batchOutput,1,fingerprint(batchOutput));
+            const auto second=pdfedit::inspectTextObjects(batchOutput,2,fingerprint(batchOutput));
+            CHECK(first.error.isEmpty()&&second.error.isEmpty()&&first.objects.size()==1&&second.objects.size()==1&&
+                  first.objects[0].text=="REPLACED 1"&&second.objects[0].text=="REPLACED 2",
+                  "All text changes persisted across pages");
+        }
+        auto invalidBatch=batch;invalidBatch.append(batch.first());
+        CHECK(!pdfedit::replaceObjects(source,invalidBatch,P("native-batch-duplicate.pdf"),beforeBatch).ok&&
+              !QFileInfo::exists(P("native-batch-duplicate.pdf"))&&fingerprint(source)==beforeBatch,
+              "Duplicate object changes reject the entire batch");
+        invalidBatch=batch;invalidBatch[1].oldText="MISSING";
+        CHECK(!pdfedit::replaceObjects(source,invalidBatch,P("native-batch-missing.pdf"),beforeBatch).ok&&
+              !QFileInfo::exists(P("native-batch-missing.pdf"))&&fingerprint(source)==beforeBatch,
+              "Failure on later page never publishes a partially edited PDF");
         const auto edited=pdfedit::replaceObject(source,1,"ORIGINAL 1","REPLACED 1",dest,fingerprint(source));
         CHECK(edited.ok&&readFile(source)==original&&info(dest).pages==2,"PDFium edits original text object");
         if(edited.ok){
