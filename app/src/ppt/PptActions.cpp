@@ -624,6 +624,7 @@ static bool launchNativePptx(DocumentTab* tab,dung::Document* d,int start,bool f
                             slideshow::SignatureStyle signature=slideshow::SignatureStyle::Native){
 #ifdef Q_OS_WIN
     if(!tab||!d||tab->pptMasterMode()||tab->pptNotesMode())return false;
+    const QPointer<DocumentTab> owner(tab);
     d->waitInputIdle();
     const QString imported=QString::fromStdString(dung::toUtf8(d->workingCopy()));
     const bool verbatim=!d->isNew()&&d->importSnapshotCurrent()&&
@@ -632,8 +633,8 @@ static bool launchNativePptx(DocumentTab* tab,dung::Document* d,int start,bool f
     // do not silently re-export a dirty original with Morph or feature loss.
     std::unique_ptr<QTemporaryDir> snapshot;
     const QString source=verbatim?imported:choosePptxSource(tab,snapshot);
+    if(!owner||owner->document()!=d)return true;
     if(source.isEmpty())return false;
-    if(tab->document()!=d)return true;
     const QFileInfo info(source);
     QString packageError;
     if(!info.isFile()||info.size()<=0||info.size()>128LL*1024*1024||
@@ -655,7 +656,6 @@ static bool launchNativePptx(DocumentTab* tab,dung::Document* d,int start,bool f
         return true;
     }
     auto* process=new QProcess(qApp);
-    const QPointer<DocumentTab> owner(tab);
     process->setWorkingDirectory(root);
     process->setProgram(exe);
     QStringList args{copy,QString::number(start)};
@@ -688,6 +688,27 @@ static bool launchNativePptx(DocumentTab* tab,dung::Document* d,int start,bool f
     Q_UNUSED(tab);Q_UNUSED(d);Q_UNUSED(start);Q_UNUSED(fullscreen);Q_UNUSED(screen);Q_UNUSED(transitionTarget);Q_UNUSED(skipHidden);Q_UNUSED(intervalMs);Q_UNUSED(signature);
     return false;
 #endif
+}
+// Transitional compatibility path: never switch renderers silently on Windows.
+static void launchCompatiblePpt(DocumentTab* tab,dung::Document* d,int start,bool fullscreen,
+                                QScreen* screen=nullptr,int intervalMs=0,
+                                slideshow::SignatureStyle signature=slideshow::SignatureStyle::Native,
+                                int transitionTarget=-1){
+    const QPointer<DocumentTab> owner(tab);
+    const QPointer<QScreen> targetScreen(screen);
+    if(!owner||!d||owner->document()!=d)return;
+#ifdef Q_OS_WIN
+    if(QMessageBox::question(owner.data(),QObject::tr("Trình chiếu tương thích"),
+        QObject::tr("Chưa tạo được bản PPTX an toàn cho OOXML mới. Mở bằng bộ phát tương thích cũ? Một số hiệu ứng gốc có thể không hiển thị."),
+        QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+#endif
+    if(!owner||owner->document()!=d)return;
+    auto* show=new SlideShow(d,start,owner.data(),fullscreen,targetScreen.data(),intervalMs,signature);
+    if(transitionTarget>=0&&!show->previewIncomingTransition(transitionTarget)){
+        show->close();
+        QMessageBox::information(owner.data(),QObject::tr("Xem Transition"),
+            QObject::tr("Không xác định được slide trước đang hiển thị hoặc slide đích đã ẩn."));
+    }
 }
 bool handlePptAction(DocumentTab* tab, const QString& id) {
     if (!id.startsWith(QLatin1String("ppt."))) return false;
@@ -740,10 +761,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         d->waitInputIdle();
         if(d->currentPart()!=part||!d->importSnapshotCurrent())return true;
         if(launchNativePptx(tab,d,start,false,nullptr,part))return true;
-        auto* show=new SlideShow(d,start,tab,false);
-        if(!show->previewIncomingTransition(part)){
-            show->close();QMessageBox::information(tab,QObject::tr("Xem Morph"),QObject::tr("Không thể xem chuyển cảnh của slide này."));
-        }
+        launchCompatiblePpt(tab,d,start,false,nullptr,0,slideshow::SignatureStyle::Native,part);
         return true;
     }
     std::unique_ptr<QTemporaryDir> snapshot;
@@ -1577,12 +1595,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
             if(start<0)return true;
         }
         if(launchNativePptx(safeTab.data(),d,start,false,nullptr,beforeMorph?previewPart:-1,beforeMorph))return true;
-        auto* show=new SlideShow(d,start,safeTab.data(),false);
-        if(beforeMorph&&!show->previewIncomingTransition(previewPart)){
-            show->close();
-            QMessageBox::information(safeTab.data(),QObject::tr("Xem Transition"),
-                QObject::tr("Không xác định được slide trước đang hiển thị hoặc slide đích đã ẩn."));
-        }
+        launchCompatiblePpt(safeTab.data(),d,start,false,nullptr,0,slideshow::SignatureStyle::Native,beforeMorph?previewPart:-1);
         return true;
     }
     if(id==QLatin1String("ppt.transitionPane")){tab->showPptIntent(2);return true;}
@@ -1736,7 +1749,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         d->waitInputIdle();
         const int start=(id==QLatin1String("ppt.show")||id==QLatin1String("ppt.showTimed")||signatureFromStart)?0:d->currentPart();
         if(launchNativePptx(safeTab.data(),d,start,fullscreen,screen.data(),-1,true,intervalMs,signature))return true;
-        new SlideShow(d,start,safeTab.data(),fullscreen,screen.data(),intervalMs,signature);
+        launchCompatiblePpt(safeTab.data(),d,start,fullscreen,screen.data(),intervalMs,signature);
     } else if (id == QLatin1String("ppt.notes") || id == QLatin1String("ppt.normal")) {
         tab->setPptNotesMode(id == QLatin1String("ppt.notes"));
     } else if (id == QLatin1String("ppt.deleteSlide")) {
