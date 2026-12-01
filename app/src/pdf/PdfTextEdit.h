@@ -87,6 +87,8 @@ public:
     // Caller must composite only into a raster of the same source/scale.
     TextPreview renderRegion(const ObjectChanges& changes,int page,QSize pixels,QRect region)const;
     // Read-only parsed PDFium document, reused for native object hit tests.
+    struct DraftStats {quint64 builds=0,hits=0;};
+    DraftStats draftStats()const;
     TextInventory inspectText(int page)const;
     ImageSelection inspectImage(int page,QPointF point)const;
     void clear(){m_native.reset();m_bytes.clear();m_path.clear();m_identity.clear();}
