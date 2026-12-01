@@ -75,6 +75,18 @@ dungpdf::Result replaceObjects(const QString& source,const QVector<TextChange>& 
 // Render an actual PDFium page with staged object changes, without writing
 // a PDF file. The original source is never modified.
 struct TextPreview {QImage image;QString error;};
+// Verified immutable PDF bytes for one private editor revision. Preview
+// never writes to disk; final export independently rechecks the source SHA.
+class PreviewSource {
+public:
+    bool load(const QString& source,const QByteArray& expectedSource,QString* error=nullptr);
+    bool matches(const QString& source,const QByteArray& expectedSource)const;
+    TextPreview render(const ObjectChanges& changes,int page,QSize pixels)const;
+    void clear(){m_bytes.clear();m_path.clear();m_identity.clear();}
+private:
+    QByteArray m_bytes,m_identity;
+    QString m_path;
+};
 TextPreview previewPageObjects(const QString& source,const ObjectChanges& changes,
                                int page,QSize pixels,const QByteArray& expectedSource);
 TextPreview previewTextChanges(const QString& source,const QVector<TextChange>& changes,
