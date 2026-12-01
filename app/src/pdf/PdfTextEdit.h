@@ -76,6 +76,7 @@ struct ObjectChanges {
         QPointF center;
         double widthPercent=30;
         QImage pixels;
+        QRectF overrideBounds; // optional explicit normalized transform after a gesture
     };
     QVector<ImageAsset> assets;
     bool isEmpty()const{return size()==0;}
@@ -106,6 +107,7 @@ public:
     // Return native before/after bounds only when the retained draft matches
     // the supplied journal exactly. Empty means render the full page.
     QRectF textBounds(const ObjectChanges& journal,int page,const TextChange& target)const;
+    QRectF assetBounds(const ObjectChanges::ImageAsset& asset)const;
     TextInventory inspectText(int page)const;
     ImageSelection inspectImage(int page,QPointF point)const;
     void clear(){m_native.reset();m_bytes.clear();m_path.clear();m_identity.clear();}
