@@ -87,9 +87,16 @@ UpdateDialog::UpdateDialog(QWidget* parent) : QDialog(parent), m_checker(new Upd
         if(QMessageBox::question(this,tr("Dọn gói tải"),tr("Xóa bộ cài và gói mẫu tải cũ. Giữ bản đang dùng và một bộ cài cũ gần nhất nếu có. Không xóa tài liệu hay mẫu đã cài."))!=QMessageBox::Yes)return;
         const auto data=QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
         if(data.isEmpty())return;
+        if(!update::safeReleaseSegment(QCoreApplication::applicationVersion())){
+            m_status->setText(tr("Không xác minh được phiên bản đang dùng. Không xóa gói nào."));return;
+        }
         QStringList failures;
         const int n=update::cleanDownloadCache(data+QStringLiteral("/updates"),QCoreApplication::applicationVersion(),&failures);
-        m_installer.clear();m_installerHash.clear();m_run->setEnabled(false);
+        // Cleanup keeps current and newer packages. Retain a verified
+        // pending installer rather than making the user download it again.
+        if(!m_installer.isEmpty()&&!QFileInfo::exists(m_installer)){
+            m_installer.clear();m_installerHash.clear();m_run->setEnabled(false);
+        }
         m_status->setText(tr("Đã dọn %1 gói tải cũ. %2 tệp không xóa được.").arg(n).arg(failures.size()));
     });
     connect(reset,&QPushButton::clicked,this,[this,templates]{
@@ -174,7 +181,7 @@ UpdateDialog::UpdateDialog(QWidget* parent) : QDialog(parent), m_checker(new Upd
 }
 
 void UpdateDialog::startCheck() {
-    m_installer.clear();m_installerHash.clear();
+    m_installer.clear();m_installerHash.clear();m_release={};m_notes->clear();
     m_check->setEnabled(false);
     m_download->setEnabled(false);
     m_run->setEnabled(false);
@@ -189,12 +196,13 @@ void UpdateDialog::onChecked(const update::Release& r, bool newer, const QString
         m_status->setText(tr("<span style='color:#B3261E'><b>Lỗi:</b></span> %1").arg(message.toHtmlEscaped()));
         return;
     }
-    m_release = r;
     m_notes->setPlainText(r.notes.isEmpty() ? tr("(Không có ghi chú)") : r.notes);  // văn bản thuần, không hiển thị HTML từ mạng
     if (!message.isEmpty()) {
         m_status->setText(message.toHtmlEscaped());
         return;
     }
+    if(r.draft||r.prerelease){m_status->setText(tr("Bỏ qua bản nháp hoặc bản thử nghiệm."));return;}
+    m_release = r;
     const bool same=update::compare(update::parseVersion(QCoreApplication::applicationVersion()),update::parseVersion(r.version))==0;
     if (!newer && !same) {
         m_status->setText(tr("Bản đang dùng mới hơn bản phát hành (%1). Không tự hạ phiên bản.").arg(r.version.toHtmlEscaped()));
