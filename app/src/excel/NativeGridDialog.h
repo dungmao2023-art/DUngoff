@@ -263,6 +263,26 @@ private:
         }
         m_status->setText(tr("Đã lưu bản sao đã kiểm tra: %1").arg(dest));
     }
+    void applySheetGeometry(const NativeSheetData& data){
+        // Reset only the sections customized by the preceding sheet; never
+        // loop over the million-row virtual grid.
+        auto* h=m_view->horizontalHeader();auto* v=m_view->verticalHeader();
+        auto rowPixels=[](double pt){return qBound(1,qRound(pt*96.0/72.0),546);};
+        auto colPixels=[](double chars){return qBound(1,qRound(chars*7.0+5.0),1790);};
+        h->setDefaultSectionSize(colPixels(data.defaultColumnChars));
+        v->setDefaultSectionSize(rowPixels(data.defaultRowPoints));
+        for(int c:m_customColumns){h->showSection(c);h->resizeSection(c,h->defaultSectionSize());}
+        for(int r:m_customRows){v->showSection(r);v->resizeSection(r,v->defaultSectionSize());}
+        m_customColumns.clear();m_customRows.clear();
+        for(auto it=data.columnChars.cbegin();it!=data.columnChars.cend();++it){
+            h->resizeSection(it.key(),colPixels(it.value()));m_customColumns.insert(it.key());
+        }
+        for(auto it=data.rowPoints.cbegin();it!=data.rowPoints.cend();++it){
+            v->resizeSection(it.key(),rowPixels(it.value()));m_customRows.insert(it.key());
+        }
+        for(int c:data.hiddenColumns){h->hideSection(c);m_customColumns.insert(c);}
+        for(int r:data.hiddenRows){v->hideSection(r);m_customRows.insert(r);}
+    }
     bool loadSheet(int index,QString* error=nullptr){
         if(index<0)return false;
         NativeSheetData data;QString why;
@@ -279,9 +299,12 @@ private:
         const auto count=data.cells.size();
         m_model->editRequested={};
         if(!m_editXml.isEmpty())m_model->editRequested=[this](const QModelIndex& ix,const QString& value){return stageEdit(ix,value);};
+        const bool limited=data.geometryLimited;
+        applySheetGeometry(data);
         m_model->setSheet(std::move(data));m_view->setEnabled(true);
         m_view->setCurrentIndex(m_model->index(0,0));
         m_status->setText(m_editXml.isEmpty()?tr("%1 ô · chỉ đọc · dùng trình chỉnh sửa đầy đủ cho sheet này").arg(count):tr("%1 ô · nhấp đúp để sửa · lưu bản sao").arg(count));
+        if(limited)m_status->setText(m_status->text()+tr(" · kích thước một số hàng chưa hiển thị."));
         if(error)error->clear();return true;
     }
     void copyRange(){
@@ -310,6 +333,7 @@ private:
     QString m_source;QByteArray m_sourceHash,m_editXml;
     QVector<EditBatch> m_pending,m_redoEdits;
     QPushButton *m_undo=nullptr,*m_redo=nullptr,*m_save=nullptr;
+    QSet<int> m_customRows,m_customColumns;
     NativeWorkbook m_workbook;
     NativeGridModel* m_model=nullptr;QTableView* m_view=nullptr;
     QComboBox* m_sheets=nullptr;QLineEdit *m_address=nullptr,*m_formula=nullptr;QLabel* m_status=nullptr;
