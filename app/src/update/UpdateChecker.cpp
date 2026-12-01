@@ -89,9 +89,7 @@ void UpdateChecker::downloadAndVerify(const update::Release& rel,bool templatesO
         // to this exact filename, never in an aggregate SHA256SUMS file.
         const bool dedicated=sum.name.compare(inst.name+QStringLiteral(".sha256"),Qt::CaseInsensitive)==0;
         const QString checksum=QString::fromUtf8(body);
-        const QString hex=dedicated?update::expectedHash(checksum,inst.name,&err):
-            update::parseChecksums(checksum).value(inst.name.toLower());
-        if(hex.isEmpty()&&err.isEmpty())err=tr("Tệp checksum tổng hợp thiếu mã rõ ràng cho gói được chọn.");
+        const QString hex=update::expectedHash(checksum,inst.name,&err,dedicated);
         if (hex.isEmpty()) { emit failed(err); return; }
         startDownload(rel, inst, hex);
     });
