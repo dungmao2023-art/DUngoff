@@ -594,7 +594,11 @@ Result planAnimation(const QList<AnimationOptions>& effects,QList<AnimationTimin
            int(o.filter)<int(AnimationFilter::None)||int(o.filter)>int(AnimationFilter::TurnAndGrow)||
            (o.fade&&o.filter!=AnimationFilter::None))
             return fail(QStringLiteral("Thông số Animation không hợp lệ."));
-        const bool motion=!o.motionPath.isEmpty();
+        const bool motion=!o.motionPath.isEmpty(),emphasis=emphasisEffect(o);
+        if(emphasis&&(o.exit||o.fade||o.filter!=AnimationFilter::None||
+           int(motion)+int(o.spinDegrees!=0)+int(o.scalePercent!=0)!=1||
+           o.spinDegrees< -3600||o.spinDegrees>3600||o.scalePercent<0||o.scalePercent>1000))
+            return fail(QStringLiteral("Thông số Emphasis không hợp lệ."));
         if(motion){
             QPainterPath path;
             // Canonical XML attribute content only; preserve exact tokens.
@@ -603,7 +607,7 @@ Result planAnimation(const QList<AnimationOptions>& effects,QList<AnimationTimin
                !dung::pptmodel::parseMotionPath(o.motionPath,&path)||path.pointAtPercent(0)!=QPointF())
                 return fail(QStringLiteral("Motion Path phải bắt đầu tại tâm đối tượng, dùng đường thẳng hoặc Bézier hợp lệ."));
         }
-        if(exits.contains(o.shapeId) || (!motion&&!o.exit && entrances.contains(o.shapeId)))
+        if(exits.contains(o.shapeId) || (!emphasis&&!o.exit && entrances.contains(o.shapeId)))
             return fail(QStringLiteral("Mỗi đối tượng tối đa một hiệu ứng vào rồi một hiệu ứng ra; không thêm sau hiệu ứng ra."));
         if(o.filter==AnimationFilter::TurnAndGrow&&!automatic)
             return fail(QStringLiteral("Xoay và phóng to cần nhóm tự chạy khi vào slide."));
@@ -628,7 +632,7 @@ Result planAnimation(const QList<AnimationOptions>& effects,QList<AnimationTimin
                     return fail(QStringLiteral("Hiệu ứng ra phải bắt đầu sau khi hiệu ứng vào kết thúc."));
             }
             exits.insert(o.shapeId);
-        }else if(!motion)entrances.insert(o.shapeId,t);
+        }else if(!emphasis)entrances.insert(o.shapeId,t);
         plan.append(t);
     }
     *timing=plan;return {true,{}};
@@ -703,6 +707,12 @@ Result patchAnimationSequenceXml(const QByteArray& xml, const QList<AnimationOpt
             presetId=0;presetSubtype=0;
             behavior=QStringLiteral("<p:animMotion origin=\"layout\" pathEditMode=\"relative\" path=\"%1\"><p:cBhvr><p:cTn id=\"%2\" dur=\"%3\" fill=\"hold\"/>%4</p:cBhvr></p:animMotion>")
                 .arg(o.motionPath).arg(visibilityId).arg(o.durationMs).arg(target);
+        }else if(o.spinDegrees||o.scalePercent){
+            presetId=o.spinDegrees?8:6;
+            const auto common=QStringLiteral("<p:cBhvr><p:cTn id=\"%1\" dur=\"%2\" fill=\"hold\"/>%3</p:cBhvr>")
+                .arg(visibilityId).arg(o.durationMs).arg(target);
+            if(o.spinDegrees)behavior=QStringLiteral("<p:animRot by=\"%1\">%2</p:animRot>").arg(o.spinDegrees*60000).arg(common);
+            else behavior=QStringLiteral("<p:animScale>%1<p:by x=\"%2\" y=\"%2\"/></p:animScale>").arg(common).arg(o.scalePercent*1000);
         }else if(presetId==2){
             const bool horizontal=o.filter==AnimationFilter::FlyLeft||o.filter==AnimationFilter::FlyRight;
             const auto property=horizontal?QStringLiteral("ppt_x"):QStringLiteral("ppt_y");
@@ -743,7 +753,7 @@ Result patchAnimationSequenceXml(const QByteArray& xml, const QList<AnimationOpt
             "<p:stCondLst><p:cond delay=\"0\"/></p:stCondLst><p:childTnLst>%8</p:childTnLst></p:cTn></p:par>"
             "</p:childTnLst></p:cTn></p:par>")
             .arg(groupId).arg(plan[index].startMs).arg(effectId).arg(presetId)
-            .arg(!o.motionPath.isEmpty()?QStringLiteral("path"):o.exit?QStringLiteral("exit"):QStringLiteral("entr")).arg(presetSubtype).arg(trigger,behavior);
+            .arg(!o.motionPath.isEmpty()?QStringLiteral("path"):emphasisEffect(o)?QStringLiteral("emph"):o.exit?QStringLiteral("exit"):QStringLiteral("entr")).arg(presetSubtype).arg(trigger,behavior);
     }
     flush();
     const QString timing = QStringLiteral(
@@ -828,7 +838,7 @@ Result readAnimationSequenceXml(const QByteArray& xml,QList<AnimationOptions>* e
                 bool ok=false;const int preset=attrs.value(QStringLiteral("presetID")).toInt(&ok);
                 if(!ok)return unsupported();
                 const auto cls=attrs.value(QStringLiteral("presetClass"));
-                if(cls!=QLatin1String("entr")&&cls!=QLatin1String("exit")&&cls!=QLatin1String("path"))return unsupported();
+                if(cls!=QLatin1String("entr")&&cls!=QLatin1String("exit")&&cls!=QLatin1String("path")&&cls!=QLatin1String("emph"))return unsupported();
                 if((cls==QLatin1String("path"))!=(preset==0))return unsupported();
                 o.exit=cls==QLatin1String("exit");
                 const auto trigger=attrs.value(QStringLiteral("nodeType"));
@@ -836,7 +846,8 @@ Result readAnimationSequenceXml(const QByteArray& xml,QList<AnimationOptions>* e
                 else if(trigger==QLatin1String("withEffect"))o.trigger=decoded.isEmpty()?AnimationTrigger::SlideStart:AnimationTrigger::WithPrevious;
                 else if(trigger==QLatin1String("afterEffect"))o.trigger=AnimationTrigger::AfterPrevious;
                 else return unsupported();
-                switch(preset){
+                if(cls==QLatin1String("emph")){if(preset!=6&&preset!=8)return unsupported();}
+                else switch(preset){
                 case 0:break;
                 case 1:break;
                 case 10:o.fade=true;break;
@@ -865,6 +876,13 @@ Result readAnimationSequenceXml(const QByteArray& xml,QList<AnimationOptions>* e
             }else if(!leaf&&path.size()==16&&n==QLatin1String("cond")&&path.at(14)==QLatin1String("stCondLst")){
                 bool ok=false;groupStart=attrs.value(QStringLiteral("delay")).toInt(&ok);
                 if(!ok||groupStart<0)return unsupported();
+            }else if(leaf&&n==QLatin1String("animRot")){
+                bool ok=false;const int amount=attrs.value(QStringLiteral("by")).toInt(&ok);
+                if(!ok||amount%60000)return unsupported();o.spinDegrees=amount/60000;
+            }else if(leaf&&n==QLatin1String("by")&&path.size()>1&&path.at(path.size()-2)==QLatin1String("animScale")){
+                bool ok=false;const int amount=attrs.value(QStringLiteral("x")).toInt(&ok);
+                if(!ok||amount%1000||attrs.value(QStringLiteral("x"))!=attrs.value(QStringLiteral("y")))return unsupported();
+                o.scalePercent=amount/1000;
             }else if(leaf&&n==QLatin1String("animMotion")){
                 o.motionPath=attrs.value(QStringLiteral("path")).toString();
                 if(o.motionPath.isEmpty())return unsupported();
@@ -873,7 +891,7 @@ Result readAnimationSequenceXml(const QByteArray& xml,QList<AnimationOptions>* e
                 if(!ok||!id||(o.shapeId&&o.shapeId!=id))return unsupported();
                 o.shapeId=id;
             }else if(leaf&&n==QLatin1String("cTn")&&path.size()>=3&&
-                (path.at(path.size()-3)==QLatin1String("anim")||path.at(path.size()-3)==QLatin1String("animEffect")||path.at(path.size()-3)==QLatin1String("animMotion"))){
+                (path.at(path.size()-3)==QLatin1String("anim")||path.at(path.size()-3)==QLatin1String("animEffect")||path.at(path.size()-3)==QLatin1String("animMotion")||path.at(path.size()-3)==QLatin1String("animRot")||path.at(path.size()-3)==QLatin1String("animScale"))){
                 bool ok=false;const int duration=attrs.value(QStringLiteral("dur")).toInt(&ok);
                 if(!ok||duration<100||duration>10000)return unsupported();
                 o.durationMs=duration;
