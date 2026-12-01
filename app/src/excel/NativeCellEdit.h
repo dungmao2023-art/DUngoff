@@ -132,8 +132,7 @@ inline QString scalarXml(QString prefix,QString address,QString style,const QStr
     if(type=="n")return "<"+c+attributes+"><"+v+">"+value+"</"+v+"></"+c+">";
     return "<"+c+attributes+" t=\"inlineStr\"><"+is+"><"+t+" xml:space=\"preserve\">"+value+"</"+t+"></"+is+"></"+c+">";
 }
-// Edit a plain existing cell, or insert a cell within an existing row and
-// the declared used range. No new row or dimension expansion yet.
+// Internal cell patch after sparse rows and dimensions have been prepared.
 inline bool patchScalarCellWithinRange(const QByteArray& xml,int row,int col,const QString& value,
                             QByteArray* out,QString* error=nullptr){
     QString type;
@@ -232,7 +231,8 @@ inline QString scalarAddress(int row,int col){
     return a+QString::number(row+1);
 }
 inline bool expandScalarGrid(const QByteArray& xml,int row,int col,QByteArray* out,QString* error=nullptr){
-    if(!out||row<0||row>=maxRows||col<0||col>=maxColumns||!plainWorksheetForSave(xml,error))return false;
+    if(!out||row<0||row>=maxRows||col<0||col>=maxColumns)return ooxml::fail(error,"Invalid target cell");
+    if(!plainWorksheetForSave(xml,error))return false;
     const QString source=QString::fromUtf8(xml);
     if(source.toUtf8()!=xml||source.contains(QChar(0)))return ooxml::fail(error,"Only UTF-8 worksheet XML is supported");
     struct Patch {qsizetype start,length;QString text;};
@@ -256,7 +256,8 @@ inline bool expandScalarGrid(const QByteArray& xml,int row,int col,QByteArray* o
         if(r.isDTD())return ooxml::fail(error,"DTD is unsupported");
         if(r.isStartElement()){
             ++depth;const auto name=r.name();const bool own=r.namespaceUri()==spreadsheetNs;
-            const auto end=r.characterOffset(),start=source.lastIndexOf('<',end-1);
+            const qsizetype end=qsizetype(r.characterOffset());
+            const qsizetype start=source.lastIndexOf('<',end-1);
             if(depth==2&&own&&name==QLatin1String("dimension")){
                 if(seenDimension)return ooxml::fail(error,"Duplicate dimension");
                 seenDimension=true;
