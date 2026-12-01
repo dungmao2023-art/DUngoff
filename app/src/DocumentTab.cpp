@@ -1128,7 +1128,6 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             {7,tr("Đến slide"),tr("Chọn số slide cần mở"),"ppt.goto","page-number","slide thiet ke"},
             {8,tr("Chiếu từ đầu"),tr("Trình chiếu toàn màn hình"),"ppt.show","play","presentation trinh chieu"},
             {8,tr("Chiếu từ đây"),tr("Bắt đầu từ slide hiện tại"),"ppt.showHere","play","presentation trinh chieu"},
-            {8,tr("Thử player Morph mới"),tr("Mở bản PPTX đang xem trong bộ phát thử nghiệm offline"),"ppt.experimentalPlayer","play","morph player trinh chieu"},
             {8,tr("Xem trước"),tr("Kiểm tra slide và hiệu ứng"),"ppt.preview","eye","presentation trinh chieu"},
             {4,tr("Chèn ảnh giữ Morph"),tr("Thêm ảnh PNG/JPEG độc lập vào slide, giữ hiệu ứng cũ"),"ppt.nativeInsertPicture","image","chen them anh insert picture morph"},
             {7,tr("Chèn ảnh giữ Morph"),tr("Thêm ảnh vào slide mà không xuất lại"),"ppt.nativeInsertPicture","image","chen them anh morph"},
