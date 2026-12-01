@@ -193,7 +193,8 @@ public:
         setMinimumSize(320,220);setCursor(Qt::CrossCursor);
     }
     QImage image;QSizeF page;QPointF anchor;
-    QString original;QList<QPointF> points;int mode=0;bool closed=false;
+    QString original;QList<QPointF> points;int mode=0;bool closed=false,editable=true;
+    int dragged=-1;
     std::function<void()> changed;
     QRectF viewport()const{
         if(page.width()<=0||page.height()<=0)return {};
@@ -201,7 +202,8 @@ public:
         const QSizeF size=page*scale;return QRectF(QPointF((width()-size.width())/2,(height()-size.height())/2),size);
     }
     QString pathText()const{
-        if(points.isEmpty())return original;
+        if(!original.isEmpty())return original;
+        if(points.isEmpty())return {};
         auto xy=[](QPointF p){return QString::number(p.x(),'f',6)+QStringLiteral(" ")+QString::number(p.y(),'f',6);};
         QString out=QStringLiteral("M 0 0");
         if(mode==2){
@@ -211,8 +213,41 @@ public:
         if(closed)out+=QStringLiteral(" Z");
         return out+QStringLiteral(" E");
     }
-    void reset(int newMode){mode=newMode;points.clear();original.clear();notify();}
-    void undo(){if(!points.isEmpty())points.removeLast();else original.clear();notify();}
+    // Reopen exactly the forms produced by this editor. More complex
+    // imported paths remain visible and unchanged until an explicit reset.
+    void load(const QString& text){
+        original=text;points.clear();dragged=-1;mode=0;closed=false;editable=false;
+        QPainterPath parsed;
+        if(!dung::pptmodel::parseMotionPath(text,&parsed)||parsed.pointAtPercent(0)!=QPointF())return;
+        const auto tokens=text.split(QRegularExpression("[,\\s]+"),Qt::SkipEmptyParts);
+        if(tokens.size()<7||tokens.first()!=QStringLiteral("M")||tokens.last()!=QStringLiteral("E"))return;
+        int i=3;QList<QPointF> loaded;
+        const int end=int(tokens.size())-1;
+        const bool loop=end>3&&tokens[end-1]==QStringLiteral("Z");
+        const int limit=end-(loop?1:0);
+        auto readPoint=[&](QPointF* point){
+            if(i+1>=limit)return false;
+            bool xOk=false,yOk=false;const qreal x=tokens[i++].toDouble(&xOk),y=tokens[i++].toDouble(&yOk);
+            if(!xOk||!yOk||!std::isfinite(x)||!std::isfinite(y))return false;
+            *point=QPointF(x,y);return true;
+        };
+        int newMode=0;
+        if(i<limit&&tokens[i]==QStringLiteral("C")){
+            ++i;newMode=2;
+            for(int k=0;k<3;++k){QPointF pt;if(!readPoint(&pt))return;loaded.append(pt);}
+        }else{
+            while(i<limit){
+                if(tokens[i++]!=QStringLiteral("L")||loaded.size()>=100)return;
+                QPointF pt;if(!readPoint(&pt))return;loaded.append(pt);
+            }
+            newMode=loaded.size()>1?1:0;
+        }
+        if(i!=limit||loaded.isEmpty())return;
+        points=loaded;mode=newMode;closed=loop;editable=true;update();
+    }
+    void reset(int newMode){dragged=-1;mode=newMode;points.clear();original.clear();editable=true;notify();}
+    void undo(){if(!editable)return;dragged=-1;original.clear();if(!points.isEmpty())points.removeLast();notify();}
+    void setClosed(bool value){if(!editable||closed==value)return;closed=value;original.clear();notify();}
     void notify(){update();if(changed)changed();}
 protected:
     void paintEvent(QPaintEvent*)override{
@@ -232,17 +267,44 @@ protected:
             QPointF last=origin;for(const auto& point:points){const auto next=transform.map(point);p.drawLine(last,next);last=next;}
         }
         p.setPen(QPen(Qt::white,2));p.setBrush(QColor("#16A34A"));p.drawEllipse(origin,6,6);
-        for(const auto& point:points){p.setBrush(QColor("#2563EB"));p.drawEllipse(transform.map(point),5,5);}
+        for(int i=0;i<points.size();++i){
+            const bool control=mode==2&&i<2;
+            p.setBrush(control?QColor("#F59E0B"):QColor("#2563EB"));
+            const auto at=transform.map(points[i]);
+            p.drawEllipse(at,i==dragged?7:5,i==dragged?7:5);
+        }
     }
     void mousePressEvent(QMouseEvent* event)override{
-        if(event->button()!=Qt::LeftButton)return;
-        const auto v=viewport();if(!v.contains(event->position()))return;
+        if(event->button()!=Qt::LeftButton||!editable)return;
+        const auto v=viewport();if(v.isEmpty())return;
+        const auto origin=v.topLeft()+QPointF(anchor.x()*v.width(),anchor.y()*v.height());
+        qreal nearest=10;
+        for(int i=0;i<points.size();++i){
+            const auto at=origin+QPointF(points[i].x()*v.width(),points[i].y()*v.height());
+            const auto delta=event->position()-at;
+            const qreal distance=std::hypot(delta.x(),delta.y());
+            if(distance<nearest){nearest=distance;dragged=i;}
+        }
+        if(dragged>=0){setCursor(Qt::ClosedHandCursor);update();event->accept();return;}
+        if(!v.contains(event->position()))return;
         const QPointF pt((event->position().x()-v.x())/v.width()-anchor.x(),
                          (event->position().y()-v.y())/v.height()-anchor.y());
         if(mode==0)points.clear();
-        if(mode==2&&points.size()>=3)points.clear();
+        if(mode==2&&points.size()>=3)return;
         if(points.size()>=100)return;
         original.clear();points.append(pt);notify();event->accept();
+    }
+    void mouseMoveEvent(QMouseEvent* event)override{
+        if(dragged<0||dragged>=points.size()||!(event->buttons()&Qt::LeftButton))return;
+        const auto v=viewport();if(v.isEmpty())return;
+        const QPointF pt(qBound(0.,(event->position().x()-v.x())/v.width(),1.)-anchor.x(),
+                         qBound(0.,(event->position().y()-v.y())/v.height(),1.)-anchor.y());
+        if(points[dragged]!=pt){original.clear();points[dragged]=pt;notify();}
+        event->accept();
+    }
+    void mouseReleaseEvent(QMouseEvent* event)override{
+        if(event->button()!=Qt::LeftButton||dragged<0)return;
+        dragged=-1;setCursor(Qt::CrossCursor);update();event->accept();
     }
 };
 class AnimationTimelineGraphic final : public QLabel {
@@ -2384,7 +2446,8 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             auto* reset=new QPushButton(QObject::tr("Vẽ lại"),&editor);
             modes->addWidget(mode);modes->addWidget(closed);modes->addWidget(undo);modes->addWidget(reset);layout->addLayout(modes);
             auto* canvas=new MotionPathCanvas(&editor);canvas->page=pageEmu;
-            canvas->anchor=QPointF(center.x()/pageEmu.width(),center.y()/pageEmu.height());canvas->original=pathInput->text().trimmed();
+            canvas->anchor=QPointF(center.x()/pageEmu.width(),center.y()/pageEmu.height());canvas->load(pathInput->text().trimmed());
+            mode->setCurrentIndex(canvas->mode);closed->setChecked(canvas->closed);
             long w=0,h=0;d->documentSize(w,h);
             if(w>0&&h>0&&w<=std::numeric_limits<int>::max()&&h<=std::numeric_limits<int>::max()){
                 const auto size=QSize(int(w),int(h)).scaled(960,540,Qt::KeepAspectRatio);
@@ -2397,11 +2460,13 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&editor);layout->addWidget(buttons);
             canvas->changed=[&]{
                 QPainterPath parsed;buttons->button(QDialogButtonBox::Ok)->setEnabled(dung::pptmodel::parseMotionPath(canvas->pathText(),&parsed)&&parsed.pointAtPercent(0)==QPointF());
-                hint->setText(mode->currentIndex()==2?QObject::tr("Chấm xanh lá là tâm đối tượng. Chọn lần lượt 2 điểm điều khiển và điểm cuối."):
-                    QObject::tr("Chấm xanh lá là tâm đối tượng. Nhấp trên slide để đặt điểm đến hoặc các điểm nối."));
+                closed->setEnabled(canvas->editable);undo->setEnabled(canvas->editable&&!canvas->points.isEmpty());
+                hint->setText(!canvas->editable?QObject::tr("Đường nhập có cấu trúc phức tạp: giữ nguyên hoặc bấm Vẽ lại. Không tự chuyển đổi làm mất đường gốc."):
+                    mode->currentIndex()==2?QObject::tr("Kéo điểm cam để chỉnh độ cong, điểm xanh để chỉnh đích. Chọn 2 điểm điều khiển và điểm cuối khi vẽ mới."):
+                    QObject::tr("Nhấp để thêm điểm; kéo điểm xanh để chỉnh vị trí. Chấm xanh lá là tâm đối tượng."));
             };
             QObject::connect(mode,&QComboBox::currentIndexChanged,&editor,[&](int index){canvas->reset(index);});
-            QObject::connect(closed,&QCheckBox::toggled,&editor,[&](bool value){canvas->closed=value;canvas->notify();});
+            QObject::connect(closed,&QCheckBox::toggled,&editor,[&](bool value){canvas->setClosed(value);});
             QObject::connect(undo,&QPushButton::clicked,&editor,[&]{canvas->undo();});
             QObject::connect(reset,&QPushButton::clicked,&editor,[&]{canvas->reset(mode->currentIndex());});
             QObject::connect(buttons,&QDialogButtonBox::accepted,&editor,&QDialog::accept);
