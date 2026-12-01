@@ -61,6 +61,7 @@ jobs:
           xvfb-run -a native-build/dung-ppttransitiontest native-motion.pptx 2>&1 | tee native-model.log || result=1
           xvfb-run -a native-build/dung-ppttransitiontest native-static.pptx 2>&1 | tee native-static.log || result=1
           xvfb-run -a native-build/dung-pptnativeprobe native-motion.pptx --qa-morph 2>&1 | tee native-morph.log || result=1
+          xvfb-run -a native-build/dung-pptnativeprobe native-motion.pptx --qa-signature 2>&1 | tee native-signature.log || result=1
           xvfb-run -a native-build/dung-pptnativeprobe native-creation.pptx --qa-morph 2>&1 | tee native-creation.log || result=1
           xvfb-run -a native-build/dung-pptnativeprobe native-group.pptx --qa-group 2>&1 | tee native-group.log || result=1
           xvfb-run -a native-build/dung-pptnativeprobe native-group.pptx --audit > native-group-audit.json || result=1
