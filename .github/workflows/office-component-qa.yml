@@ -198,6 +198,10 @@ jobs:
           sha256sum native-background.pptx >> native-before.sha256
           timeout 90s xvfb-run -a ./app-build/dung-pptnativeprobe native-background.pptx --render-deck creative-report/native-background 2>&1 | tee creative-report/native-background.log
           python tests/ppt/check_native_background.py --verify creative-report/native-background
+          python tests/ppt/check_native_shadow.py --make native-shadow.pptx
+          sha256sum native-shadow.pptx >> native-before.sha256
+          timeout 90s xvfb-run -a ./app-build/dung-pptnativeprobe native-shadow.pptx --render-deck creative-report/native-shadow 2>&1 | tee creative-report/native-shadow.log
+          python tests/ppt/check_native_shadow.py --verify creative-report/native-shadow
           sha256sum -c native-before.sha256
       - name: Verify integrated navigation, retained state and capture actual screenshots
         env:
