@@ -237,6 +237,91 @@ begin
   end;
 end;
 
+// Retire only the dedicated browser player folder, never the app root,
+// document folders, recovery data or user settings. Reject junctions,
+// symlinks and unexpected document files rather than following them.
+function IsRetiredPlayerTreeSafe(const Dir: String): Boolean;
+var
+  Entry: TFindRec;
+  Child, Ext: String;
+begin
+  Result := True;
+  if not FindFirst(Dir + '\*', Entry) then
+  begin
+    Result := False;
+    Exit;
+  end;
+  try
+    repeat
+      if (Entry.Name <> '.') and (Entry.Name <> '..') then
+      begin
+        Child := Dir + '\' + Entry.Name;
+        if (Entry.Attributes and $400) <> 0 then
+          Result := False
+        else if (Entry.Attributes and $10) <> 0 then
+          Result := IsRetiredPlayerTreeSafe(Child)
+        else
+        begin
+          Ext := Lowercase(ExtractFileExt(Entry.Name));
+          // These are program assets, not editable user documents.
+          Result := (Ext = '.exe') or (Ext = '.dll') or (Ext = '.json') or
+            (Ext = '.js') or (Ext = '.mjs') or (Ext = '.css') or
+            (Ext = '.html') or (Ext = '.txt') or (Ext = '.md') or
+            (Ext = '.map') or (Ext = '.pak') or (Ext = '.bin') or
+            (Ext = '.dat') or (Ext = '.png') or (Ext = '.svg') or
+            (Ext = '.ico') or (Ext = '.woff') or (Ext = '.woff2') or
+            (Ext = '.ttf') or (Ext = '.qm') or (Ext = '') and
+              (CompareText(Entry.Name, 'LICENSE') = 0);
+        end;
+        if not Result then
+          Exit;
+      end;
+    until not FindNext(Entry);
+  finally
+    FindClose(Entry);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  OldPlayer: String;
+  Entry: TFindRec;
+  SafeRoot: Boolean;
+begin
+  if CurStep <> ssPostInstall then
+    Exit;
+  OldPlayer := ExpandConstant('{app}\ppt-player');
+  if not DirExists(OldPlayer) then
+    Exit;
+  SafeRoot := False;
+  if FindFirst(OldPlayer, Entry) then
+  begin
+    SafeRoot := (Entry.Attributes and $10 <> 0) and
+      (Entry.Attributes and $400 = 0);
+    FindClose(Entry);
+  end;
+  if not SafeRoot then
+  begin
+    Log('Retired PPT player cleanup skipped: unsafe root');
+    Exit;
+  end;
+  if not FileExists(OldPlayer + '\DungPptPlayer.exe') or
+     not FileExists(OldPlayer + '\web\index.html') then
+  begin
+    Log('Retired PPT player cleanup skipped: ownership markers absent');
+    Exit;
+  end;
+  if not IsRetiredPlayerTreeSafe(OldPlayer) then
+  begin
+    Log('Retired PPT player cleanup skipped: unexpected files or links');
+    Exit;
+  end;
+  if DelTree(OldPlayer, True, True, True) then
+    Log('RETIRED_PPT_PLAYER_REMOVED')
+  else
+    Log('Retired PPT player cleanup incomplete: close old player and Repair');
+end;
+
 // Gỡ cài đặt: chỉ xoá giá trị mặc định của đuôi nếu nó vẫn trỏ về Dũng Office (không xoá lựa chọn của phần mềm khác).
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
