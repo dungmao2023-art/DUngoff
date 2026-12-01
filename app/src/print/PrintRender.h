@@ -25,7 +25,7 @@ struct TextSearch { bool ok=false; QString error; QVector<TextHit> hits; int sca
 TextSearch searchText(const QString& path,const QString& query,int first,int last,bool matchCase=false);
 QString pageText(const QString& path,int page,QString* error=nullptr);
 // Page image and actual text geometry in normalized page coordinates (0..1).
-struct PagePreview { QImage image; QList<QPolygonF> matches; QString error; };
+struct PagePreview { QImage image; QList<QPolygonF> matches; QString error; QString text; };
 struct PageSelection { QString text; QList<QPolygonF> bounds; QString error; };
 PagePreview previewText(const QString& path,int page,const QSize& box,const QString& query,bool matchCase=false);
 PageSelection selectText(const QString& path,int page,QPointF from,QPointF to);
