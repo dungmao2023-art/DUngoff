@@ -10,7 +10,7 @@
 
 namespace dung::pptmodel {
 struct PictureEffect {
-    enum Kind { Gray, Duotone, Alpha } kind=Gray;
+    enum Kind { Gray, Duotone, Alpha, BiLevel } kind=Gray;
     QColor dark,light;
     int amount=100000;
     bool operator==(const PictureEffect& o)const{
@@ -64,6 +64,12 @@ inline QVector<PictureEffect> readPictureEffects(QXmlStreamReader& r,const Theme
         PictureEffect e;bool valid=true;
         if(name=="grayscl"){
             e.kind=PictureEffect::Gray;r.skipCurrentElement();
+        }else if(name=="biLevel"){
+            e.kind=PictureEffect::BiLevel;qreal threshold=0;
+            const auto raw=r.attributes().value("thresh").toString();
+            valid=!raw.isEmpty()&&drawingPercent(raw,&threshold)&&threshold>=0&&threshold<=1;
+            if(valid)e.amount=qRound(threshold*100000);
+            r.skipCurrentElement();
         }else if(name=="alphaModFix"){
             e.kind=PictureEffect::Alpha;qreal v=1;
             const auto raw=r.attributes().value("amt").toString();
@@ -103,6 +109,10 @@ inline QImage applyPictureEffects(QImage source,const QVector<PictureEffect>& ef
                 // interpolation parameter between the two authored colors.
                 const int lum=dung::graphics::luminance(r,g,b);
                 if(e.kind==PictureEffect::Gray){r=g=b=lum;continue;}
+                if(e.kind==PictureEffect::BiLevel){
+                    r=g=b=(lum*100000>=255*e.amount)?255:0;
+                    continue;
+                }
                 auto blend=[&](int low,int high){return (low*(255-lum)+high*lum+127)/255;};
                 r=blend(e.dark.red(),e.light.red());g=blend(e.dark.green(),e.light.green());b=blend(e.dark.blue(),e.light.blue());
             }
