@@ -55,6 +55,42 @@ int main(int argc, char** argv) {
         check(!dung::pptmodel::readNativeTransition(xml).supported,
               "Native Cover/Pull rejects invalid direction");
     }
+    // Distinct colors at each edge detect an accidental Push implementation
+    // even when both transitions have the correct start and end frames.
+    {
+        QImage oldFrame(80,40,QImage::Format_ARGB32_Premultiplied);
+        QImage newFrame(oldFrame.size(),oldFrame.format());
+        oldFrame.fill(Qt::red);newFrame.fill(Qt::blue);
+        {QPainter p(&oldFrame);p.fillRect(0,0,20,40,Qt::yellow);}
+        {QPainter p(&newFrame);p.fillRect(60,0,20,40,Qt::green);}
+        auto render=[&](slideshow::TransitionKind kind,int dx,int dy,qreal progress){
+            QImage frame(oldFrame.size(),oldFrame.format());frame.fill(Qt::black);
+            QPainter p(&frame);
+            slideshow::paintTransition(p,QRectF(frame.rect()),oldFrame,newFrame,{kind,750,dx,dy},progress);
+            p.end();return frame;
+        };
+        using K=slideshow::TransitionKind;
+        for(const auto kind:{K::Cover,K::Pull})for(const auto& dir:nativeDirections){
+            check(render(kind,dir.second.x(),dir.second.y(),0)==oldFrame&&
+                  render(kind,dir.second.x(),dir.second.y(),1)==newFrame,
+                  "Cover/Pull render exact start and end pixels in every direction");
+        }
+        const auto cover=render(K::Cover,1,0,.5);
+        const auto pull=render(K::Pull,1,0,.5);
+        const auto push=render(K::Push,1,0,.5);
+        check(cover.pixelColor(10,20)==QColor(Qt::yellow)&&cover.pixelColor(50,20)==QColor(Qt::blue)&&
+              cover!=push,"Cover keeps the outgoing slide stationary");
+        check(pull.pixelColor(10,20)==QColor(Qt::red)&&pull.pixelColor(70,20)==QColor(Qt::green)&&
+              pull!=push,"Pull keeps the incoming slide stationary");
+        const auto diagonalCover=render(K::Cover,1,1,.5);
+        const auto diagonalPull=render(K::Pull,1,1,.5);
+        check(diagonalCover.pixelColor(10,10)==QColor(Qt::yellow)&&
+              diagonalCover.pixelColor(50,30)==QColor(Qt::blue),
+              "Diagonal Cover reveals only the overlapping incoming region");
+        check(diagonalPull.pixelColor(10,10)==QColor(Qt::red)&&
+              diagonalPull.pixelColor(70,30)==QColor(Qt::green),
+              "Diagonal Pull exposes the stationary incoming slide");
+    }
     const QByteArray slideFallback=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:unknown"><mc:AlternateContent><mc:Choice Requires="x"><p:transition><x:unknown/></p:transition></mc:Choice><mc:Fallback><p:transition spd="fast"><p:wipe dir="d"/></p:transition></mc:Fallback></mc:AlternateContent></p:sld>)XML";
     const auto declaredFallback=dung::pptmodel::readNativeTransition(slideFallback);
     check(declaredFallback.present&&declaredFallback.supported&&declaredFallback.plan.kind==slideshow::TransitionKind::Wipe&&
