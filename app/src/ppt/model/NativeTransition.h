@@ -34,6 +34,7 @@ inline NativeTransition readNativeTransition(const QByteArray& xml){
                 current.name=name.toString();const auto dir=at.value("dir");
                 using K=slideshow::TransitionKind;
                 if(ns==p&&name==QStringLiteral("cut")){current.plan.kind=K::Cut;current.supported=at.value("thruBlk").isEmpty()||at.value("thruBlk")==QStringLiteral("0");}
+                else if(ns==p&&name==QStringLiteral("dissolve")){current.plan.kind=K::Dissolve;current.supported=true;}
                 else if(ns==p&&name==QStringLiteral("fade")){current.plan.kind=K::Fade;current.supported=at.value("thruBlk").isEmpty()||at.value("thruBlk")==QStringLiteral("0");}
                 else if(ns==p&&(name==QStringLiteral("push")||name==QStringLiteral("wipe")||name==QStringLiteral("cover")||name==QStringLiteral("pull"))){
                     // Direction is movement/reveal direction, not incoming edge.
