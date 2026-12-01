@@ -65,7 +65,8 @@ struct DraftDocument {
     void clear(){if(document)FPDF_CloseDocument(document);document=nullptr;changes={};imageTargets.clear();textTargets.clear();expectedText.clear();}
 };
 bool sameJournal(const ObjectChanges& a,const ObjectChanges& b){
-    if(a.text.size()!=b.text.size()||a.images.size()!=b.images.size())return false;
+    if(a.text.size()!=b.text.size()||a.images.size()!=b.images.size()||a.deletedImages.size()!=b.deletedImages.size())return false;
+    for(qsizetype i=0;i<a.deletedImages.size();++i)if(a.deletedImages[i].page!=b.deletedImages[i].page||a.deletedImages[i].selected!=b.deletedImages[i].selected)return false;
     for(qsizetype i=0;i<a.text.size();++i){
         const auto& x=a.text[i];const auto& y=b.text[i];
         if(x.page!=y.page||x.oldText!=y.oldText||x.newText!=y.newText||x.selected!=y.selected)return false;
@@ -624,6 +625,11 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
     if((batch.isEmpty()&&!preview)||batch.size()>256)return fail(QStringLiteral("Phiên sửa phải có 1–256 đối tượng."));
     QMap<int,QVector<TextChange>> byPage;
     QMap<int,QVector<ImageChange>> imagesByPage;
+    QMap<int,QVector<QPointF>> deletionsByPage;
+    for(const auto& deletion:batch.deletedImages){
+        if(deletion.page<1||!QRectF(0,0,1,1).contains(deletion.selected))return fail(QStringLiteral("Vị trí xóa ảnh không hợp lệ."));
+        deletionsByPage[deletion.page].append(deletion.selected);byPage[deletion.page];
+    }
     for(const auto& change:batch.images){
         if(change.page<1||!QRectF(0,0,1,1).contains(change.selected)||change.bounds.isEmpty()||!QRectF(0,0,1,1).contains(change.bounds))return fail(QStringLiteral("Vị trí ảnh không hợp lệ."));
         imagesByPage[change.page].append(change);byPage[change.page];
@@ -679,6 +685,7 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
     QMap<int,QStringList> expectedPages;
     QMap<int,QVector<int>> textTargets;
     QMap<int,QMap<int,QRectF>> expectedImages;
+    QMap<int,int> expectedImageCounts;
     for(auto it=byPage.cbegin();it!=byPage.cend();++it){
         Page pg{FPDF_LoadPage(doc.p,it.key()-1)};
         if(!pg.p)return fail(QStringLiteral("Không đọc được trang."));
@@ -727,7 +734,7 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
         }
         QMap<int,QRectF> imageTargets;
         const auto imageChanges=imagesByPage.value(it.key());
-        if(!imageChanges.isEmpty()&&!locate)return fail(QStringLiteral("Chưa hỗ trợ ảnh trên trang xoay hoặc lệch gốc."));
+        if((!imageChanges.isEmpty()||deletionsByPage.contains(it.key()))&&!locate)return fail(QStringLiteral("Chưa hỗ trợ ảnh trên trang xoay hoặc lệch gốc."));
         for(const auto& change:imageChanges){
             int found=-1;
             for(int i=0;i<FPDFPage_CountObjects(pg.p);++i){
@@ -749,18 +756,54 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
                 return fail(QStringLiteral("Tỷ lệ ảnh thay đổi không hợp lệ."));
             imageTargets.insert(found,r);
         }
+        QSet<int> removed;
+        int originalImages=0;
+        for(int i=0;i<FPDFPage_CountObjects(pg.p);++i){
+            auto o=FPDFPage_GetObject(pg.p,i);
+            if(o&&FPDFPageObj_GetType(o)==FPDF_PAGEOBJ_IMAGE)++originalImages;
+        }
+        for(const auto& point:deletionsByPage.value(it.key())){
+            int found=-1;
+            for(int i=0;i<FPDFPage_CountObjects(pg.p);++i){
+                auto o=FPDFPage_GetObject(pg.p,i);
+                if(!o||FPDFPageObj_GetType(o)!=FPDF_PAGEOBJ_IMAGE)continue;
+                float l=0,b=0,r=0,t=0;
+                if(!FPDFPageObj_GetBounds(o,&l,&b,&r,&t))continue;
+                if(!QRectF(l/pw,1-t/ph,(r-l)/pw,(t-b)/ph).contains(point))continue;
+                if(found>=0)return fail(QStringLiteral("Nhiều ảnh chồng nhau tại vị trí xóa."));
+                found=i;
+            }
+            if(found<0||removed.contains(found)||imageTargets.contains(found))return fail(QStringLiteral("Không xác định được ảnh xóa duy nhất."));
+            removed.insert(found);
+        }
         for(auto image=imageTargets.cbegin();image!=imageTargets.cend();++image){
             const auto r=image.value();
             if(!FPDFImageObj_SetMatrix(FPDFPage_GetObject(pg.p,image.key()),r.width()*pw,0,0,r.height()*ph,r.x()*pw,(1-r.bottom())*ph))
                 return fail(QStringLiteral("Không cập nhật được ảnh."));
         }
-        expectedImages.insert(it.key(),imageTargets);
+        // Remove from highest index to preserve original target indices.
+        for(int i=FPDFPage_CountObjects(pg.p)-1;i>=0;--i)if(removed.contains(i)){
+            auto object=FPDFPage_GetObject(pg.p,i);
+            if(!object||!FPDFPage_RemoveObject(pg.p,object))return fail(QStringLiteral("Không xóa được ảnh."));
+            FPDFPageObj_Destroy(object);
+        }
+        QMap<int,QRectF> shifted;
+        for(auto image=imageTargets.cbegin();image!=imageTargets.cend();++image){
+            int index=image.key();
+            for(int deleted:removed)if(deleted<image.key())--index;
+            shifted.insert(index,image.value());
+        }
+        expectedImages.insert(it.key(),shifted);
+        expectedImageCounts.insert(it.key(),originalImages-removed.size());
         if(!FPDFPage_GenerateContent(pg.p))return fail(QStringLiteral("Không cập nhật được nội dung trang."));
         // Reopen the page after generation to detect unsupported glyphs
         // before displaying a staged preview, as well as after saving.
         expectedPages.insert(it.key(),expected);
     }
     auto verifyImages=[&](FPDF_PAGE page,int number){
+        int count=0;
+        for(int i=0;i<FPDFPage_CountObjects(page);++i){auto o=FPDFPage_GetObject(page,i);if(o&&FPDFPageObj_GetType(o)==FPDF_PAGEOBJ_IMAGE)++count;}
+        if(count!=expectedImageCounts.value(number,-1))return false;
         const auto targets=expectedImages.value(number);
         const double w=FPDF_GetPageWidthF(page),h=FPDF_GetPageHeightF(page);
         for(auto it=targets.cbegin();it!=targets.cend();++it){
