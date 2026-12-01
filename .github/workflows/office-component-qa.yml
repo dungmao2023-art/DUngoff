@@ -171,7 +171,7 @@ jobs:
         run: |
           cmake -S . -B app-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_BUILD_PPT_NATIVE_PROBE=ON
           cmake --build app-build --target DungOffice dung-pdfuitest dung-pptnativeprobe --parallel 2
-      - name: Verify PDF reader preview cache and real navigation
+      - name: Verify PDF reader revision cache reuse, direct jumps and selection retention
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
