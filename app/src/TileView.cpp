@@ -226,6 +226,7 @@ void TileView::requestHeaders() {
     const int w = (int)((viewport()->width() - h.x()) * tpp) + 1, hh = (int)((viewport()->height() - h.y()) * tpp) + 1;
     const std::string q = ".uno:ViewRowColumnHeaders?x=" + std::to_string(x) + "&y=" + std::to_string(y) +
                           "&width=" + std::to_string(w) + "&height=" + std::to_string(hh);
+    ++m_headerQueries;
     const QJsonObject o = QJsonDocument::fromJson(QByteArray::fromStdString(m_doc->commandValues(q))).object();
     auto parse = [](const QJsonArray& a, QVector<Header>& out, int& startPx) {
         out.clear();
@@ -258,6 +259,7 @@ void TileView::requestHeaders() {
     QRegion damage;
     if(rowsChanged)damage|=QRect(0,0,h.x(),viewport()->height());
     if(colsChanged)damage|=QRect(0,0,viewport()->width(),h.y());
+    ++m_headerRepaints;
     viewport()->update(damage);
 }
 
