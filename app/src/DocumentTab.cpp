@@ -875,6 +875,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             {1,tr("Bay từ trên · vào"),tr("Di chuyển từ phía trên"),"ppt.animationEffect.12","move-down","animation entrance text image shape chu anh hien vao"},
             {1,tr("Bay từ dưới · vào"),tr("Di chuyển từ phía dưới"),"ppt.animationEffect.13","move-up","animation entrance text image shape chu anh hien vao"},
             {1,tr("Phóng to · vào"),tr("Tăng kích thước từ tâm"),"ppt.animationEffect.14","zoom-in","animation entrance text image shape chu anh hien vao"},
+            {1,tr("Motion Path · đường di chuyển"),tr("Vẽ và chỉnh quỹ đạo của đối tượng"),"ppt.animationEffect.16","transition","animation motion path duong di chuyen quy dao chu anh hinh"},
             {1,tr("Biến mất ngay"),tr("Hiệu ứng thoát của đối tượng"),"ppt.animationExitEffect.0","eye","animation exit text image shape chu anh bien mat an ra"},
             {1,tr("Mờ dần · ra"),tr("Hiệu ứng thoát của đối tượng"),"ppt.animationExitEffect.1","transition","animation exit text image shape chu anh bien mat an ra"},
             {1,tr("Quét ngang · ra"),tr("Hiệu ứng thoát của đối tượng"),"ppt.animationExitEffect.2","transition","animation exit text image shape chu anh bien mat an ra"},
