@@ -82,6 +82,9 @@ public:
     bool load(const QString& source,const QByteArray& expectedSource,QString* error=nullptr);
     bool matches(const QString& source,const QByteArray& expectedSource)const;
     TextPreview render(const ObjectChanges& changes,int page,QSize pixels)const;
+    // Render a subrectangle at the same scale and origin as the full page.
+    // Caller must composite only into a raster of the same source/scale.
+    TextPreview renderRegion(const ObjectChanges& changes,int page,QSize pixels,QRect region)const;
     void clear(){m_bytes.clear();m_path.clear();m_identity.clear();}
 private:
     QByteArray m_bytes,m_identity;
