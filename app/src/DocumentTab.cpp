@@ -614,6 +614,9 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             m_slides->setMovement(QListView::Static);
             m_slides->setIconSize(QSize(108,80));
             m_slides->setGridSize(QSize(124,108));
+            // Every navigator entry has the same fixed grid and icon size.
+            // Avoid measuring every item independently for large decks.
+            m_slides->setUniformItemSizes(true);
             m_slides->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
             m_slideRefresh=new QTimer(this);
             m_slideRefresh->setSingleShot(true);
@@ -3144,7 +3147,10 @@ void DocumentTab::onEngineEvent(int type, const QString& payload) {
         const int row=m_slides->currentRow();
         if(row>=0&&row<m_slides->count()){
             m_pendingThumbnails.insert(row);
-            if(isVisible())m_slideRefresh->start(250);
+            if(isVisible()){
+                const qint64 lastRenderMs=property("pptThumbnailRenderMs").toLongLong();
+                m_slideRefresh->start(int(qBound(qint64(250),lastRenderMs*2,qint64(1200))));
+            }
         }
     }
     const bool modified = m_doc->modified();
