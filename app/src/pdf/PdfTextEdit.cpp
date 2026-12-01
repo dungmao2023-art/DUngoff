@@ -70,7 +70,7 @@ bool sameJournal(const ObjectChanges& a,const ObjectChanges& b){
     for(qsizetype i=0;i<a.deletedImages.size();++i)if(a.deletedImages[i].page!=b.deletedImages[i].page||a.deletedImages[i].selected!=b.deletedImages[i].selected)return false;
     for(qsizetype i=0;i<a.text.size();++i){
         const auto& x=a.text[i];const auto& y=b.text[i];
-        if(x.page!=y.page||x.oldText!=y.oldText||x.newText!=y.newText||x.selected!=y.selected)return false;
+        if(x.page!=y.page||x.oldText!=y.oldText||x.newText!=y.newText||x.selected!=y.selected||x.fillColor!=y.fillColor)return false;
     }
     for(qsizetype i=0;i<a.images.size();++i){
         const auto& x=a.images[i];const auto& y=b.images[i];
@@ -686,7 +686,8 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
         if(change.page<1||(selected&&(!std::isfinite(selected->x())||!std::isfinite(selected->y())||
             selected->x()<0||selected->x()>1||selected->y()<0||selected->y()>1)))
             return fail(QStringLiteral("Vị trí chọn chữ không hợp lệ."));
-        if(change.oldText==change.newText||!editableText(change.oldText)||!editableText(change.newText))
+        if((change.oldText==change.newText&&!change.fillColor.isValid())||!editableText(change.oldText)||!editableText(change.newText)||
+           (change.fillColor.isValid()&&change.fillColor.alpha()!=255))
             return fail(QStringLiteral("Chọn một đoạn chữ in được trên một dòng (tối đa 500 ký tự)."));
         byPage[change.page].append(change);
     }
@@ -730,6 +731,7 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
     if((!byPage.isEmpty()&&byPage.lastKey()>pages)||(preview&&previewPage>pages))return fail(QStringLiteral("Trang không hợp lệ."));
     QMap<int,QStringList> expectedPages;
     QMap<int,QVector<int>> textTargets;
+    QMap<int,QMap<int,QColor>> expectedColors;
     QMap<int,QMap<int,QRectF>> expectedImages;
     QMap<int,int> expectedImageCounts;
     QMap<int,QMap<int,QSize>> expectedImageSizes;
@@ -754,6 +756,7 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
             }
         }
         QMap<int,QString> replacements;
+        QMap<int,QColor> colors;
         for(const auto& change:it.value()){
             int found=-1;
             for(int i=0;i<objects.size();++i){
@@ -771,14 +774,21 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
             if(found<0||replacements.contains(found))
                 return fail(QStringLiteral("Chọn đúng một đối tượng chữ nguyên vẹn, không sửa trùng đối tượng."));
             replacements.insert(found,change.newText);
+            if(change.fillColor.isValid())colors.insert(found,change.fillColor);
             textTargets[it.key()].append(found);
         }
         for(auto replacement=replacements.cbegin();replacement!=replacements.cend();++replacement){
             const auto& value=replacement.value();
-            if(!FPDFText_SetText(objects[replacement.key()],reinterpret_cast<FPDF_WIDESTRING>(value.utf16())))
+            if(expected[replacement.key()]!=value&&!FPDFText_SetText(objects[replacement.key()],reinterpret_cast<FPDF_WIDESTRING>(value.utf16())))
                 return fail(QStringLiteral("Font hoặc nội dung không hỗ trợ thay chữ."));
             expected[replacement.key()]=value;
         }
+        for(auto color=colors.cbegin();color!=colors.cend();++color){
+            const auto c=color.value();
+            if(!FPDFPageObj_SetFillColor(objects[color.key()],c.red(),c.green(),c.blue(),255))
+                return fail(QStringLiteral("Không đổi được màu chữ PDF."));
+        }
+        expectedColors.insert(it.key(),colors);
         QMap<int,QRectF> imageTargets;
         const auto imageChanges=imagesByPage.value(it.key());
         if((!imageChanges.isEmpty()||deletionsByPage.contains(it.key())||assetsByPage.contains(it.key()))&&!locate)return fail(QStringLiteral("Chưa hỗ trợ ảnh trên trang xoay hoặc lệch gốc."));
@@ -913,6 +923,21 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
         // before displaying a staged preview, as well as after saving.
         expectedPages.insert(it.key(),expected);
     }
+    auto verifyColors=[&](FPDF_PAGE page,int number){
+        const auto colors=expectedColors.value(number);
+        int index=0,verified=0;
+        for(int i=0;i<FPDFPage_CountObjects(page);++i){
+            auto o=FPDFPage_GetObject(page,i);
+            if(!o||FPDFPageObj_GetType(o)!=FPDF_PAGEOBJ_TEXT)continue;
+            if(colors.contains(index)){
+                unsigned int r=0,g=0,b=0,a=0;const auto c=colors.value(index);
+                if(!FPDFPageObj_GetFillColor(o,&r,&g,&b,&a)||r!=unsigned(c.red())||g!=unsigned(c.green())||b!=unsigned(c.blue())||a!=255)return false;
+                ++verified;
+            }
+            ++index;
+        }
+        return verified==colors.size();
+    };
     auto verifyImages=[&](FPDF_PAGE page,int number){
         int count=0;
         for(int i=0;i<FPDFPage_CountObjects(page);++i){auto o=FPDFPage_GetObject(page,i);if(o&&FPDFPageObj_GetType(o)==FPDF_PAGEOBJ_IMAGE)++count;}
@@ -936,7 +961,7 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
         Page pg{FPDF_LoadPage(doc.p,it.key()-1)};
         if(!pg.p)return fail(QStringLiteral("Không mở lại được trang đã sửa."));
         Text tp{FPDFText_LoadPage(pg.p)};
-        if(!tp.p||texts(pg.p,tp.p)!=it.value()||!verifyImages(pg.p,it.key()))
+        if(!tp.p||texts(pg.p,tp.p)!=it.value()||!verifyImages(pg.p,it.key())||!verifyColors(pg.p,it.key()))
             return fail(QStringLiteral("Font gốc không hỗ trợ đủ ký tự mới hoặc chữ không khớp."));
     }
     if(preview){
@@ -966,7 +991,7 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
         for(auto it=expectedPages.cbegin();it!=expectedPages.cend();++it){
             Page pg{FPDF_LoadPage(v.p,it.key()-1)};if(!pg.p)return fail(QStringLiteral("Không mở lại được trang."));
             Text tp{FPDFText_LoadPage(pg.p)};
-            if(!tp.p||texts(pg.p,tp.p)!=it.value()||!verifyImages(pg.p,it.key()))return fail(QStringLiteral("Đối tượng sau khi mở lại không khớp. PDF nguồn không thay đổi."));
+            if(!tp.p||texts(pg.p,tp.p)!=it.value()||!verifyImages(pg.p,it.key())||!verifyColors(pg.p,it.key()))return fail(QStringLiteral("Đối tượng sau khi mở lại không khớp. PDF nguồn không thay đổi."));
         }
     }
     const auto info=dungpdf::info(path);
