@@ -34,6 +34,27 @@ int main(int argc, char** argv) {
     check(directPush.present&&directPush.supported&&directPush.plan.kind==slideshow::TransitionKind::Push&&
           directPush.plan.dx==1&&directPush.plan.dy==0&&directPush.plan.durationMs==750,
           "Native slide transition decodes push direction and exact duration");
+    // Verify that Cover and Pull retain their own kind and directional
+    // semantics instead of being silently translated to Push or Fade.
+    const QList<QPair<QByteArray,QPoint>> nativeDirections{
+        {"l",QPoint(1,0)},{"r",QPoint(-1,0)},{"u",QPoint(0,1)},{"d",QPoint(0,-1)},
+        {"lu",QPoint(1,1)},{"ru",QPoint(-1,1)},{"ld",QPoint(1,-1)},{"rd",QPoint(-1,-1)}
+    };
+    for(const auto& name:{QByteArray("cover"),QByteArray("pull")}){
+        const auto kind=name=="cover"?slideshow::TransitionKind::Cover:slideshow::TransitionKind::Pull;
+        for(const auto& direction:nativeDirections){
+            auto xml=slidePush;xml.replace("p:push",QByteArray("p:")+name);
+            xml.replace("dir=\"l\"",QByteArray("dir=\"")+direction.first+"\"");
+            const auto decoded=dung::pptmodel::readNativeTransition(xml);
+            check(decoded.present&&decoded.supported&&decoded.plan.kind==kind&&
+                  decoded.plan.dx==direction.second.x()&&decoded.plan.dy==direction.second.y()&&
+                  decoded.plan.durationMs==750,"Native Cover/Pull preserves direction and duration");
+        }
+        auto xml=slidePush;xml.replace("p:push",QByteArray("p:")+name);
+        xml.replace("dir=\"l\"","dir=\"invalid\"");
+        check(!dung::pptmodel::readNativeTransition(xml).supported,
+              "Native Cover/Pull rejects invalid direction");
+    }
     const QByteArray slideFallback=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:unknown"><mc:AlternateContent><mc:Choice Requires="x"><p:transition><x:unknown/></p:transition></mc:Choice><mc:Fallback><p:transition spd="fast"><p:wipe dir="d"/></p:transition></mc:Fallback></mc:AlternateContent></p:sld>)XML";
     const auto declaredFallback=dung::pptmodel::readNativeTransition(slideFallback);
     check(declaredFallback.present&&declaredFallback.supported&&declaredFallback.plan.kind==slideshow::TransitionKind::Wipe&&
