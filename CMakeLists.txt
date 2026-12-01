@@ -102,8 +102,8 @@ if((DUNG_BUILD_APP AND DUNG_BUILD_TESTS) OR DUNG_BUILD_NATIVE_XLSX_TESTS)
   find_package(Qt6 6.4 REQUIRED COMPONENTS Core)
   add_executable(dung-nativexlsxtest tests/excel/native_workbook_tests.cpp
     app/src/tools/filetools/ZipLite.cpp app/src/word/PageMargins.cpp)
-  find_package(Qt6 6.4 REQUIRED COMPONENTS Gui)
-  target_link_libraries(dung-nativexlsxtest PRIVATE Qt6::Core Qt6::Gui dung-miniz)
+  find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets)
+  target_link_libraries(dung-nativexlsxtest PRIVATE Qt6::Core Qt6::Widgets dung-miniz)
 endif()
 
 # Design/Diagram runs without LibreOffice and can be tested independently.
