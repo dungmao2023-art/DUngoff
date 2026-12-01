@@ -2483,7 +2483,9 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         undoDraft->setEnabled(false);redoDraft->setEnabled(false);
         auto* previewDraft=new QPushButton(QObject::tr("▶ Phát thử slide"),&dialog);
         previewDraft->setToolTip(QObject::tr("Mở bản nháp Animation trong bộ phát OOXML, không lưu hoặc thay đổi tài liệu đang chỉnh."));
-        historyRow->addWidget(undoDraft);historyRow->addWidget(redoDraft);historyRow->addStretch(1);historyRow->addWidget(previewDraft);
+        auto* previewGroup=new QPushButton(QObject::tr("▶ Phát nhóm"),&dialog);
+        previewGroup->setToolTip(QObject::tr("Phát lại riêng nhóm đang chọn, giữ trạng thái cuối của các nhóm trước."));
+        historyRow->addWidget(undoDraft);historyRow->addWidget(redoDraft);historyRow->addStretch(1);historyRow->addWidget(previewGroup);historyRow->addWidget(previewDraft);
         sequenceLayout->addLayout(historyRow);
         auto* order = new QHBoxLayout;
         auto* up = new QPushButton(QObject::tr("↑ Lên"), &dialog); auto* down = new QPushButton(QObject::tr("↓ Xuống"), &dialog);
@@ -2641,7 +2643,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             return false;
         };
         list->canReorder=allowSequenceChange;
-        QObject::connect(previewDraft,&QPushButton::clicked,&dialog,[&]{
+        auto launchDraftPreview=[&](bool onlyGroup){
             if(!allowSequenceChange())return;
             const QString playerRoot=QCoreApplication::applicationDirPath()+"/ppt-native";
             const QString executable=playerRoot+"/dung-pptnativeprobe.exe";
@@ -2653,6 +2655,13 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             QList<ppttransition::AnimationTiming> plan;
             const auto valid=ppttransition::planAnimation(candidate,&plan);
             if(!valid.ok){note->setText(valid.error);return;}
+            int selectedGroup=-1;
+            if(onlyGroup){
+                const int row=list->currentRow();
+                if(row<0||row>=plan.size()){note->setText(QObject::tr("Chọn một hiệu ứng trong nhóm cần phát."));return;}
+                selectedGroup=0;
+                for(int k=1;k<=row;++k)if(plan[k].click!=plan[k-1].click)++selectedGroup;
+            }
             const auto handoff=std::make_shared<QTemporaryDir>();
             const QString copy=handoff->filePath("animation-preview.pptx");
             if(!handoff->isValid()){
@@ -2675,28 +2684,32 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 note->setText(QObject::tr("Bộ phát OOXML chưa hỗ trợ đầy đủ chuỗi này. Không thay bằng Fade hoặc bỏ qua hiệu ứng."));return;
             }
             auto* process=new QProcess(qApp);
-            const QPointer<QPushButton> button(previewDraft);
+            const QPointer<QPushButton> button(previewDraft),groupButton(previewGroup);
             const QPointer<QLabel> status(note);
-            previewDraft->setEnabled(false);
+            previewDraft->setEnabled(false);previewGroup->setEnabled(false);
             process->setWorkingDirectory(playerRoot);
             process->setProgram(executable);
-            process->setArguments({copy,QString::number(page-1)});
-            QObject::connect(process,&QProcess::finished,process,[process,handoff,button,status](int code,QProcess::ExitStatus state){
-                if(button)button->setEnabled(true);
+            QStringList args{copy,QString::number(page-1)};
+            if(onlyGroup)args<<QStringLiteral("--preview-group")<<QString::number(selectedGroup);
+            process->setArguments(args);
+            QObject::connect(process,&QProcess::finished,process,[process,handoff,button,groupButton,status](int code,QProcess::ExitStatus state){
+                if(button)button->setEnabled(true);if(groupButton)groupButton->setEnabled(true);
                 if(status)status->setText(state==QProcess::NormalExit&&code==0?
                     QObject::tr("Đã đóng bản phát thử. Bản nháp chưa được lưu."):
                     QObject::tr("Bộ phát thử kết thúc bất thường. Bản nháp vẫn được giữ nguyên."));
                 process->deleteLater();
             });
-            QObject::connect(process,&QProcess::errorOccurred,process,[process,handoff,button,status](QProcess::ProcessError error){
+            QObject::connect(process,&QProcess::errorOccurred,process,[process,handoff,button,groupButton,status](QProcess::ProcessError error){
                 if(error!=QProcess::FailedToStart)return;
-                if(button)button->setEnabled(true);
+                if(button)button->setEnabled(true);if(groupButton)groupButton->setEnabled(true);
                 if(status)status->setText(QObject::tr("Không khởi động được bộ phát thử OOXML."));
                 process->deleteLater();
             });
-            note->setText(QObject::tr("Phát thử slide %1. Nhấp chuột để chạy nhóm tiếp theo; Esc để đóng. Chưa lưu bản nháp.").arg(page));
+            note->setText(onlyGroup?QObject::tr("Phát thử nhóm %1. Nhấn R để xem lại; Esc để đóng. Chưa lưu bản nháp.").arg(selectedGroup+1):QObject::tr("Phát thử slide %1. Nhấp chuột để chạy nhóm tiếp theo; Esc để đóng. Chưa lưu bản nháp.").arg(page));
             process->start();
-        });
+        };
+        QObject::connect(previewDraft,&QPushButton::clicked,&dialog,[&]{launchDraftPreview(false);});
+        QObject::connect(previewGroup,&QPushButton::clicked,&dialog,[&]{launchDraftPreview(true);});
         auto refresh = [&](int row) {
             formRow=-1;
             { QSignalBlocker block(list);list->clear();
