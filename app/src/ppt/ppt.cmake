@@ -1,10 +1,16 @@
-# Nguồn của công cụ PowerPoint (nhánh feat/powerpoint)
+# Nguồn của công cụ PowerPoint
 target_sources(DungOffice PRIVATE
-  ${CMAKE_CURRENT_LIST_DIR}/SlideShow.h ${CMAKE_CURRENT_LIST_DIR}/SlideShow.cpp
   ${CMAKE_CURRENT_LIST_DIR}/SlideThumbs.h ${CMAKE_CURRENT_LIST_DIR}/SlideThumbs.cpp
   ${CMAKE_CURRENT_LIST_DIR}/PptActions.h ${CMAKE_CURRENT_LIST_DIR}/PptActions.cpp
   ${CMAKE_CURRENT_LIST_DIR}/PptTransition.h ${CMAKE_CURRENT_LIST_DIR}/PptTransition.cpp
 )
+
+# The release on Windows uses the native OOXML executable only.
+# Keep the Linux compatibility path and separate regression target for now.
+if(NOT WIN32)
+  target_sources(DungOffice PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}/SlideShow.h ${CMAKE_CURRENT_LIST_DIR}/SlideShow.cpp)
+endif()
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui)
 add_executable(dung-ppttransitiontest
