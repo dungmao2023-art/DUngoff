@@ -906,6 +906,28 @@ int main(int argc, char** argv) {
               readFile(source)==original,"insert real image object without replacing page text or source");
         if(imageResult.ok){
             const auto moved=P("native-moved.pdf");const auto beforeMove=readFile(withImage);
+            const auto identity=fingerprint(withImage);
+            const auto picked=pdfedit::inspectImageAt(withImage,2,QPointF(.5,.5),identity);
+            CHECK(picked.error.isEmpty()&&qAbs(picked.bounds.width()-.25)<.001&&
+                  picked.bounds.contains(QPointF(.5,.5)),"Native image selection returns actual object geometry");
+            CHECK(!pdfedit::inspectImageAt(withImage,2,QPointF(.01,.01),identity).error.isEmpty()&&
+                  !pdfedit::inspectImageAt(withImage,2,QPointF(.5,.5),QByteArray(32,'x')).error.isEmpty(),
+                  "Image selection rejects empty space and stale source");
+            if(!picked.bounds.isEmpty()){
+                const auto shifted=pdfedit::imageGestureBounds(picked.bounds,QPointF(2,-2),false);
+                const auto resized=pdfedit::imageGestureBounds(picked.bounds,QPointF(.1,0),true);
+                CHECK(qAbs(shifted.right()-1)<.000001&&qAbs(shifted.top())<.000001&&
+                      shifted.size()==picked.bounds.size(),"Drag clamps to page edges without changing dimensions");
+                CHECK(resized.width()>picked.bounds.width()&&
+                      qAbs(resized.width()/resized.height()-picked.bounds.width()/picked.bounds.height())<.000001,
+                      "Resize handle preserves original aspect ratio");
+                const auto gestureFile=P("native-gesture.pdf");
+                const auto result=pdfedit::moveImage(withImage,2,picked.bounds.center(),resized.center(),resized.width()*100,identity,gestureFile);
+                const auto verified=pdfedit::inspectImageAt(gestureFile,2,resized.center(),fingerprint(gestureFile));
+                CHECK(result.ok&&verified.error.isEmpty()&&qAbs(verified.bounds.width()-resized.width())<.001&&
+                      qAbs(verified.bounds.height()-resized.height())<.001&&readFile(withImage)==beforeMove,
+                      "Canvas resize geometry persists as actual PDF image object");
+            }
             const auto movedResult=pdfedit::moveImage(withImage,2,QPointF(.5,.5),QPointF(.75,.8),15,fingerprint(withImage),moved);
             if(!movedResult.ok)std::cerr<<movedResult.error.toStdString()<<'\n';
             CHECK(movedResult.ok&&info(moved).pages==2&&readFile(withImage)==beforeMove&&readFile(source)==original,
