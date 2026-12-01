@@ -1021,9 +1021,8 @@ private:
            m_animationTimer.isActive()||m_morphTimer.isActive())return;
         const bool pending=m_group+1<m_groups.size();
         const bool next=visibleFrom(m_index+1,1)>=0;
-        if(m_intervalMs>0&&(pending||next))m_autoTimer.start(m_intervalMs);
-        else if(m_useNativeTiming&&next&&!pending&&m_nativeAdvanceMs>=0)
-            m_autoTimer.start(qMax(1,m_nativeAdvanceMs));
+        const int delay=slideshow::nativePlaybackAdvanceDelay(m_intervalMs,m_nativeAdvanceMs,m_useNativeTiming,pending,next,false);
+        if(delay>0)m_autoTimer.start(delay);
     }
     void setBlank(int mode){
         m_blank=mode;
