@@ -30,7 +30,7 @@ id,priority,group,weight,stage,remaining_low_hours,remaining_high_hours,evidence
 "X13","P1","Excel nâng cao","8","scoped","16","48","Sau X12; record/manage macro giới hạn"
 "P01","P0","PowerPoint","8","partial","8","24","#176/#180/#188 merged; CI 46108619165/46125765752 both OS PASS group/layer, six alignment modes and native resize/Undo; arbitrary angle #183 Windows FAIL, quarter-turn #195 CI pending; GUI pending"
 "P02","P0","PowerPoint","5","integrated","4","12","#27 slide/notes; GUI"
-"P03","P0","PowerPoint","5","partial","4","12","Native OOXML player and immutable source handoff 6c961474; packaged QA defined ab7c9ee9; Windows app and Tran Quoc Tuan playback not verified"
+"P03","P0","PowerPoint","5","partial","4","12","Native OOXML handoff 6c961474; original-reference QA f872f22; editor import failure offers read-only native playback c1dd99c; Windows full installer and Tran Quoc Tuan open/edit/play not verified"
 "P04","P0","PowerPoint","8","partial","10","30","OOXML transitions and geometric Morph implemented; pixel fixture and packaged QA defined; actual deck colors/master/Morph and Windows acceptance pending"
 "P05","P0","PowerPoint","8","integrated","6","18","OOXML animation authoring/timing/playback implemented; 51707e38 regression QA defined; actual deck playback and roundtrip pending"
 "P06","P0","PowerPoint","13","partial","24","80","Native animation schedule/timeline and Morph code present; reuse existing implementation; identify unsupported effects via actual deck and packaged playback, do not rebuild from scratch"
