@@ -37,13 +37,23 @@ inline NativeTransition readNativeTransition(const QByteArray& xml){
                 else if(ns==p&&name==QStringLiteral("fade")){current.plan.kind=K::Fade;current.supported=at.value("thruBlk").isEmpty()||at.value("thruBlk")==QStringLiteral("0");}
                 else if(ns==p&&(name==QStringLiteral("push")||name==QStringLiteral("wipe")||name==QStringLiteral("cover")||name==QStringLiteral("pull"))){
                     // Direction is movement/reveal direction, not incoming edge.
-                    current.plan.kind=name==QStringLiteral("wipe")?K::Wipe:K::Push;
-                    current.supported=name==QStringLiteral("push")||name==QStringLiteral("wipe");
+                    current.plan.kind=name==QStringLiteral("wipe")?K::Wipe:
+                        name==QStringLiteral("cover")?K::Cover:
+                        name==QStringLiteral("pull")?K::Pull:K::Push;
+                    current.supported=true;
                     if(dir==QStringLiteral("l")||dir.isEmpty())current.plan.dx=1;
                     else if(dir==QStringLiteral("r"))current.plan.dx=-1;
                     else if(dir==QStringLiteral("u"))current.plan.dy=1;
                     else if(dir==QStringLiteral("d"))current.plan.dy=-1;
-                    else current.supported=false;
+                    else if(current.plan.kind==K::Cover||current.plan.kind==K::Pull){
+                        // Eight-direction transitions use the same incoming-edge
+                        // convention as the four cardinal directions.
+                        if(dir==QStringLiteral("lu")){current.plan.dx=1;current.plan.dy=1;}
+                        else if(dir==QStringLiteral("ru")){current.plan.dx=-1;current.plan.dy=1;}
+                        else if(dir==QStringLiteral("ld")){current.plan.dx=1;current.plan.dy=-1;}
+                        else if(dir==QStringLiteral("rd")){current.plan.dx=-1;current.plan.dy=-1;}
+                        else current.supported=false;
+                    }else current.supported=false;
                 }
             }
         }else if(r.isEndElement()){
