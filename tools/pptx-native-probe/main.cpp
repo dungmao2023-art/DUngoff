@@ -286,6 +286,21 @@ private:
     slideshow::TransitionPlan m_plan;
     qreal m_progress=0;
 };
+// Signature transitions reuse the existing QPainter compositor for two
+// bounded scene snapshots; ordinary object animations stay retained.
+class SignatureFrame final : public QQuickPaintedItem {
+public:
+    SignatureFrame(QImage before,QImage after,slideshow::TransitionPlan plan,QQuickItem* parent):
+        QQuickPaintedItem(parent),m_before(std::move(before)),m_after(std::move(after)),m_plan(plan){}
+    void setProgress(qreal progress){m_progress=progress;update();}
+    void paint(QPainter* p)override{
+        slideshow::paintTransition(*p,boundingRect(),m_before,m_after,m_plan,m_progress);
+    }
+private:
+    QImage m_before,m_after;
+    slideshow::TransitionPlan m_plan;
+    qreal m_progress=0;
+};
 // A lightweight retained control strip, separate from the slide scene.
 // It is created only for group preview, never in ordinary presentation mode.
 class AnimationScrubber final : public QQuickPaintedItem {
@@ -347,6 +362,7 @@ public:
     void configureAutomaticPlayback(int intervalMs,bool nativeTiming){
         m_intervalMs=intervalMs;m_useNativeTiming=nativeTiming;
     }
+    void setSignatureStyle(slideshow::SignatureStyle style){m_signature=style;}
     bool showSlide(int index){
         SlideScene scene;QString error;
         if(!readScene(m_model,index,&scene,&error)){qWarning().noquote()<<error;return false;}
@@ -357,11 +373,16 @@ public:
         m_animationTimer.stop();finishAllAnimationGroups();
         QByteArray incomingXml;
         const bool forward=isVisible()&&index>m_index&&index==visibleFrom(m_index+1,1)&&m_model.slideXml(index,&incomingXml);
-        const int morphMs=forward?slideshow::nativeSlideTiming(incomingXml).morphMs:-1;
-        const auto incoming=forward?readNativeTransition(incomingXml):NativeTransition{};
+        const bool signature=forward&&m_signature!=slideshow::SignatureStyle::Native;
+        const int morphMs=forward&&!signature?slideshow::nativeSlideTiming(incomingXml).morphMs:-1;
+        auto incoming=forward?readNativeTransition(incomingXml):NativeTransition{};
+        if(signature){
+            incoming.plan=slideshow::signaturePlan(m_signature);
+            incoming.supported=true;
+        }
         bool transitionReady=morphMs<=0&&incoming.supported&&incoming.plan.durationMs>0&&incoming.plan.kind!=slideshow::TransitionKind::Cut;
         m_dissolveFrame={};
-        if(transitionReady&&usesRevealMask(incoming.plan.kind)){
+        if(transitionReady&&(signature||usesRevealMask(incoming.plan.kind))){
             const QImage window=grabWindow();
             if(!window.isNull()&&width()>0&&height()>0){
                 const qreal sx=qreal(window.width())/width(),sy=qreal(window.height())/height();
@@ -446,7 +467,10 @@ public:
             .arg(index+1).arg(m_model.slideCount()).arg(scene.warnings.size()).arg(omitted));
         qInfo().noquote()<<title()<<scene.warnings.join("; ");
         if(morphMs>0&&!m_oldChildren.isEmpty()&&startMorph(morphMs,background))return true;
-        if(transitionReady&&!m_oldChildren.isEmpty()){startTransition(incoming.plan);return true;}
+        if(transitionReady&&!m_oldChildren.isEmpty()){
+            if(signature){if(startSignature(incoming.plan))return true;}
+            else{startTransition(incoming.plan);return true;}
+        }
         finishMorph(false);
         if(isVisible())playAnimations();else if(!m_groups.isEmpty())applyGroupFrame(-1,0);else applyAnimationFrame(0);
         return true;
@@ -775,6 +799,28 @@ private:
             applyPose(b,pose,pair.identical?1:progress);
         }
     }
+    bool startSignature(const slideshow::TransitionPlan& plan){
+        if(m_dissolveFrame.isNull())return false;
+        for(auto* item:m_oldChildren)item->setVisible(false);
+        const QImage window=grabWindow();
+        if(window.isNull()||width()<=0||height()<=0)return false;
+        const qreal sx=qreal(window.width())/width(),sy=qreal(window.height())/height();
+        const QRectF pageRect(m_page->position(),m_page->size()*m_page->scale());
+        const QRect crop=QRectF(pageRect.x()*sx,pageRect.y()*sy,pageRect.width()*sx,pageRect.height()*sy).toAlignedRect().intersected(window.rect());
+        if(crop.isEmpty())return false;
+        const auto after=window.copy(crop);
+        if(after.isNull())return false;
+        const QSize bounded=m_page->size().toSize().scaled(QSize(1280,1280),Qt::KeepAspectRatio);
+        if(bounded.isEmpty())return false;
+        m_signatureFrame=new SignatureFrame(
+            m_dissolveFrame.scaled(bounded,Qt::KeepAspectRatio,Qt::SmoothTransformation),
+            after.scaled(bounded,Qt::KeepAspectRatio,Qt::SmoothTransformation),plan,m_page);
+        m_signatureFrame->setSize(m_page->size());
+        m_signatureFrame->setTextureSize(bounded);
+        m_signatureFrame->setZ(100000);
+        m_morphDuration=plan.durationMs;m_morphClock.start();m_morphTimer.start();
+        return true;
+    }
     void startTransition(const slideshow::TransitionPlan& plan){
         m_slideTransition=plan;
         const auto all=m_page->childItems();
@@ -818,6 +864,7 @@ private:
     }
     void finishMorph(bool startEntrance){
         m_morphTimer.stop();
+        delete m_signatureFrame;m_signatureFrame=nullptr;
         delete m_dissolveMask;m_dissolveMask=nullptr;m_dissolveFrame={};
         if(m_oldChildren.isEmpty())return;
         if(m_transitionNew){
@@ -842,7 +889,8 @@ private:
     void tickMorph(){
         if(m_blank)return;
         const qreal t=qBound(qreal(0),qreal(m_morphClock.elapsed())/m_morphDuration,qreal(1));
-        if(m_transitionNew)applySlideTransition(slideshow::smoothStep(t));
+        if(m_signatureFrame)m_signatureFrame->setProgress(t);
+        else if(m_transitionNew)applySlideTransition(slideshow::smoothStep(t));
         else applyMorphFrame(slideshow::smoothStep(t));
         if(t>=1)finishMorph(true);
     }
@@ -1099,6 +1147,8 @@ private:
     QQuickItem* m_morphBackground=nullptr;int m_morphDuration=0;
     QQuickItem* m_transitionOld=nullptr;QQuickItem* m_transitionNew=nullptr;
     DissolveMask* m_dissolveMask=nullptr;QImage m_dissolveFrame;
+    SignatureFrame* m_signatureFrame=nullptr;
+    slideshow::SignatureStyle m_signature=slideshow::SignatureStyle::Native;
     QHash<QQuickItem*,QPointF> m_transitionPositions;
     slideshow::TransitionPlan m_slideTransition;
     QHash<unsigned,Visual> m_visuals;
@@ -1157,6 +1207,14 @@ int main(int argc,char** argv){
         bool targetOk=false;
         transitionTarget=args.value(transitionArg+1).toInt(&targetOk);
         if(qa||previewArg>=0||!targetOk||transitionTarget<=0)return 2;
+    }
+    const int signatureArg=args.indexOf("--signature");
+    if(signatureArg>=0){
+        bool signatureOk=false;
+        const int style=args.value(signatureArg+1).toInt(&signatureOk);
+        if(qa||previewArg>=0||transitionArg>=0||!signatureOk||
+           style<int(slideshow::SignatureStyle::SilkWave)||style>int(slideshow::SignatureStyle::HologramScan))return 2;
+        window.setSignatureStyle(static_cast<slideshow::SignatureStyle>(style));
     }
     const int intervalArg=args.indexOf("--interval-ms");
     int intervalMs=0;
