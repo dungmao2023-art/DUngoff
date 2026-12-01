@@ -84,10 +84,12 @@ jobs:
           set -o pipefail
           qpdf --version | head -1
           QT_QPA_PLATFORM=offscreen ./build/app/dung-pdftest 2>&1 | tee report/linux-pdftest.log
-      - name: Kiểm thử giao diện đọc PDF thật (Qt Widgets)
+      - name: Kiểm thử PDF realtime RAM, kéo ảnh và chỉnh sửa native (Qt Widgets)
         run: |
           set -o pipefail
           QT_QPA_PLATFORM=offscreen ./build/app/dung-pdfuitest 2>&1 | tee report/linux-pdfuitest.log
+          grep -F 'PASS Actual PDF drag preview rendered before release without editing file' report/linux-pdfuitest.log
+          grep -F 'PASS Mouse release commits image gesture only to RAM journal' report/linux-pdfuitest.log
       - name: OCR thật — Tesseract tiếng Việt và tiếng Anh từ ảnh kiểm thử
         run: |
           set -o pipefail
@@ -496,13 +498,15 @@ jobs:
           if (-not $exe) { Write-Host "::error::Không thấy dung-pdftest.exe"; exit 1 }
           & $exe.FullName *>&1 | Tee-Object report/windows-pdftest.log
           if ($LASTEXITCODE) { exit 1 }
-      - name: Kiểm thử giao diện đọc PDF thật trên Windows
+      - name: Kiểm thử PDF realtime RAM và native image drag trên Windows
         run: |
           $env:DUNG_QPDF = "$PWD/build/qpdf/qpdf.exe"
           $exe = Get-ChildItem build/out -Recurse -Filter dung-pdfuitest.exe | Select-Object -First 1
           if (-not $exe) { exit 1 }
           & $exe.FullName *>&1 | Tee-Object report/windows-pdfuitest.log
           if ($LASTEXITCODE) { exit 1 }
+          if (-not (Select-String -Path report/windows-pdfuitest.log -SimpleMatch 'PASS Actual PDF drag preview rendered before release without editing file')) { throw 'Native PDF live drag QA did not pass' }
+          if (-not (Select-String -Path report/windows-pdfuitest.log -SimpleMatch 'PASS Mouse release commits image gesture only to RAM journal')) { throw 'Native PDF RAM journal QA did not pass' }
       - name: Khôi phục gói OCR đã build (khóa chính xác theo script)
         id: ocr-cache
         uses: actions/cache/restore@v4
