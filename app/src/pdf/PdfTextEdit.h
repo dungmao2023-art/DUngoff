@@ -4,6 +4,7 @@
 #include <QPointF>
 #include <QRectF>
 #include <QVector>
+#include <QImage>
 #include <optional>
 namespace pdfedit {
 bool available();
@@ -36,6 +37,20 @@ dungpdf::Result replaceImage(const QString& source,int page,QPointF selected,con
 // Remove one unambiguous top-level image, retaining the other page objects.
 dungpdf::Result removeImage(const QString& source,int page,QPointF selected,
                             const QByteArray& expectedSource,const QString& dest);
+// A batch is relative to one immutable source revision, not to successive
+// exports. All targets are resolved before modifying their page.
+struct TextChange {
+    int page=0;
+    QString oldText,newText;
+    std::optional<QPointF> selected;
+};
+dungpdf::Result replaceObjects(const QString& source,const QVector<TextChange>& changes,
+                               const QString& dest,const QByteArray& expectedSource);
+// Render an actual PDFium page with staged object changes, without writing
+// a PDF file. The original source is never modified.
+struct TextPreview {QImage image;QString error;};
+TextPreview previewTextChanges(const QString& source,const QVector<TextChange>& changes,
+                               int page,QSize pixels,const QByteArray& expectedSource);
 dungpdf::Result replaceObject(const QString& source,int page,const QString& oldText,const QString& newText,const QString& dest,
                              const QByteArray& expectedSource = {}, std::optional<QPointF> selected = std::nullopt);
 }
