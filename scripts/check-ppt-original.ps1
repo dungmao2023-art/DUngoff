@@ -86,11 +86,17 @@ $uiExitCode = $null
 $uiTimedOut = $false
 if ($uiAvailable -and !$timedOut -and $null -ne $code -and $code -eq 0) {
     $uiDir = Join-Path $out 'native-ui'
+    # Run editing automation against a verified disposable source copy.
+    $uiSourceDir = Join-Path $out 'ui-source'
+    New-Item -ItemType Directory -Path $uiSourceDir | Out-Null
+    $uiSource = Join-Path $uiSourceDir ([IO.Path]::GetFileName($file))
+    Copy-Item -LiteralPath $file -Destination $uiSource
+    if ((Get-FileHash -LiteralPath $uiSource -Algorithm SHA256).Hash -ne $before) { throw 'UI source copy mismatch' }
     $env:DUNG_LO_PROGRAM = $engine
     $env:DUNG_PPT_UI_ACCEPT_DIR = $uiDir
     $env:DUNG_PPT_NATIVE_UI_TEST = '1'
     try {
-        $uiProc = Start-Process -FilePath $uiExe -ArgumentList @('"' + $file + '"') -PassThru
+        $uiProc = Start-Process -FilePath $uiExe -ArgumentList @('"' + $uiSource + '"') -PassThru
         $uiTimedOut = !$uiProc.WaitForExit(360000)
         if ($uiTimedOut) { Stop-Process -Id $uiProc.Id -Force -ErrorAction SilentlyContinue; $uiExitCode=124 }
         else { $uiProc.Refresh(); $uiExitCode=$uiProc.ExitCode }
@@ -138,11 +144,19 @@ if ($nativeAvailable) {
             $slides = @($render.slides)
             $nativePassed = $null -ne $nativeExitCode -and $nativeExitCode -eq 0 -and
                 $render.completed -eq $true -and $render.slideCount -eq 11 -and $slides.Count -eq 11
-            $nativeCoverageComplete = $nativePassed
+            $nativeCoverageComplete = $nativePassed -and $render.coverageComplete -eq $true -and $render.omittedObjects -eq 0 -and $render.warningSlides -eq 0
             for ($i=0; $i -lt $slides.Count; $i++) {
                 $slide = $slides[$i]
                 if ($slide.slide -ne ($i+1) -or $slide.loaded -ne $true -or @($slide.frames).Count -lt 2) { $nativePassed=$false }
                 if ($slide.omittedObjects -ne 0 -or @($slide.warnings).Count -gt 0) { $nativeCoverageComplete=$false }
+                $prefix = 'slide-{0:000}' -f ($i+1)
+                $expectedFrames = @("$prefix-entrance-start.png", "$prefix-final.png")
+                if ($slide.transitionActive -eq $true) {
+                    $expectedFrames += @("$prefix-transition-0.png", "$prefix-transition-50.png", "$prefix-transition-100.png")
+                }
+                $actualFrames = @($slide.frames | ForEach-Object { $_.file })
+                if ($actualFrames.Count -ne $expectedFrames.Count -or
+                    @(Compare-Object -ReferenceObject $expectedFrames -DifferenceObject $actualFrames).Count -ne 0) { $nativePassed=$false }
                 foreach ($frame in @($slide.frames)) {
                     if ($frame.saved -ne $true -or $frame.file -notmatch '^slide-\d{3}-(entrance-start|final|transition-(0|50|100))\.png$' -or
                         !(Test-Path -LiteralPath (Join-Path $nativeDir $frame.file) -PathType Leaf)) { $nativePassed=$false }
