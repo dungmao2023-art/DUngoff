@@ -998,6 +998,18 @@ int main(int argc, char** argv) {
                 const auto back=cached.render(mixed,2,rasterSize);
                 CHECK(back.error.isEmpty()&&back.image==secondPreview.image&&cached.draftStats().builds==1&&cached.draftStats().updates==2,
                       "Undo image transform updates retained native object without reopening PDF");
+                auto nextText=mixed;nextText.text[0].newText="UPDATED 1";
+                const auto updatedText=cached.render(nextText,1,rasterSize);
+                const auto rebuiltText=pdfedit::previewPageObjects(withImage,nextText,1,rasterSize,identity);
+                CHECK(updatedText.error.isEmpty()&&rebuiltText.error.isEmpty()&&updatedText.image==rebuiltText.image&&
+                      cached.draftStats().builds==1&&cached.draftStats().updates==3,
+                      "Repeated text edit mutates retained native text object and matches fresh rebuild");
+                const auto textUndo=cached.render(mixed,1,rasterSize);
+                CHECK(textUndo.error.isEmpty()&&textUndo.image==firstPreview.image&&
+                      cached.draftStats().builds==1&&cached.draftStats().updates==4,
+                      "Undo native text mutation restores original draft pixels without reopening PDF");
+                CHECK(cached.inspectText(1).objects.first().text=="ORIGINAL 1"&&readFile(withImage)==beforeMove,
+                      "Retained text mutations do not alter immutable native source");
                 const auto output=pdfedit::replacePageObjects(withImage,mixed,mixedFile,identity);
                 CHECK(output.ok&&info(mixedFile).pages==2&&readFile(withImage)==beforeMove,
                       "Mixed text and image edits persist together in one verified export");
