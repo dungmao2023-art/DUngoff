@@ -148,6 +148,9 @@ public:
         shortcut->setContext(Qt::WidgetWithChildrenShortcut);
         connect(shortcut,&QShortcut::activated,this,[this]{copyRange();});
     }
+    void setEditingAllowed(bool allowed){m_editingAllowed=allowed;}
+    void setPreferredSavePath(const QString& path){m_preferredSavePath=path;}
+    QString savedCopyPath()const{return m_savedCopyPath;}
     bool openWorkbook(const QString& source,const QString& preferredSheet,QString* error){
         const auto hash=ooxml::fingerprint(source);
         if(hash.size()!=32||!m_workbook.open(source,error)||ooxml::fingerprint(source)!=hash)return ooxml::fail(error,"Workbook unavailable or changed");
@@ -379,7 +382,7 @@ private:
     void saveCopy(){
         if(m_pending.isEmpty()&&m_geometry.empty())return;
         const auto name=m_sheets->currentText();
-        const auto sourceInfo=QFileInfo(m_source);
+        const auto sourceInfo=QFileInfo(m_preferredSavePath.isEmpty()?m_source:m_preferredSavePath);
         const auto dest=QFileDialog::getSaveFileName(this,tr("Lưu bản XLSX mới"),
             sourceInfo.absolutePath()+"/"+sourceInfo.completeBaseName()+"-native.xlsx",tr("Excel (*.xlsx)"));
         if(dest.isEmpty())return;
@@ -393,7 +396,8 @@ private:
         if(!savePlainCellCopy(m_source,m_sourceHash,m_sheets->currentData().toInt(),changes,dest,&error,m_geometry,styles)){
             QMessageBox::warning(this,tr("Không lưu được XLSX"),error);return;
         }
-        m_pending.clear();m_redoEdits.clear();
+        m_pending.clear();m_redoEdits.clear();m_geometry={};
+        m_savedCopyPath=dest;m_preferredSavePath=dest;
         if(!openWorkbook(dest,name,&error)){
             QMessageBox::warning(this,tr("Đã lưu bản sao"),tr("Đã lưu %1 nhưng chưa mở lại được: %2").arg(dest,error));
             QDialog::done(QDialog::Accepted);return;
@@ -433,7 +437,7 @@ private:
         m_editXml.clear();
         ft::ZipReader zip;QString ignored;
         QByteArray candidate;
-        if(zip.open(m_source,&ignored)&&ooxml::readPart(zip,m_workbook.sheets().at(m_sheets->itemData(index).toInt()).part,&candidate,&ignored,4LL*1024*1024)&&
+        if(m_editingAllowed&&zip.open(m_source,&ignored)&&ooxml::readPart(zip,m_workbook.sheets().at(m_sheets->itemData(index).toInt()).part,&candidate,&ignored,4LL*1024*1024)&&
            plainWorksheetForSave(candidate,&ignored))m_editXml=std::move(candidate);
         const auto count=data.cells.size();
         m_model->editRequested={};
@@ -470,7 +474,8 @@ private:
         QApplication::clipboard()->setText(output);
         m_status->setText(tr("Đã sao chép giá trị đã lưu; không thay đổi tài liệu."));
     }
-    QString m_source;QByteArray m_sourceHash,m_editXml;
+    QString m_source,m_preferredSavePath,m_savedCopyPath;QByteArray m_sourceHash,m_editXml;
+    bool m_editingAllowed=true;
     QVector<EditBatch> m_pending,m_redoEdits;
     NativeGeometryChanges m_geometry;
     int m_capturedStyle=-1;
