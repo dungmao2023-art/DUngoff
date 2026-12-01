@@ -1291,6 +1291,23 @@ int main(int argc, char** argv) {
     check(!patchAnimationSequenceXml(sequence,{first,second},&out).ok,"reject existing timing");
     check(!patchAnimationSequenceXml(twoShapes,{},&out).ok,"reject empty sequence");
     {
+        AnimationOptions longSpin;longSpin.shapeId=42;longSpin.spinDegrees=180;
+        longSpin.durationMs=5000;longSpin.repeatCount=10;longSpin.autoReverse=true;
+        AnimationOptions following;following.shapeId=43;following.fade=true;
+        following.trigger=AnimationTrigger::AfterPrevious;following.durationMs=750;following.delayMs=250;
+        QByteArray authored;QList<AnimationTiming> planned;
+        dung::pptmodel::TimingTree tree;QVector<dung::pptmodel::AnimationGroup> groups;
+        check(planAnimation({longSpin,following},&planned).ok&&planned.size()==2&&planned[1].startMs==100250,
+              "Long repeat chain produces a valid offset beyond 30 seconds");
+        check(patchAnimationSequenceXml(twoShapes,{longSpin,following},&authored).ok&&
+              dung::pptmodel::readTimingTree(authored,&tree)&&
+              dung::pptmodel::compileAnimationGroups(tree,&groups)&&groups.size()==1&&
+              groups.first().span==101000&&groups.first().effects.size()==2&&
+              std::any_of(groups.first().effects.cbegin(),groups.first().effects.cend(),[](const auto& item){
+                  return item.shapeId==43&&item.startMs==100250;
+              }),"Native playback accepts long click timing emitted by the writer");
+    }
+    {
         AnimationOptions firstSlot;firstSlot.shapeId=42;firstSlot.fade=true;firstSlot.durationMs=700;
         AnimationOptions secondSlot;secondSlot.shapeId=43;secondSlot.fade=true;secondSlot.durationMs=300;
         secondSlot.trigger=AnimationTrigger::AfterPrevious;
