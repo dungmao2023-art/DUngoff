@@ -37,6 +37,26 @@
 using namespace dung::pptmodel;
 namespace {
 constexpr qreal kWidth=1280;
+// The retained scene uses the same elapsed-time semantics for animations
+// and transitions. A blank screen must not consume either timeline.
+class PlaybackClock {
+public:
+    void start(){m_clock.start();m_heldAt=-1;m_heldTotal=0;}
+    qint64 elapsed()const{
+        if(!m_clock.isValid())return 0;
+        return qMax<qint64>(0,(m_heldAt>=0?m_heldAt:m_clock.elapsed())-m_heldTotal);
+    }
+    void hold(){
+        if(m_clock.isValid()&&m_heldAt<0)m_heldAt=m_clock.elapsed();
+    }
+    void resume(){
+        if(m_heldAt<0)return;
+        m_heldTotal+=m_clock.elapsed()-m_heldAt;m_heldAt=-1;
+    }
+private:
+    QElapsedTimer m_clock;
+    qint64 m_heldAt=-1,m_heldTotal=0;
+};
 class PoseScale final : public QQuickTransform {
 public:
     explicit PoseScale(QQuickItem* item):QQuickTransform(item){appendToItem(item);}
@@ -693,11 +713,13 @@ protected:
             event->accept();return;
         }
         if(event->key()==Qt::Key_T){
-            m_autoPaused=!m_autoPaused;scheduleAdvance();event->accept();return;
+            if(!event->isAutoRepeat()){m_autoPaused=!m_autoPaused;scheduleAdvance();}
+            event->accept();return;
         }
         if(event->key()==Qt::Key_B||event->key()==Qt::Key_W||event->key()==Qt::Key_Period||event->key()==Qt::Key_Comma){
             const int mode=(event->key()==Qt::Key_B||event->key()==Qt::Key_Period)?1:2;
-            setBlank(m_blank==mode?0:mode);event->accept();return;
+            if(!event->isAutoRepeat())setBlank(m_blank==mode?0:mode);
+            event->accept();return;
         }
         if(m_blank&&event->key()!=Qt::Key_Escape){setBlank(0);event->accept();return;}
         switch(event->key()){
@@ -707,7 +729,8 @@ protected:
             navigateVisible(m_index-1,-1);break;
         case Qt::Key_Home:navigateVisible(0,1);break;
         case Qt::Key_End:navigateVisible(m_model.slideCount()-1,-1);break;
-        case Qt::Key_Space:advance();break;
+        case Qt::Key_N:case Qt::Key_Return:case Qt::Key_Enter:case Qt::Key_Space:advance();break;
+        case Qt::Key_P:navigateVisible(m_index-1,-1);break;
         case Qt::Key_R:playAnimations();break;
         case Qt::Key_Escape:close();break;
         default:QQuickWindow::keyPressEvent(event);return;
@@ -825,6 +848,7 @@ private:
         if(startEntrance)playAnimations();
     }
     void tickMorph(){
+        if(m_blank)return;
         const qreal t=qBound(qreal(0),qreal(m_morphClock.elapsed())/m_morphDuration,qreal(1));
         if(m_transitionNew)applySlideTransition(slideshow::smoothStep(t));
         else applyMorphFrame(slideshow::smoothStep(t));
@@ -1025,9 +1049,15 @@ private:
         if(delay>0)m_autoTimer.start(delay);
     }
     void setBlank(int mode){
+        const bool wasBlank=m_blank!=0;
         m_blank=mode;
+        if(!wasBlank&&mode){
+            m_animationClock.hold();m_morphClock.hold();
+        }else if(wasBlank&&!mode){
+            m_animationClock.resume();m_morphClock.resume();
+        }
         m_page->setVisible(!mode);
-        setColor(mode==1?Qt::black:mode==2?Qt::white:QColor("#18202d"));
+        setColor(mode==1?QColor(Qt::black):mode==2?QColor(Qt::white):QColor("#18202d"));
         scheduleAdvance();
     }
     void advance(){
@@ -1045,6 +1075,7 @@ private:
         navigateVisible(m_index+1,1);
     }
     void tickAnimations(){
+        if(m_blank)return;
         if(!m_groups.isEmpty()&&m_group>=0){
             const int span=m_groups[m_group].span;
             const int elapsed=int(qMin<qint64>(span,m_animationClock.elapsed()+(m_previewGroup>=0?m_previewOffset:0)));
@@ -1072,7 +1103,7 @@ private:
     QList<QQuickItem*> m_oldChildren;
     QHash<unsigned,Visual> m_oldVisuals;
     QVector<MovingPair> m_moving;
-    QTimer m_morphTimer;QElapsedTimer m_morphClock;
+    QTimer m_morphTimer;PlaybackClock m_morphClock;
     QQuickItem* m_morphBackground=nullptr;int m_morphDuration=0;
     QQuickItem* m_transitionOld=nullptr;QQuickItem* m_transitionNew=nullptr;
     DissolveMask* m_dissolveMask=nullptr;QImage m_dissolveFrame;
@@ -1086,7 +1117,7 @@ private:
     QHash<const ScheduledEffect*,PreparedMotion> m_motionPaths;
     QHash<unsigned,FramePose> m_completedPoses;
     int m_completedGroup=-1;bool m_poseCacheReady=false;
-    QElapsedTimer m_animationClock;
+    PlaybackClock m_animationClock;
     QTimer m_animationTimer;
     int m_span=0;
     PresentationModel m_model;
