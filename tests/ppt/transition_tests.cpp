@@ -1291,6 +1291,36 @@ int main(int argc, char** argv) {
     check(!patchAnimationSequenceXml(sequence,{first,second},&out).ok,"reject existing timing");
     check(!patchAnimationSequenceXml(twoShapes,{},&out).ok,"reject empty sequence");
     {
+        AnimationOptions e;e.shapeId=42;e.spinDegrees=180;e.durationMs=1000;
+        e.smoothStart=20;e.smoothEnd=30;e.repeatCount=2;e.autoReverse=true;
+        QByteArray authored,recreated;QList<AnimationOptions> loaded;
+        dung::pptmodel::TimingTree tree;QVector<dung::pptmodel::AnimationGroup> schedule;
+        check(patchAnimationSequenceXml(twoShapes,{e},&authored).ok&&
+              readAnimationSequenceXml(authored,&loaded).ok&&loaded.size()==1&&
+              loaded.first().smoothStart==20&&loaded.first().smoothEnd==30&&
+              patchAnimationSequenceXml(twoShapes,loaded,&recreated).ok&&recreated==authored,
+              "Smooth start/end exact OOXML roundtrip");
+        check(dung::pptmodel::readTimingTree(authored,&tree)&&
+              dung::pptmodel::compileAnimationGroups(tree,&schedule)&&schedule.size()==1&&
+              schedule.first().effects.size()==1&&schedule.first().effects.first().accel==20000&&
+              schedule.first().effects.first().decel==30000&&schedule.first().span==4000,
+              "Smooth start/end scheduler combined with repeat and reverse");
+        dung::pptmodel::ScheduledEffect ease;ease.durationMs=1000;ease.accel=20000;ease.decel=30000;
+        using dung::pptmodel::emphasisProgress;
+        check(emphasisProgress(ease,0)==0&&emphasisProgress(ease,1000)==1,"Easing endpoints");
+        check(qAbs(emphasisProgress(ease,100)-1./30)<0.00001&&
+              qAbs(emphasisProgress(ease,500)-8./15)<0.00001&&
+              qAbs(emphasisProgress(ease,850)-0.95)<0.00001,"Trapezoidal velocity integral");
+        bool monotone=true;
+        for(int ms=1;ms<=1000;++ms)if(emphasisProgress(ease,ms)<emphasisProgress(ease,ms-1))monotone=false;
+        check(monotone,"Easing never moves backward on forward leg");
+        ease.durationMs=2000;ease.autoReverse=true;
+        check(qAbs(emphasisProgress(ease,300)-emphasisProgress(ease,1700))<0.00001,
+              "Reversed easing retraces forward leg");
+        e.smoothStart=80;e.smoothEnd=30;
+        check(!patchAnimationSequenceXml(twoShapes,{e},&out).ok,"Reject overlapping easing ramps");
+    }
+    {
         AnimationOptions e;e.shapeId=42;e.durationMs=500;e.spinDegrees=90;e.repeatCount=3;
         AnimationOptions next;next.shapeId=43;next.trigger=AnimationTrigger::AfterPrevious;
         for(bool reverse:{false,true})for(bool hold:{false,true}){
