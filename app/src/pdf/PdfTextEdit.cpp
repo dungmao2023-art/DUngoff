@@ -379,7 +379,7 @@ dungpdf::Result removeImage(const QString& source,int page,QPointF selected,
 // All text targets refer to the original immutable page. Resolve them
 // before any mutation, so length changes cannot shift subsequent targets.
 static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges& batch,
-    const QString& dest,const QByteArray& expectedSource,int previewPage=0,QSize pixels={},QImage* preview=nullptr){
+    const QString& dest,const QByteArray& expectedSource,int previewPage=0,QSize pixels={},QImage* preview=nullptr,const QByteArray* memory=nullptr){
 #ifndef DUNG_HAVE_PDFIUM_EDIT
     return fail(QStringLiteral("Bản cài chưa có PDFium Editing SDK."));
 #else
@@ -406,14 +406,19 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
     if(preview&&(previewPage<1||pixels.isEmpty()||pixels.width()>4096||pixels.height()>4096||
                  qint64(pixels.width())*pixels.height()>16000000))
         return fail(QStringLiteral("Kích thước xem trước không hợp lệ."));
-    QFile input(source);
-    if(!input.open(QIODevice::ReadOnly)||input.size()<=0||input.size()>128LL*1024*1024)return fail(QStringLiteral("Nguồn không hợp lệ hoặc vượt 128 MiB."));
-    const QByteArray bytes=input.readAll();
-    if(input.error()!=QFileDevice::NoError||bytes.size()!=input.size())return fail(QStringLiteral("Không đọc đủ PDF."));
-    input.close();
-    if(!expectedSource.isEmpty()&&(expectedSource.size()!=32||
-       QCryptographicHash::hash(bytes,QCryptographicHash::Sha256)!=expectedSource))
-        return fail(QStringLiteral("PDF nguồn đã thay đổi. Hãy chọn lại chữ."));
+    QByteArray bytes;
+    if(memory&&preview){
+        bytes=*memory; // implicit sharing of the immutable verified source
+    }else{
+        QFile input(source);
+        if(!input.open(QIODevice::ReadOnly)||input.size()<=0||input.size()>128LL*1024*1024)return fail(QStringLiteral("Nguồn không hợp lệ hoặc vượt 128 MiB."));
+        bytes=input.readAll();
+        if(input.error()!=QFileDevice::NoError||bytes.size()!=input.size())return fail(QStringLiteral("Không đọc đủ PDF."));
+        if(!expectedSource.isEmpty()&&(expectedSource.size()!=32||
+           QCryptographicHash::hash(bytes,QCryptographicHash::Sha256)!=expectedSource))
+            return fail(QStringLiteral("PDF nguồn đã thay đổi. Hãy chọn lại chữ."));
+    }
+    if(bytes.isEmpty()||bytes.size()>128LL*1024*1024)return fail(QStringLiteral("Nguồn PDF trong RAM không hợp lệ."));
     QMutexLocker lock(&mutex);Session session;
     Doc doc{FPDF_LoadMemDocument64(bytes.constData(),size_t(bytes.size()),nullptr)};
     if(!doc.p)return fail(QStringLiteral("Không mở được PDF."));
@@ -534,7 +539,7 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
         if(!bitmap)return fail(QStringLiteral("Không tạo được bitmap."));
         FPDF_RenderPageBitmap(bitmap,pg.p,0,0,img.width(),img.height(),0,FPDF_ANNOT);
         FPDFBitmap_Destroy(bitmap);
-        if(!expectedSource.isEmpty()&&dungpdf::fingerprint(source)!=expectedSource)
+        if(!memory&&!expectedSource.isEmpty()&&dungpdf::fingerprint(source)!=expectedSource)
             return fail(QStringLiteral("PDF nguồn đã thay đổi."));
         *preview=std::move(img);
         dungpdf::Result ok;ok.ok=true;return ok;
@@ -562,6 +567,30 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
         return fail(QStringLiteral("Không xác minh hoặc công bố được PDF mới."));
     dungpdf::Result r;r.ok=true;r.files<<target.absoluteFilePath();r.warnings<<QStringLiteral("Kiểm tra bố cục khi độ dài chữ thay đổi.");return r;
 #endif
+}
+bool PreviewSource::load(const QString& source,const QByteArray& expectedSource,QString* error){
+    clear();
+    auto reject=[&](const QString& message){if(error)*error=message;return false;};
+    QFile file(source);
+    if(expectedSource.size()!=32||!file.open(QIODevice::ReadOnly)||file.size()<=0||file.size()>128LL*1024*1024)
+        return reject(QStringLiteral("Không đọc được nguồn PDF hoặc vượt 128 MiB."));
+    auto bytes=file.readAll();
+    if(file.error()!=QFileDevice::NoError||bytes.size()!=file.size()||
+       QCryptographicHash::hash(bytes,QCryptographicHash::Sha256)!=expectedSource)
+        return reject(QStringLiteral("PDF nguồn đã thay đổi."));
+    m_bytes=std::move(bytes);m_path=source;m_identity=expectedSource;
+    if(error)error->clear();
+    return true;
+}
+bool PreviewSource::matches(const QString& source,const QByteArray& expectedSource)const{
+    return !m_bytes.isEmpty()&&m_path==source&&m_identity==expectedSource;
+}
+TextPreview PreviewSource::render(const ObjectChanges& changes,int page,QSize pixels)const{
+    TextPreview result;
+    if(m_bytes.isEmpty()){result.error=QStringLiteral("Chưa có nguồn PDF trong RAM.");return result;}
+    const auto status=changeTextBatch(m_path,changes,{},m_identity,page,pixels,&result.image,&m_bytes);
+    result.error=status.error;
+    return result;
 }
 dungpdf::Result replacePageObjects(const QString& source,const ObjectChanges& changes,const QString& dest,const QByteArray& expectedSource){
     if(expectedSource.size()!=32)return fail(QStringLiteral("Thiếu định danh phiên PDF."));
