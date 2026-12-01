@@ -55,6 +55,24 @@ struct Session{
     Session& operator=(const Session&)=delete;
 };
 struct Doc{FPDF_DOCUMENT p;~Doc(){if(p)FPDF_CloseDocument(p);}};
+struct DraftDocument {
+    FPDF_DOCUMENT document=nullptr;
+    ObjectChanges changes;
+    quint64 hits=0,builds=0;
+    void clear(){if(document)FPDF_CloseDocument(document);document=nullptr;changes={};}
+};
+bool sameJournal(const ObjectChanges& a,const ObjectChanges& b){
+    if(a.text.size()!=b.text.size()||a.images.size()!=b.images.size())return false;
+    for(qsizetype i=0;i<a.text.size();++i){
+        const auto& x=a.text[i];const auto& y=b.text[i];
+        if(x.page!=y.page||x.oldText!=y.oldText||x.newText!=y.newText||x.selected!=y.selected)return false;
+    }
+    for(qsizetype i=0;i<a.images.size();++i){
+        const auto& x=a.images[i];const auto& y=b.images[i];
+        if(x.page!=y.page||x.selected!=y.selected||x.bounds!=y.bounds)return false;
+    }
+    return true;
+}
 struct Page{FPDF_PAGE p;~Page(){if(p)FPDF_ClosePage(p);}};
 struct Text{FPDF_TEXTPAGE p;~Text(){if(p)FPDFText_ClosePage(p);}};
 QString readText(FPDF_PAGEOBJECT o,FPDF_TEXTPAGE t){
@@ -170,6 +188,7 @@ struct PreviewSource::NativeReadState {
     // Own the bytes independently so PDFium never references a freed buffer.
     QByteArray bytes;
     FPDF_DOCUMENT document=nullptr;
+    DraftDocument draft;
     std::unique_ptr<Session> session;
     explicit NativeReadState(const QByteArray& data):bytes(data){
         QMutexLocker lock(&mutex);
@@ -178,6 +197,7 @@ struct PreviewSource::NativeReadState {
     }
     ~NativeReadState(){
         QMutexLocker lock(&mutex);
+        draft.clear();
         if(document)FPDF_CloseDocument(document);
         session.reset();
     }
@@ -405,8 +425,27 @@ dungpdf::Result removeImage(const QString& source,int page,QPointF selected,
 }
 // All text targets refer to the original immutable page. Resolve them
 // before any mutation, so length changes cannot shift subsequent targets.
+#ifdef DUNG_HAVE_PDFIUM_EDIT
+static dungpdf::Result renderDraftDocument(FPDF_DOCUMENT document,int page,QSize pixels,QRect region,QImage* preview){
+    if(!document||page<1||page>FPDF_GetPageCount(document))return fail(QStringLiteral("Trang xem trước không hợp lệ."));
+    Page pg{FPDF_LoadPage(document,page-1)};
+    if(!pg.p)return fail(QStringLiteral("Không mở được trang xem trước."));
+    const QRect full(QPoint(0,0),pixels);
+    if(region.isNull())region=full;
+    if(region.isEmpty()||!full.contains(region))return fail(QStringLiteral("Vùng render PDF không hợp lệ."));
+    QImage img(region.size(),QImage::Format_RGB32);
+    if(img.isNull())return fail(QStringLiteral("Không tạo được ảnh xem trước."));
+    img.fill(Qt::white);
+    auto bitmap=FPDFBitmap_CreateEx(img.width(),img.height(),FPDFBitmap_BGRx,img.bits(),img.bytesPerLine());
+    if(!bitmap)return fail(QStringLiteral("Không tạo được bitmap."));
+    FPDF_RenderPageBitmap(bitmap,pg.p,-region.x(),-region.y(),pixels.width(),pixels.height(),0,FPDF_ANNOT);
+    FPDFBitmap_Destroy(bitmap);
+    *preview=std::move(img);
+    dungpdf::Result ok;ok.ok=true;return ok;
+}
+#endif
 static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges& batch,
-    const QString& dest,const QByteArray& expectedSource,int previewPage=0,QSize pixels={},QImage* preview=nullptr,const QByteArray* memory=nullptr,QRect region={}){
+    const QString& dest,const QByteArray& expectedSource,int previewPage=0,QSize pixels={},QImage* preview=nullptr,const QByteArray* memory=nullptr,QRect region={},void* retainedDraft=nullptr){
 #ifndef DUNG_HAVE_PDFIUM_EDIT
     return fail(QStringLiteral("Bản cài chưa có PDFium Editing SDK."));
 #else
@@ -447,6 +486,12 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
     }
     if(bytes.isEmpty()||bytes.size()>128LL*1024*1024)return fail(QStringLiteral("Nguồn PDF trong RAM không hợp lệ."));
     QMutexLocker lock(&mutex);Session session;
+    auto* draft=memory&&preview?static_cast<DraftDocument*>(retainedDraft):nullptr;
+    if(draft&&draft->document&&sameJournal(draft->changes,batch)){
+        const auto result=renderDraftDocument(draft->document,previewPage,pixels,region,preview);
+        if(result.ok)++draft->hits;
+        return result;
+    }
     Doc doc{FPDF_LoadMemDocument64(bytes.constData(),size_t(bytes.size()),nullptr)};
     if(!doc.p)return fail(QStringLiteral("Không mở được PDF."));
     if(FPDF_GetSecurityHandlerRevision(doc.p)!=-1||FPDF_GetSignatureCount(doc.p)!=0||FPDF_GetFormType(doc.p)!=FORMTYPE_NONE)
@@ -557,22 +602,17 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
             return fail(QStringLiteral("Font gốc không hỗ trợ đủ ký tự mới hoặc chữ không khớp."));
     }
     if(preview){
-        Page pg{FPDF_LoadPage(doc.p,previewPage-1)};
-        if(!pg.p)return fail(QStringLiteral("Không mở được trang xem trước."));
-        const QRect full(QPoint(0,0),pixels);
-        if(region.isNull())region=full;
-        if(region.isEmpty()||!full.contains(region))return fail(QStringLiteral("Vùng render PDF không hợp lệ."));
-        QImage img(region.size(),QImage::Format_RGB32);
-        if(img.isNull())return fail(QStringLiteral("Không tạo được ảnh xem trước."));
-        img.fill(Qt::white);
-        auto bitmap=FPDFBitmap_CreateEx(img.width(),img.height(),FPDFBitmap_BGRx,img.bits(),img.bytesPerLine());
-        if(!bitmap)return fail(QStringLiteral("Không tạo được bitmap."));
-        FPDF_RenderPageBitmap(bitmap,pg.p,-region.x(),-region.y(),pixels.width(),pixels.height(),0,FPDF_ANNOT);
-        FPDFBitmap_Destroy(bitmap);
+        auto result=renderDraftDocument(doc.p,previewPage,pixels,region,preview);
+        if(!result.ok)return result;
         if(!memory&&!expectedSource.isEmpty()&&dungpdf::fingerprint(source)!=expectedSource)
             return fail(QStringLiteral("PDF nguồn đã thay đổi."));
-        *preview=std::move(img);
-        dungpdf::Result ok;ok.ok=true;return ok;
+        // Retain only a successfully validated draft for this immutable source.
+        // Failed mutations never replace the previous renderable document.
+        if(draft){
+            draft->clear();
+            draft->changes=batch;draft->document=doc.p;doc.p=nullptr;++draft->builds;
+        }
+        return result;
     }
     QTemporaryDir temp(QDir(target.absolutePath()).filePath(QStringLiteral("~dung-edit-XXXXXX")));
     if(!temp.isValid())return fail(QStringLiteral("Không tạo được thư mục tạm."));
@@ -623,14 +663,22 @@ bool PreviewSource::matches(const QString& source,const QByteArray& expectedSour
 TextPreview PreviewSource::render(const ObjectChanges& changes,int page,QSize pixels)const{
     TextPreview result;
     if(m_bytes.isEmpty()){result.error=QStringLiteral("Chưa có nguồn PDF trong RAM.");return result;}
-    const auto status=changeTextBatch(m_path,changes,{},m_identity,page,pixels,&result.image,&m_bytes);
+    const auto status=changeTextBatch(m_path,changes,{},m_identity,page,pixels,&result.image,&m_bytes,{}
+#ifdef DUNG_HAVE_PDFIUM_EDIT
+        ,m_native?&m_native->draft:nullptr
+#endif
+    );
     result.error=status.error;
     return result;
 }
 TextPreview PreviewSource::renderRegion(const ObjectChanges& changes,int page,QSize pixels,QRect region)const{
     TextPreview result;
     if(m_bytes.isEmpty()||region.isEmpty()){result.error=QStringLiteral("Nguồn hoặc vùng render PDF không hợp lệ.");return result;}
-    const auto status=changeTextBatch(m_path,changes,{},m_identity,page,pixels,&result.image,&m_bytes,region);
+    const auto status=changeTextBatch(m_path,changes,{},m_identity,page,pixels,&result.image,&m_bytes,region
+#ifdef DUNG_HAVE_PDFIUM_EDIT
+        ,m_native?&m_native->draft:nullptr
+#endif
+    );
     result.error=status.error;return result;
 }
 dungpdf::Result replacePageObjects(const QString& source,const ObjectChanges& changes,const QString& dest,const QByteArray& expectedSource){
