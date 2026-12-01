@@ -40,6 +40,8 @@
 #include <QDate>
 #include <QDir>
 #include <QFileInfo>
+#include <QFile>
+#include <QCryptographicHash>
 #include <QImageReader>
 #include <QPixmap>
 #include <QGuiApplication>
@@ -56,6 +58,15 @@ namespace dung::word {
 static std::string ss(const QString& s) { return s.toUtf8().toStdString(); }
 
 static void send(DocumentTab* t, const Call& c) { t->document()->command(c.first, c.second); }
+
+// Use one selection parser and command-state policy for resize, wrap and insert.
+static QRegularExpressionMatch graphicRect(const std::string& payload){
+    static const QRegularExpression rect(QStringLiteral("^\\s*-?\\d+\\s*,\\s*-?\\d+\\s*,\\s*([1-9]\\d*)\\s*,\\s*([1-9]\\d*)(?:\\s*,|\\s*$)"));
+    return rect.match(QString::fromStdString(payload));
+}
+static bool imageLayoutAvailable(const QString& state){
+    return state==QLatin1String("true")||state==QLatin1String("false")||state==QLatin1String("enabled");
+}
 
 // Dialogs can run nested event loops. Capture both the selection contents
 // and its position; identical text at a different location is not the same target.
@@ -538,8 +549,7 @@ bool handleAction(const QString& id, DocumentTab* tab, QWidget* parent) {
         const int part=doc->currentPart();
         const auto graphic=doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION);
         const auto selected=doc->selectionAs("text/plain;charset=utf-8");
-        static const QRegularExpression rect(QStringLiteral("^\\s*-?\\d+\\s*,\\s*-?\\d+\\s*,\\s*([1-9]\\d*)\\s*,\\s*([1-9]\\d*)(?:\\s*,|\\s*$)"));
-        const auto bounds=rect.match(QString::fromStdString(graphic));
+        const auto bounds=graphicRect(graphic);
         bool wOk=false,hOk=false;
         const int w=bounds.captured(1).toInt(&wOk),h=bounds.captured(2).toInt(&hOk);
         const double oldW=w*2.54/1440.0,oldH=h*2.54/1440.0;
@@ -597,19 +607,19 @@ bool handleAction(const QString& id, DocumentTab* tab, QWidget* parent) {
         const auto graphic=doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION);
         // A graphic selection starts with its bounding rectangle in twips.
         // An EMPTY/invalid rectangle or an unreported command state is not evidence.
-        static const QRegularExpression rect(QStringLiteral("^\\s*-?\\d+\\s*,\\s*-?\\d+\\s*,\\s*([1-9]\\d*)\\s*,\\s*([1-9]\\d*)(?:\\s*,|\\s*$)"));
         const auto state=tab->states().value(cmd);
-        if(!rect.match(QString::fromStdString(graphic)).hasMatch()||
-           (state!=QLatin1String("true")&&state!=QLatin1String("false")&&state!=QLatin1String("enabled"))){
+        if(!graphicRect(graphic).hasMatch()||!imageLayoutAvailable(state)){
             QMessageBox::information(parent,QObject::tr("Bố trí ảnh"),
                 anchor?QObject::tr("Hãy chọn ảnh hoặc đối tượng có chế độ neo khả dụng."):
                        QObject::tr("Hãy chọn một ảnh hoặc đối tượng nổi hỗ trợ bọc chữ. Chọn Neo theo đoạn để đổi ảnh nằm cùng dòng."));
             return true;
         }
-        if(anchor&&state==QLatin1String("true"))return true;
+        // These are explicit modes, not toggle actions.
+        if(state==QLatin1String("true"))return true;
+        QPointer<DocumentTab> live(tab);
         doc->command(ss(cmd));
         doc->waitInputIdle();
-        tab->view()->setFocus();
+        if(live&&live->document()==doc&&live->view())live->view()->setFocus();
     } else if (name == QLatin1String("image")) {
         const WordInsertTarget target(tab);
         const QString f = QFileDialog::getOpenFileName(parent, QObject::tr("Chèn ảnh"), QString(),
@@ -623,6 +633,15 @@ bool handleAction(const QString& id, DocumentTab* tab, QWidget* parent) {
             QMessageBox::warning(parent,QObject::tr("Chèn ảnh"),QObject::tr("Ảnh không đọc được hoặc vượt giới hạn 64 MB / 40 triệu điểm ảnh."));
             return true;
         }
+        auto imageFingerprint=[](const QString& path){
+            QFile source(path);
+            if(!source.open(QIODevice::ReadOnly)||source.size()<=0||source.size()>64LL*1024*1024)return QByteArray{};
+            QCryptographicHash hash(QCryptographicHash::Sha256);
+            if(!hash.addData(&source))return QByteArray{};
+            return hash.result();
+        };
+        const auto identity=imageFingerprint(f);
+        if(identity.size()!=32){QMessageBox::warning(parent,QObject::tr("Chèn ảnh"),QObject::tr("Không xác minh được ảnh nguồn."));return true;}
         reader.setScaledSize(original.scaled(QSize(340,210),Qt::KeepAspectRatio));
         const auto thumb=reader.read();
         if(thumb.isNull()){QMessageBox::warning(parent,QObject::tr("Chèn ảnh"),reader.errorString());return true;}
@@ -643,7 +662,7 @@ bool handleAction(const QString& id, DocumentTab* tab, QWidget* parent) {
         QObject::connect(buttons,&QDialogButtonBox::rejected,&dlg,&QDialog::reject);
         if(dlg.exec()!=QDialog::Accepted||!target.verify())return true;
         const QFileInfo after(f);
-        if(!after.isFile()||!after.isReadable()||after.size()!=info.size()||after.lastModified()!=info.lastModified()){
+        if(!after.isFile()||!after.isReadable()||after.size()!=info.size()||after.lastModified()!=info.lastModified()||imageFingerprint(f)!=identity){
             QMessageBox::warning(parent,QObject::tr("Chèn ảnh"),QObject::tr("Tệp ảnh đã thay đổi. Hãy chọn lại."));return true;
         }
         // Never apply layout to an older graphic if the insertion did not select a new one.
@@ -652,22 +671,21 @@ bool handleAction(const QString& id, DocumentTab* tab, QWidget* parent) {
         doc->waitInputIdle();
         if(!target.tab||target.tab->document()!=doc||!target.tab->view())return true;
         const auto graphic=doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION);
-        static const QRegularExpression rect(QStringLiteral("^\\s*-?\\d+\\s*,\\s*-?\\d+\\s*,\\s*[1-9]\\d*\\s*,\\s*[1-9]\\d*(?:\\s*,|\\s*$)"));
         const int selectedMode=mode->currentData().toInt();
         auto supported=[&](const QString& command){
-            const auto state=target.tab->states().value(command);
-            return state==QLatin1String("true")||state==QLatin1String("false")||state==QLatin1String("enabled");
+            return target.tab&&target.tab->document()==doc&&!target.tab->readOnly()&&
+                doc->currentPart()==target.part&&imageLayoutAvailable(target.tab->states().value(command));
         };
         if(selectedMode!=0){
             bool applied=false;
-            if(graphic!=before&&rect.match(QString::fromStdString(graphic)).hasMatch()){
+            if(graphic!=before&&graphicRect(graphic).hasMatch()){
                 const QString anchor=selectedMode==1?QStringLiteral(".uno:SetAnchorToChar"):QStringLiteral(".uno:SetAnchorToPara");
                 if(supported(anchor)){
                     if(target.tab->states().value(anchor)!=QLatin1String("true")){doc->command(ss(anchor));doc->waitInputIdle();}
                     applied=selectedMode==1;
                     if(selectedMode!=1){
                         const QString wrap=selectedMode==2?QStringLiteral(".uno:WrapOn"):QStringLiteral(".uno:WrapOff");
-                        if(rect.match(QString::fromStdString(doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION))).hasMatch()&&supported(wrap)){
+                        if(supported(wrap)&&graphicRect(doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)).hasMatch()){
                             if(target.tab->states().value(wrap)!=QLatin1String("true")){doc->command(ss(wrap));doc->waitInputIdle();}
                             applied=true;
                         }
@@ -676,7 +694,7 @@ bool handleAction(const QString& id, DocumentTab* tab, QWidget* parent) {
             }
             if(!applied)QMessageBox::information(target.tab.data(),QObject::tr("Bố trí ảnh"),QObject::tr("Không xác nhận được bố trí đã chọn. Hãy chọn ảnh rồi dùng nhóm Bố trí ảnh."));
         }
-        if(target.tab&&target.tab->view())target.tab->view()->setFocus();
+        if(target.tab&&target.tab->document()==doc&&target.tab->view())target.tab->view()->setFocus();
     } else if (name == QLatin1String("link")) {
         doc->waitInputIdle();
         QPointer<DocumentTab> live(tab);
