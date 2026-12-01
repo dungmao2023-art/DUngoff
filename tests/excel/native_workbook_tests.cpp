@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: MPL-2.0
+#include "../../app/src/excel/NativeWorkbook.h"
+#include <QCoreApplication>
+#include <QDebug>
+#include <QElapsedTimer>
+using namespace dung::excel;
+int main(int argc,char** argv){
+    QCoreApplication app(argc,argv);
+    if(argc!=2)return 2;
+    int failed=0;
+    auto check=[&](bool ok,const char* what){qInfo()<<(ok?"PASS":"FAIL")<<what;if(!ok)++failed;};
+    int r=0,c=0;
+    check(parseAddress("XFD1048576",&r,&c)&&r==1048575&&c==16383,"Excel coordinate limits");
+    check(!parseAddress("XFE1",&r,&c)&&!parseAddress("A1048577",&r,&c)&&!parseAddress("A01",&r,&c),"Reject out-of-range and invalid addresses");
+    check(dung::ooxml::resolvePart("xl/workbook.xml","worksheets/sheet2.xml")=="xl/worksheets/sheet2.xml"&&
+        dung::ooxml::resolvePart("xl/workbook.xml","../../outside").isEmpty()&&
+        dung::ooxml::resolvePart("xl/workbook.xml","https://example.org").isEmpty(),"Internal relationship paths only");
+    const auto path=app.arguments().at(1);
+    const auto hash=dung::ooxml::fingerprint(path);
+    NativeWorkbook workbook;QString error;QElapsedTimer clock;clock.start();
+    if(!workbook.open(path,&error)){qCritical()<<error;return 1;}
+    qInfo()<<"Workbook catalog ms"<<clock.elapsed();
+    check(workbook.sheets().size()==2&&workbook.sheets()[0].name==QStringLiteral("Dữ liệu")&&
+          workbook.sheets()[1].hidden,"Ordered worksheets and hidden state");
+    NativeSheetData data;clock.restart();
+    if(!workbook.readSheet(0,&data,&error)){qCritical()<<error;return 1;}
+    qInfo()<<"Sparse worksheet ms"<<clock.elapsed()<<"stored cells"<<data.cells.size();
+    check(data.rows==maxRows&&data.columns==maxColumns&&data.cells.size()==4,"Sparse sheet does not allocate empty grid cells");
+    const auto* a=data.cell(0,0);const auto* b=data.cell(0,1);const auto* cc=data.cell(0,2);
+    check(a&&a->value==QStringLiteral("Tiếng Việt"),"Shared rich text and Vietnamese");
+    check(b&&b->formula=="1+2"&&b->value=="3"&&b->style==2,"Preserve formula and cached result separately");
+    check(cc&&cc->value==QStringLiteral("Xin chào"),"Inline text");
+    const auto* far=data.cell(maxRows-1,maxColumns-1);
+    check(far&&far->value=="42"&&!data.cell(500000,300),"Far cell and empty cell lookup");
+    check(workbook.readSheet(1,&data,&error)&&data.cells.size()==1,"Load only requested second sheet");
+    check(hash.size()==32&&hash==dung::ooxml::fingerprint(path),"Source unchanged");
+    return failed?1:0;
+}
