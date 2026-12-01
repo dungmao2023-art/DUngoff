@@ -338,9 +338,30 @@ int main(int argc,char** argv){
                 if(field&&!field->isHidden()){
                     field->setText(QStringLiteral("LOCAL DRAFT"));
                     check(file->text()==base&&dungpdf::fingerprint(base)==hash,"Typing inline draft does not rewrite PDF");
+                    check(save->isEnabled(),"Uncommitted inline draft enables Save");
+                    bool askedClose=false;
+                    QTimer closeDraftGuard;
+                    QObject::connect(&closeDraftGuard,&QTimer::timeout,dlg,[&]{
+                        if(auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){
+                            if(auto* button=box->button(QMessageBox::Cancel)){
+                                askedClose=true;button->click();
+                            }else box->reject();
+                        }
+                    });
+                    closeDraftGuard.start(25);dlg->reject();closeDraftGuard.stop();
+                    check(askedClose&&dlg->isVisible()&&!field->isHidden()&&field->text()=="LOCAL DRAFT",
+                          "Cancel closing retains unapplied text draft");
+                    field->clear();
+                    QMetaObject::invokeMethod(field,"returnPressed",Qt::DirectConnection);
+                    check(!field->isHidden()&&field->text().isEmpty()&&dungpdf::fingerprint(base)==hash,
+                          "Invalid empty replacement retains the inline editor");
+                    save->click();
+                    check(!field->isHidden()&&save->isEnabled()&&dungpdf::fingerprint(base)==hash,
+                          "Save refuses invalid unapplied draft instead of silently exporting old content");
+                    field->setText(QStringLiteral("LOCAL DRAFT"));
                     QKeyEvent esc(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
                     QApplication::sendEvent(field,&esc);
-                    check(field->isHidden()&&file->text()==base&&dungpdf::fingerprint(base)==hash,
+                    check(field->isHidden()&&!save->isEnabled()&&file->text()==base&&dungpdf::fingerprint(base)==hash,
                           "Escape discards inline draft without mutating source or history");
                     const auto objects=pdfedit::inspectTextObjects(base,page->value(),hash);
                     const auto hit=std::find_if(objects.objects.cbegin(),objects.objects.cend(),
