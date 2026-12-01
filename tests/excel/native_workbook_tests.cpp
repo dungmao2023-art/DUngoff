@@ -53,10 +53,23 @@ int main(int argc,char** argv){
     check(patchScalarCell(sparse,0,3,"123",&patched,&error)&&
           patched.contains("<c r=\"D1\" s=\"3\"><v>123</v></c>"),
           "Existing empty styled cell becomes numeric");
-    check(!patchScalarCell(sparse,0,4,"7",&patched,&error)&&
-          !patchScalarCell(sparse,1,0,"7",&patched,&error)&&
-          !patchScalarCell(sparse,0,0,"=A1+1",&patched,&error),
-          "Reject dimension expansion, new rows and formula input until supported");
+    check(patchScalarCell(sparse,0,4,"7",&patched,&error)&&
+          patched.contains("ref=\"A1:E1\"")&&patched.contains("<c r=\"E1\"><v>7</v></c>"),
+          "Expand dimension for a new column");
+    check(patchScalarCell(sparse,1,0,"7",&patched,&error)&&
+          patched.contains("ref=\"A1:D2\"")&&patched.contains("<row r=\"2\"><c r=\"A2\"><v>7</v></c></row>"),
+          "Append a sparse row and expand dimension");
+    const QByteArray empty=R"(<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1"/><sheetData/></worksheet>)";
+    check(patchScalarCell(empty,999,2,"001",&patched,&error)&&
+          patched.contains("ref=\"A1:C1000\"")&&patched.contains("<row r=\"1000\">")&&
+          !patched.contains("<row r=\"999\">"),"Populate empty sheet without allocating intermediate rows");
+    const QByteArray rowSpans=R"(<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:A3"/><sheetData><row r="1" spans="1:1"/><row r="3"><c r="A3"><v>3</v></c></row></sheetData></worksheet>)";
+    check(patchScalarCell(rowSpans,0,1,"2",&patched,&error)&&patched.contains("spans=\"1:2\"")&&
+          patched.contains("<c r=\"B1\"><v>2</v></c>"),"Expand self-closing row and spans");
+    check(patchScalarCell(rowSpans,1,0,"2",&patched,&error)&&
+          patched.indexOf("<row r=\"2\">")<patched.indexOf("<row r=\"3\">"),"Insert new row in sorted order");
+    check(!patchScalarCell(sparse,maxRows,0,"7",&patched,&error)&&
+          !patchScalarCell(sparse,0,0,"=A1+1",&patched,&error),"Reject out-of-range and formula input");
     QVector<PlainCellChange> batch;
     check(parseGridTsv("001\t\"A \"\"B\"\"\"\r\n3\t4\r\n",0,0,&batch,&error)&&
           batch.size()==4&&batch[0].replacement=="001"&&batch[1].replacement=="A \"B\""&&
@@ -68,7 +81,7 @@ int main(int argc,char** argv){
           atomic.contains("<v>5</v>")&&atomic.contains("r=\"B1\" t=\"inlineStr\""),
           "Validate multiple cells before publishing a batch");
     const auto previous=atomic;
-    check(!verifyGridBatch(sparse,{{0,0,"5"},{1,1,"6"}},&atomic,&error)&&atomic==previous,
+    check(!verifyGridBatch(sparse,{{0,0,"5"},{1,1,"=A1"}},&atomic,&error)&&atomic==previous,
           "Failed batch never publishes partial worksheet");
     check(!verifyGridBatch(sparse,{{0,0,"5"},{0,0,"6"}},&atomic,&error),"Reject duplicate cell in one batch");
     NativeGridModel model;model.setSheet(data);
