@@ -844,6 +844,16 @@ int main(int argc, char** argv) {
     check(slideshow::jumpTo(visible,"3")==-1 && slideshow::jumpTo(visible,"0")==-1 &&
           slideshow::jumpTo(visible,"6")==-1 && slideshow::jumpTo(visible,"999999999999")==-1,
           "numeric jump rejects hidden or invalid slides");
+    using slideshow::nativePlaybackAdvanceDelay;
+    check(nativePlaybackAdvanceDelay(5000,-1,false,false,true,false)==5000&&
+          nativePlaybackAdvanceDelay(5000,-1,false,true,false,false)==5000&&
+          nativePlaybackAdvanceDelay(5000,-1,false,false,false,false)==0,
+          "Native timed playback advances effects and stops at the last slide");
+    check(nativePlaybackAdvanceDelay(0,0,true,false,true,false)==1&&
+          nativePlaybackAdvanceDelay(0,5000,true,true,true,false)==0&&
+          nativePlaybackAdvanceDelay(0,5000,false,false,true,false)==0&&
+          nativePlaybackAdvanceDelay(5000,0,true,false,true,true)==0,
+          "Native authored advance respects pending effects, preview and pause");
     check(slideshow::autoAdvanceDelay(visible,1,5000,false,false,false,true)==5000,"autoplay advances to next visible slide");
     check(slideshow::autoAdvanceDelay(visible,3,5000,false,false,false,true)==0,"autoplay stops at last visible slide");
     check(slideshow::autoAdvanceDelay(visible,3,1000,false,false,false,true,true)==1000,
