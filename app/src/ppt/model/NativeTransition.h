@@ -35,6 +35,28 @@ inline NativeTransition readNativeTransition(const QByteArray& xml){
                 using K=slideshow::TransitionKind;
                 if(ns==p&&name==QStringLiteral("cut")){current.plan.kind=K::Cut;current.supported=at.value("thruBlk").isEmpty()||at.value("thruBlk")==QStringLiteral("0");}
                 else if(ns==p&&name==QStringLiteral("dissolve")){current.plan.kind=K::Dissolve;current.supported=true;}
+                else if(ns==p&&(name==QStringLiteral("circle")||name==QStringLiteral("diamond"))){
+                    current.plan.kind=name==QStringLiteral("circle")?K::Circle:K::Diamond;
+                    current.supported=true;
+                }else if(ns==p&&(name==QStringLiteral("blinds")||name==QStringLiteral("checker"))){
+                    const bool blinds=name==QStringLiteral("blinds");
+                    current.plan.kind=blinds?K::Blinds:K::Checkerboard;
+                    current.supported=dir.isEmpty()||dir==QStringLiteral("horz")||dir==QStringLiteral("vert");
+                    current.plan.dx=blinds?(dir==QStringLiteral("vert")):(dir!=QStringLiteral("vert"));
+                }else if(ns==p&&name==QStringLiteral("split")){
+                    current.plan.kind=K::Split;
+                    const auto orient=at.value("orient");
+                    current.supported=(orient.isEmpty()||orient==QStringLiteral("horz")||orient==QStringLiteral("vert"))&&
+                        (dir.isEmpty()||dir==QStringLiteral("out")||dir==QStringLiteral("in"));
+                    current.plan.dx=orient==QStringLiteral("vert");
+                    current.plan.dy=dir==QStringLiteral("in")?-1:0;
+                }else if(ns==p&&name==QStringLiteral("wheel")){
+                    current.plan.kind=K::Wheel;
+                    bool ok=false;const auto attr=at.value("spokes");
+                    const int spokes=attr.isEmpty()?4:attr.toInt(&ok);
+                    current.supported=(attr.isEmpty()||ok)&&(spokes==1||spokes==2||spokes==3||spokes==4||spokes==8);
+                    current.plan.spokes=spokes;
+                }
                 else if(ns==p&&name==QStringLiteral("fade")){current.plan.kind=K::Fade;current.supported=at.value("thruBlk").isEmpty()||at.value("thruBlk")==QStringLiteral("0");}
                 else if(ns==p&&(name==QStringLiteral("push")||name==QStringLiteral("wipe")||name==QStringLiteral("cover")||name==QStringLiteral("pull"))){
                     // Direction is movement/reveal direction, not incoming edge.
