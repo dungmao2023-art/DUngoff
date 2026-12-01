@@ -122,6 +122,37 @@ int main(int argc, char** argv) {
               decoded.plan.dx==item.second.x()&&decoded.plan.dy==item.second.y(),
               "Cover/Pull authoring round trip preserves kind and direction");
     }
+    {
+        auto xml=slidePush;xml.replace("<p:push dir=\"l\"/>","<p:dissolve/>");
+        const auto decoded=dung::pptmodel::readNativeTransition(xml);
+        using K=slideshow::TransitionKind;
+        check(decoded.present&&decoded.supported&&decoded.plan.kind==K::Dissolve&&decoded.plan.durationMs==750,
+              "Native OOXML Dissolve preserves duration");
+        Options options;options.effect=Effect::Dissolve;
+        QByteArray authored;
+        const bool written=patchXml(slidePush,options,&authored).ok;
+        const auto roundTrip=dung::pptmodel::readNativeTransition(authored);
+        check(written&&roundTrip.supported&&roundTrip.plan.kind==K::Dissolve,
+              "Dissolve authoring round trip preserves effect");
+        QImage before(64,64,QImage::Format_ARGB32_Premultiplied),after(before.size(),before.format());
+        before.fill(Qt::red);after.fill(Qt::blue);
+        auto render=[&](qreal progress){
+            QImage frame(before.size(),before.format());frame.fill(Qt::black);
+            QPainter painter(&frame);
+            slideshow::paintTransition(painter,QRectF(frame.rect()),before,after,{K::Dissolve,750,0,0},progress);
+            painter.end();return frame;
+        };
+        check(render(0)==before&&render(1)==after,"Dissolve exact endpoint pixels");
+        const auto mid=render(.5),quarter=render(.25);
+        int red=0,blue=0;bool monotonic=true;
+        for(int y=0;y<64;++y)for(int x=0;x<64;++x){
+            const auto pixel=mid.pixelColor(x,y);
+            red+=pixel==QColor(Qt::red);blue+=pixel==QColor(Qt::blue);
+            if(quarter.pixelColor(x,y)==QColor(Qt::blue)&&pixel!=QColor(Qt::blue))monotonic=false;
+        }
+        check(red==2048&&blue==2048,"Dissolve midpoint reveals exactly half of the cells");
+        check(mid==render(.5)&&monotonic,"Dissolve is deterministic and never hides a revealed cell");
+    }
     const QByteArray slideFallback=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:unknown"><mc:AlternateContent><mc:Choice Requires="x"><p:transition><x:unknown/></p:transition></mc:Choice><mc:Fallback><p:transition spd="fast"><p:wipe dir="d"/></p:transition></mc:Fallback></mc:AlternateContent></p:sld>)XML";
     const auto declaredFallback=dung::pptmodel::readNativeTransition(slideFallback);
     check(declaredFallback.present&&declaredFallback.supported&&declaredFallback.plan.kind==slideshow::TransitionKind::Wipe&&
