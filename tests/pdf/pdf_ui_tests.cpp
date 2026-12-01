@@ -339,6 +339,12 @@ int main(int argc,char** argv){
                     field->setText(QStringLiteral("LOCAL DRAFT"));
                     check(file->text()==base&&dungpdf::fingerprint(base)==hash,"Typing inline draft does not rewrite PDF");
                     check(save->isEnabled(),"Uncommitted inline draft enables Save");
+                    const int draftPage=page->value(),draftRow=pageList->currentRow();
+                    check(!next->isEnabled()&&!pageList->isEnabled()&&!page->isEnabled()&&!note->isEnabled(),
+                          "Unapplied text temporarily locks navigation and destructive mode switches");
+                    pageList->setCurrentRow(draftRow==0?1:0);
+                    check(pageList->currentRow()==draftRow&&page->value()==draftPage&&!field->isHidden()&&field->text()=="LOCAL DRAFT",
+                          "Programmatic page selection cannot discard unapplied text");
                     bool askedClose=false;
                     QTimer closeDraftGuard;
                     QObject::connect(&closeDraftGuard,&QTimer::timeout,dlg,[&]{
@@ -363,6 +369,8 @@ int main(int argc,char** argv){
                     QApplication::sendEvent(field,&esc);
                     check(field->isHidden()&&!save->isEnabled()&&file->text()==base&&dungpdf::fingerprint(base)==hash,
                           "Escape discards inline draft without mutating source or history");
+                    check(pageList->isEnabled()&&page->isEnabled()&&note->isEnabled(),
+                          "Discarding local text restores navigation and original tool availability");
                     const auto objects=pdfedit::inspectTextObjects(base,page->value(),hash);
                     const auto hit=std::find_if(objects.objects.cbegin(),objects.objects.cend(),
                         [&](const pdfedit::TextObject& object){return object.text==word;});
