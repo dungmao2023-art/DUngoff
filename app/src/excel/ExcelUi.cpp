@@ -89,15 +89,22 @@ void DocumentTab::excelAction(const QString& id) {
         if(m_doc->isNew()||!m_doc->importSnapshotCurrent()||
            !source.endsWith(QLatin1String(".xlsx"),Qt::CaseInsensitive)){
             QMessageBox::information(this,tr("Xem nhanh Excel"),
-                tr("Lưới native hiện chỉ đọc XLSX đã lưu và đồng bộ. Hãy lưu bản XLSX rồi mở lại để không hiển thị dữ liệu cũ."));
+                tr("Lưới native hiện cần XLSX đã lưu và đồng bộ. Hãy lưu bản XLSX rồi mở lại để không hiển thị dữ liệu cũ."));
             return;
         }
         dung::excel::NativeGridDialog dialog(this);
+        dialog.setEditingAllowed(!readOnly());
+        dialog.setPreferredSavePath(activeFilePath());
         QString error;
         if(!dialog.openWorkbook(source,qs(m_doc->partName(m_doc->currentPart())),&error)){
             QMessageBox::warning(this,tr("Xem nhanh Excel"),tr("Không đọc được XLSX trực tiếp: %1").arg(error));return;
         }
-        dialog.exec();return;
+        dialog.exec();
+        const auto saved=dialog.savedCopyPath();
+        if(!saved.isEmpty()&&QMessageBox::question(this,tr("Mở bản đã lưu"),
+            tr("Mở bản XLSX mới trong thẻ làm việc?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::Yes)==QMessageBox::Yes)
+            emit openSavedPresentationRequested(saved); // Existing queued openPath route is format-independent.
+        return;
     }
     if(readOnly())return;
     m_doc->waitInputIdle();
