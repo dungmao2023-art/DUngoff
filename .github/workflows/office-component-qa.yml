@@ -43,7 +43,12 @@ jobs:
           ./component-build/app/dung-filetest | tee component-report/zip.log
           ./component-build/app/dung-filesearchtest | tee component-report/search.log
           ./component-build/app/dung-dataassisttest | tee component-report/dataassist.log
-          QT_QPA_PLATFORM=offscreen ./component-build/app/dung-ppttransitiontest | tee component-report/ppt.log
+      - name: Verify PowerPoint native transition and animation authoring
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          set -o pipefail
+          ./component-build/app/dung-ppttransitiontest | tee component-report/ppt.log
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
