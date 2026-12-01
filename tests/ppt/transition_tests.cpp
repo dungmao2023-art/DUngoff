@@ -30,6 +30,18 @@ int main(int argc, char** argv) {
     int errors = 0;
     auto check = [&](bool ok, const char* msg) { std::cout << (ok ? "PASS " : "FAIL ") << msg << '\n'; if (!ok) ++errors; };
     {
+        using H=PlaybackHandoff;
+        check(playbackHandoff(11,11,0,-1,true,false)==H::Ready,"Original eleven-slide OOXML playback uses package order");
+        check(playbackHandoff(11,10,0,-1,true,false)==H::Ready,"Editor part mismatch cannot block original OOXML from beginning");
+        check(playbackHandoff(11,0,0,-1,true,false)==H::Ready,"Original OOXML does not require a populated editor slide list");
+        check(playbackHandoff(11,10,5,-1,true,false)==H::ConfirmFromStart,"Mismatched current slide requires explicit restart");
+        check(playbackHandoff(11,11,5,6,false,true)==H::ConfirmFromStart,"Original-only playback cannot claim edited transition position");
+        check(playbackHandoff(11,10,0,-1,false,false)==H::Refuse,"Edited re-export still requires matching part count");
+        check(playbackHandoff(11,11,0,-1,false,true)==H::Ready,"Explicit original-only playback allows first slide");
+        check(playbackHandoff(0,11,0,-1,true,false)==H::Refuse,"Empty package still refused");
+        check(playbackHandoff(11,11,11,-1,true,false)==H::ConfirmFromStart,"Invalid initial slide requires restart consent");
+    }
+    {
         using namespace dung::pptmodel;
         ThemeContext theme;theme.mapping.insert("bg1","lt1");theme.palette.insert("lt1",QColor("#123ABC"));
         const QByteArray start="<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><p:cSld>";
