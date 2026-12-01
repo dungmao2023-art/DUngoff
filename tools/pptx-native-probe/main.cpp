@@ -603,14 +603,14 @@ public:
     // produces two stationary squares and fails the bounding-box check.
     // Export deterministic snapshots and real timings; never claims fidelity
     // without comparison against an independent reference presentation.
-    bool runDeckQa(const QString& destination){
+    bool runDeckQa(const QString& destination,bool animationFrames=false){
         const QFileInfo info(destination);
         if(destination.isEmpty()||info.exists()||!QDir().mkpath(destination)){
             qCritical()<<"QA directory must be new";return false;
         }
         const QDir dir(destination);
         QJsonArray results;bool ok=true,coverageComplete=true;
-        int warningSlides=0,totalOmitted=0;
+        int warningSlides=0,totalOmitted=0,totalSampledGroups=0,totalUnsampledGroups=0;
         QElapsedTimer total;total.start();
         for(int index=0;index<m_model.slideCount();++index){
             QElapsedTimer clock;clock.start();
@@ -644,7 +644,32 @@ public:
             }
             finishMorph(false);
             playAnimations();m_animationTimer.stop();
+            m_autoTimer.stop();
             frames.append(capture("-entrance-start"));
+            int sampledGroups=0;
+            if(animationFrames){
+                // Bound disk use on complex decks. Report any groups not
+                // sampled rather than silently claiming complete coverage.
+                sampledGroups=qMin(8,int(m_groups.size()));
+                for(int g=0;g<sampledGroups;++g){
+                    const int span=m_groups[g].span;
+                    for(int percent:{0,50,100}){
+                        const int ms=span*percent/100;
+                        QElapsedTimer evaluate;evaluate.start();
+                        applyGroupFrame(g,ms);
+                        const double evaluateMs=evaluate.nsecsElapsed()/1000000.;
+                        auto frame=capture(QStringLiteral("-animation-%1-%2").arg(g+1,3,10,QLatin1Char('0')).arg(percent));
+                        frame.insert("group",g+1);frame.insert("elapsedMs",ms);
+                        frame.insert("spanMs",span);frame.insert("percent",percent);
+                        frame.insert("evaluateMs",evaluateMs);
+                        frames.append(frame);
+                    }
+                }
+                totalSampledGroups+=sampledGroups;
+                totalUnsampledGroups+=int(m_groups.size())-sampledGroups;
+                row.insert("sampledAnimationGroups",sampledGroups);
+                row.insert("unsampledAnimationGroups",int(m_groups.size())-sampledGroups);
+            }
             finishAllAnimationGroups();
             frames.append(capture("-final"));
             row.insert("frames",frames);
@@ -656,7 +681,9 @@ public:
         const QJsonObject report{{"mode","rendered-snapshots-not-reference-comparison"},
             {"slideCount",m_model.slideCount()},{"completed",ok},{"coverageComplete",ok&&coverageComplete},
             {"warningSlides",warningSlides},{"omittedObjects",totalOmitted},{"visualReviewStillRequired",true},
-            {"elapsedMs",double(total.elapsed())},{"slides",results}};
+            {"elapsedMs",double(total.elapsed())},{"animationFrameSampling",animationFrames},
+            {"sampledAnimationGroups",totalSampledGroups},{"unsampledAnimationGroups",totalUnsampledGroups},
+            {"allScheduledGroupsSampled",animationFrames&&totalUnsampledGroups==0&&ok},{"slides",results}};
         QSaveFile output(dir.filePath("render-report.json"));
         const auto json=QJsonDocument(report).toJson(QJsonDocument::Indented);
         if(!output.open(QIODevice::WriteOnly)||output.write(json)!=json.size()||!output.commit())return false;
@@ -1391,7 +1418,8 @@ int main(int argc,char** argv){
     const bool autoAdvanceQa=args.contains("--qa-auto-advance");
     const int deckArg=args.indexOf("--render-deck");
     const bool deckQa=deckArg>=0;
-    if(deckQa&&args.value(deckArg+1).isEmpty())return 2;
+    const bool animationFrames=args.contains("--render-animation-frames");
+    if((deckQa&&args.value(deckArg+1).isEmpty())||(animationFrames&&!deckQa))return 2;
     const bool qa=args.contains("--qa-morph")||groupQa||textQa||deckQa||entranceQa||pictureQa||signatureQa||autoAdvanceQa||groupCacheQa;
     Preview window;
     if(!window.open(args[1],ok?index:0,!qa&&args.contains("--skip-hidden")))return 1;
@@ -1436,7 +1464,7 @@ int main(int argc,char** argv){
         if(args.contains("--fullscreen"))window.setGeometry(screen->geometry());
     }
     if(!qa&&args.contains("--fullscreen"))window.showFullScreen();else window.show();
-    if(qa)QTimer::singleShot(400,&window,[&]{app.exit((groupCacheQa?window.runGroupCacheQa():autoAdvanceQa?window.runAutoAdvanceQa():deckQa?window.runDeckQa(args.value(deckArg+1)):signatureQa?window.runSignatureQa():pictureQa?window.runPictureEffectsQa():entranceQa?window.runEntranceQa():textQa?window.runTextQa():groupQa?window.runGroupQa(cropQa):window.runMorphQa())?0:1);});
+    if(qa)QTimer::singleShot(400,&window,[&]{app.exit((groupCacheQa?window.runGroupCacheQa():autoAdvanceQa?window.runAutoAdvanceQa():deckQa?window.runDeckQa(args.value(deckArg+1),animationFrames):signatureQa?window.runSignatureQa():pictureQa?window.runPictureEffectsQa():entranceQa?window.runEntranceQa():textQa?window.runTextQa():groupQa?window.runGroupQa(cropQa):window.runMorphQa())?0:1);});
     else if(transitionArg>=0)QTimer::singleShot(400,&window,[&]{
         if(!window.previewIncomingTransition(transitionTarget)){
             qWarning()<<"Incoming transition preview is not supported";app.exit(1);
