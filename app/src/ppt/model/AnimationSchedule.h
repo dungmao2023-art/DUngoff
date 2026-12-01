@@ -45,7 +45,7 @@ inline bool simpleDelay(const TimingNode& node,int* ms,int maximum=30000){
 }
 inline bool plainTiming(const TimingNode& n,bool allowAutoReverse=false){
     for(const auto* k:{"repeatCount","repeatDur","autoRev","accel","decel","endSync"})
-        if(n.attributes.contains(k)&&!(allowAutoReverse&&(QString::fromLatin1(k)=="autoRev"||QString::fromLatin1(k)=="repeatCount"||QString::fromLatin1(k)=="accel"||QString::fromLatin1(k)=="decel")))return false;
+        if(n.attributes.contains(k)&&!(allowAutoReverse&&(QString::fromLatin1(k)=="autoRev"||QString::fromLatin1(k)=="repeatCount"||QString::fromLatin1(k)=="repeatDur"||QString::fromLatin1(k)=="accel"||QString::fromLatin1(k)=="decel")))return false;
     return !n.first("endCondLst");
 }
 inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* out){
@@ -102,6 +102,16 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
             // The native clock works in milliseconds; keep exact cycle
             // length and round only the total active time.
             e.durationMs=qMax(1,(scaled+500)/1000);
+            if(t->attributes.contains("repeatDur")){
+                // Finite explicit repeat duration may end mid-cycle. Keep
+                // simultaneous count/duration constraints unsupported until
+                // their interaction is covered by a native reference fixture.
+                if(t->attributes.contains("repeatCount"))return false;
+                int limit=0;
+                if(!slideshow::native_timing::number(t->attr("repeatDur"),&limit,1,e.cycleMs*20))return false;
+                e.durationMs=limit;
+                e.repeatCount=(limit+e.cycleMs-1)/e.cycleMs;
+            }
             if(cls=="path"){
                 // Layout-origin paths are relative to the object center in
                 // PowerPoint. Parent-origin/absolute and rotation paths wait.
