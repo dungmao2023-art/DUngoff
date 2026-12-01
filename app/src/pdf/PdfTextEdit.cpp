@@ -35,17 +35,6 @@ static dungpdf::Result fail(const QString& error){dungpdf::Result r;r.error=erro
 #ifdef DUNG_HAVE_PDFIUM_EDIT
 namespace {
 QMutex mutex;
-// Keep the same embedded font and exact Unicode mapping. Reject control,
-// private-use, unassigned and surrogate characters instead of substituting.
-bool editableText(const QString& text){
-    if(text.isEmpty()||text.size()>500)return false;
-    for(const QChar c:text){
-        if(c==QLatin1Char(' '))continue;
-        if(!c.isPrint()||c.isSpace()||c.isSurrogate()||
-           c.category()==QChar::Other_PrivateUse||c.category()==QChar::Other_NotAssigned)return false;
-    }
-    return true;
-}
 // All calls, including retained read-only documents, are serialized by mutex.
 int libraryUsers=0;
 struct Session{
