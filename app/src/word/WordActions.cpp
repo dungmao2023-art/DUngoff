@@ -22,6 +22,8 @@
 #include <QSettings>
 #include "../TileView.h"
 #include <QRegularExpression>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSignalBlocker>
 #include <QTextDocumentFragment>
 
@@ -66,6 +68,31 @@ static QRegularExpressionMatch graphicRect(const std::string& payload){
 }
 static bool imageLayoutAvailable(const QString& state){
     return state==QLatin1String("true")||state==QLatin1String("false")||state==QLatin1String("enabled");
+}
+static QString imageLayoutState(Document* doc,const QString& command){
+    for(const auto& raw:doc->commandStatePayloads()){
+        const auto payload=QString::fromStdString(raw);
+        if(payload.startsWith(QLatin1Char('{'))){
+            const auto object=QJsonDocument::fromJson(payload.toUtf8()).object();
+            if(object.value(QStringLiteral("commandName")).toString()==command)
+                return object.value(QStringLiteral("state")).toVariant().toString();
+        }else{
+            const int eq=payload.indexOf(QLatin1Char('='));
+            if(eq>=0&&payload.left(eq)==command)return payload.mid(eq+1);
+        }
+    }
+    return {};
+}
+static bool applyImageLayout(const QPointer<DocumentTab>& tab,Document* doc,int part,const QString& command){
+    auto valid=[&]{return tab&&tab->document()==doc&&!tab->readOnly()&&doc->currentPart()==part&&
+        graphicRect(doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)).hasMatch();};
+    if(!valid())return false;
+    const auto before=imageLayoutState(doc,command);
+    if(!imageLayoutAvailable(before))return false;
+    if(before==QLatin1String("true"))return true;
+    doc->command(ss(command));doc->waitInputIdle();
+    // A dispatched command alone does not prove that the layout changed.
+    return valid()&&imageLayoutState(doc,command)==QLatin1String("true");
 }
 
 // Dialogs can run nested event loops. Capture both the selection contents
@@ -617,18 +644,16 @@ bool handleAction(const QString& id, DocumentTab* tab, QWidget* parent) {
         const auto graphic=doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION);
         // A graphic selection starts with its bounding rectangle in twips.
         // An EMPTY/invalid rectangle or an unreported command state is not evidence.
-        const auto state=tab->states().value(cmd);
+        const auto state=imageLayoutState(doc,cmd);
         if(!graphicRect(graphic).hasMatch()||!imageLayoutAvailable(state)){
             QMessageBox::information(parent,QObject::tr("Bố trí ảnh"),
                 anchor?QObject::tr("Hãy chọn ảnh hoặc đối tượng có chế độ neo khả dụng."):
                        QObject::tr("Hãy chọn một ảnh hoặc đối tượng nổi hỗ trợ bọc chữ. Chọn Neo theo đoạn để đổi ảnh nằm cùng dòng."));
             return true;
         }
-        // These are explicit modes, not toggle actions.
-        if(state==QLatin1String("true"))return true;
         QPointer<DocumentTab> live(tab);
-        doc->command(ss(cmd));
-        doc->waitInputIdle();
+        if(!applyImageLayout(live,doc,doc->currentPart(),cmd)&&live)
+            QMessageBox::information(live.data(),QObject::tr("Bố trí ảnh"),QObject::tr("Engine chưa xác nhận chế độ bố trí đã chọn. Hãy kiểm tra ảnh và thử lại."));
         if(live&&live->document()==doc&&live->view())live->view()->setFocus();
     } else if (name == QLatin1String("image")) {
         const WordInsertTarget target(tab);
@@ -682,23 +707,15 @@ bool handleAction(const QString& id, DocumentTab* tab, QWidget* parent) {
         if(!target.tab||target.tab->document()!=doc||!target.tab->view())return true;
         const auto graphic=doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION);
         const int selectedMode=mode->currentData().toInt();
-        auto supported=[&](const QString& command){
-            return target.tab&&target.tab->document()==doc&&!target.tab->readOnly()&&
-                doc->currentPart()==target.part&&imageLayoutAvailable(target.tab->states().value(command));
-        };
         if(selectedMode!=0){
             bool applied=false;
             if(graphic!=before&&graphicRect(graphic).hasMatch()){
                 const QString anchor=selectedMode==1?QStringLiteral(".uno:SetAnchorToChar"):QStringLiteral(".uno:SetAnchorToPara");
-                if(supported(anchor)){
-                    if(target.tab->states().value(anchor)!=QLatin1String("true")){doc->command(ss(anchor));doc->waitInputIdle();}
+                if(applyImageLayout(target.tab,doc,target.part,anchor)){
                     applied=selectedMode==1;
                     if(selectedMode!=1){
                         const QString wrap=selectedMode==2?QStringLiteral(".uno:WrapOn"):QStringLiteral(".uno:WrapOff");
-                        if(supported(wrap)&&graphicRect(doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION)).hasMatch()){
-                            if(target.tab->states().value(wrap)!=QLatin1String("true")){doc->command(ss(wrap));doc->waitInputIdle();}
-                            applied=true;
-                        }
+                        applied=applyImageLayout(target.tab,doc,target.part,wrap);
                     }
                 }
             }
