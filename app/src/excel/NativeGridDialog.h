@@ -2,6 +2,7 @@
 #pragma once
 #include "NativeGrid.h"
 #include "NativeGridBatch.h"
+#include "NativeGridDelegate.h"
 #include "NativeCellSave.h"
 #include <QInputDialog>
 #include <QFileDialog>
@@ -45,14 +46,24 @@ public:
         m_view->setSelectionMode(QAbstractItemView::ExtendedSelection);
         m_view->setSelectionBehavior(QAbstractItemView::SelectItems);
         m_view->setWordWrap(false);
-        m_view->horizontalHeader()->setSectionResizeMode(QHeaderView::Fixed);
+        m_view->setItemDelegate(new NativeGridDelegate(m_model,m_view));
+        m_view->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+        m_view->horizontalHeader()->setMinimumSectionSize(8);
         m_view->horizontalHeader()->setDefaultSectionSize(112);
-        m_view->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
+        m_view->verticalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+        m_view->verticalHeader()->setMinimumSectionSize(8);
         m_view->verticalHeader()->setDefaultSectionSize(24);
         m_view->verticalHeader()->setFixedWidth(78);
         layout->addWidget(m_view,1);
         m_status=new QLabel(tr("Chỉ đọc · giá trị công thức lấy từ tệp, chưa tính lại"),this);
         m_status->setWordWrap(true);
+        auto resized=[this](bool horizontal,int section){
+            if(m_applyingGeometry)return;
+            (horizontal?m_customColumns:m_customRows).insert(section);
+            m_status->setText(tr("Đã đổi kích thước để xem. Thay đổi hàng/cột chỉ áp dụng trong phiên, chưa ghi vào XLSX."));
+        };
+        connect(m_view->horizontalHeader(),&QHeaderView::sectionResized,this,[resized](int section,int,int){resized(true,section);});
+        connect(m_view->verticalHeader(),&QHeaderView::sectionResized,this,[resized](int section,int,int){resized(false,section);});
         auto* bottom=new QHBoxLayout;bottom->addWidget(m_status,1);
         auto* copy=new QPushButton(tr("Sao chép vùng"),this);
         auto* close=new QPushButton(tr("Đóng"),this);
@@ -266,6 +277,7 @@ private:
     void applySheetGeometry(const NativeSheetData& data){
         // Reset only the sections customized by the preceding sheet; never
         // loop over the million-row virtual grid.
+        m_applyingGeometry=true;
         auto* h=m_view->horizontalHeader();auto* v=m_view->verticalHeader();
         auto rowPixels=[](double pt){return qBound(1,qRound(pt*96.0/72.0),546);};
         auto colPixels=[](double chars){return qBound(1,qRound(chars*7.0+5.0),1790);};
@@ -282,6 +294,7 @@ private:
         }
         for(int c:data.hiddenColumns){h->hideSection(c);m_customColumns.insert(c);}
         for(int r:data.hiddenRows){v->hideSection(r);m_customRows.insert(r);}
+        m_applyingGeometry=false;
     }
     bool loadSheet(int index,QString* error=nullptr){
         if(index<0)return false;
@@ -300,6 +313,7 @@ private:
         m_model->editRequested={};
         if(!m_editXml.isEmpty())m_model->editRequested=[this](const QModelIndex& ix,const QString& value){return stageEdit(ix,value);};
         const bool limited=data.geometryLimited;
+        m_applyingGeometry=true;
         m_model->setSheet(data);
         applySheetGeometry(data);m_view->setEnabled(true);
         m_view->setCurrentIndex(m_model->index(0,0));
@@ -334,6 +348,7 @@ private:
     QVector<EditBatch> m_pending,m_redoEdits;
     QPushButton *m_undo=nullptr,*m_redo=nullptr,*m_save=nullptr;
     QSet<int> m_customRows,m_customColumns;
+    bool m_applyingGeometry=false;
     NativeWorkbook m_workbook;
     NativeGridModel* m_model=nullptr;QTableView* m_view=nullptr;
     QComboBox* m_sheets=nullptr;QLineEdit *m_address=nullptr,*m_formula=nullptr;QLabel* m_status=nullptr;
