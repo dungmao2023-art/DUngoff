@@ -91,6 +91,37 @@ int main(int argc, char** argv) {
               diagonalPull.pixelColor(70,30)==QColor(Qt::green),
               "Diagonal Pull exposes the stationary incoming slide");
     }
+    // Round-trip all authored Cover/Pull variants without an engine conversion.
+    const QList<QPair<Effect,QPoint>> authoredDirections{
+        {Effect::CoverLeft,QPoint(1,0)},
+        {Effect::CoverRight,QPoint(-1,0)},
+        {Effect::CoverUp,QPoint(0,1)},
+        {Effect::CoverDown,QPoint(0,-1)},
+        {Effect::CoverLeftUp,QPoint(1,1)},
+        {Effect::CoverRightUp,QPoint(-1,1)},
+        {Effect::CoverLeftDown,QPoint(1,-1)},
+        {Effect::CoverRightDown,QPoint(-1,-1)},
+        {Effect::PullLeft,QPoint(1,0)},
+        {Effect::PullRight,QPoint(-1,0)},
+        {Effect::PullUp,QPoint(0,1)},
+        {Effect::PullDown,QPoint(0,-1)},
+        {Effect::PullLeftUp,QPoint(1,1)},
+        {Effect::PullRightUp,QPoint(-1,1)},
+        {Effect::PullLeftDown,QPoint(1,-1)},
+        {Effect::PullRightDown,QPoint(-1,-1)}
+    };
+    for(const auto& item:authoredDirections){
+        Options options;options.effect=item.first;options.speed=1;
+        QByteArray patched;
+        const bool written=patchXml(slidePush,options,&patched).ok;
+        const auto decoded=dung::pptmodel::readNativeTransition(patched);
+        const bool cover=(int(item.first)>=int(Effect::CoverLeft)&&int(item.first)<=int(Effect::CoverDown))||
+                         (int(item.first)>=int(Effect::CoverLeftUp)&&int(item.first)<=int(Effect::CoverRightDown));
+        check(written&&decoded.present&&decoded.supported&&
+              decoded.plan.kind==(cover?slideshow::TransitionKind::Cover:slideshow::TransitionKind::Pull)&&
+              decoded.plan.dx==item.second.x()&&decoded.plan.dy==item.second.y(),
+              "Cover/Pull authoring round trip preserves kind and direction");
+    }
     const QByteArray slideFallback=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:unknown"><mc:AlternateContent><mc:Choice Requires="x"><p:transition><x:unknown/></p:transition></mc:Choice><mc:Fallback><p:transition spd="fast"><p:wipe dir="d"/></p:transition></mc:Fallback></mc:AlternateContent></p:sld>)XML";
     const auto declaredFallback=dung::pptmodel::readNativeTransition(slideFallback);
     check(declaredFallback.present&&declaredFallback.supported&&declaredFallback.plan.kind==slideshow::TransitionKind::Wipe&&
