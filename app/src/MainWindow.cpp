@@ -1851,6 +1851,26 @@ int MainWindow::capturePptWorkspace(const QString& file,const QString& dir) {
     pump(800);
     auto* tab=current();
     if(!tab||tab->kind()!=dung::DocKind::Presentation){check(false,QStringLiteral("active presentation"));return 5;}
+    // Exercise the actual navigator with an immutable import. A slide's
+    // rendered icon must survive navigation, not be rebuilt on every visit.
+    if(!tab->document()->isNew()&&tab->document()->importSnapshotCurrent()&&tab->document()->partCount()>1){
+        auto* navigator=tab->findChild<QWidget*>(QStringLiteral("PptSlideNavigator"));
+        auto* slides=navigator?navigator->findChild<QListWidget*>():nullptr;
+        if(slides){
+            const int first=tab->document()->currentPart();
+            auto* item=slides->item(first);
+            for(int attempt=0;item&&item->icon().isNull()&&attempt<32;++attempt)pump(250);
+            if(item&&!item->icon().isNull()){
+                const auto key=item->icon().cacheKey();
+                const int next=first==0?1:0;
+                slides->setCurrentRow(next);pump(500);
+                slides->setCurrentRow(first);pump(1800);
+                auto* returned=slides->item(first);
+                check(tab->document()->currentPart()==first&&returned&&returned->icon().cacheKey()==key,
+                      QStringLiteral("immutable PPTX thumbnail survives round-trip navigation"));
+            }else check(false,QStringLiteral("initial PPTX thumbnail available"));
+        }else check(false,QStringLiteral("slide navigator available"));
+    }
     auto* host=tab->findChild<QWidget*>(QStringLiteral("PptInspector"));
     auto* library=tab->findChild<QWidget*>(QStringLiteral("PptSlideLibrary"));
     auto* category=tab->findChild<QComboBox*>(QStringLiteral("PptIntentCategory"));
