@@ -1107,10 +1107,14 @@ jobs:
           windeployqt --release --no-translations --dir ppt-qa ppt-qa/dung-pptplaybacktest.exe
           if ($LASTEXITCODE) { exit 1 }
           $app = Get-ChildItem build/out -Recurse -Filter DungOffice.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($app) {
+          $native = Join-Path $PWD 'build/dist/DungOffice/ppt-native'
+          if ($app -and (Test-Path -LiteralPath (Join-Path $native 'dung-pptnativeprobe.exe'))) {
             Copy-Item $app.FullName ppt-qa/
             windeployqt --release --no-translations --dir ppt-qa ppt-qa/DungOffice.exe
             if ($LASTEXITCODE) { exit 1 }
+            Copy-Item -LiteralPath $native -Destination ppt-qa/ -Recurse
+          } else {
+            Write-Host 'Application preview omitted: complete native OOXML runtime unavailable'
           }
           $env:GITHUB_SHA | Set-Content -Encoding ASCII ppt-qa/BUILD-COMMIT.txt
           Copy-Item scripts/check-ppt-original.ps1 ppt-qa/check-original.ps1
@@ -1130,6 +1134,7 @@ jobs:
           BUILD-COMMIT.txt identifies the exact source version.
           If DungOffice.exe is present, Check-Original.cmd also exercises the application UI.
           Open-PPT-Preview.cmd uses a working copy and a separate preview profile.
+          Legacy playback results are comparative QA only, not native OOXML acceptance.
           This is a playback QA tool, not an installer; visual review is still required.
           '@ | Set-Content -Encoding UTF8 ppt-qa/README.txt
       - uses: actions/upload-artifact@v4
