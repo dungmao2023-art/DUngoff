@@ -1952,19 +1952,46 @@ QWidget* PdfToolsDialog::buildSearch() {
         session->history.clear();session->cursor=-1;
         syncSession();return true;
     };
+    auto exporting=std::make_shared<bool>(false);
     auto exportSession=[=]{
+        if(*exporting)return false;
+        QScopedValueRollback<bool> exportGuard(*exporting,true);
         if(!canvas->commitInline())return false;
         if(!session->active()||(!session->changes&&!ram->pending()))return true;
         const auto dest=pickDest(this,session->original,tr("Đã chỉnh sửa"));if(dest.isEmpty())return false;
         if(m_destinationCheck&&!m_destinationCheck(dest))return false;
+        // Export a value-only snapshot. PDFium, qpdf and full-file hashing
+        // can be expensive; none of them should run on the GUI thread.
+        const auto source=session->current;
+        const auto identity=session->identity;
+        const auto journal=ram->history[ram->cursor];
+        const int revision=session->cursor, draftRevision=ram->cursor;
+        const bool pending=ram->pending();
         bool published=false;
-        if(ram->pending()){
-            const auto result=pdfedit::replacePageObjects(session->current,ram->history[ram->cursor],dest,session->identity);
-            published=result.ok;
-            if(!published){showResult(result,tr("Lưu bản PDF"));return false;}
-        }else published=publishSession(*session,dest);
+        Result result;
+        QProgressDialog progress(tr("Đang lưu PDF…"),QString(),0,0,this);
+        progress.setCancelButton(nullptr);
+        progress.setWindowModality(Qt::ApplicationModal);
+        progress.setMinimumDuration(200);
+        QEventLoop loop;
+        auto* worker=QThread::create([=,&published,&result]{
+            if(pending){
+                result=pdfedit::replacePageObjects(source,journal,dest,identity);
+                published=result.ok;
+            }else published=publishVerifiedPdf(source,identity,dest);
+        });
+        connect(worker,&QThread::finished,&loop,&QEventLoop::quit);
+        const bool enabled=isEnabled();setEnabled(false);
+        worker->start();loop.exec();worker->wait();delete worker;
+        progress.hide();setEnabled(enabled);
+        if(!published&&pending){showResult(result,tr("Lưu bản PDF"));return false;}
         if(!published){
             QMessageBox::warning(this,tr("Lưu bản cuối"),tr("Không lưu được bản cuối. Phiên chỉnh sửa vẫn được giữ."));return false;
+        }
+        if(!session->active()||session->current!=source||session->identity!=identity||
+           session->cursor!=revision||ram->cursor!=draftRevision){
+            QMessageBox::warning(this,tr("Lưu bản cuối"),tr("Đã xuất %1 nhưng phiên đang mở đã thay đổi. Không đóng phiên hiện tại.").arg(dest));
+            return false;
         }
         if(!endSession(dest)){
             // A verified file was published, but the reader could not reopen it.
@@ -2125,7 +2152,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         canvas->setStagedImage(preview.image);return true;
     };
     auto navigateHistory=[=](int delta){
-        if(!session->active())return;
+        if(*exporting||!session->active())return;
         if(canvas->inlineDirty()){status->setText(tr("Enter áp dụng hoặc Esc hủy bản nháp chữ trước khi đổi lịch sử."));return;}
         const int draft=ram->cursor+delta;
         if(draft>=0&&draft<ram->history.size()){
@@ -2166,7 +2193,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     canvas->saveEdit=[=]{if(session->active()&&finishSession->isEnabled())finishSession->click();};
     canvas->findText=[=]{if(canvas->inlineDirty()||ram->pending())return;findToggle->setChecked(true);query->setFocus(Qt::ShortcutFocusReason);query->selectAll();};
     connect(cancelSession,&QPushButton::clicked,w,[=]{
-        if(!session->active())return;
+        if(*exporting||!session->active())return;
         if((session->changes||ram->pending()||canvas->inlineDirty())&&QMessageBox::question(this,tr("Hủy phiên PDF"),tr("Bỏ tất cả chỉnh sửa chưa lưu?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
         canvas->closeInline();
         if(endSession(session->original)&&m_embedded)startSession->click();
@@ -2207,7 +2234,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         m_undoReader=[=](bool redo){navigateHistory(redo?1:-1);};
     }
     m_confirmClose=[=]{
-        if(canvas->applyingInline())return false;
+        if(*exporting||canvas->applyingInline())return false;
         if(!canvas->inlineDirty()&&(!session->active()||(!session->changes&&!ram->pending())))return true;
         const auto answer=QMessageBox::warning(this,tr("PDF chưa lưu"),tr("Phiên PDF có chỉnh sửa chưa lưu. Lưu bản cuối trước khi đóng?"),
             QMessageBox::Save|QMessageBox::Discard|QMessageBox::Cancel,QMessageBox::Save);
@@ -2598,7 +2625,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     auto* freshness=new QTimer(w);
     freshness->setInterval(750);
     connect(freshness,&QTimer::timeout,w,[=]{
-        if(w->isVisible()&&!canvas->applyingInline()&&snapshot->has_value()&&!snapshot->value().unchanged())rejectStale();
+        if(w->isVisible()&&!*exporting&&!canvas->applyingInline()&&snapshot->has_value()&&!snapshot->value().unchanged())rejectStale();
     });
     freshness->start();
     canvas->inlineCancelled=[=]{status->setText(tr("Đã hủy bản nháp chữ; PDF không thay đổi."));};
