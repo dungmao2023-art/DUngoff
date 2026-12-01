@@ -196,6 +196,30 @@ jobs:
           timeout 90s xvfb-run -a ./app-build/dung-pptnativeprobe native-motion.pptx --qa-morph 2>&1 | tee creative-report/native-morph.log
           timeout 90s xvfb-run -a ./app-build/dung-pptnativeprobe native-auto-advance.pptx --qa-auto-advance 2>&1 | tee creative-report/native-advance.log
           timeout 90s xvfb-run -a ./app-build/dung-pptnativeprobe native-group-cache.pptx --qa-group-cache 2>&1 | tee creative-report/native-group-cache.log
+          timeout 90s xvfb-run -a ./app-build/dung-pptnativeprobe native-group-cache.pptx --render-deck creative-report/native-animation-frames --render-animation-frames 2>&1 | tee creative-report/native-animation-frames.log
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from PIL import Image
+          base=Path("creative-report/native-animation-frames")
+          report=json.loads((base/"render-report.json").read_text())
+          assert report["completed"] and report["allScheduledGroupsSampled"]
+          assert report["sampledAnimationGroups"]==4 and report["unsampledAnimationGroups"]==0
+          for slide in report["slides"]:
+              assert slide["sampledAnimationGroups"]==2
+              samples=[frame for frame in slide["frames"] if "group" in frame]
+              assert len(samples)==6
+              for group,span in [(1,1000),(2,1200)]:
+                  frames=[frame for frame in samples if frame["group"]==group]
+                  assert [frame["percent"] for frame in frames]==[0,50,100]
+                  assert [frame["elapsedMs"] for frame in frames]==[0,span//2,span]
+                  assert all(frame["spanMs"]==span and frame["evaluateMs"]>=0 and frame["saved"] for frame in frames)
+                  for frame in frames:
+                      with Image.open(base/frame["file"]) as image:
+                          image.verify()
+              assert len({frame["file"] for frame in samples})==6
+          print("ANIMATION_FRAME_REPORT_QA PASS")
+          PY
           python tests/ppt/check_native_background.py --make native-motion.pptx native-background.pptx
           sha256sum native-background.pptx >> native-before.sha256
           timeout 90s xvfb-run -a ./app-build/dung-pptnativeprobe native-background.pptx --render-deck creative-report/native-background 2>&1 | tee creative-report/native-background.log
