@@ -167,18 +167,26 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qt6-base-dev qt6-base-private-dev ninja-build libgl-dev fonts-noto-core qt6-pdf-dev qt6-declarative-dev qpdf xvfb xauth libgl1-mesa-dri python3-pip
-      - name: Compile full application with batched Word preview and uniform slide navigator
+      - name: Compile application with verified PDFium editing SDK and native models
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          cmake -S . -B app-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_BUILD_PPT_NATIVE_PROBE=ON
-          cmake --build app-build --target DungOffice dung-pdfuitest dung-pptnativeprobe dung-margintest --parallel 2
+          set -o pipefail
+          mkdir -p creative-report
+          python3 scripts/fetch-pdfium-sdk.py linux app-build/pdfium | tee creative-report/pdfium-sdk.log
+          cmake -S . -B app-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_BUILD_PPT_NATIVE_PROBE=ON -DDUNG_PDFIUM_ROOT="$PWD/app-build/pdfium"
+          cmake --build app-build --target DungOffice dung-pdftest dung-pdfuitest dung-pptnativeprobe dung-margintest --parallel 2
           ./app-build/dung-margintest 2>&1 | tee creative-report/word-margins.log
-      - name: Verify PDF reader integration with in-memory text drafts and final export
+      - name: Verify real PDFium multipage RAM editing and verified export
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
           set -o pipefail
-          mkdir -p creative-report
-          timeout 120s ./app-build/app/dung-pdfuitest 2>&1 | tee creative-report/pdf-reader.log
+          timeout 180s ./app-build/app/dung-pdftest 2>&1 | tee creative-report/pdf-native.log
+          timeout 180s ./app-build/app/dung-pdfuitest 2>&1 | tee creative-report/pdf-reader.log
+          grep -F "PASS reader test has real PDFium editing backend" creative-report/pdf-reader.log
+          grep -F "PASS Stage second page in same RAM session" creative-report/pdf-reader.log
+          grep -F "PASS RAM edit history leaves source and working PDF bytes untouched" creative-report/pdf-reader.log
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
