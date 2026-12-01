@@ -1291,6 +1291,30 @@ int main(int argc, char** argv) {
     check(!patchAnimationSequenceXml(sequence,{first,second},&out).ok,"reject existing timing");
     check(!patchAnimationSequenceXml(twoShapes,{},&out).ok,"reject empty sequence");
     {
+        for(int kind=0;kind<3;++kind)for(bool reverse:{false,true})for(bool hold:{false,true}){
+            AnimationOptions e;e.shapeId=42;e.durationMs=800;e.autoReverse=reverse;e.holdFinal=hold;
+            if(kind==0)e.spinDegrees=180;
+            else if(kind==1)e.scalePercent=150;
+            else e.motionPath=QStringLiteral("M 0 0 L 0.2 0 E");
+            AnimationOptions next;next.shapeId=43;next.trigger=AnimationTrigger::AfterPrevious;
+            QByteArray authored,recreated;QList<AnimationOptions> loaded;QList<AnimationTiming> plan;
+            dung::pptmodel::TimingTree tree;QVector<dung::pptmodel::AnimationGroup> schedule;
+            const int span=reverse?1600:800;
+            check(planAnimation({e,next},&plan).ok&&plan.size()==2&&plan[1].startMs==span&&
+                  patchAnimationSequenceXml(twoShapes,{e,next},&authored).ok&&
+                  readAnimationSequenceXml(authored,&loaded).ok&&loaded.size()==2&&
+                  loaded[0].autoReverse==reverse&&loaded[0].holdFinal==hold&&
+                  patchAnimationSequenceXml(twoShapes,loaded,&recreated).ok&&authored==recreated,
+                  "Emphasis reverse and fill timing round trip");
+            check(dung::pptmodel::readTimingTree(authored,&tree)&&
+                  dung::pptmodel::compileAnimationGroups(tree,&schedule)&&schedule.size()==1&&
+                  schedule[0].effects.size()==2&&
+                  std::any_of(schedule[0].effects.cbegin(),schedule[0].effects.cend(),[&](const auto& item){
+                      return item.shapeId==42&&item.durationMs==span&&item.autoReverse==reverse&&item.hold==hold;
+                  }),"Emphasis native timing matches authoring");
+        }
+    }
+    {
         for(const bool spin:{false,true}){
             AnimationOptions emphasis;emphasis.shapeId=42;emphasis.durationMs=900;
             if(spin)emphasis.spinDegrees=-180;else emphasis.scalePercent=150;
