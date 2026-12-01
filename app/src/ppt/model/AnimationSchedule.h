@@ -10,6 +10,7 @@ namespace dung::pptmodel {
 struct ScheduledEffect {
     unsigned shapeId=0;
     int startMs=0,durationMs=1,repeatCount=1;
+    int accel=0,decel=0;
     bool exit=false,turnAndGrow=false,emphasis=false,hold=true,autoReverse=false;
     qreal rotationBy=0,scaleX=1,scaleY=1;
     QPainterPath motionPath;
@@ -26,7 +27,12 @@ inline qreal emphasisProgress(const ScheduledEffect& effect,int elapsed){
     const int local=qBound(0,elapsed-effect.startMs,span);
     if(local>=span&&!effect.hold)return 0;
     const qreal progress=local>=span?1.:qreal(local%cycle)/cycle;
-    return effect.autoReverse?1-qAbs(2*progress-1):progress;
+    const qreal t=effect.autoReverse?1-qAbs(2*progress-1):progress;
+    const qreal a=effect.accel/100000.0,b=effect.decel/100000.0;
+    const qreal speed=1/(1-(a+b)/2);
+    if(a>0&&t<a)return speed*t*t/(2*a);
+    if(b>0&&t>1-b){const qreal remaining=1-t;return 1-speed*remaining*remaining/(2*b);}
+    return qBound(qreal(0),speed*(t-a/2),qreal(1));
 }
 inline bool simpleDelay(const TimingNode& node,int* ms){
     *ms=0;
@@ -37,7 +43,7 @@ inline bool simpleDelay(const TimingNode& node,int* ms){
 }
 inline bool plainTiming(const TimingNode& n,bool allowAutoReverse=false){
     for(const auto* k:{"repeatCount","repeatDur","autoRev","accel","decel","endSync"})
-        if(n.attributes.contains(k)&&!(allowAutoReverse&&(QString::fromLatin1(k)=="autoRev"||QString::fromLatin1(k)=="repeatCount")))return false;
+        if(n.attributes.contains(k)&&!(allowAutoReverse&&(QString::fromLatin1(k)=="autoRev"||QString::fromLatin1(k)=="repeatCount"||QString::fromLatin1(k)=="accel"||QString::fromLatin1(k)=="decel")))return false;
     return !n.first("endCondLst");
 }
 inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* out){
@@ -81,6 +87,13 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
                 if(!repeatOk||count%1000||count<1000||count>20000)return false;
                 e.repeatCount=count/1000;
             }
+            auto fraction=[&](const QString& key,int& value){
+                const auto raw=t->attr(key);if(raw.isEmpty())return true;
+                bool ok=false;const int n=raw.toInt(&ok);
+                if(!ok||n<0||n>100000)return false;
+                value=n;return true;
+            };
+            if(!fraction(QStringLiteral("accel"),e.accel)||!fraction(QStringLiteral("decel"),e.decel)||e.accel+e.decel>100000)return false;
             e.durationMs=duration*(e.autoReverse?2:1)*e.repeatCount;
             if(cls=="path"){
                 // Layout-origin paths are relative to the object center in
