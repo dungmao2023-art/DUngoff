@@ -2,6 +2,7 @@
 #include "PptTransition.h"
 #include "../ooxml/Package.h"
 #include "model/MotionPath.h"
+#include "model/NativeTransition.h"
 #include "SlideNavigation.h"
 #include "PptxAutomaticPlayback.h"
 #include "../tools/filetools/ZipLite.h"
@@ -301,6 +302,8 @@ Result patchXml(const QByteArray& xml, const Options& o, QByteArray* output) {
     int depth = 0;
     qsizetype insertion = -1, oldStart = -1, oldEnd = -1;
     bool root = false, common = false, inTransition = false, inMorphWrapper=false;
+    int oldEffectCount=0;
+    const QString durationNs=QStringLiteral("http://schemas.microsoft.com/office/powerpoint/2010/main");
     QString rootNamespaces,existingChoiceAttrs,existingFallbackAttrs;
     bool existingMorph=false;
     const bool wantsMorph=o.effect==Effect::Morph;
@@ -338,17 +341,34 @@ Result patchXml(const QByteArray& xml, const Options& o, QByteArray* output) {
                     if (oldStart >= 0) return fail(QStringLiteral("Có nhiều transition."));
                     oldStart = tokenStart(); if (oldStart < 0) return fail(QStringLiteral("Không xác minh được vị trí transition."));
                     inTransition = true;
-                    for (const auto& a : xr.attributes())
+                    for (const auto& a : xr.attributes()){
+                        // Explicitly changing the effect/speed may replace the
+                        // old known PowerPoint duration; unknown extensions stay protected.
+                        if(a.namespaceUri()==durationNs&&a.name()==QLatin1String("dur")){
+                            bool ok=false;const int ms=a.value().toInt(&ok);
+                            if(ok&&ms>=0&&ms<=10000)continue;
+                        }
                         if (!a.namespaceUri().isEmpty() || (a.name() != QLatin1String("spd") && a.name() != QLatin1String("advClick") && a.name() != QLatin1String("advTm")))
                             return fail(QStringLiteral("Transition mở rộng có thuộc tính chưa hỗ trợ; giữ nguyên."));
+                    }
                 } else if ((name == QLatin1String("timing") || name == QLatin1String("extLst")) && insertion < 0) {
                     insertion = tokenStart();
                     if (insertion < 0) return fail(QStringLiteral("Không xác minh được vị trí trước timing/extLst."));
                 }
             } else if (inTransition) {
                 const auto n = xr.name().toString();
-                if (depth != 3 || xr.namespaceUri() != P || (n != QLatin1String("fade") && n != QLatin1String("push") && n != QLatin1String("wipe") && n != QLatin1String("dissolve")))
+                static const QSet<QString> editableEffects{
+                    "fade","push","wipe","dissolve","cover","pull","split","blinds","checker","circle","diamond","wheel","cut"
+                };
+                if (depth != 3 || xr.namespaceUri() != P || !editableEffects.contains(n)||++oldEffectCount>1)
                     return fail(QStringLiteral("Transition cũ có âm thanh hoặc thành phần chưa hỗ trợ; giữ nguyên."));
+                for(const auto& a:xr.attributes()){
+                    const auto key=a.name();
+                    const bool known=(key==QLatin1String("dir")&&(n=="push"||n=="wipe"||n=="cover"||n=="pull"||n=="split"||n=="blinds"||n=="checker"))||
+                        (key==QLatin1String("orient")&&n=="split")||(key==QLatin1String("spokes")&&n=="wheel")||
+                        (key==QLatin1String("thruBlk")&&(n=="fade"||n=="cut"));
+                    if(!a.namespaceUri().isEmpty()||!known)return fail(QStringLiteral("Thuộc tính hiệu ứng chưa hỗ trợ; giữ nguyên."));
+                }
             }
         } else if (xr.isEndElement()) {
             if(depth==2&&inMorphWrapper){
@@ -367,6 +387,10 @@ Result patchXml(const QByteArray& xml, const Options& o, QByteArray* output) {
     }
     if (xr.hasError() || !root || !common || insertion < 0 || (oldStart >= 0 && (oldEnd <= oldStart || oldEnd > text.size())))
         return fail(QStringLiteral("XML slide lỗi hoặc không tìm được vị trí hợp lệ."));
+    if(oldStart>=0&&!existingMorph){
+        const auto original=dung::pptmodel::readNativeTransition(xml);
+        if(!original.present||!original.supported)return fail(QStringLiteral("Thông số Transition gốc chưa hỗ trợ; giữ nguyên."));
+    }
     QString fragment;
     if(wantsMorph){
         const QString click=o.onClick?QStringLiteral("1"):QStringLiteral("0");
