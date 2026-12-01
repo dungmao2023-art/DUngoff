@@ -131,7 +131,7 @@ Result createNativeAutomaticTimingDeckCopy(const QString& source,const QString& 
 enum class AnimationTrigger { Click, WithPrevious, AfterPrevious, SlideStart };
 // Extra transition filters use standard PresentationML animEffect values.
 enum class AnimationFilter { None, Wipe, Blinds, Circle, Diamond, Dissolve, Wheel, Checkerboard, Split, FlyLeft, FlyRight, FlyTop, FlyBottom, Zoom, TurnAndGrow };
-struct AnimationOptions { unsigned shapeId = 0; bool fade = false; int durationMs = 500; int delayMs = 0; AnimationTrigger trigger=AnimationTrigger::Click; bool exit = false; AnimationFilter filter=AnimationFilter::None; QString motionPath; int spinDegrees=0; int scalePercent=0; bool autoReverse=false; bool holdFinal=true; int repeatCount=1; };
+struct AnimationOptions { unsigned shapeId = 0; bool fade = false; int durationMs = 500; int delayMs = 0; AnimationTrigger trigger=AnimationTrigger::Click; bool exit = false; AnimationFilter filter=AnimationFilter::None; QString motionPath; int spinDegrees=0; int scalePercent=0; bool autoReverse=false; bool holdFinal=true; int repeatCount=1; int smoothStart=0,smoothEnd=0; };
 inline bool emphasisEffect(const AnimationOptions& o){return !o.motionPath.isEmpty()||o.spinDegrees!=0||o.scalePercent!=0;}
 inline bool timedEffect(const AnimationOptions& o){return o.fade||o.filter!=AnimationFilter::None||emphasisEffect(o);}
 struct AnimationTiming { int click=0, startMs=0, endMs=0; };
