@@ -1593,7 +1593,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     auto* highlight=new QPushButton(tr("Tô sáng"),w);auto* underline=new QPushButton(tr("Gạch chân"),w);
     highlight->setEnabled(false);underline->setEnabled(false);bottom->addWidget(highlight);bottom->addWidget(underline);bottom->addStretch();
     auto selectionIdentity=std::make_shared<QByteArray>();
-    canvas->clearSelection=[=]{selectionIdentity->clear();copy->setEnabled(false);edit->setEnabled(false);highlight->setEnabled(false);underline->setEnabled(false);};
+    canvas->clearSelection=[=]{canvas->closeInline();selectionIdentity->clear();copy->setEnabled(false);edit->setEnabled(false);highlight->setEnabled(false);underline->setEnabled(false);};
     auto enterMode=[=]{canvas->setSelection({});canvas->clearSelection();canvas->setFocus(Qt::OtherFocusReason);};
     canvas->cancelMode=[=]{
         annotate->setChecked(false);insertImage->setChecked(false);moveImage->setChecked(false);replaceImage->setChecked(false);deleteImage->setChecked(false);addText->setChecked(false);
@@ -2022,8 +2022,15 @@ QWidget* PdfToolsDialog::buildSearch() {
         const auto identity=*selectionIdentity;
         if(identity.size()!=32||dungpdf::fingerprint(source.path)!=identity){rejectStale();return;}
         const auto bounds=canvas->markupBounds();
-        if(bounds.size()!=1){status->setText(tr("Chọn nguyên một đối tượng chữ trên một dòng để sửa."));return;}
-        const auto selected=bounds.first().center();
+        QRectF line;
+        for(const auto& rect:bounds){
+            if(!line.isEmpty()&&(rect.bottom()<=line.top()||rect.top()>=line.bottom())){
+                status->setText(tr("Chọn nguyên một đối tượng chữ trên một dòng để sửa."));return;
+            }
+            line=line.united(rect);
+        }
+        if(line.isEmpty()){status->setText(tr("Chọn nguyên một đối tượng chữ trên một dòng để sửa."));return;}
+        const auto selected=line.center();
         const auto apply=[=](QString replacement){
             if(replacement.normalized(QString::NormalizationForm_C)==old.normalized(QString::NormalizationForm_C)){
                 status->setText(tr("Nội dung không đổi."));return;
@@ -2035,7 +2042,7 @@ QWidget* PdfToolsDialog::buildSearch() {
             if(!source.unchanged()){rejectStale();return;}
             continueEditing(runWithPasswords({source.path},[=]{return pdfedit::replaceObject(source.path,page,old,replacement,dest,identity,selected);}),tr("Sửa chữ PDF"),page);
         };
-        if(canvas->beginInline(old,bounds.first(),apply))
+        if(canvas->beginInline(old,line,apply))
             status->setText(tr("Nhập trực tiếp trên trang · Enter áp dụng · Esc hủy. Chuyển trang bỏ bản nháp chưa áp dụng."));
     });
 
