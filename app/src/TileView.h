@@ -108,6 +108,14 @@ private:
     bool m_dragPending=false;
     bool m_dragStarted=false;
     QPoint m_lastDragTwips;
+    int m_lastDragButtons=0,m_lastDragModifiers=0;
+    bool m_lastDragValid=false;
+    bool sameDragMove(QPoint pos,int buttons,int modifiers) const {
+        return m_lastDragValid&&pos==m_lastDragTwips&&buttons==m_lastDragButtons&&modifiers==m_lastDragModifiers;
+    }
+    void rememberDragMove(QPoint pos,int buttons,int modifiers) {
+        m_lastDragTwips=pos;m_lastDragButtons=buttons;m_lastDragModifiers=modifiers;m_lastDragValid=true;
+    }
     unsigned m_dragDispatches=0;
     unsigned m_finalDragDispatches=0;
     static QRect parseRect(const QString& s, bool* ok = nullptr);
