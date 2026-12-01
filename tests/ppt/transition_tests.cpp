@@ -1787,6 +1787,24 @@ int main(int argc, char** argv) {
             dung::pptmodel::PresentationModel clean;
             check(clean.open(src)&&clean.saveCopy(untouched)&&sourceFingerprint(untouched)==expected,
                   "Unedited native model save is byte-identical to source");
+            QByteArray cachedA,cachedB;
+            check(clean.slideXml(0,&cachedA)&&clean.slideXml(0,&cachedB)&&cachedA==cachedB,
+                  "Repeated native slide reads return identical original XML");
+            if(!cachedA.isEmpty()){
+                cachedB.append("local edit");
+                QByteArray fresh;
+                check(clean.slideXml(0,&fresh)&&fresh==cachedA,
+                      "Caller mutations cannot modify the original XML cache");
+            }
+            dung::pptmodel::PresentationModel changing;
+            QByteArray cachedBefore,stale;
+            const bool warmed=changing.open(untouched)&&changing.slideXml(0,&cachedBefore);
+            QFile modified(untouched);
+            bool changedFile=modified.open(QIODevice::Append);
+            if(changedFile){changedFile=modified.write("x")==1;modified.close();}
+            check(warmed&&changedFile&&!changing.slideXml(0,&stale),
+                  "Warm native XML cache refuses changed package source");
+
         }
         check(expected.size()==32,"capture SHA256 of actual PPTX");
         const QString changed=temp.filePath("changed-source.pptx");
