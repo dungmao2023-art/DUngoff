@@ -60,6 +60,21 @@ int main(int argc, char** argv) {
         check(tint.color.isValid()&&qAbs(tint.color.red()-128)<=1&&tint.warning.isEmpty(),"Opaque native background honors DrawingML tint");
         const auto translucent=solidBackground(bg("<a:solidFill><a:srgbClr val=\"80A0C0\"><a:alpha val=\"50000\"/></a:srgbClr></a:solidFill>"),theme);
         check(!translucent.color.isValid()&&!translucent.warning.isEmpty(),"Translucent page background remains explicit unsupported case");
+        {
+            const QByteArray effectXml="<a:blip xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:biLevel thresh=\"25000\"/></a:blip>";
+            QXmlStreamReader reader(effectXml);reader.readNextStartElement();bool unsupported=false;
+            const auto effects=readPictureEffects(reader,theme,&unsupported);
+            check(!unsupported&&effects.size()==1&&effects.first().kind==PictureEffect::BiLevel&&effects.first().amount==25000,
+                  "Parse reference-deck DrawingML BiLevel threshold");
+            QImage source(2,1,QImage::Format_ARGB32);
+            source.setPixel(0,0,qRgba(63,63,63,255));source.setPixel(1,0,qRgba(64,64,64,128));
+            const auto result=applyPictureEffects(source,effects).convertToFormat(QImage::Format_ARGB32);
+            check(qRed(result.pixel(0,0))==0&&qRed(result.pixel(1,0))==255&&qAlpha(result.pixel(1,0))==128,
+                  "BiLevel threshold preserves alpha and switches at authored luminance");
+            QXmlStreamReader invalid(QByteArray("<a:blip xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:biLevel thresh=\"150000\"/></a:blip>"));
+            invalid.readNextStartElement();unsupported=false;
+            check(readPictureEffects(invalid,theme,&unsupported).isEmpty()&&unsupported,"Reject invalid BiLevel threshold");
+        }
         const auto unsupported=inheritedBackground(bg("<a:gradFill/>"),layout,master,theme);
         check(unsupported.present&&!unsupported.color.isValid()&&!unsupported.warning.isEmpty(),"Unsupported explicit background is not mistaken for inherited solid color");
     }
