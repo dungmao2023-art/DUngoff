@@ -66,8 +66,10 @@ struct ImageChange {int page=0;QPointF selected;QRectF bounds;};
 struct ObjectChanges {
     QVector<TextChange> text;
     QVector<ImageChange> images;
-    bool isEmpty()const{return text.isEmpty()&&images.isEmpty();}
-    qsizetype size()const{return text.size()+images.size();}
+    struct ImageDeletion {int page=0;QPointF selected;};
+    QVector<ImageDeletion> deletedImages;
+    bool isEmpty()const{return size()==0;}
+    qsizetype size()const{return text.size()+images.size()+deletedImages.size();}
 };
 dungpdf::Result replacePageObjects(const QString& source,const ObjectChanges& changes,
                                   const QString& dest,const QByteArray& expectedSource);
