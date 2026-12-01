@@ -215,11 +215,25 @@ public:
         setTransformOrigin(QQuickItem::Center);
         setAntialiasing(true);
     }
+    void setReveal(const slideshow::TransitionPlan& plan,qreal fraction){
+        fraction=qBound(qreal(0),fraction,qreal(1));
+        if(m_reveal.kind==plan.kind&&m_reveal.dx==plan.dx&&m_reveal.dy==plan.dy&&m_reveal.spokes==plan.spokes&&m_revealFraction==fraction)return;
+        m_reveal=plan;m_revealFraction=fraction;update();
+    }
     void paint(QPainter* p) override{
         p->setRenderHint(QPainter::Antialiasing);
         p->setRenderHint(QPainter::SmoothPixmapTransform);
         const QRectF rect(0,0,width(),height());
         if(!m_isNode){p->fillRect(rect,m_background);return;}
+        if(m_revealFraction<=0)return;
+        if(m_revealFraction<1){
+            QPainterPath mask;mask.setFillRule(Qt::WindingFill);
+            if(m_reveal.kind==slideshow::TransitionKind::Dissolve){
+                for(int i=0;i<1024;++i)if(((i*613+193)&1023)<int(m_revealFraction*1024))
+                    mask.addRect(QRectF((i%32)*rect.width()/32,(i/32)*rect.height()/32,rect.width()/32,rect.height()/32));
+            }else mask=slideshow::transitionRevealMask(rect,m_reveal,m_revealFraction);
+            p->setClipPath(mask,Qt::IntersectClip);
+        }
         drawNode(p,m_node,m_image,m_emuScale,rect);
 
     }
@@ -229,6 +243,8 @@ private:
     QImage m_image;
     qreal m_emuScale=1;
     bool m_isNode=false;
+    slideshow::TransitionPlan m_reveal;
+    qreal m_revealFraction=1;
 };
 static bool usesRevealMask(slideshow::TransitionKind kind){
     using K=slideshow::TransitionKind;
@@ -810,6 +826,8 @@ private:
         qreal rotation=0,opacity=1,uniformScale=1;
         QSizeF factors{1,1};
         QRectF clip;
+        slideshow::TransitionPlan reveal;
+        qreal revealFraction=1;
         bool visible=true;
     };
     FramePose basePose(const Visual& v)const{
@@ -870,6 +888,7 @@ private:
                 // Exit cannot resurrect an object hidden by an earlier group.
                 p.visible=e.exit?(p.visible&&t<1):true;
                 p.opacity=e.kind==slideshow::TransitionKind::Fade?f:1;
+                if(usesRevealMask(e.kind)){p.reveal={e.kind,e.durationMs,e.dx,e.dy,e.spokes};p.revealFraction=f;}
                 if(e.kind==slideshow::TransitionKind::Fly){
                     const qreal dx=e.dx<0?-v.size.width()-origin.x():e.dx>0?m_page->width()-origin.x():0;
                     const qreal dy=e.dy<0?-v.size.height()-origin.y():e.dy>0?m_page->height()-origin.y():0;
@@ -908,6 +927,7 @@ private:
             if(v.clip->size()!=p.clip.size())v.clip->setSize(p.clip.size());
             if(v.surface->position()!=-p.clip.topLeft())v.surface->setPosition(-p.clip.topLeft());
             v.scale->setFactors(p.factors.width(),p.factors.height(),v.size);
+            v.surface->setReveal(p.reveal,p.revealFraction);
         }
     }
     int previewElapsed()const{
