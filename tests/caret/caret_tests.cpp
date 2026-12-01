@@ -330,10 +330,10 @@ void runDoc(dung::Engine& eng, const QString& label, const QString& path, bool w
         // mất focus → ẩn; lấy lại focus → hiện ngay
         view.freezeBlink(true);
         view.clearFocus(); pump(100);
-        check(!view.caretShownNow(), label + ": mất focus → con trỏ ẩn");
+        check(!view.caretShownNow()&&!view.caretBlinkActive(), label + ": mất focus → con trỏ ẩn, dừng timer");
         view.setFocus(); pump(100);
         view.unfreezeBlink();
-        check(view.caretShownNow(), label + ": lấy lại focus → con trỏ hiện ngay (pha BẬT)");
+        check(view.caretShownNow()&&view.caretBlinkActive(), label + ": lấy lại focus → con trỏ hiện ngay và khôi phục timer");
         // gõ chữ: con trỏ phải đặc (không tắt) và di chuyển sang phải
         if (!wantCell && !label.contains("pptx")) {
             const QRect before = view.caretViewRect();
@@ -359,7 +359,7 @@ void runDoc(dung::Engine& eng, const QString& label, const QString& path, bool w
     host.setCurrentWidget(alternate);
     alternate->setFocus();
     pump(50);
-    check(view.cachedTileCount()<=16&&!view.renderPending()&&!view.hasFocus(),
+    check(view.cachedTileCount()<=16&&!view.renderPending()&&!view.hasFocus()&&!view.caretBlinkActive(),
           label+": tab ẩn giải phóng cache, dừng render và mất focus");
     host.setCurrentWidget(&view);
     view.setFocus();
