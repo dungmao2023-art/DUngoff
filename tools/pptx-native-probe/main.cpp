@@ -41,21 +41,13 @@ constexpr qreal kWidth=1280;
 // and transitions. A blank screen must not consume either timeline.
 class PlaybackClock {
 public:
-    void start(){m_clock.start();m_heldAt=-1;m_heldTotal=0;}
-    qint64 elapsed()const{
-        if(!m_clock.isValid())return 0;
-        return qMax<qint64>(0,(m_heldAt>=0?m_heldAt:m_clock.elapsed())-m_heldTotal);
-    }
-    void hold(){
-        if(m_clock.isValid()&&m_heldAt<0)m_heldAt=m_clock.elapsed();
-    }
-    void resume(){
-        if(m_heldAt<0)return;
-        m_heldTotal+=m_clock.elapsed()-m_heldAt;m_heldAt=-1;
-    }
+    void start(){m_clock.start();m_hold.reset();}
+    qint64 elapsed()const{return m_clock.isValid()?m_hold.elapsed(m_clock.elapsed()):0;}
+    void hold(){if(m_clock.isValid())m_hold.hold(m_clock.elapsed());}
+    void resume(){if(m_clock.isValid())m_hold.resume(m_clock.elapsed());}
 private:
     QElapsedTimer m_clock;
-    qint64 m_heldAt=-1,m_heldTotal=0;
+    slideshow::PlaybackHold m_hold;
 };
 class PoseScale final : public QQuickTransform {
 public:
