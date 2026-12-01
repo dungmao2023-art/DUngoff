@@ -158,7 +158,7 @@ public:
     void setInlineColor(QColor color){
         if(!inlineEditing()||!color.isValid())return;
         draftColor=color;
-        inlineField->setStyleSheet(QStringLiteral("QLineEdit{background:white;color:%1;border:2px solid #2563EB;padding:2px;}").arg(color.name()));
+        applyInlineStyle(color);
         inlineField->setFocus();
     }
     std::function<void(QPointF)> editObjectAt;
@@ -175,7 +175,6 @@ public:
             inlineField=new QLineEdit(this);
             inlineField->setObjectName(QStringLiteral("pdfInlineTextEditor"));
             inlineField->setAccessibleName(tr("Sửa chữ trực tiếp trên trang PDF"));
-            inlineField->setMaxLength(500);
             inlineField->setStyleSheet(QStringLiteral("QLineEdit{background:white;color:#17294D;border:2px solid #2563EB;padding:2px;}"));
             inlineField->installEventFilter(this);
             QObject::connect(inlineField,&QLineEdit::returnPressed,this,[this]{
@@ -187,7 +186,9 @@ public:
             });
         }
         inlineBounds=bounds;inlineApply=std::move(apply);draftColor=color;draftScale=initialScale=scale;
-        inlineField->setStyleSheet(QStringLiteral("QLineEdit{background:white;color:%1;border:2px solid #2563EB;padding:2px;}").arg(color.isValid()?color.name():QStringLiteral("#17294D")));
+        applyInlineStyle(color);
+        // Never truncate existing PDF text merely by opening the editor.
+        inlineField->setMaxLength(qMax(500, int(value.size())));
         inlineField->setText(value);positionInline();
         inlineField->show();inlineField->raise();inlineField->setFocus();inlineField->selectAll();
         if(inlineStateChanged)inlineStateChanged(true);
@@ -298,6 +299,12 @@ protected:
         QWidget::keyPressEvent(e);
     }
 private:
+    void applyInlineStyle(QColor color){
+        const QColor foreground=color.isValid()?color:QColor(QStringLiteral("#17294D"));
+        const double luminance=0.2126*foreground.redF()+0.7152*foreground.greenF()+0.0722*foreground.blueF();
+        const QString background=luminance>0.60?QStringLiteral("#182334"):QStringLiteral("#FFFFFF");
+        inlineField->setStyleSheet(QStringLiteral("QLineEdit{background:%1;color:%2;border:2px solid #2563EB;padding:2px;}").arg(background,foreground.name()));
+    }
     void positionInline(){
         const auto r=imageRect();
         if(!inlineField||r.isEmpty())return;
