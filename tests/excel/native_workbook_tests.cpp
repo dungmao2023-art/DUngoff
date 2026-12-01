@@ -112,6 +112,16 @@ int main(int argc,char** argv){
     NativeGeometryChanges invalidGeometry;invalidGeometry.rows.insert(maxRows,20);
     const auto originalGeometry=patched;
     check(!patchNativeGeometry(empty,invalidGeometry,&patched,&error)&&patched==originalGeometry,"Invalid geometry does not publish a partial result");
+    const QByteArray styleTarget=R"(<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" s="1"><v>12</v></c></row></sheetData></worksheet>)";
+    NativeStyleChanges styleEdits;styleEdits.insert(cellKey(0,0),1);styleEdits.insert(cellKey(0,1),0);
+    check(patchNativeStyles(styleTarget,styleEdits,2,&patched,&error)&&
+          patched.contains("<c r=\"A1\" t=\"s\" s=\"1\"><v>0</v></c>")&&
+          patched.contains("<c r=\"B1\" s=\"0\"><v>12</v></c>"),
+          "Apply workbook styles without altering shared string reference or numeric content");
+    const auto previousStyle=patched;
+    styleEdits.insert(cellKey(0,2),1);
+    check(!patchNativeStyles(styleTarget,styleEdits,2,&patched,&error)&&patched==previousStyle,
+          "Reject missing style target atomically");
     QVector<PlainCellChange> large;
     for(int rr=0;rr<128;++rr)for(int cc=0;cc<16;++cc)
         large.append({rr,cc,QString::number(rr*16+cc)});
@@ -208,6 +218,17 @@ int main(int argc,char** argv){
         NativeGeometryChanges sizeOnly;sizeOnly.rows.insert(0,33);sizeOnly.columns.insert(1,17);
         const auto sizedPath=temp.filePath("resized.xlsx");
         check(savePlainCellCopy(plainPath,plainHash,0,{},sizedPath,&error,sizeOnly),"Geometry-only XLSX save passes reopen verification");
+        NativeStyleChanges styleOnly;styleOnly.insert(cellKey(0,0),1);styleOnly.insert(cellKey(0,1),1);
+        const auto styledPath=temp.filePath("styled.xlsx");
+        const bool styledSaved=savePlainCellCopy(plainPath,plainHash,0,{},styledPath,&error,{},styleOnly);
+        check(styledSaved,"Style-only XLSX save passes reopen verification");
+        if(styledSaved){
+            NativeWorkbook styledBook;NativeSheetData styledData;
+            const bool loaded=styledBook.open(styledPath,&error)&&styledBook.readSheet(0,&styledData,&error);
+            const auto* first=styledData.cell(0,0);const auto* second=styledData.cell(0,1);
+            check(loaded&&first&&first->value==QStringLiteral("Tiếng Việt")&&first->style==1&&
+                second&&second->value=="3"&&second->style==1,"Format painter preserves values on disk");
+        }
         check(plainHash==dung::ooxml::fingerprint(plainPath),"Native save never modifies source");
     }
     check(hash.size()==32&&hash==dung::ooxml::fingerprint(path),"Source unchanged");
