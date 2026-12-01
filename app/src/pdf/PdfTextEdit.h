@@ -2,9 +2,25 @@
 #pragma once
 #include "PdfOps.h"
 #include <QPointF>
+#include <QRectF>
+#include <QVector>
 #include <optional>
 namespace pdfedit {
 bool available();
+// Bounded, value-only model: no PDFium handle crosses the library mutex.
+// Bounds use the same normalized top-left coordinates as the page canvas.
+struct TextObject {QString text; QRectF bounds;};
+struct TextInventory {QVector<TextObject> objects;QString error;};
+TextInventory inspectTextObjects(const QString& source,int page,const QByteArray& expectedSource);
+inline int hitTextObject(const QVector<TextObject>& objects,QPointF point){
+    int hit=-1;
+    for(int i=0;i<objects.size();++i)if(objects[i].bounds.contains(point)){
+        if(hit>=0)return -1;
+        hit=i;
+    }
+    return hit;
+}
+
 // Native image object on the current page. Center is normalized from top-left;
 // widthPercent is a percentage of page width, aspect ratio is preserved.
 dungpdf::Result insertImage(const QString& source,int page,const QString& imagePath,QPointF center,
