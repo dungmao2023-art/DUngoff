@@ -296,7 +296,7 @@ private:
             if(r>range.top())output+='\n';
             for(int c=range.left();c<=range.right();++c){
                 if(c>range.left())output+='\t';
-                auto value=m_model->data(m_model->index(r,c)).toString();
+                auto value=m_model->rawValue(m_model->index(r,c));
                 if(value.contains('\t')||value.contains('\n')||value.contains('\r')||value.contains('"')){
                     value.replace("\"","\"\"");value='"'+value+'"';
                 }
