@@ -1047,6 +1047,28 @@ int main(int argc, char** argv) {
                 }
                 CHECK(cached.render({},1,rasterSize).image==plainPreview.image,
                       "Undo color-only native edit restores original text pixels");
+                auto sized=colored;sized.text[0].fillColor={};sized.text[0].scale=1.5;
+                const auto originalInventory=cached.inspectText(1);
+                const auto sizePreview=cached.render(sized,1,rasterSize);
+                const auto scaledBounds=cached.textBounds(sized,1,sized.text[0]);
+                CHECK(sizePreview.error.isEmpty()&&!scaledBounds.isEmpty()&&
+                      !originalInventory.objects.isEmpty()&&scaledBounds.width()>originalInventory.objects.first().bounds.width()*1.4&&
+                      scaledBounds.height()>originalInventory.objects.first().bounds.height()*1.4&&sizePreview.image!=plainPreview.image,
+                      "Native PDF text size changes actual glyph geometry");
+                const auto sizeFile=P("native-sized-text.pdf");
+                const auto sizeExport=pdfedit::replacePageObjects(withImage,sized,sizeFile,identity);
+                CHECK(sizeExport.ok&&readFile(withImage)==beforeMove,"Export native PDF text size with unchanged original");
+                if(sizeExport.ok){
+                    const auto sha=fingerprint(sizeFile);
+                    const auto resizedText=pdfedit::inspectTextObjects(sizeFile,1,sha);
+                    const auto reopened=pdfedit::previewPageObjects(sizeFile,{},1,rasterSize,sha);
+                    CHECK(resizedText.error.isEmpty()&&resizedText.objects.size()==1&&resizedText.objects.first().text=="ORIGINAL 1"&&
+                          reopened.error.isEmpty()&&reopened.image==sizePreview.image,
+                          "Reopened PDF preserves scaled native text content and pixels");
+                }
+                auto excessive=sized;excessive.text[0].scale=3.;
+                CHECK(!cached.render(excessive,1,rasterSize).error.isEmpty(),"Reject unsupported native text scale");
+                CHECK(cached.render({},1,rasterSize).image==plainPreview.image,"Undo native text size restores original pixels");
                 const auto output=pdfedit::replacePageObjects(withImage,mixed,mixedFile,identity);
                 CHECK(output.ok&&info(mixedFile).pages==2&&readFile(withImage)==beforeMove,
                       "Mixed text and image edits persist together in one verified export");
