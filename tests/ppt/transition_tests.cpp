@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     int errors = 0;
     auto check = [&](bool ok, const char* msg) { std::cout << (ok ? "PASS " : "FAIL ") << msg << '\n'; if (!ok) ++errors; };
-    const QByteArray slidePush=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main"><p:transition p14:dur="750"><p:push dir="l"/></p:transition></p:sld>)XML";
+    const QByteArray slidePush=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main"><p:cSld><p:spTree/></p:cSld><p:transition p14:dur="750"><p:push dir="l"/></p:transition></p:sld>)XML";
     const auto directPush=dung::pptmodel::readNativeTransition(slidePush);
     check(directPush.present&&directPush.supported&&directPush.plan.kind==slideshow::TransitionKind::Push&&
           directPush.plan.dx==1&&directPush.plan.dy==0&&directPush.plan.durationMs==750,
@@ -207,6 +207,28 @@ int main(int argc, char** argv) {
                   decoded.plan.dx==item.dx&&decoded.plan.dy==item.dy&&decoded.plan.spokes==item.spokes,
                   "Geometric transition authoring round trip");
         }
+    }
+    {
+        Options options;options.effect=Effect::CoverRightUp;options.speed=2;
+        QByteArray authored,switched,removed;
+        const bool ok=patchXml(slidePush,options,&authored).ok;
+        const auto decoded=dung::pptmodel::readNativeTransition(authored);
+        check(ok&&decoded.supported&&decoded.plan.durationMs==250&&authored.contains("<p:cSld><p:spTree/></p:cSld>"),
+              "Known existing duration is replaced by explicitly selected speed without altering slide content");
+        options.effect=Effect::Wheel8;
+        const bool replaced=ok&&patchXml(authored,options,&switched).ok;
+        check(replaced&&dung::pptmodel::readNativeTransition(switched).plan.spokes==8,
+              "Replace an authored diagonal Cover with Wheel");
+        options.effect=Effect::None;
+        check(replaced&&patchXml(switched,options,&removed).ok&&!dung::pptmodel::readNativeTransition(removed).present,
+              "Remove authored geometric transition");
+        auto unsafe=slidePush;unsafe.replace("dir=\"l\"","dir=\"l\" unsupported=\"1\"");
+        QByteArray unchanged="sentinel";
+        check(!patchXml(unsafe,options,&unchanged).ok&&unchanged=="sentinel",
+              "Unknown old effect attributes remain protected");
+        unsafe=slidePush;unsafe.replace("p14:dur=\"750\"","p14:dur=\"invalid\"");
+        check(!patchXml(unsafe,options,&unchanged).ok&&unchanged=="sentinel",
+              "Invalid old duration remains protected");
     }
     const QByteArray slideFallback=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:unknown"><mc:AlternateContent><mc:Choice Requires="x"><p:transition><x:unknown/></p:transition></mc:Choice><mc:Fallback><p:transition spd="fast"><p:wipe dir="d"/></p:transition></mc:Fallback></mc:AlternateContent></p:sld>)XML";
     const auto declaredFallback=dung::pptmodel::readNativeTransition(slideFallback);
