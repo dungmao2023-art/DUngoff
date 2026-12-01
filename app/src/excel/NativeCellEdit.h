@@ -3,6 +3,7 @@
 #include "NativeWorkbook.h"
 #include <QRegularExpression>
 #include <cmath>
+#include <algorithm>
 namespace dung::excel {
 // Limited lossless edit primitive: replace the text of an existing plain
 // numeric or inline-string cell. Never rewrite the sheet, its namespaces,
@@ -133,7 +134,7 @@ inline QString scalarXml(QString prefix,QString address,QString style,const QStr
 }
 // Edit a plain existing cell, or insert a cell within an existing row and
 // the declared used range. No new row or dimension expansion yet.
-inline bool patchScalarCell(const QByteArray& xml,int row,int col,const QString& value,
+inline bool patchScalarCellWithinRange(const QByteArray& xml,int row,int col,const QString& value,
                             QByteArray* out,QString* error=nullptr){
     QString type;
     if(!out||row<0||row>=maxRows||col<0||col>=maxColumns||!scalarInput(value,&type,error))return false;
@@ -221,6 +222,116 @@ inline bool patchScalarCell(const QByteArray& xml,int row,int col,const QString&
     while(!verify.atEnd())verify.readNext();
     if(verify.hasError())return ooxml::fail(error,"Edited worksheet is invalid");
     *out=edited.toUtf8();if(error)error->clear();return true;
+}
+
+
+// Expand the worksheet's sparse address space, not the physical grid. Only
+// optional dimension/spans metadata and the new row are changed.
+inline QString scalarAddress(int row,int col){
+    QString a;for(int n=col+1;n>0;n=(n-1)/26)a.prepend(QChar(ushort('A'+(n-1)%26)));
+    return a+QString::number(row+1);
+}
+inline bool expandScalarGrid(const QByteArray& xml,int row,int col,QByteArray* out,QString* error=nullptr){
+    if(!out||row<0||row>=maxRows||col<0||col>=maxColumns||!plainWorksheetForSave(xml,error))return false;
+    const QString source=QString::fromUtf8(xml);
+    if(source.toUtf8()!=xml||source.contains(QChar(0)))return ooxml::fail(error,"Only UTF-8 worksheet XML is supported");
+    struct Patch {qsizetype start,length;QString text;};
+    QVector<Patch> patches;
+    auto attr=[&](qsizetype start,qsizetype end,const QString& name,const QString& old,const QString& next){
+        if(start<0||end<=start||end>source.size())return false;
+        const auto tag=source.mid(start,end-start);
+        const QRegularExpression rx(QStringLiteral(R"(\s%1\s*=\s*(['"])([^'"]*)\1)").arg(name));
+        const auto m=rx.match(tag);
+        if(!m.hasMatch()||m.captured(2)!=old)return false;
+        patches.append({start+m.capturedStart(2),m.capturedLength(2),next});
+        return true;
+    };
+    auto empty=[&](qsizetype start,qsizetype end){return start>=0&&end>start&&source.mid(start,end-start).endsWith("/>");};
+    QXmlStreamReader r(source);int depth=0,lastRow=-1;
+    bool inData=false,seenData=false,seenDimension=false,foundRow=false;
+    qsizetype dataStart=-1,dataEnd=-1,rowInsert=-1;
+    QString dataPrefix;
+    while(!r.atEnd()){
+        r.readNext();
+        if(r.isDTD())return ooxml::fail(error,"DTD is unsupported");
+        if(r.isStartElement()){
+            ++depth;const auto name=r.name();const bool own=r.namespaceUri()==spreadsheetNs;
+            const auto end=r.characterOffset(),start=source.lastIndexOf('<',end-1);
+            if(depth==2&&own&&name==QLatin1String("dimension")){
+                if(seenDimension)return ooxml::fail(error,"Duplicate dimension");
+                seenDimension=true;
+                const auto old=r.attributes().value("ref").toString();const auto bounds=old.split(':');
+                int r1=0,c1=0,r2=0,c2=0;
+                if((bounds.size()!=1&&bounds.size()!=2)||!parseAddress(bounds.first(),&r1,&c1)||
+                   !parseAddress(bounds.last(),&r2,&c2)||r1>r2||c1>c2)
+                    return ooxml::fail(error,"Invalid worksheet dimension");
+                if(row<r1||row>r2||col<c1||col>c2){
+                    const auto next=scalarAddress(qMin(row,r1),qMin(col,c1))+":"+scalarAddress(qMax(row,r2),qMax(col,c2));
+                    if(!attr(start,end,"ref",old,next))return ooxml::fail(error,"Dimension attribute boundary unavailable");
+                }
+            }
+            if(depth==2&&own&&name==QLatin1String("sheetData")){
+                if(seenData)return ooxml::fail(error,"Duplicate sheetData");
+                seenData=inData=true;dataStart=start;dataEnd=end;
+                dataPrefix=r.prefix().isEmpty()?QString():r.prefix().toString()+":";
+            }
+            if(inData&&depth==3){
+                if(!own||name!=QLatin1String("row"))return ooxml::fail(error,"Unsupported sheetData content");
+                bool ok=false;const int current=r.attributes().value("r").toInt(&ok)-1;
+                if(!ok||current<0||current>=maxRows||current<=lastRow)return ooxml::fail(error,"Invalid row order");
+                lastRow=current;
+                if(current>row&&rowInsert<0)rowInsert=start;
+                if(current==row){
+                    foundRow=true;
+                    const auto spans=r.attributes().value("spans").toString();
+                    if(!spans.isEmpty()){
+                        const auto b=spans.split(':');bool aok=false,bok=false;
+                        const int a=b.value(0).toInt(&aok),z=b.value(1).toInt(&bok);
+                        if(b.size()!=2||!aok||!bok||a<1||z<a||z>maxColumns)
+                            return ooxml::fail(error,"Unsupported row spans");
+                        if(col+1<a||col+1>z){
+                            const auto next=QString::number(qMin(a,col+1))+":"+QString::number(qMax(z,col+1));
+                            if(!attr(start,end,"spans",spans,next))return ooxml::fail(error,"Row spans boundary unavailable");
+                        }
+                    }
+                    if(empty(start,end)){
+                        const auto prefix=r.prefix().isEmpty()?QString():r.prefix().toString()+":";
+                        patches.append({end-2,2,QStringLiteral("></")+prefix+"row>"});
+                    }
+                }
+            }
+        }else if(r.isEndElement()){
+            if(depth==2&&inData){
+                if(rowInsert<0){
+                    const auto close=source.lastIndexOf('<',r.characterOffset()-1);
+                    if(close>=0&&source.mid(close,2)=="</")rowInsert=close;
+                }
+                inData=false;
+            }
+            --depth;
+        }
+    }
+    if(r.hasError()||!seenData)return ooxml::fail(error,"Invalid worksheet data");
+    if(!foundRow){
+        const auto newRow="<"+dataPrefix+"row r=\""+QString::number(row+1)+"\"></"+dataPrefix+"row>";
+        if(empty(dataStart,dataEnd))
+            patches.append({dataEnd-2,2,QStringLiteral(">")+newRow+"</"+dataPrefix+"sheetData>"});
+        else if(rowInsert>=0)patches.append({rowInsert,0,newRow});
+        else return ooxml::fail(error,"New row insertion boundary unavailable");
+    }
+    std::sort(patches.begin(),patches.end(),[](const Patch& a,const Patch& b){return a.start>b.start;});
+    QString edited=source;qsizetype previous=source.size();
+    for(const auto& p:patches){
+        if(p.start<0||p.length<0||p.start+p.length>previous)return ooxml::fail(error,"Overlapping worksheet patches");
+        edited.replace(p.start,p.length,p.text);previous=p.start;
+    }
+    *out=edited.toUtf8();return true;
+}
+inline bool patchScalarCell(const QByteArray& xml,int row,int col,const QString& value,
+                            QByteArray* out,QString* error=nullptr){
+    QByteArray expanded;
+    if(!expandScalarGrid(xml,row,col,&expanded,error))return false;
+    return patchScalarCellWithinRange(expanded,row,col,value,out,error);
 }
 
 }
