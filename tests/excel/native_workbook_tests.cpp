@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QElapsedTimer>
+#include <QTemporaryDir>
 using namespace dung::excel;
 int main(int argc,char** argv){
     QCoreApplication app(argc,argv);
@@ -101,6 +102,38 @@ int main(int argc,char** argv){
           model.headerData(maxRows-1,Qt::Vertical).toInt()==maxRows&&
           cellAddress(maxRows-1,maxColumns-1)=="XFD1048576","Excel grid headers and far-cell navigation");
     check(workbook.readSheet(1,&data,&error)&&data.cells.size()==1,"Load only requested second sheet");
+    QTemporaryDir temp;
+    const auto plainPath=temp.filePath("plain.xlsx"),savedPath=temp.filePath("saved.xlsx");
+    ft::ZipReader sourceZip;QByteArray plain;
+    const auto sheetPart=workbook.sheets().first().part;
+    const bool prepared=temp.isValid()&&sourceZip.open(path,&error)&&
+        dung::ooxml::readPart(sourceZip,sheetPart,&plain,&error);
+    if(prepared)plain.replace("<f>1+2</f>","");
+    const bool plainSaved=prepared&&dung::word::replaceZipEntries(path,plainPath,{{sheetPart,plain}},&error);
+    check(plainSaved,"Prepare formula-free workbook using existing ZIP writer");
+    if(plainSaved){
+        const auto plainHash=dung::ooxml::fingerprint(plainPath);
+        const bool saved=savePlainCellCopy(plainPath,plainHash,0,{{1,1,"001"},{1,2,"12.5"}},savedPath,&error);
+        check(saved,"Save expanded sparse row as verified XLSX copy");
+        if(saved){
+            NativeWorkbook reopened;NativeSheetData savedData;
+            const bool loaded=reopened.open(savedPath,&error)&&reopened.readSheet(0,&savedData,&error);
+            const auto* first=savedData.cell(1,1);const auto* second=savedData.cell(1,2);
+            check(loaded&&first&&first->value=="001"&&first->type=="inlineStr"&&second&&second->value=="12.5",
+                "Reopen saved cells with correct value and type");
+            ft::ZipReader beforeZip,afterZip;
+            bool preserved=beforeZip.open(plainPath,&error)&&afterZip.open(savedPath,&error);
+            if(preserved)for(const auto& entry:beforeZip.entries()){
+                if(entry.name==sheetPart)continue;
+                const auto* other=afterZip.find(entry.name);
+                if(!other||other->crc!=entry.crc||other->usize!=entry.usize||other->csize!=entry.csize){preserved=false;break;}
+            }
+            check(preserved,"Unrelated package parts retain original size and CRC");
+            check(!savePlainCellCopy(plainPath,plainHash,0,{{1,1,"9"}},savedPath,&error),
+                "Refuse overwriting an existing XLSX copy");
+        }
+        check(plainHash==dung::ooxml::fingerprint(plainPath),"Native save never modifies source");
+    }
     check(hash.size()==32&&hash==dung::ooxml::fingerprint(path),"Source unchanged");
     return failed?1:0;
 }
