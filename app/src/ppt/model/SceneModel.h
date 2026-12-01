@@ -365,6 +365,13 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
                     --depth;continue;
                 }
             }
+            // Until the shadow renderer can extend the painted bounds safely,
+            // never report these omitted authored effects as complete coverage.
+            if(ns==a&&name==QStringLiteral("outerShdw"))
+                warn(textProps?QStringLiteral("Text outer shadow not resolved"):QStringLiteral("Shape or picture outer shadow not resolved"));
+            if(ns==a&&(name==QStringLiteral("innerShdw")||name==QStringLiteral("glow")||
+                       name==QStringLiteral("reflection")||name==QStringLiteral("softEdge")||
+                       name==QStringLiteral("blur")))warn("Shape or text effect not resolved");
             if(ns==a&&(name==QStringLiteral("tint")||name==QStringLiteral("shade")||name==QStringLiteral("lumMod")||name==QStringLiteral("lumOff")||name==QStringLiteral("alpha")))warn("Color transform not resolved");
             if(textProps&&depth==textProps+1&&ns==a&&name==QStringLiteral("latin")){
                 const auto family=theme.font(at.value("typeface").toString());
