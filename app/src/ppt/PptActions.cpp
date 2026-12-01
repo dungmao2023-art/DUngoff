@@ -2996,7 +2996,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             auto& o=proposed[row];
             if(resizeEnd){
                 if(!ppttransition::timedEffect(o))return {false,QObject::tr("Hiệu ứng tức thời không có thời lượng.")};
-                o.durationMs=qBound(100,o.durationMs+deltaMs,10000);
+                o.durationMs=qBound(100,o.durationMs+qRound(deltaMs/(o.autoReverse?2.0:1.0)),10000);
             }else o.delayMs=qBound(0,o.delayMs+deltaMs,30000);
             return ppttransition::planAnimation(proposed,&plan);
         };
@@ -3013,7 +3013,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
             bar=QRectF(left,timelineGraphic->selectedBar.y(),qBound(3.0,end-left,544.0-left),12);
             message=QObject::tr("%1: %2 s · Thả chuột để cập nhật")
                 .arg(resizeEnd?QObject::tr("Thời lượng"):QObject::tr("Độ trễ"))
-                .arg((resizeEnd?o.durationMs:o.delayMs)/1000.0,0,'f',3);
+                .arg((resizeEnd?o.durationMs*(o.autoReverse?2:1):o.delayMs)/1000.0,0,'f',3);
             return true;
         };
         timelineGraphic->timingDragged=[&](int row,int deltaMs,bool resizeEnd){
