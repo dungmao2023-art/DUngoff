@@ -4,6 +4,7 @@
 #include "MotionPath.h"
 #include <cmath>
 #include <QHash>
+#include <algorithm>
 #include "../PptxAutomaticPlayback.h"
 namespace dung::pptmodel {
 struct ScheduledEffect {
@@ -175,10 +176,10 @@ inline bool compileAnimationGroups(const TimingTree& tree,QVector<AnimationGroup
         if(!indefinite)return false;
         AnimationGroup ag;ag.automatic=automatic;
         const auto* wrappers=g->first("childTnLst");if(!wrappers)return false;
-        // Permit independent emphasis/path channels on a single shape.
-        // Entrance/exit combinations remain rejected until their visibility
-        // ordering is supported by the retained renderer.
-        QHash<unsigned,bool> emphasisOnly;
+        // One entrance may compose with independent emphasis/path channels.
+        // Exit plus other effects and multiple visibility effects remain
+        // unsupported until their lifecycle ordering can be represented.
+        QHash<unsigned,int> shapeChannels;
         for(const auto& wrapper:wrappers->children){
             const auto* w=wrapper.first("cTn");int base=0;
             if(wrapper.name!="par"||!w||!plainTiming(*w)||!simpleDelay(*w,&base))return false;
@@ -186,12 +187,18 @@ inline bool compileAnimationGroups(const TimingTree& tree,QVector<AnimationGroup
             for(const auto& effect:effects->children){
                 const auto* e=effect.first("cTn");ScheduledEffect item;
                 if(effect.name!="par"||!e||!decodeScheduledEffect(*e,base,&item)||++count>512)return false;
-                if(emphasisOnly.contains(item.shapeId)&&(!emphasisOnly.value(item.shapeId)||!item.emphasis))return false;
-                emphasisOnly.insert(item.shapeId,item.emphasis);
+                const int previous=shapeChannels.value(item.shapeId,0);
+                const int channel=item.emphasis?1:item.exit?4:2;
+                if((channel==4&&previous)||(previous&4)|| (channel==2&&(previous&2)))return false;
+                shapeChannels.insert(item.shapeId,previous|channel);
                 ag.span=qMax(ag.span,item.startMs+item.durationMs);ag.effects.append(item);
             }
         }
         if(ag.effects.isEmpty())return false;
+        // Establish visibility/base pose before applying additive transforms.
+        // Stable ordering preserves the relative order of emphasis channels.
+        std::stable_partition(ag.effects.begin(),ag.effects.end(),
+                              [](const ScheduledEffect& e){return !e.emphasis;});
         result.append(std::move(ag));
     }
     *out=std::move(result);return !out->isEmpty();
