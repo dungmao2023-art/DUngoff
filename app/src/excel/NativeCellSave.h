@@ -3,6 +3,7 @@
 #include "NativeStyleEdit.h"
 #include "../word/PageMargins.h"
 #include <QFileInfo>
+#include <QTemporaryDir>
 namespace dung::excel {
 // Publish a new file only. Workbooks with formulas, charts, tables, pivot
 // caches, signatures or other dependency-bearing data are intentionally
@@ -59,11 +60,14 @@ inline bool savePlainCellCopy(const QString& source,const QByteArray& expected,i
     }
     if(ooxml::fingerprint(source)!=expected)return ooxml::fail(error,"Source changed during edit");
     const auto part=book.sheets().at(sheetIndex).part;
-    if(!dung::word::replaceZipEntries(source,destination,{{part,edited}},error))return false;
-    if(ooxml::fingerprint(source)!=expected){QFile::remove(destination);return ooxml::fail(error,"Source changed during save");}
+    QTemporaryDir stage(target.absolutePath()+"/.dung-native-XXXXXX");
+    if(!stage.isValid())return ooxml::fail(error,"Cannot create staging directory");
+    const auto staged=stage.filePath("verified.xlsx");
+    if(!dung::word::replaceZipEntries(source,staged,{{part,edited}},error))return false;
+    if(ooxml::fingerprint(source)!=expected){return ooxml::fail(error,"Source changed during save");}
     NativeWorkbook check;NativeSheetData data;
-    if(!check.open(destination,error)||!check.readSheet(sheetIndex,&data,error)){
-        QFile::remove(destination);return false;
+    if(!check.open(staged,error)||!check.readSheet(sheetIndex,&data,error)){
+        return false;
     }
     QHash<quint64,QString> last;
     for(const auto& change:changes)last.insert(cellKey(change.row,change.column),change.replacement);
@@ -73,19 +77,22 @@ inline bool savePlainCellCopy(const QString& source,const QByteArray& expected,i
         QString type;
         if(!scalarInput(it.value(),&type)||!cell||cell->value!=it.value()||
            (type=="n"?!(cell->type.isEmpty()||cell->type=="n"):cell->type!=type)){
-            QFile::remove(destination);return ooxml::fail(error,"Saved cell verification failed");
+            return ooxml::fail(error,"Saved cell verification failed");
         }
     }
     for(auto it=geometry.rows.cbegin();it!=geometry.rows.cend();++it){
-        if(std::abs(data.rowPoints.value(it.key(),-1)-it.value())>0.000001){QFile::remove(destination);return ooxml::fail(error,"Saved row height verification failed");}
+        if(std::abs(data.rowPoints.value(it.key(),-1)-it.value())>0.000001){return ooxml::fail(error,"Saved row height verification failed");}
     }
     for(auto it=geometry.columns.cbegin();it!=geometry.columns.cend();++it){
-        if(std::abs(data.columnChars.value(it.key(),-1)-it.value())>0.000001){QFile::remove(destination);return ooxml::fail(error,"Saved column width verification failed");}
+        if(std::abs(data.columnChars.value(it.key(),-1)-it.value())>0.000001){return ooxml::fail(error,"Saved column width verification failed");}
     }
     for(auto it=styles.cbegin();it!=styles.cend();++it){
         const auto* cell=data.cell(int(it.key()>>14),int(it.key()&16383));
-        if(!cell||cell->style!=it.value()){QFile::remove(destination);return ooxml::fail(error,"Saved cell style verification failed");}
+        if(!cell||cell->style!=it.value()){return ooxml::fail(error,"Saved cell style verification failed");}
     }
+    if(ooxml::fingerprint(source)!=expected)return ooxml::fail(error,"Source changed during verification");
+    if(QFileInfo::exists(destination)||QFileInfo(destination).isSymLink()||!QFile::rename(staged,destination))
+        return ooxml::fail(error,"Cannot publish verified XLSX without overwriting");
     if(error)error->clear();return true;
 }
 }
