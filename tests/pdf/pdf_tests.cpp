@@ -19,6 +19,7 @@
 #include <QColor>
 #include <QFileInfo>
 #include <QImage>
+#include <QPainter>
 #include <QRawFont>
 #include <QMap>
 #include <QVector>
@@ -941,6 +942,33 @@ int main(int argc, char** argv) {
                       !firstPreview.image.isNull()&&!secondPreview.image.isNull()&&
                       !QFileInfo::exists(mixedFile)&&readFile(withImage)==beforeMove,
                       "Render mixed text and image edits in RAM without writing PDF");
+                const QSize rasterSize(595,842);
+                const QRect clip=QRectF(resized.x()*rasterSize.width(),resized.y()*rasterSize.height(),
+                    resized.width()*rasterSize.width(),resized.height()*rasterSize.height()).toAlignedRect()
+                    .adjusted(-8,-8,8,8).intersected(QRect(QPoint(),rasterSize));
+                const auto clipped=cached.renderRegion(mixed,2,rasterSize,clip);
+                CHECK(clipped.error.isEmpty()&&clipped.image.size()==clip.size()&&
+                      clipped.image==secondPreview.image.copy(clip),
+                      "Clipped PDFium render equals full raster at identical page scale");
+                CHECK(!cached.renderRegion(mixed,2,rasterSize,QRect(-1,0,30,30)).error.isEmpty(),
+                      "Reject out-of-page dirty render");
+                const auto nextBounds=pdfedit::imageGestureBounds(resized,QPointF(.025,.03),false);
+                auto next=mixed;next.images[0].bounds=nextBounds;
+                const auto fullNext=cached.render(next,2,rasterSize);
+                const auto unionRect=resized.united(nextBounds);
+                const QRect dirty=QRectF(unionRect.x()*rasterSize.width(),unionRect.y()*rasterSize.height(),
+                    unionRect.width()*rasterSize.width(),unionRect.height()*rasterSize.height()).toAlignedRect()
+                    .adjusted(-8,-8,8,8).intersected(QRect(QPoint(),rasterSize));
+                const auto patch=cached.renderRegion(next,2,rasterSize,dirty);
+                if(!secondPreview.image.isNull()&&!patch.image.isNull()){
+                    auto composed=secondPreview.image.copy();
+                    QPainter painter(&composed);
+                    painter.setCompositionMode(QPainter::CompositionMode_Source);
+                    painter.drawImage(dirty.topLeft(),patch.image);painter.end();
+                    CHECK(fullNext.error.isEmpty()&&composed==fullNext.image,
+                          "Dirty image gesture composition matches entire native page");
+                }else CHECK(false,"Render both full and dirty image preview");
+
                 const auto output=pdfedit::replacePageObjects(withImage,mixed,mixedFile,identity);
                 CHECK(output.ok&&info(mixedFile).pages==2&&readFile(withImage)==beforeMove,
                       "Mixed text and image edits persist together in one verified export");
