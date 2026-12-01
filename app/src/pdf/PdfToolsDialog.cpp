@@ -42,6 +42,7 @@
 #include <QListWidget>
 #include <QIcon>
 #include <QSignalBlocker>
+#include <QScopedValueRollback>
 #include <QAbstractItemView>
 #include <QMessageBox>
 #include <QPushButton>
@@ -170,7 +171,7 @@ public:
         if(inlineField)inlineField->hide();
         inlineApply={};draftColor={};draftScale=initialScale=1.;if(inlineStateChanged)inlineStateChanged(false);
     }
-    bool beginInline(const QString& value,const QRectF& bounds,QColor color,double scale,std::function<void(QString,QColor,double)> apply){
+    bool beginInline(const QString& value,const QRectF& bounds,QColor color,double scale,std::function<bool(QString,QColor,double)> apply){
         if(!hasPage()||bounds.isEmpty()||!apply)return false;
         if(!inlineField){
             inlineField=new QLineEdit(this);
@@ -179,7 +180,7 @@ public:
             inlineField->setStyleSheet(QStringLiteral("QLineEdit{background:white;color:#17294D;border:2px solid #2563EB;padding:2px;}"));
             inlineField->installEventFilter(this);
             QObject::connect(inlineField,&QLineEdit::returnPressed,this,[this]{
-                if(!inlineEditing())return;
+                if(!inlineEditing()||inlineApplying)return;
                 const auto value=inlineField->text();
                 if(!pdfedit::editableText(value)){
                     inlineField->setFocus();
@@ -187,9 +188,16 @@ public:
                         tr("Nhập chữ in được trên một dòng (1–500 ký tự). Bản nháp vẫn được giữ."),inlineField);
                     return;
                 }
-                auto apply=std::move(inlineApply);const auto color=draftColor;const auto scale=draftScale;
-                closeInline();setFocus();
-                if(apply)apply(value,color,scale);
+                // The callback may clear the field on success or run a nested
+                // event loop. Keep a local copy alive and reject reentrant Enter.
+                const auto apply=inlineApply;const auto color=draftColor;const auto scale=draftScale;
+                QScopedValueRollback<bool> guard(inlineApplying,true);
+                if(apply&&apply(value,color,scale)){
+                    if(inlineEditing())closeInline();
+                    setFocus();
+                }else if(inlineEditing()){
+                    inlineField->setFocus();
+                }
             });
         }
         inlineBounds=bounds;inlineApply=std::move(apply);draftColor=color;draftScale=initialScale=scale;
@@ -207,6 +215,7 @@ protected:
     bool eventFilter(QObject* object,QEvent* event)override{
         if(object==inlineField&&event->type()==QEvent::KeyPress){
             auto* key=static_cast<QKeyEvent*>(event);
+            if(inlineApplying&&(key->key()==Qt::Key_Escape||key->key()==Qt::Key_Return||key->key()==Qt::Key_Enter))return true;
             if(key->key()==Qt::Key_Escape){
                 closeInline();setFocus();if(inlineCancelled)inlineCancelled();return true;
             }
@@ -326,7 +335,8 @@ private:
     }
     QLineEdit* inlineField=nullptr;
     QRectF inlineBounds;
-    std::function<void(QString,QColor,double)> inlineApply;
+    std::function<bool(QString,QColor,double)> inlineApply;
+    bool inlineApplying=false;
     double draftScale=1.,initialScale=1.;
     QColor draftColor;
     printrender::PagePreview page;
@@ -2568,13 +2578,17 @@ QWidget* PdfToolsDialog::buildSearch() {
         auto sameTarget=[=](const pdfedit::TextChange& change){return change.page==page&&change.oldText==old&&change.selected&&
             QLineF(*change.selected,selected).length()<.00001;};
         for(const auto& change:ram->history[ram->cursor].text)if(sameTarget(change)){currentText=change.newText;currentColor=change.fillColor;currentScale=change.scale;}
-        const auto apply=[=](QString replacement,QColor fillColor,double scale){
+        const auto apply=[=](QString replacement,QColor fillColor,double scale)->bool{
             if(replacement.normalized(QString::NormalizationForm_C)==currentText.normalized(QString::NormalizationForm_C)&&fillColor==currentColor&&scale==currentScale){
-                status->setText(tr("Nội dung không đổi."));return;
+                status->setText(tr("Nội dung không đổi."));return true;
             }
             if(!snapshot->has_value()||snapshot->value().path!=source.path||!source.unchanged()||
                 !list->currentItem()||list->currentItem()->data(Qt::UserRole).toInt()!=page||
-                dungpdf::fingerprint(source.path)!=identity){rejectStale();return;}
+                dungpdf::fingerprint(source.path)!=identity){
+                rejectStale();
+                QMessageBox box(QMessageBox::Warning,tr("Sửa chữ PDF"),tr("Nguồn hoặc trang đã thay đổi. Chưa áp dụng bản nháp. Có thể sao chép chữ từ phần Chi tiết."),QMessageBox::Ok,this);
+                box.setDetailedText(replacement);box.exec();return false;
+            }
             if(session->active()&&session->current==source.path&&session->identity==identity&&*browsing){
                 auto changes=ram->history[ram->cursor];
                 // Preserve object ordering so repeated edits on the same
@@ -2588,15 +2602,18 @@ QWidget* PdfToolsDialog::buildSearch() {
                 else changes.text.append({page,old,replacement,selected,fillColor,scale});
                 const auto target=existing>=0&&!original
                     ?std::optional<pdfedit::TextChange>(changes.text[existing]):std::nullopt;
-                if(!showRam(changes,{},target))return;
+                if(!showRam(changes,{},target))return false;
                 ram->commit(changes);
                 canvas->clearSelection();syncSession();
                 status->setText(tr("RAM · %1 đối tượng đã sửa, chưa ghi PDF. Nhấp đúp để sửa tiếp, Lưu PDF để xuất bản.").arg(changes.size()));
-                return;
+                return true;
             }
-            if(fillColor.isValid()||scale!=1.){status->setText(tr("Bắt đầu phiên chỉnh sửa PDF trước khi đổi màu hoặc cỡ chữ."));return;}
-            const auto dest=editDest(source.path,tr("Sửa chữ"));if(dest.isEmpty())return;
-            if(!source.unchanged()){rejectStale();return;}
+            if(fillColor.isValid()||scale!=1.){status->setText(tr("Bắt đầu phiên chỉnh sửa PDF trước khi đổi màu hoặc cỡ chữ."));return false;}
+            const auto dest=editDest(source.path,tr("Sửa chữ"));if(dest.isEmpty())return false;
+            if(!source.unchanged()){
+                rejectStale();QMessageBox box(QMessageBox::Warning,tr("Sửa chữ PDF"),tr("Nguồn đã thay đổi. Chưa áp dụng. Có thể sao chép bản nháp từ phần Chi tiết."),QMessageBox::Ok,this);
+                box.setDetailedText(replacement);box.exec();return false;
+            }
             // PDFium rejects encrypted sources and validates the original
             // content identity itself. Keep its full-file rewrite and qpdf
             // validation off the UI thread; only publish a successful result.
@@ -2613,6 +2630,7 @@ QWidget* PdfToolsDialog::buildSearch() {
             worker->start();loop.exec();worker->wait();delete worker;
             progress.hide();setEnabled(enabled);
             continueEditing(result,tr("Sửa chữ PDF"),page);
+            return result.ok&&result.files.size()==1;
         };
         QRectF inlineRect=line;
         const auto cached=rasters->constFind(page);
