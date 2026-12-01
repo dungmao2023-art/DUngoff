@@ -137,15 +137,15 @@ inline bool timedEffect(const AnimationOptions& o){return o.fade||o.filter!=Anim
 struct AnimationTiming { int click=0, startMs=0, endMs=0; };
 // Deterministic timeline: click groups or one verified automatic entrance group.
 Result planAnimation(const QList<AnimationOptions>& effects,QList<AnimationTiming>* timing);
-// Reorder adjacent effects while retaining the trigger at each timeline slot.
-// Invalid entrance/exit dependencies leave the original sequence untouched.
+// Move an effect to another timeline slot while retaining the trigger
+// at every slot. Validate the final sequence atomically, not intermediate
+// swaps (which can briefly break an entrance/exit dependency).
 inline Result moveAnimationSlot(QList<AnimationOptions>* effects,int row,int delta){
-    if(!effects||row<0||row>=effects->size()||(delta!=1&&delta!=-1)||row+delta<0||row+delta>=effects->size())
+    if(!effects||row<0||row>=effects->size()||!delta||delta<=-effects->size()||delta>=effects->size()||row+delta<0||row+delta>=effects->size())
         return {false,QStringLiteral("Không thể di chuyển hiệu ứng tới vị trí này.")};
     auto candidate=*effects;const int next=row+delta;
-    const auto firstTrigger=candidate[row].trigger,secondTrigger=candidate[next].trigger;
-    candidate.swapItemsAt(row,next);
-    candidate[row].trigger=firstTrigger;candidate[next].trigger=secondTrigger;
+    candidate.move(row,next);
+    for(int i=qMin(row,next);i<=qMax(row,next);++i)candidate[i].trigger=effects->at(i).trigger;
     QList<AnimationTiming> plan;
     const auto valid=planAnimation(candidate,&plan);
     if(valid.ok)*effects=candidate;
