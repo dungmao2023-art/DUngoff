@@ -135,6 +135,7 @@ public:
     }
     QString selectedText;
     std::function<void()> inlineCancelled;
+    std::function<void(QPointF)> editObjectAt;
     bool inlineEditing()const{return inlineField&& !inlineField->isHidden();}
     void closeInline(){
         if(inlineField)inlineField->hide();
@@ -204,6 +205,10 @@ protected:
         if(noteMode){if(placeNote)placeNote(point(e->position()));return;}
         if(clearSelection)clearSelection();
         start=current=e->position();drag=true;selectedText.clear();selection.clear();update();
+    }
+    void mouseDoubleClickEvent(QMouseEvent* e)override{
+        if(e->button()!=Qt::LeftButton||noteMode||inlineEditing()||!editObjectAt||!imageRect().contains(e->position()))return;
+        drag=false;editObjectAt(point(e->position()));e->accept();
     }
     void mouseMoveEvent(QMouseEvent* e)override{if(drag){current=e->position();update();}}
     void mouseReleaseEvent(QMouseEvent* e)override{
@@ -1570,7 +1575,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     auto* copy=new QPushButton(tr("Sao chép"),w);copy->setToolTip(tr("Sao chép chữ đã chọn (Ctrl+C)"));copy->setEnabled(false);bottom->addWidget(copy);
     auto snapshot=std::make_shared<std::optional<PdfSourceSnapshot>>();
     auto pageCache=std::make_shared<printrender::PagePreviewCache>();
-    auto* edit=new QPushButton(tr("Sửa chữ trên trang"),w);edit->setObjectName(QStringLiteral("pdfEditText"));edit->setToolTip(tr("Kéo chọn nguyên đoạn chữ trên PDF, sau đó bấm để nhập trực tiếp. Enter áp dụng, Esc hủy."));actions->insertWidget(0,edit);edit->setEnabled(false);
+    auto* edit=new QPushButton(tr("Sửa chữ trên trang"),w);edit->setObjectName(QStringLiteral("pdfEditText"));edit->setToolTip(tr("Nhấp đúp vào đối tượng chữ hoặc kéo chọn nguyên đoạn rồi bấm nút. Enter áp dụng, Esc hủy."));actions->insertWidget(0,edit);edit->setEnabled(false);
     auto* annotate=new QPushButton(tr("Thêm ghi chú"),w);annotate->setObjectName("pdfAddNote");annotate->setCheckable(true);annotate->setEnabled(false);bottom->addWidget(annotate);
     auto* addText=new QPushButton(tr("Chèn chữ"),w);addText->setObjectName("pdfInsertText");addText->setCheckable(true);addText->setEnabled(false);bottom->addWidget(addText);
     auto* imageToggle=new QPushButton(tr("Công cụ ảnh…"),w);imageToggle->setObjectName(QStringLiteral("pdfImageToolsToggle"));imageToggle->setCheckable(true);
@@ -2061,6 +2066,30 @@ QWidget* PdfToolsDialog::buildSearch() {
             status->setText(tr("Nhập trực tiếp trên trang · Enter áp dụng · Esc hủy. Chuyển trang bỏ bản nháp chưa áp dụng."));
     });
 
+    struct ObjectCache {QString path;int page=0;QByteArray identity;pdfedit::TextInventory inventory;};
+    auto objects=std::make_shared<ObjectCache>();
+    canvas->editObjectAt=[=](QPointF point){
+        if(!pdfedit::available()){status->setText(tr("Bản cài chưa có PDFium Editing SDK."));return;}
+        if(!list->currentItem()||!snapshot->has_value()||!snapshot->value().unchanged()){rejectStale();return;}
+        const auto path=snapshot->value().path;
+        const int page=list->currentItem()->data(Qt::UserRole).toInt();
+        const auto identity=session->active()&&session->current==path?session->identity:dungpdf::fingerprint(path);
+        if(identity.size()!=32){rejectStale();return;}
+        if(objects->path!=path||objects->page!=page||objects->identity!=identity){
+            objects->inventory=pdfedit::inspectTextObjects(path,page,identity);
+            objects->path=path;objects->page=page;objects->identity=identity;
+        }
+        if(!snapshot->value().unchanged()){rejectStale();return;}
+        if(!objects->inventory.error.isEmpty()){status->setText(objects->inventory.error);return;}
+        const int index=pdfedit::hitTextObject(objects->inventory.objects,point);
+        if(index<0){status->setText(tr("Không tìm thấy một đối tượng chữ độc lập tại vị trí này."));return;}
+        const auto object=objects->inventory.objects.at(index);
+        printrender::PageSelection selection;selection.text=object.text;selection.bounds.append(QPolygonF(object.bounds));
+        canvas->setSelection(selection);*selectionIdentity=identity;
+        copy->setEnabled(true);edit->setEnabled(true);
+        highlight->setEnabled(false);underline->setEnabled(false);
+        edit->click();
+    };
     canvas->select=[=](QPointF from,QPointF to){
         selectionIdentity->clear();highlight->setEnabled(false);underline->setEnabled(false);
         const auto* item=list->currentItem();
