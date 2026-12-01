@@ -105,6 +105,59 @@ if ($uiAvailable -and !$timedOut -and $null -ne $code -and $code -eq 0) {
         Remove-Item Env:DUNG_PPT_UI_ACCEPT_DIR,Env:DUNG_PPT_NATIVE_UI_TEST -ErrorAction SilentlyContinue
     }
 }
+# The engine comparison does not exercise the shipped native renderer.
+$nativeRoot = Join-Path $PSScriptRoot 'ppt-native'
+$nativeExe = Join-Path $nativeRoot 'dung-pptnativeprobe.exe'
+$nativeAvailable = Test-Path -LiteralPath $nativeExe -PathType Leaf
+$nativePassed = $false
+$nativeCoverageComplete = $false
+$nativeCommitMatched = $false
+$nativeDir = Join-Path $out 'native-render'
+$nativeExitCode = $null
+if ($nativeAvailable) {
+    $buildCommit = Join-Path $PSScriptRoot 'BUILD-COMMIT.txt'
+    $nativeCommit = Join-Path $nativeRoot 'BUILD-COMMIT.txt'
+    if ((Test-Path -LiteralPath $buildCommit) -and (Test-Path -LiteralPath $nativeCommit)) {
+        $expectedCommit = (Get-Content -LiteralPath $buildCommit -Raw).Trim()
+        $actualCommit = (Get-Content -LiteralPath $nativeCommit -Raw).Trim()
+        $nativeCommitMatched = $expectedCommit -match '^[a-fA-F0-9]{40}$' -and $expectedCommit -eq $actualCommit
+    }
+    $oldPlatform = $env:QT_QPA_PLATFORM
+    $oldBackend = $env:QT_QUICK_BACKEND
+    try {
+        Remove-Item Env:QT_QPA_PLATFORM -ErrorAction SilentlyContinue
+        $env:QT_QUICK_BACKEND = 'software'
+        $nativeProc = Start-Process -FilePath $nativeExe -ArgumentList @(('"' + $file + '"'), '--render-deck', ('"' + $nativeDir + '"')) -WorkingDirectory $nativeRoot -PassThru -RedirectStandardOutput (Join-Path $out 'native-render.log') -RedirectStandardError (Join-Path $out 'native-render.err.log')
+        if (!$nativeProc.WaitForExit(600000)) {
+            Stop-Process -Id $nativeProc.Id -Force -ErrorAction SilentlyContinue
+            $nativeExitCode=124
+        } else { $nativeProc.Refresh(); $nativeExitCode=$nativeProc.ExitCode }
+        $nativeJson = Join-Path $nativeDir 'render-report.json'
+        if (Test-Path -LiteralPath $nativeJson -PathType Leaf) {
+            $render = Get-Content -LiteralPath $nativeJson -Raw | ConvertFrom-Json -ErrorAction Stop
+            $slides = @($render.slides)
+            $nativePassed = $null -ne $nativeExitCode -and $nativeExitCode -eq 0 -and
+                $render.completed -eq $true -and $render.slideCount -eq 11 -and $slides.Count -eq 11
+            $nativeCoverageComplete = $nativePassed
+            for ($i=0; $i -lt $slides.Count; $i++) {
+                $slide = $slides[$i]
+                if ($slide.slide -ne ($i+1) -or $slide.loaded -ne $true -or @($slide.frames).Count -lt 2) { $nativePassed=$false }
+                if ($slide.omittedObjects -ne 0 -or @($slide.warnings).Count -gt 0) { $nativeCoverageComplete=$false }
+                foreach ($frame in @($slide.frames)) {
+                    if ($frame.saved -ne $true -or $frame.file -notmatch '^slide-\d{3}-(entrance-start|final|transition-(0|50|100))\.png$' -or
+                        !(Test-Path -LiteralPath (Join-Path $nativeDir $frame.file) -PathType Leaf)) { $nativePassed=$false }
+                }
+            }
+            $nativeCoverageComplete = $nativeCoverageComplete -and $nativePassed
+        }
+    } catch {
+        $nativePassed=$false; $nativeCoverageComplete=$false
+        Write-Warning ('Native renderer QA failed: ' + $_.Exception.Message)
+    } finally {
+        if ($null -eq $oldPlatform) { Remove-Item Env:QT_QPA_PLATFORM -ErrorAction SilentlyContinue } else { $env:QT_QPA_PLATFORM=$oldPlatform }
+        if ($null -eq $oldBackend) { Remove-Item Env:QT_QUICK_BACKEND -ErrorAction SilentlyContinue } else { $env:QT_QUICK_BACKEND=$oldBackend }
+    }
+}
 $after = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
 $passed = !$timedOut -and $null -ne $code -and $code -eq 0 -and $before -eq $after -and
     [bool](Select-String -LiteralPath $stdout -SimpleMatch 'PASS both original and saved edited presentations play all Morph and entrances' -Quiet)
@@ -132,7 +185,13 @@ $report = [ordered]@{
     uiTestPassed = $uiPassed
     uiExitCode = $uiExitCode
     uiTimedOut = $uiTimedOut
-    exactReferenceAccepted = ($passed -and $before -eq $reference -and $allFontsInstalled -and $uiPassed)
+    legacyPlaybackComparativeOnly = $true
+    nativeRendererAvailable = $nativeAvailable
+    nativeRendererCommitMatched = $nativeCommitMatched
+    nativeRenderPassed = $nativePassed
+    nativeCoverageComplete = $nativeCoverageComplete
+    nativeExitCode = $nativeExitCode
+    exactReferenceAccepted = ($passed -and $before -eq $reference -and $allFontsInstalled -and $uiPassed -and $nativePassed -and $nativeCoverageComplete -and $nativeCommitMatched)
     visualReviewStillRequired = $true
 }
 $report | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out 'acceptance.json') -Encoding UTF8
@@ -141,7 +200,7 @@ $report | Format-List
 Write-Host "Local report: $out"
 if (!$passed -or ($uiAvailable -and !$uiPassed)) { exit 1 }
 if (!$report.exactReferenceAccepted) {
-    Write-Warning 'Playback passed, but exact reference, font or application UI acceptance is incomplete. Visual review is still required.'
+    Write-Warning 'Comparative playback passed, but exact reference, native renderer, fonts or application UI acceptance is incomplete. Visual review is still required.'
     exit 3
 }
 Write-Host 'Automated reference checks passed. Visual review is still required.'
