@@ -10,6 +10,17 @@
 #include <memory>
 namespace pdfedit {
 bool available();
+// Shared input constraint for native text objects; font coverage is still
+// verified separately by PDFium when applying a change.
+inline bool editableText(const QString& text){
+    if(text.isEmpty()||text.size()>500)return false;
+    for(const QChar c:text){
+        if(c==QLatin1Char(' '))continue;
+        if(!c.isPrint()||c.isSpace()||c.isSurrogate()||
+           c.category()==QChar::Other_PrivateUse||c.category()==QChar::Other_NotAssigned)return false;
+    }
+    return true;
+}
 // Bounded, value-only model: no PDFium handle crosses the library mutex.
 // Bounds use the same normalized top-left coordinates as the page canvas.
 struct TextObject {QString text; QRectF bounds;};
