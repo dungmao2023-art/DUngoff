@@ -40,7 +40,7 @@ public:
         top->addWidget(new QLabel("ƒx",this));top->addWidget(m_formula,1);
         layout->addLayout(top);
         m_view=new QTableView(this);m_model=new NativeGridModel(m_view);m_view->setModel(m_model);
-        m_view->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        m_view->setEditTriggers(QAbstractItemView::DoubleClicked|QAbstractItemView::EditKeyPressed|QAbstractItemView::AnyKeyPressed);
         m_view->setSelectionMode(QAbstractItemView::ExtendedSelection);
         m_view->setSelectionBehavior(QAbstractItemView::SelectItems);
         m_view->setWordWrap(false);
@@ -61,7 +61,8 @@ public:
         m_save=new QPushButton(tr("Lưu bản sao"),this);
         bottom->addWidget(copy);bottom->addWidget(edit);bottom->addWidget(m_undo);
         bottom->addWidget(m_redo);bottom->addWidget(m_save);bottom->addWidget(close);layout->addLayout(bottom);
-        connect(edit,&QPushButton::clicked,this,[this]{editCurrent();});
+        connect(edit,&QPushButton::clicked,this,[this]{m_view->edit(m_view->currentIndex());});
+        m_model->editRequested=[this](const QModelIndex& index,const QString& value){return stageEdit(index,value);};
         connect(m_undo,&QPushButton::clicked,this,[this]{undoEdit(false);});
         connect(m_redo,&QPushButton::clicked,this,[this]{undoEdit(true);});
         connect(m_save,&QPushButton::clicked,this,[this]{saveCopy();});
@@ -110,39 +111,40 @@ public:
         QDialog::done(result);
     }
 private:
-    struct Edit {int row,column;QString before,after;};
+    struct Edit {int row,column;std::optional<NativeCell> before;NativeCell after;};
     void refreshEdits(){
         m_undo->setEnabled(!m_pending.isEmpty());m_redo->setEnabled(!m_redoEdits.isEmpty());
         m_save->setEnabled(!m_pending.isEmpty());
-        m_sheets->setEnabled(m_pending.isEmpty()&&m_redoEdits.isEmpty());
+        m_sheets->setEnabled(m_pending.isEmpty());
     }
-    void editCurrent(){
-        const auto index=m_view->currentIndex();
+    bool stageEdit(const QModelIndex& index,const QString& value){
+        if(!index.isValid()||!m_workbook.sourcePresent()||m_editXml.isEmpty()){
+            m_status->setText(tr("Sheet này chỉ đọc trong lưới native."));return false;
+        }
         const auto* cell=m_model->storedCell(index);
-        if(!m_workbook.sourcePresent()||!cell||!cell->formula.isEmpty()||
-           !(cell->type.isEmpty()||cell->type=="n"||cell->type=="inlineStr")){
-            m_status->setText(tr("Chỉ sửa ô số hoặc chữ nội tuyến đã có. Các loại khác dùng trình chỉnh sửa đầy đủ."));return;
+        if(cell&&(!cell->formula.isEmpty()||!(cell->type.isEmpty()||cell->type=="n"||cell->type=="inlineStr"))){
+            m_status->setText(tr("Ô này cần trình chỉnh sửa đầy đủ."));return false;
         }
-        if(m_pending.size()>=64){m_status->setText(tr("Tối đa 64 thao tác mỗi lượt lưu."));return;}
-        const auto old=cell->value;
-        bool ok=false;const auto value=QInputDialog::getText(this,tr("Sửa ô %1").arg(cellAddress(index.row(),index.column())),
-            tr("Nội dung mới:"),QLineEdit::Normal,old,&ok);
-        if(!ok||value==old)return;
-        if(value.size()>32767){m_status->setText(tr("Nội dung ô quá dài."));return;}
-        if(cell->type!="inlineStr"){
-            bool valid=false;const auto n=value.toDouble(&valid);
-            if(!valid||!std::isfinite(n)){m_status->setText(tr("Ô này chỉ nhận số hữu hạn."));return;}
+        if(cell&&cell->value==value)return true;
+        if(m_pending.size()>=64){m_status->setText(tr("Tối đa 64 thao tác mỗi lượt lưu."));return false;}
+        QString type,error;QByteArray verified;
+        if(!scalarInput(value,&type,&error)||
+           !patchScalarCell(m_editXml,index.row(),index.column(),value,&verified,&error)){
+            m_status->setText(tr("Không thể sửa ô này: %1").arg(error));return false;
         }
-        if(!m_model->setPlainValue(index,value))return;
-        m_pending.append({index.row(),index.column(),old,value});m_redoEdits.clear();
+        const std::optional<NativeCell> before=cell?std::optional<NativeCell>(*cell):std::nullopt;
+        NativeCell after;after.type=type;after.value=value;after.style=cell?cell->style:0;
+        if(!m_model->restoreCell(index,after))return false;
+        m_pending.append({index.row(),index.column(),before,after});m_redoEdits.clear();
         m_formula->setText(m_model->formulaOrValue(index));refreshEdits();
-        m_status->setText(tr("Đã sửa tạm %1 thao tác. Chưa ghi tệp; chỉ lưu được workbook không có cấu trúc phụ thuộc.").arg(m_pending.size()));
+        m_status->setText(tr("%1 thao tác chờ lưu · chưa thay đổi tệp nguồn").arg(m_pending.size()));
+        return true;
     }
     void undoEdit(bool redo){
         auto& from=redo?m_redoEdits:m_pending;auto& to=redo?m_pending:m_redoEdits;
         if(from.isEmpty())return;
         const auto edit=from.last();const auto ix=m_model->index(edit.row,edit.column);
-        if(!m_model->setPlainValue(ix,redo?edit.after:edit.before))return;
+        if(!m_model->restoreCell(ix,redo?std::optional<NativeCell>(edit.after):edit.before))return;
         from.removeLast();to.append(edit);m_view->setCurrentIndex(ix);
         m_formula->setText(m_model->formulaOrValue(ix));refreshEdits();
         m_status->setText(tr("%1 thao tác đang chờ lưu").arg(m_pending.size()));
@@ -155,7 +157,7 @@ private:
             sourceInfo.absolutePath()+"/"+sourceInfo.completeBaseName()+"-native.xlsx",tr("Excel (*.xlsx)"));
         if(dest.isEmpty())return;
         QVector<PlainCellChange> changes;
-        for(const auto& edit:m_pending)changes.append({edit.row,edit.column,edit.after});
+        for(const auto& edit:m_pending)changes.append({edit.row,edit.column,edit.after.value});
         QString error;
         if(!savePlainCellCopy(m_source,m_sourceHash,m_sheets->currentData().toInt(),changes,dest,&error)){
             QMessageBox::warning(this,tr("Không lưu được XLSX"),error);return;
@@ -174,10 +176,16 @@ private:
             m_model->setSheet({});m_view->setEnabled(false);m_formula->clear();
             m_status->setText(tr("Không đọc được sheet: %1").arg(why));return ooxml::fail(error,why);
         }
+        m_redoEdits.clear();refreshEdits();
+        m_editXml.clear();
+        ft::ZipReader zip;QString ignored;
+        QByteArray candidate;
+        if(zip.open(m_source,&ignored)&&ooxml::readPart(zip,m_workbook.sheets().at(m_sheets->itemData(index).toInt()).part,&candidate,&ignored,4LL*1024*1024)&&
+           plainWorksheetForSave(candidate,&ignored))m_editXml=std::move(candidate);
         const auto count=data.cells.size();
         m_model->setSheet(std::move(data));m_view->setEnabled(true);
         m_view->setCurrentIndex(m_model->index(0,0));
-        m_status->setText(tr("%1 ô lưu trong bộ nhớ · chỉ đọc · chưa tính lại công thức").arg(count));
+        m_status->setText(m_editXml.isEmpty()?tr("%1 ô · chỉ đọc · dùng trình chỉnh sửa đầy đủ cho sheet này").arg(count):tr("%1 ô · nhấp đúp để sửa · lưu bản sao").arg(count));
         if(error)error->clear();return true;
     }
     void copyRange(){
@@ -203,7 +211,7 @@ private:
         QApplication::clipboard()->setText(output);
         m_status->setText(tr("Đã sao chép giá trị đã lưu; không thay đổi tài liệu."));
     }
-    QString m_source;QByteArray m_sourceHash;
+    QString m_source;QByteArray m_sourceHash,m_editXml;
     QVector<Edit> m_pending,m_redoEdits;
     QPushButton *m_undo=nullptr,*m_redo=nullptr,*m_save=nullptr;
     NativeWorkbook m_workbook;
