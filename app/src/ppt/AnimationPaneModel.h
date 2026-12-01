@@ -10,7 +10,7 @@
 #include "PptxAutomaticPlayback.h"
 #include "PptTransition.h"
 namespace pptpane {
-struct Effect {QString preset,category,trigger,target;int targetNumber=0;int durationMs=-1;int clickGroup=0,startMs=-1,endMs=-1,baseDelayMs=0;int authorDelayMs=-1,authorDurationMs=-1;bool authorTimed=false;int authorRepeat=1;bool authorReverse=false;int authorSpin=0,authorScale=0,authorSmoothStart=0,authorSmoothEnd=0;bool authorEmphasis=false,authorHold=true;};
+struct Effect {QString preset,category,trigger,target;int targetNumber=0;int durationMs=-1;int clickGroup=0,startMs=-1,endMs=-1,baseDelayMs=0;int authorDelayMs=-1,authorDurationMs=-1;bool authorTimed=false;int authorRepeat=1;bool authorReverse=false;int authorSpin=0,authorScale=0,authorSmoothStart=0,authorSmoothEnd=0;bool authorEmphasis=false,authorHold=true;int authorTrigger=0;QString authorPath;};
 inline int secondsMs(const QString& value){
     if(!value.endsWith(QLatin1Char('s')))return -1;
     bool ok=false;const double seconds=value.chopped(1).toDouble(&ok);
@@ -85,7 +85,7 @@ inline Inspection inspectAuthorableXml(const QByteArray& xml){
         e.clickGroup=automatic?0:t.click;e.startMs=t.startMs;e.endMs=t.endMs;e.durationMs=t.endMs-t.startMs;
         e.authorDelayMs=o.delayMs;e.authorDurationMs=o.durationMs;e.authorTimed=timedEffect(o);e.authorRepeat=o.repeatCount;e.authorReverse=o.autoReverse;
         e.authorSpin=o.spinDegrees;e.authorScale=o.scalePercent;e.authorSmoothStart=o.smoothStart;e.authorSmoothEnd=o.smoothEnd;
-        e.authorEmphasis=emphasisEffect(o);e.authorHold=o.holdFinal;
+        e.authorEmphasis=emphasisEffect(o);e.authorHold=o.holdFinal;e.authorTrigger=int(o.trigger);e.authorPath=o.motionPath;
         result.effects.append(e);
     }
     return result;
