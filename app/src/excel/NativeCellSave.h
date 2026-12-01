@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
-#include "NativeGeometryEdit.h"
+#include "NativeStyleEdit.h"
 #include "../word/PageMargins.h"
 #include <QFileInfo>
 namespace dung::excel {
@@ -9,8 +9,8 @@ namespace dung::excel {
 // left to the full editor until native calculation and dependency QA exist.
 inline bool savePlainCellCopy(const QString& source,const QByteArray& expected,int sheetIndex,
                               const QVector<PlainCellChange>& changes,const QString& destination,
-                              QString* error=nullptr,const NativeGeometryChanges& geometry={}){
-    if(expected.size()!=32||ooxml::fingerprint(source)!=expected||(changes.isEmpty()&&geometry.empty())||changes.size()>nativeEditLimit)
+                              QString* error=nullptr,const NativeGeometryChanges& geometry={},const NativeStyleChanges& styles={}){
+    if(expected.size()!=32||ooxml::fingerprint(source)!=expected||(changes.isEmpty()&&geometry.empty()&&styles.isEmpty())||changes.size()>nativeEditLimit)
         return ooxml::fail(error,"Source changed or invalid edit batch");
     const QFileInfo target(destination);
     if(target.exists()||target.isSymLink()||!destination.endsWith(".xlsx",Qt::CaseInsensitive))
@@ -51,6 +51,12 @@ inline bool savePlainCellCopy(const QString& source,const QByteArray& expected,i
         if(!patchNativeGeometry(edited,geometry,&patched,error))return false;
         edited=std::move(patched);
     }
+    if(!styles.isEmpty()){
+        NativeSheetData original;
+        if(!book.readSheet(sheetIndex,&original,error)||
+           !patchNativeStyles(edited,styles,original.formats.cellXfs.size(),&patched,error))return false;
+        edited=std::move(patched);
+    }
     if(ooxml::fingerprint(source)!=expected)return ooxml::fail(error,"Source changed during edit");
     const auto part=book.sheets().at(sheetIndex).part;
     if(!dung::word::replaceZipEntries(source,destination,{{part,edited}},error))return false;
@@ -75,6 +81,10 @@ inline bool savePlainCellCopy(const QString& source,const QByteArray& expected,i
     }
     for(auto it=geometry.columns.cbegin();it!=geometry.columns.cend();++it){
         if(std::abs(data.columnChars.value(it.key(),-1)-it.value())>0.000001){QFile::remove(destination);return ooxml::fail(error,"Saved column width verification failed");}
+    }
+    for(auto it=styles.cbegin();it!=styles.cend();++it){
+        const auto* cell=data.cell(int(it.key()>>14),int(it.key()&16383));
+        if(!cell||cell->style!=it.value()){QFile::remove(destination);return ooxml::fail(error,"Saved cell style verification failed");}
     }
     if(error)error->clear();return true;
 }
