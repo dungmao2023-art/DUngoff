@@ -151,6 +151,8 @@ public:
     QString selectedText;
     std::function<void()> inlineCancelled;
     std::function<void(QPointF)> editObjectAt;
+    bool directTextMode=false;
+    void setDirectTextMode(bool active){directTextMode=active;drag=false;setCursor(active?Qt::PointingHandCursor:Qt::IBeamCursor);update();}
     bool inlineEditing()const{return inlineField&& !inlineField->isHidden();}
     void closeInline(){
         if(inlineField)inlineField->hide();
@@ -235,6 +237,7 @@ protected:
             resetLiveImage();imageGestureStart=hit;imageGestureBase=imageBounds;imageResizing=resize;imageDragging=true;update();return;
         }
         if(noteMode){if(placeNote)placeNote(point(e->position()));return;}
+        if(directTextMode&&editObjectAt){editObjectAt(point(e->position()));return;}
         if(clearSelection)clearSelection();
         start=current=e->position();drag=true;selectedText.clear();selection.clear();update();
     }
@@ -273,7 +276,7 @@ protected:
         if(e->matches(QKeySequence::Redo)&&redoEdit){redoEdit();e->accept();return;}
         if(e->matches(QKeySequence::Save)&&saveEdit){saveEdit();e->accept();return;}
         if(e->matches(QKeySequence::Find)&&findText){findText();e->accept();return;}
-        if(e->key()==Qt::Key_Escape&&(noteMode||drag||!selectedText.isEmpty())){
+        if(e->key()==Qt::Key_Escape&&(directTextMode||noteMode||drag||!selectedText.isEmpty())){
             drag=false;setSelection({});if(clearSelection)clearSelection();if(cancelMode)cancelMode();e->accept();return;
         }
         if(e->modifiers()==Qt::ControlModifier&&turnPage&&(e->key()==Qt::Key_PageUp||e->key()==Qt::Key_PageDown)){
@@ -1632,6 +1635,10 @@ QWidget* PdfToolsDialog::buildSearch() {
     auto snapshot=std::make_shared<std::optional<PdfSourceSnapshot>>();
     auto pageCache=std::make_shared<printrender::PagePreviewCache>();
     auto* edit=new QPushButton(tr("Sửa chữ trên trang"),w);edit->setObjectName(QStringLiteral("pdfEditText"));edit->setToolTip(tr("Nhấp đúp vào đối tượng chữ hoặc kéo chọn nguyên đoạn rồi bấm nút. Enter áp dụng, Esc hủy."));actions->insertWidget(0,edit);edit->setEnabled(false);
+    auto* directText=new QPushButton(tr("Sửa PDF trực tiếp"),w);
+    directText->setObjectName(QStringLiteral("pdfDirectEditMode"));directText->setCheckable(true);directText->setEnabled(false);
+    directText->setToolTip(tr("Bật chế độ sửa chữ: nhấp một lần vào chữ trên trang, Enter áp dụng, Esc hủy."));
+    actions->insertWidget(0,directText);
     auto* annotate=new QPushButton(tr("Thêm ghi chú"),w);annotate->setObjectName("pdfAddNote");annotate->setCheckable(true);annotate->setEnabled(false);bottom->addWidget(annotate);
     auto* addText=new QPushButton(tr("Chèn chữ"),w);addText->setObjectName("pdfInsertText");addText->setCheckable(true);addText->setEnabled(false);bottom->addWidget(addText);
     auto* imageToggle=new QPushButton(tr("Công cụ ảnh…"),w);imageToggle->setObjectName(QStringLiteral("pdfImageToolsToggle"));imageToggle->setCheckable(true);
@@ -1657,11 +1664,16 @@ QWidget* PdfToolsDialog::buildSearch() {
     highlight->setEnabled(false);underline->setEnabled(false);bottom->addWidget(highlight);bottom->addWidget(underline);bottom->addStretch();
     auto selectionIdentity=std::make_shared<QByteArray>();
     canvas->clearSelection=[=]{canvas->closeInline();selectionIdentity->clear();copy->setEnabled(false);edit->setEnabled(false);highlight->setEnabled(false);underline->setEnabled(false);};
-    auto enterMode=[=]{canvas->setSelection({});canvas->clearSelection();canvas->setFocus(Qt::OtherFocusReason);};
+    auto enterMode=[=]{directText->setChecked(false);canvas->setSelection({});canvas->clearSelection();canvas->setFocus(Qt::OtherFocusReason);};
     canvas->cancelMode=[=]{
-        annotate->setChecked(false);insertImage->setChecked(false);moveImage->setChecked(false);replaceImage->setChecked(false);deleteImage->setChecked(false);addText->setChecked(false);
+        directText->setChecked(false);annotate->setChecked(false);insertImage->setChecked(false);moveImage->setChecked(false);replaceImage->setChecked(false);deleteImage->setChecked(false);addText->setChecked(false);
         canvas->setNoteMode(false);status->setText(tr("Đã hủy thao tác. Kéo chọn chữ hoặc chọn công cụ khác."));
     };
+    connect(directText,&QPushButton::toggled,w,[=](bool active){
+        if(active){annotate->setChecked(false);addText->setChecked(false);insertImage->setChecked(false);moveImage->setChecked(false);replaceImage->setChecked(false);deleteImage->setChecked(false);canvas->clearSelection();canvas->setFocus(Qt::OtherFocusReason);}
+        canvas->setDirectTextMode(active);
+        if(active)status->setText(tr("Chế độ sửa PDF: nhấp vào chữ cần sửa. Enter áp dụng, Esc hủy."));
+    });
     connect(annotate,&QPushButton::toggled,w,[=](bool active){
         if(active){addText->setChecked(false);insertImage->setChecked(false);moveImage->setChecked(false);replaceImage->setChecked(false);deleteImage->setChecked(false);enterMode();}
         canvas->setNoteMode(active||insertImage->isChecked()||moveImage->isChecked()||replaceImage->isChecked()||deleteImage->isChecked()||addText->isChecked());
@@ -1707,7 +1719,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         ocrPage->setEnabled(row>=0&&!session->active());
         if(row>=0){QSignalBlocker guard(jump);jump->setValue(list->item(row)->data(Qt::UserRole).toInt());}
     };
-    auto clear=[=](bool clearCache=true){if(clearCache)pageCache->clear();selectionIdentity->clear();highlight->setEnabled(false);underline->setEnabled(false);snapshot->reset();*browsing=false;list->clear();text->setExtraSelections({});text->clear();canvas->setPage({});copy->setEnabled(false);edit->setEnabled(false);annotate->setChecked(false);annotate->setEnabled(false);insertImage->setChecked(false);insertImage->setEnabled(false);moveImage->setChecked(false);moveImage->setEnabled(false);replaceImage->setChecked(false);replaceImage->setEnabled(false);deleteImage->setChecked(false);deleteImage->setEnabled(false);addText->setChecked(false);addText->setEnabled(false);status->clear();refreshNav();};
+    auto clear=[=](bool clearCache=true){if(clearCache)pageCache->clear();selectionIdentity->clear();highlight->setEnabled(false);underline->setEnabled(false);snapshot->reset();*browsing=false;list->clear();text->setExtraSelections({});text->clear();canvas->setPage({});directText->setChecked(false);directText->setEnabled(false);copy->setEnabled(false);edit->setEnabled(false);annotate->setChecked(false);annotate->setEnabled(false);insertImage->setChecked(false);insertImage->setEnabled(false);moveImage->setChecked(false);moveImage->setEnabled(false);replaceImage->setChecked(false);replaceImage->setEnabled(false);deleteImage->setChecked(false);deleteImage->setEnabled(false);addText->setChecked(false);addText->setEnabled(false);status->clear();refreshNav();};
     auto openRange=[=](int page){
         if(ram->pending()&&(!session->active()||m_searchFile->text()!=session->current)){status->setText(tr("Nguồn bản nháp PDF không còn khớp."));return;}
         const QString path=m_searchFile->text();
@@ -1787,6 +1799,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         // Navigation is independent of the draft history. Only source-based
         // tools (search, copy, markup, image mutations) remain locked.
         refreshNav();
+        directText->setEnabled(canvas->hasPage()&&pdfedit::available());
         const bool noteReady=canvas->hasPage()&&!pending&&!findQpdf().isEmpty();
         annotate->setEnabled(noteReady);addText->setEnabled(noteReady);imageToggle->setEnabled(canvas->hasPage());
         insertImage->setEnabled(canvas->hasPage()&&pdfedit::available()&&(active||noteReady));moveImage->setEnabled(canvas->hasPage()&&pdfedit::available()&&(active||noteReady));replaceImage->setEnabled(insertImage->isEnabled());deleteImage->setEnabled(moveImage->isEnabled());
@@ -2700,7 +2713,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     connect(list,&QListWidget::currentItemChanged,w,[=](QListWidgetItem* item,QListWidgetItem*){
         // The draft journal belongs to the session, not the current page.
         selectionIdentity->clear();highlight->setEnabled(false);underline->setEnabled(false);
-        text->setExtraSelections({});text->clear();canvas->setPage({});copy->setEnabled(false);edit->setEnabled(false);annotate->setChecked(false);annotate->setEnabled(false);insertImage->setChecked(false);insertImage->setEnabled(false);moveImage->setChecked(false);moveImage->setEnabled(false);replaceImage->setChecked(false);replaceImage->setEnabled(false);deleteImage->setChecked(false);deleteImage->setEnabled(false);addText->setChecked(false);addText->setEnabled(false);refreshNav();if(!item)return;
+        text->setExtraSelections({});text->clear();canvas->setPage({});directText->setChecked(false);directText->setEnabled(false);copy->setEnabled(false);edit->setEnabled(false);annotate->setChecked(false);annotate->setEnabled(false);insertImage->setChecked(false);insertImage->setEnabled(false);moveImage->setChecked(false);moveImage->setEnabled(false);replaceImage->setChecked(false);replaceImage->setEnabled(false);deleteImage->setChecked(false);deleteImage->setEnabled(false);addText->setChecked(false);addText->setEnabled(false);refreshNav();if(!item)return;
         if(!snapshot->has_value()||!snapshot->value().unchanged()){
             rejectStale();return;
         }
@@ -2716,6 +2729,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         else {canvas->setPage(std::move(preview));fitPage();
             scroll->verticalScrollBar()->setValue(0);scroll->horizontalScrollBar()->setValue(0);
             annotate->setEnabled(canvas->hasPage()&&!findQpdf().isEmpty());
+            directText->setEnabled(canvas->hasPage()&&pdfedit::available());
             const bool imageReady=canvas->hasPage()&&pdfedit::available()&&!findQpdf().isEmpty();
             insertImage->setEnabled(imageReady);
             imageToggle->setToolTip(imageReady?tr("Hiện nhóm chèn, thay, chỉnh và xóa ảnh"):
