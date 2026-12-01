@@ -4,6 +4,7 @@
 #include <QCryptographicHash>
 #include <QObject>
 #include <QFile>
+#include <QSaveFile>
 #include <QFileInfo>
 #include <QDir>
 #include <QJsonArray>
@@ -214,6 +215,40 @@ Asset findDesignPack(const Release& r) {
         if(a.name==QStringLiteral("DungOffice-Templates-ppt-offline-design.zip"))return a;
     return {};
 }
+static bool safeLocalFile(const QFileInfo& file){
+    return file.isFile()&&!file.isSymLink()&&!file.isJunction()&&
+        QDir::cleanPath(file.canonicalFilePath()).compare(QDir::cleanPath(file.absoluteFilePath()),Qt::CaseInsensitive)==0;
+}
+static bool installerName(const QString& name){
+    static const QRegularExpression setup(QStringLiteral("^DungOffice-Setup-[A-Za-z0-9.+-]+-x64\\.exe$"),QRegularExpression::CaseInsensitiveOption);
+    return safeAssetName(name)&&setup.match(name).hasMatch();
+}
+bool saveInstallerReceipt(const QString& path,const QString& expectedHex,QString* error){
+    const QFileInfo file(path),receipt(path+QStringLiteral(".sha256"));
+    if(!installerName(file.fileName())||!safeLocalFile(file)||file.size()<=0||
+       receipt.isSymLink()||receipt.isJunction()||(receipt.exists()&&!safeLocalFile(receipt))||
+       !verifyFile(path,expectedHex,error))return false;
+    QSaveFile out(receipt.absoluteFilePath());
+    const QByteArray data=expectedHex.trimmed().toLower().toLatin1()+"  "+file.fileName().toUtf8()+"\n";
+    if(!out.open(QIODevice::WriteOnly)||out.write(data)!=data.size()||!out.commit()){
+        if(error)*error=QObject::tr("Không lưu được mã kiểm tra của bộ cài dự phòng.");
+        return false;
+    }
+    return true;
+}
+bool verifyCachedInstaller(const QString& path,QString* expectedHex){
+    if(expectedHex)expectedHex->clear();
+    const QFileInfo file(path),receipt(path+QStringLiteral(".sha256"));
+    if(!installerName(file.fileName())||!safeLocalFile(file)||file.size()<=0||file.size()>1024LL*1024*1024||
+       !safeLocalFile(receipt)||receipt.size()<=0||receipt.size()>4096)return false;
+    QFile sum(receipt.absoluteFilePath());
+    if(!sum.open(QIODevice::ReadOnly))return false;
+    const auto hashes=parseChecksums(QString::fromUtf8(sum.read(4097)));
+    const auto hash=hashes.value(file.fileName().toLower());
+    if(hash.isEmpty()||!verifyFile(path,hash,nullptr))return false;
+    if(expectedHex)*expectedHex=hash;
+    return true;
+}
 int cleanDownloadCache(const QString& cacheRoot,const QString& keepVersion,QStringList* failures) {
     if(cacheRoot.isEmpty())return 0;
     const QFileInfo top(cacheRoot);
@@ -226,37 +261,42 @@ int cleanDownloadCache(const QString& cacheRoot,const QString& keepVersion,QStri
     // A corrupt/unknown installed version must never authorize deletion.
     if(!current.valid||!safeReleaseSegment(keepVersion))return 0;
     const auto dirs=root.entryInfoList(QDir::Dirs|QDir::NoDotAndDotDot|QDir::NoSymLinks);
-    const QRegularExpression setup(QStringLiteral("^DungOffice-Setup-[A-Za-z0-9.+-]+-x64\\.exe$"),QRegularExpression::CaseInsensitiveOption);
     const auto safeDirectory=[](const QFileInfo& dir){
         return safeReleaseSegment(dir.fileName())&&!dir.isSymLink()&&!dir.isJunction()&&
             QDir::cleanPath(dir.canonicalFilePath()).compare(QDir::cleanPath(dir.absoluteFilePath()),Qt::CaseInsensitive)==0;
     };
-    QString previous;
+    QString previous, verifiedPrevious;
     for(const auto& dir:dirs){
         if(!safeDirectory(dir))continue;
         const auto version=parseVersion(dir.fileName());
         if(compare(version,current)>=0)continue;
         // Only a directory containing a plausible full installer is a rollback candidate.
         const QDir d(dir.absoluteFilePath());
-        bool hasInstaller=false;
+        bool hasInstaller=false, verified=false;
         for(const auto& file:d.entryInfoList(QDir::Files|QDir::NoSymLinks)){
-            if(!file.isJunction()&&file.size()>0&&safeAssetName(file.fileName())&&setup.match(file.fileName()).hasMatch()){
-                hasInstaller=true;break;
+            if(safeLocalFile(file)&&file.size()>0&&installerName(file.fileName())){
+                hasInstaller=true;
+                if(verifyCachedInstaller(file.absoluteFilePath())){verified=true;break;}
             }
         }
+        if(verified&&(verifiedPrevious.isEmpty()||compare(version,parseVersion(verifiedPrevious))>0))verifiedPrevious=dir.fileName();
         if(!hasInstaller)continue;
         if(previous.isEmpty()||compare(version,parseVersion(previous))>0)previous=dir.fileName();
     }
     for(const auto& dir:dirs){
-        if(!safeDirectory(dir)||dir.fileName()==previous)continue;
+        if(!safeDirectory(dir)||dir.fileName()==previous||dir.fileName()==verifiedPrevious)continue;
         // Retain current aliases (v1.2.3, 1.2.3+build) and every newer
         // download, including an installer awaiting user approval.
         if(compare(parseVersion(dir.fileName()),current)>=0)continue;
         QDir version(dir.absoluteFilePath());
         for(const auto& file:version.entryInfoList(QDir::Files|QDir::NoSymLinks)){
             if(!safeAssetName(file.fileName())||file.isJunction()||
-               (!setup.match(file.fileName()).hasMatch()&&file.fileName()!=QStringLiteral("DungOffice-Templates-ppt-offline-design.zip")))continue;
-            if(QFile::remove(file.absoluteFilePath()))++removed;
+               (!installerName(file.fileName())&&file.fileName()!=QStringLiteral("DungOffice-Templates-ppt-offline-design.zip")))continue;
+            if(QFile::remove(file.absoluteFilePath())){
+                ++removed;
+                const QFileInfo receipt(file.absoluteFilePath()+QStringLiteral(".sha256"));
+                if(installerName(file.fileName())&&safeLocalFile(receipt)&&!QFile::remove(receipt.absoluteFilePath())&&failures)failures->append(receipt.fileName());
+            }
             else if(failures)failures->append(file.fileName());
         }
         root.rmdir(dir.fileName()); // only removes an empty directory
