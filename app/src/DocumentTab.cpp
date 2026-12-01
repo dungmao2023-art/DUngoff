@@ -115,12 +115,12 @@ protected:
             const int scale=qMax(1,row->data(Qt::UserRole+25).toInt());
             const int end=row->data(Qt::UserRole+24).toInt(),start=row->data(Qt::UserRole+23).toInt();
             const int track=qMax(1,rect.width()-16);
-            const int edge=rect.left()+8+qRound(qreal(track)*end/scale);
+            const int edge=qMin(rect.right()-7,rect.left()+8+qRound(qreal(track)*end/scale));
             const int left=rect.left()+8+qRound(qreal(track)*start/scale);
             const bool resize=row->data(Qt::UserRole+12).toBool()&&qAbs(pos.x()-edge)<=8;
             const bool shift=pos.x()>=left-4&&pos.x()<=edge+4;
             if(pos.y()>=rect.top()+58&&pos.y()<=rect.top()+78&&(resize||shift)){
-                m_resizeSource=QPersistentModelIndex(currentIndex());m_resizeX=pos.x();m_shiftDelay=!resize;
+                m_resizeSource=QPersistentModelIndex(currentIndex());m_resizeX=pos.x();m_shiftDelay=!resize;m_resizing=true;
                 m_resizeBase=row->data(Qt::UserRole+(resize?11:10)).toInt();m_resizeScale=scale;m_resizeWidth=track;
                 m_resizeFactor=resize?qMax(1,row->data(Qt::UserRole+13).toInt())*(row->data(Qt::UserRole+14).toBool()?2:1):1;
                 viewport()->setCursor(Qt::SizeHorCursor);event->accept();return;
@@ -129,11 +129,11 @@ protected:
         QListWidget::mousePressEvent(event);
     }
     void mouseMoveEvent(QMouseEvent* event)override{
-        if(m_resizeSource.isValid()){
-            if(currentIndex()==m_resizeSource&&resizeDuration&&(event->buttons()&Qt::LeftButton)){
+        if(m_resizing){
+            if(m_resizeSource.isValid()&&QPersistentModelIndex(currentIndex())==m_resizeSource&&resizeDuration&&(event->buttons()&Qt::LeftButton)){
                 const qreal delta=qreal(event->position().x()-m_resizeX)*m_resizeScale/(m_resizeWidth*m_resizeFactor);
                 const int snap=event->modifiers().testFlag(Qt::AltModifier)?1:50;
-                const int value=qBound(m_shiftDelay?0:100,qRound((m_resizeBase+delta)/snap)*snap,m_shiftDelay?30000:10000);
+                const int value=qBound(m_shiftDelay?0:100,m_resizeBase+qRound(delta/snap)*snap,m_shiftDelay?30000:10000);
                 if(m_shiftDelay){if(shiftDelay)shiftDelay(value);}else resizeDuration(value);
             }
             event->accept();return;
@@ -141,8 +141,8 @@ protected:
         QListWidget::mouseMoveEvent(event);
     }
     void mouseReleaseEvent(QMouseEvent* event)override{
-        if(m_resizeSource.isValid()){
-            m_resizeSource=QPersistentModelIndex();viewport()->unsetCursor();event->accept();return;
+        if(m_resizing){
+            m_resizing=false;m_resizeSource=QPersistentModelIndex();viewport()->unsetCursor();event->accept();return;
         }
         viewport()->unsetCursor();QListWidget::mouseReleaseEvent(event);
     }
@@ -182,7 +182,7 @@ protected:
     }
     void dropEvent(QDropEvent* event)override{
         const auto index=indexAt(event->position().toPoint());
-        if(accepts(event)&&index.isValid()&&currentIndex()==m_source){
+        if(accepts(event)&&index.isValid()&&QPersistentModelIndex(currentIndex())==m_source){
             m_destination=QPersistentModelIndex(index);event->setDropAction(Qt::MoveAction);event->accept();
         }else event->ignore();
         m_marker=-1;viewport()->update();
@@ -200,7 +200,7 @@ private:
     }
     QPersistentModelIndex m_source,m_destination,m_resizeSource;
     int m_marker=-1,m_resizeX=0,m_resizeBase=0,m_resizeScale=1,m_resizeWidth=1,m_resizeFactor=1;
-    bool m_shiftDelay=false;
+    bool m_shiftDelay=false,m_resizing=false;
 };
 class AnimationTimelineRow final:public QWidget {
 public:
