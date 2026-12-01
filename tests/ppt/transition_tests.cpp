@@ -153,12 +153,37 @@ int main(int argc, char** argv) {
         check(red==2048&&blue==2048,"Dissolve midpoint reveals exactly half of the cells");
         check(mid==render(.5)&&monotonic,"Dissolve is deterministic and never hides a revealed cell");
     }
+    {
+        using K=slideshow::TransitionKind;
+        struct GeometryCase {const char* effect;K kind;int dx,dy,spokes;};
+        const GeometryCase cases[]{
+            {"<p:circle/>",K::Circle,0,0,4},{"<p:diamond/>",K::Diamond,0,0,4},
+            {"<p:blinds dir=\"horz\"/>",K::Blinds,0,0,4},{"<p:blinds dir=\"vert\"/>",K::Blinds,1,0,4},
+            {"<p:checker dir=\"horz\"/>",K::Checkerboard,1,0,4},{"<p:checker dir=\"vert\"/>",K::Checkerboard,0,0,4},
+            {"<p:split orient=\"vert\" dir=\"out\"/>",K::Split,1,0,4},
+            {"<p:split orient=\"horz\" dir=\"in\"/>",K::Split,0,-1,4},
+            {"<p:wheel/>",K::Wheel,0,0,4},{"<p:wheel spokes=\"1\"/>",K::Wheel,0,0,1},
+            {"<p:wheel spokes=\"2\"/>",K::Wheel,0,0,2},{"<p:wheel spokes=\"3\"/>",K::Wheel,0,0,3},
+            {"<p:wheel spokes=\"8\"/>",K::Wheel,0,0,8}
+        };
+        for(const auto& item:cases){
+            auto xml=slidePush;xml.replace("<p:push dir=\"l\"/>",item.effect);
+            const auto decoded=dung::pptmodel::readNativeTransition(xml);
+            check(decoded.present&&decoded.supported&&decoded.plan.kind==item.kind&&decoded.plan.dx==item.dx&&
+                  decoded.plan.dy==item.dy&&decoded.plan.spokes==item.spokes&&decoded.plan.durationMs==750,
+                  "Native geometric transition decodes exact parameters");
+        }
+        for(const auto* effect:{"<p:wheel spokes=\"0\"/>","<p:wheel spokes=\"999\"/>","<p:split dir=\"bad\"/>","<p:blinds dir=\"bad\"/>"}){
+            auto xml=slidePush;xml.replace("<p:push dir=\"l\"/>",effect);
+            check(!dung::pptmodel::readNativeTransition(xml).supported,"Reject invalid geometric transition parameters");
+        }
+    }
     const QByteArray slideFallback=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:unknown"><mc:AlternateContent><mc:Choice Requires="x"><p:transition><x:unknown/></p:transition></mc:Choice><mc:Fallback><p:transition spd="fast"><p:wipe dir="d"/></p:transition></mc:Fallback></mc:AlternateContent></p:sld>)XML";
     const auto declaredFallback=dung::pptmodel::readNativeTransition(slideFallback);
     check(declaredFallback.present&&declaredFallback.supported&&declaredFallback.plan.kind==slideshow::TransitionKind::Wipe&&
           declaredFallback.plan.dy==-1&&declaredFallback.plan.durationMs==250,
           "Native slide transition reads declared compatibility fallback");
-    auto unsupportedTransition=slidePush;unsupportedTransition.replace("p:push","p:wheel");
+    auto unsupportedTransition=slidePush;unsupportedTransition.replace("p:push","p:randomBar");
     const auto unsupportedPlan=dung::pptmodel::readNativeTransition(unsupportedTransition);
     check(unsupportedPlan.present&&!unsupportedPlan.supported,
           "Native unknown transition remains unsupported instead of becoming Fade");
