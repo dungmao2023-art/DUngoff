@@ -4,7 +4,19 @@
 #include "../DocumentTab.h"
 #include "../TileView.h"
 #include "../EngineHost.h"
+#ifndef Q_OS_WIN
 #include "SlideShow.h"
+#endif
+#include "SlideTransitionPlayback.h"
+#include "SimpleEntrance.h"
+#include "MorphRenderer.h"
+#include "MorphPackage.h"
+#include "dung/Engine.h"
+#include <QWidget>
+#include <QTimer>
+#include <QElapsedTimer>
+#include <QCache>
+#include <QJsonObject>
 #include "PptTransition.h"
 #include "model/AnimationSchedule.h"
 #include "PptEffectVerification.h"
@@ -689,26 +701,27 @@ static bool launchNativePptx(DocumentTab* tab,dung::Document* d,int start,bool f
     return false;
 #endif
 }
-// Transitional compatibility path: never switch renderers silently on Windows.
+// Windows ships only the OOXML player. Linux keeps the previous path until
+// the native executable is integrated into its own distribution.
 static void launchCompatiblePpt(DocumentTab* tab,dung::Document* d,int start,bool fullscreen,
                                 QScreen* screen=nullptr,int intervalMs=0,
                                 slideshow::SignatureStyle signature=slideshow::SignatureStyle::Native,
                                 int transitionTarget=-1){
     const QPointer<DocumentTab> owner(tab);
-    const QPointer<QScreen> targetScreen(screen);
     if(!owner||!d||owner->document()!=d)return;
 #ifdef Q_OS_WIN
-    if(QMessageBox::question(owner.data(),QObject::tr("Trình chiếu tương thích"),
-        QObject::tr("Chưa tạo được bản PPTX an toàn cho OOXML mới. Mở bằng bộ phát tương thích cũ? Một số hiệu ứng gốc có thể không hiển thị."),
-        QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
-#endif
-    if(!owner||owner->document()!=d)return;
-    auto* show=new SlideShow(d,start,owner.data(),fullscreen,targetScreen.data(),intervalMs,signature);
+    Q_UNUSED(start);Q_UNUSED(fullscreen);Q_UNUSED(screen);Q_UNUSED(intervalMs);
+    Q_UNUSED(signature);Q_UNUSED(transitionTarget);
+    QMessageBox::warning(owner.data(),QObject::tr("Trình chiếu OOXML"),
+        QObject::tr("Chưa tạo được bản PPTX an toàn để trình chiếu. Hãy lưu bản sao PPTX đã xác nhận bảo toàn nội dung rồi mở lại. Không thay đổi tệp gốc."));
+#else
+    auto* show=new SlideShow(d,start,owner.data(),fullscreen,screen,intervalMs,signature);
     if(transitionTarget>=0&&!show->previewIncomingTransition(transitionTarget)){
         show->close();
         QMessageBox::information(owner.data(),QObject::tr("Xem Transition"),
             QObject::tr("Không xác định được slide trước đang hiển thị hoặc slide đích đã ẩn."));
     }
+#endif
 }
 bool handlePptAction(DocumentTab* tab, const QString& id) {
     if (!id.startsWith(QLatin1String("ppt."))) return false;
