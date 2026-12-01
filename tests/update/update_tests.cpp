@@ -241,7 +241,20 @@ int main(int argc, char** argv) {
         QTemporaryDir dir; QDir root(dir.path());root.mkpath("1.0.0");root.mkpath("2.0.0");root.mkpath("3.0.0");
         auto write=[&](const QString& name){QFile f(root.filePath(name));return f.open(QIODevice::WriteOnly)&&f.write("fixture")==7;};
         const QString old=QStringLiteral("1.0.0/DungOffice-Setup-1.0.0-x64.exe"),previous=QStringLiteral("2.0.0/DungOffice-Setup-2.0.0-x64.exe"),keep=QStringLiteral("3.0.0/DungOffice-Setup-3.0.0-x64.exe"),document=QStringLiteral("1.0.0/Personal.docx");
-        check(write(old)&&write(previous)&&write(keep)&&write(document)&&update::cleanDownloadCache(dir.path(),QStringLiteral("3.0.0"))==1&&!root.exists(old)&&root.exists(previous)&&root.exists(keep)&&root.exists(document),"cleanup only stale recognized downloads, preserve current and unrelated documents");
+        root.mkpath("v3.0.0");root.mkpath("4.0.0");root.mkpath("2.5.0");
+        const QString alias=QStringLiteral("v3.0.0/DungOffice-Setup-3.0.0-x64.exe"),
+            future=QStringLiteral("4.0.0/DungOffice-Setup-4.0.0-x64.exe"),
+            empty=QStringLiteral("2.5.0/DungOffice-Setup-2.5.0-x64.exe");
+        QFile emptyFile(root.filePath(empty));
+        const bool emptyCreated=emptyFile.open(QIODevice::WriteOnly);
+        emptyFile.close();
+        check(write(old)&&write(previous)&&write(keep)&&write(document)&&write(alias)&&write(future)&&emptyCreated,
+              "create updater cache regression fixture");
+        check(update::cleanDownloadCache(dir.path(),QStringLiteral("unknown"))==0&&root.exists(old)&&root.exists(previous)&&root.exists(future),
+              "unknown installed version must not delete cached installers");
+        check(update::cleanDownloadCache(dir.path(),QStringLiteral("3.0.0"))==2&&!root.exists(old)&&!root.exists(empty)&&
+              root.exists(previous)&&root.exists(keep)&&root.exists(alias)&&root.exists(future)&&root.exists(document),
+              "cleanup only stale recognized downloads; keep previous usable candidate, equivalent and future versions and unrelated files");
     }
     testParseMessage();
     testSingleInstance(QCoreApplication::applicationFilePath());
