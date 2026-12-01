@@ -2249,9 +2249,14 @@ QWidget* PdfToolsDialog::buildSearch() {
                 dungpdf::fingerprint(source.path)!=identity){rejectStale();return;}
             if(session->active()&&session->current==source.path&&session->identity==identity&&*browsing){
                 auto changes=ram->history[ram->cursor];
-                for(int i=changes.text.size()-1;i>=0;--i)if(sameTarget(changes.text[i]))changes.text.removeAt(i);
-                if(replacement.normalized(QString::NormalizationForm_C)!=old.normalized(QString::NormalizationForm_C))
-                    changes.text.append({page,old,replacement,selected});
+                // Preserve object ordering so repeated edits on the same
+                // native text object can update the retained draft directly.
+                int existing=-1;
+                for(int i=0;i<changes.text.size();++i)if(sameTarget(changes.text[i])){existing=i;break;}
+                if(replacement.normalized(QString::NormalizationForm_C)==old.normalized(QString::NormalizationForm_C)){
+                    if(existing>=0)changes.text.removeAt(existing);
+                }else if(existing>=0)changes.text[existing].newText=replacement;
+                else changes.text.append({page,old,replacement,selected});
                 if(!showRam(changes))return;
                 while(ram->history.size()>ram->cursor+1)ram->history.removeLast();
                 ram->history.append(changes);++ram->cursor;
