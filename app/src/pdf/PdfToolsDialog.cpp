@@ -1943,10 +1943,13 @@ QWidget* PdfToolsDialog::buildSearch() {
         const auto info=printrender::pdfInfo(path);
         if(!info.ok){*ram=prior;QMessageBox::warning(this,tr("Phiên PDF"),info.error);return false;}
         switchReader(path,page,info.pages);
-        if(!snapshot->has_value()||snapshot->value().path!=path||!snapshot->value().unchanged()){
+        if(!snapshot->has_value()||snapshot->value().path!=path||!snapshot->value().unchanged()||!canvas->hasPage()){
+            // Restore the journal before reopening the previous page so its
+            // preview is rendered with the retained changes, not clean bytes.
+            *ram=prior;
             const auto oldInfo=printrender::pdfInfo(session->current);
             if(oldInfo.ok)switchReader(session->current,page,oldInfo.pages);
-            *ram=prior;return false;
+            syncSession();return false;
         }
         session->directory.reset();session->original.clear();session->current.clear();session->identity.clear();session->serial=0;session->changes=0;
         session->history.clear();session->cursor=-1;
