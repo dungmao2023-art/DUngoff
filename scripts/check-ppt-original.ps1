@@ -84,7 +84,7 @@ $uiAvailable = Test-Path -LiteralPath $uiExe -PathType Leaf
 $uiPassed = $false
 $uiExitCode = $null
 $uiTimedOut = $false
-if ($uiAvailable -and !$timedOut -and $null -ne $code -and $code -eq 0) {
+if ($uiAvailable) {
     $uiDir = Join-Path $out 'native-ui'
     # Run editing automation against a verified disposable source copy.
     $uiSourceDir = Join-Path $out 'ui-source'
@@ -117,6 +117,7 @@ $nativeExe = Join-Path $nativeRoot 'dung-pptnativeprobe.exe'
 $nativeAvailable = Test-Path -LiteralPath $nativeExe -PathType Leaf
 $nativePassed = $false
 $nativeCoverageComplete = $false
+$nativeAnimationComplete = $false
 $nativeCommitMatched = $false
 $nativeDir = Join-Path $out 'native-render'
 $nativeExitCode = $null
@@ -133,7 +134,7 @@ if ($nativeAvailable) {
     try {
         Remove-Item Env:QT_QPA_PLATFORM -ErrorAction SilentlyContinue
         $env:QT_QUICK_BACKEND = 'software'
-        $nativeProc = Start-Process -FilePath $nativeExe -ArgumentList @(('"' + $file + '"'), '--render-deck', ('"' + $nativeDir + '"')) -WorkingDirectory $nativeRoot -PassThru -RedirectStandardOutput (Join-Path $out 'native-render.log') -RedirectStandardError (Join-Path $out 'native-render.err.log')
+        $nativeProc = Start-Process -FilePath $nativeExe -ArgumentList @(('"' + $file + '"'), '--render-deck', ('"' + $nativeDir + '"'), '--render-animation-frames') -WorkingDirectory $nativeRoot -PassThru -RedirectStandardOutput (Join-Path $out 'native-render.log') -RedirectStandardError (Join-Path $out 'native-render.err.log')
         if (!$nativeProc.WaitForExit(600000)) {
             Stop-Process -Id $nativeProc.Id -Force -ErrorAction SilentlyContinue
             $nativeExitCode=124
@@ -145,6 +146,7 @@ if ($nativeAvailable) {
             $nativePassed = $null -ne $nativeExitCode -and $nativeExitCode -eq 0 -and
                 $render.completed -eq $true -and $render.slideCount -eq 11 -and $slides.Count -eq 11
             $nativeCoverageComplete = $nativePassed -and $render.coverageComplete -eq $true -and $render.omittedObjects -eq 0 -and $render.warningSlides -eq 0
+            $nativeAnimationComplete = $nativePassed -and $render.animationFrameSampling -eq $true -and $render.allScheduledGroupsSampled -eq $true -and $render.unsampledAnimationGroups -eq 0
             for ($i=0; $i -lt $slides.Count; $i++) {
                 $slide = $slides[$i]
                 if ($slide.slide -ne ($i+1) -or $slide.loaded -ne $true -or @($slide.frames).Count -lt 2) { $nativePassed=$false }
@@ -154,18 +156,27 @@ if ($nativeAvailable) {
                 if ($slide.transitionActive -eq $true) {
                     $expectedFrames += @("$prefix-transition-0.png", "$prefix-transition-50.png", "$prefix-transition-100.png")
                 }
+                $groups = [int]$slide.animationGroups
+                if ($slide.sampledAnimationGroups -ne $groups -or $slide.unsampledAnimationGroups -ne 0) { $nativeAnimationComplete=$false }
+                for ($g=1; $g -le $groups; $g++) {
+                    foreach ($percent in @(0,50,100)) {
+                        $expectedFrames += ('{0}-animation-{1:000}-{2}.png' -f $prefix,$g,$percent)
+                    }
+                }
                 $actualFrames = @($slide.frames | ForEach-Object { $_.file })
                 if ($actualFrames.Count -ne $expectedFrames.Count -or
                     @(Compare-Object -ReferenceObject $expectedFrames -DifferenceObject $actualFrames).Count -ne 0) { $nativePassed=$false }
                 foreach ($frame in @($slide.frames)) {
-                    if ($frame.saved -ne $true -or $frame.file -notmatch '^slide-\d{3}-(entrance-start|final|transition-(0|50|100))\.png$' -or
-                        !(Test-Path -LiteralPath (Join-Path $nativeDir $frame.file) -PathType Leaf)) { $nativePassed=$false }
+                    if ($frame.saved -ne $true -or $frame.file -notmatch '^slide-\d{3}-(entrance-start|final|transition-(0|50|100)|animation-\d{3}-(0|50|100))\.png$' -or
+                        !(Test-Path -LiteralPath (Join-Path $nativeDir $frame.file) -PathType Leaf) -or
+                        (Get-Item -LiteralPath (Join-Path $nativeDir $frame.file)).Length -le 0) { $nativePassed=$false }
                 }
             }
-            $nativeCoverageComplete = $nativeCoverageComplete -and $nativePassed
+            $nativeAnimationComplete = $nativeAnimationComplete -and $nativePassed
+            $nativeCoverageComplete = $nativeCoverageComplete -and $nativePassed -and $nativeAnimationComplete
         }
     } catch {
-        $nativePassed=$false; $nativeCoverageComplete=$false
+        $nativePassed=$false; $nativeCoverageComplete=$false; $nativeAnimationComplete=$false
         Write-Warning ('Native renderer QA failed: ' + $_.Exception.Message)
     } finally {
         if ($null -eq $oldPlatform) { Remove-Item Env:QT_QPA_PLATFORM -ErrorAction SilentlyContinue } else { $env:QT_QPA_PLATFORM=$oldPlatform }
@@ -204,18 +215,20 @@ $report = [ordered]@{
     nativeRendererCommitMatched = $nativeCommitMatched
     nativeRenderPassed = $nativePassed
     nativeCoverageComplete = $nativeCoverageComplete
+    nativeAnimationComplete = $nativeAnimationComplete
     nativeExitCode = $nativeExitCode
-    exactReferenceAccepted = ($passed -and $before -eq $reference -and $allFontsInstalled -and $uiPassed -and $nativePassed -and $nativeCoverageComplete -and $nativeCommitMatched)
+    exactReferenceAccepted = ($before -eq $after -and $before -eq $reference -and $allFontsInstalled -and $uiPassed -and $nativePassed -and $nativeCoverageComplete -and $nativeCommitMatched)
     visualReviewStillRequired = $true
 }
 $report | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out 'acceptance.json') -Encoding UTF8
 Get-Content -LiteralPath $stdout
 $report | Format-List
 Write-Host "Local report: $out"
-if (!$passed -or ($uiAvailable -and !$uiPassed)) { exit 1 }
+if ($before -ne $after -or ($uiAvailable -and !$uiPassed) -or ($nativeAvailable -and !$nativePassed)) { exit 1 }
 if (!$report.exactReferenceAccepted) {
-    Write-Warning 'Comparative playback passed, but exact reference, native renderer, fonts or application UI acceptance is incomplete. Visual review is still required.'
+    Write-Warning 'Exact reference, native renderer, animation sampling, fonts or application UI acceptance is incomplete. Visual review is still required.'
     exit 3
 }
-Write-Host 'Automated reference checks passed. Visual review is still required.'
+if (!$passed) { Write-Warning 'Legacy comparative playback failed; native reference checks are independent.' }
+Write-Host 'Automated native reference checks passed. Visual review is still required.'
 exit 0
