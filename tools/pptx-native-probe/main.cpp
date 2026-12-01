@@ -609,6 +609,13 @@ private:
         else if(m_slideTransition.kind==K::Push){
             const QPointF delta(m_slideTransition.dx*w,m_slideTransition.dy*h);
             m_transitionOld->setPosition(-delta*t);m_transitionNew->setPosition(delta*(1-t));
+        }else if(m_slideTransition.kind==K::Cover){
+            const QPointF delta(m_slideTransition.dx*w,m_slideTransition.dy*h);
+            m_transitionNew->setPosition(delta*(1-t));
+        }else if(m_slideTransition.kind==K::Pull){
+            const QPointF delta(m_slideTransition.dx*w,m_slideTransition.dy*h);
+            m_transitionOld->setZ(2);
+            m_transitionOld->setPosition(-delta*t);
         }else if(m_slideTransition.kind==K::Wipe){
             QRectF rect(QPointF(),m_page->size());
             if(m_slideTransition.dx){rect.setWidth(w*t);if(m_slideTransition.dx>0)rect.moveRight(w);}
