@@ -639,18 +639,56 @@ static bool launchNativePptx(DocumentTab* tab,dung::Document* d,int start,bool f
     const QPointer<DocumentTab> owner(tab);
     d->waitInputIdle();
     const QString imported=QString::fromStdString(dung::toUtf8(d->workingCopy()));
-    const bool verbatim=!d->isNew()&&d->importSnapshotCurrent()&&
-        imported.endsWith(".pptx",Qt::CaseInsensitive);
-    // Use the same verified working snapshot as native editing. In particular,
-    // do not silently re-export a dirty original with Morph or feature loss.
+    // Playback of an immutable OOXML package does not require the editor
+    // to reproduce its contents or agree on the number of engine parts.
+    const bool hasImported=!d->isNew()&&imported.endsWith(".pptx",Qt::CaseInsensitive)&&QFileInfo(imported).isFile();
+    const bool verbatim=hasImported&&d->importSnapshotCurrent();
+    bool originalOnly=false;
     std::unique_ptr<QTemporaryDir> snapshot;
-    const QString source=verbatim?imported:choosePptxSource(tab,snapshot);
+    QString source;
+    auto offerOriginal=[&]{
+        if(!hasImported||!owner||owner->document()!=d)return false;
+        return QMessageBox::question(owner.data(),QObject::tr("Phát bản OOXML đã mở"),
+            QObject::tr("Không xác minh được bản đang chỉnh sửa giữ toàn bộ hiệu ứng. Phát bản PPTX đã mở, không gồm các thay đổi sau khi mở? Không lưu hoặc thay đổi tài liệu."),
+            QMessageBox::Yes|QMessageBox::No,QMessageBox::Yes)==QMessageBox::Yes;
+    };
+    if(verbatim)source=imported;
+    else if(hasImported&&(tab->readOnly()||!d->featureLoss().empty())){
+        if(!offerOriginal())return true;
+        originalOnly=true;source=imported;
+    }else{
+        source=choosePptxSource(tab,snapshot);
+        if(!owner||owner->document()!=d)return true;
+        if(source.isEmpty()&&hasImported){
+            if(!offerOriginal())return true;
+            originalOnly=true;source=imported;
+        }
+    }
     if(!owner||owner->document()!=d)return true;
     if(source.isEmpty())return false;
     const QFileInfo info(source);
     QString packageError;
-    if(!info.isFile()||info.size()<=0||info.size()>128LL*1024*1024||
-       ppttransition::slideEntries(source,&packageError).size()!=d->partCount())return false;
+    if(!info.isFile()||info.size()<=0||info.size()>128LL*1024*1024){
+        QMessageBox::warning(tab,QObject::tr("Bộ phát OOXML"),
+            QObject::tr("Gói PPTX không tồn tại, rỗng hoặc vượt giới hạn 128 MB."));
+        return true;
+    }
+    const auto slides=ppttransition::slideEntries(source,&packageError);
+    if(slides.isEmpty()){
+        QMessageBox::warning(tab,QObject::tr("Bộ phát OOXML"),packageError);
+        return true;
+    }
+    const int count=int(slides.size());
+    const int engineCount=d->partCount();
+    if(!verbatim&&!originalOnly&&count!=engineCount)return false;
+    if(start<0||start>=count||transitionTarget>=count||
+       ((originalOnly||count!=engineCount)&&(start!=0||transitionTarget>=0))){
+        if(QMessageBox::question(tab,QObject::tr("Thứ tự slide OOXML"),
+            QObject::tr("Vị trí slide trong trình chỉnh sửa chưa khớp bản OOXML. Phát từ slide đầu của bản PPTX?"),
+            QMessageBox::Yes|QMessageBox::No,QMessageBox::Yes)!=QMessageBox::Yes)return true;
+        start=0;transitionTarget=-1;
+    }
+    if(!owner||owner->document()!=d)return true;
     const QString root=QCoreApplication::applicationDirPath()+"/ppt-native";
     const QString exe=root+"/dung-pptnativeprobe.exe";
     if(!QFileInfo(exe).isFile()){
@@ -661,8 +699,10 @@ static bool launchNativePptx(DocumentTab* tab,dung::Document* d,int start,bool f
     const auto bytes=info.size();
     const auto handoff=std::make_shared<QTemporaryDir>();
     const QString copy=handoff->filePath("presentation.pptx");
-    if(!handoff->isValid()||!QFile::copy(source,copy)||
-       QFileInfo(copy).size()!=bytes||(verbatim&&!d->importSnapshotCurrent())){
+    const auto sourceHash=ppttransition::sourceFingerprint(source);
+    if(!handoff->isValid()||sourceHash.size()!=32||!QFile::copy(source,copy)||
+       QFileInfo(copy).size()!=bytes||ppttransition::sourceFingerprint(copy)!=sourceHash||
+       (verbatim&&!d->importSnapshotCurrent())){
         QMessageBox::warning(tab,QObject::tr("Bộ phát OOXML"),
             QObject::tr("Không tạo được bản trình chiếu độc lập. Tệp gốc chưa bị thay đổi."));
         return true;
