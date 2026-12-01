@@ -57,13 +57,25 @@ public:
         layout->addWidget(m_view,1);
         m_status=new QLabel(tr("Chỉ đọc · giá trị công thức lấy từ tệp, chưa tính lại"),this);
         m_status->setWordWrap(true);
-        auto resized=[this](bool horizontal,int section){
-            if(m_applyingGeometry)return;
+        auto resized=[this](bool horizontal,int section,int oldSize,int newSize){
+            if(m_applyingGeometry||!m_view->isEnabled()||oldSize==newSize)return;
+            auto* header=horizontal?m_view->horizontalHeader():m_view->verticalHeader();
             (horizontal?m_customColumns:m_customRows).insert(section);
-            m_status->setText(tr("Đã đổi kích thước để xem. Thay đổi hàng/cột chỉ áp dụng trong phiên, chưa ghi vào XLSX."));
+            if(m_editXml.isEmpty()){
+                m_status->setText(tr("Sheet chỉ đọc: thay đổi kích thước chỉ để xem."));return;
+            }
+            if(newSize<=0||header->isSectionHidden(section))return;
+            auto& values=horizontal?m_geometry.columns:m_geometry.rows;
+            const double units=horizontal?qBound(0.1,(newSize-5)/7.0,255.0):qBound(1.0,newSize*72.0/96.0,409.0);
+            if(!values.contains(section)&&m_geometry.rows.size()+m_geometry.columns.size()>=nativeGeometryLimit){
+                m_applyingGeometry=true;header->resizeSection(section,oldSize);m_applyingGeometry=false;
+                m_status->setText(tr("Đã tới giới hạn thay đổi kích thước. Hãy lưu bản sao."));return;
+            }
+            values.insert(section,units);refreshEdits();
+            m_status->setText(tr("Kích thước hàng/cột đang chờ lưu vào bản XLSX mới."));
         };
-        connect(m_view->horizontalHeader(),&QHeaderView::sectionResized,this,[resized](int section,int,int){resized(true,section);});
-        connect(m_view->verticalHeader(),&QHeaderView::sectionResized,this,[resized](int section,int,int){resized(false,section);});
+        connect(m_view->horizontalHeader(),&QHeaderView::sectionResized,this,[resized](int section,int oldSize,int newSize){resized(true,section,oldSize,newSize);});
+        connect(m_view->verticalHeader(),&QHeaderView::sectionResized,this,[resized](int section,int oldSize,int newSize){resized(false,section,oldSize,newSize);});
         auto* bottom=new QHBoxLayout;bottom->addWidget(m_status,1);
         auto* copy=new QPushButton(tr("Sao chép vùng"),this);
         auto* close=new QPushButton(tr("Đóng"),this);
@@ -128,7 +140,7 @@ public:
     bool openWorkbook(const QString& source,const QString& preferredSheet,QString* error){
         const auto hash=ooxml::fingerprint(source);
         if(hash.size()!=32||!m_workbook.open(source,error)||ooxml::fingerprint(source)!=hash)return ooxml::fail(error,"Workbook unavailable or changed");
-        m_source=source;m_sourceHash=hash;m_pending.clear();m_redoEdits.clear();refreshEdits();
+        m_source=source;m_sourceHash=hash;m_geometry={};m_pending.clear();m_redoEdits.clear();refreshEdits();
         QSignalBlocker guard(m_sheets);m_sheets->clear();
         int selected=0;
         for(int i=0;i<m_workbook.sheets().size();++i){
@@ -142,7 +154,7 @@ public:
         return loadSheet(selected,error);
     }
     void done(int result)override{
-        if(!m_pending.isEmpty()&&QMessageBox::question(this,tr("Chỉnh sửa chưa lưu"),
+        if((!m_pending.isEmpty()||!m_geometry.empty())&&QMessageBox::question(this,tr("Chỉnh sửa chưa lưu"),
             tr("Bỏ các thay đổi chưa lưu?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
         QDialog::done(result);
     }
@@ -152,8 +164,8 @@ private:
     int pendingCount()const{int n=0;for(const auto& batch:m_pending)n+=int(batch.size());return n;}
     void refreshEdits(){
         m_undo->setEnabled(!m_pending.isEmpty());m_redo->setEnabled(!m_redoEdits.isEmpty());
-        m_save->setEnabled(!m_pending.isEmpty());
-        m_sheets->setEnabled(m_pending.isEmpty());
+        m_save->setEnabled(!m_pending.isEmpty()||!m_geometry.empty());
+        m_sheets->setEnabled(m_pending.isEmpty()&&m_geometry.empty());
     }
     bool stageEdit(const QModelIndex& index,const QString& value){
         if(!index.isValid())return false;
@@ -255,7 +267,7 @@ private:
         m_status->setText(tr("%1 ô thay đổi chờ lưu").arg(pendingCount()));
     }
     void saveCopy(){
-        if(m_pending.isEmpty())return;
+        if(m_pending.isEmpty()&&m_geometry.empty())return;
         const auto name=m_sheets->currentText();
         const auto sourceInfo=QFileInfo(m_source);
         const auto dest=QFileDialog::getSaveFileName(this,tr("Lưu bản XLSX mới"),
@@ -264,7 +276,7 @@ private:
         QVector<PlainCellChange> changes;
         for(const auto& batch:m_pending)for(const auto& edit:batch)changes.append({edit.row,edit.column,edit.after.value});
         QString error;
-        if(!savePlainCellCopy(m_source,m_sourceHash,m_sheets->currentData().toInt(),changes,dest,&error)){
+        if(!savePlainCellCopy(m_source,m_sourceHash,m_sheets->currentData().toInt(),changes,dest,&error,m_geometry)){
             QMessageBox::warning(this,tr("Không lưu được XLSX"),error);return;
         }
         m_pending.clear();m_redoEdits.clear();
@@ -346,6 +358,7 @@ private:
     }
     QString m_source;QByteArray m_sourceHash,m_editXml;
     QVector<EditBatch> m_pending,m_redoEdits;
+    NativeGeometryChanges m_geometry;
     QPushButton *m_undo=nullptr,*m_redo=nullptr,*m_save=nullptr;
     QSet<int> m_customRows,m_customColumns;
     bool m_applyingGeometry=false;
