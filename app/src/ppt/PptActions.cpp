@@ -680,9 +680,9 @@ static bool launchNativePptx(DocumentTab* tab,dung::Document* d,int start,bool f
     }
     const int count=int(slides.size());
     const int engineCount=d->partCount();
-    if(!verbatim&&!originalOnly&&count!=engineCount)return false;
-    if(start<0||start>=count||transitionTarget>=count||
-       ((originalOnly||count!=engineCount)&&(start!=0||transitionTarget>=0))){
+    const auto decision=ppttransition::playbackHandoff(count,engineCount,start,transitionTarget,verbatim,originalOnly);
+    if(decision==ppttransition::PlaybackHandoff::Refuse)return false;
+    if(decision==ppttransition::PlaybackHandoff::ConfirmFromStart){
         if(QMessageBox::question(tab,QObject::tr("Thứ tự slide OOXML"),
             QObject::tr("Vị trí slide trong trình chỉnh sửa chưa khớp bản OOXML. Phát từ slide đầu của bản PPTX?"),
             QMessageBox::Yes|QMessageBox::No,QMessageBox::Yes)!=QMessageBox::Yes)return true;
