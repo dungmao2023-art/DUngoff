@@ -617,6 +617,64 @@ void applyNativeCanvasTransform(DocumentTab* tab,int part,const QString& payload
     // MainWindow replaces the working tab synchronously only after validation.
     emit tab->applyPresentationRequested(dest,part,0);
 }
+// The native player owns its immutable input until the child exits.
+// Return false only for documents outside the supported native path.
+static bool launchNativePptx(DocumentTab* tab,dung::Document* d,int start,bool fullscreen,
+                            QScreen* screen=nullptr,int transitionTarget=-1){
+#ifdef Q_OS_WIN
+    if(!tab||!d||tab->pptMasterMode()||tab->pptNotesMode()||d->isNew())return false;
+    const QString source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
+    const QFileInfo info(source);
+    if(!d->importSnapshotCurrent()||!source.endsWith(".pptx",Qt::CaseInsensitive)||
+       !info.isFile()||info.size()<=0||info.size()>128LL*1024*1024)return false;
+    const QString root=QCoreApplication::applicationDirPath()+"/ppt-native";
+    const QString exe=root+"/dung-pptnativeprobe.exe";
+    if(!QFileInfo(exe).isFile()){
+        QMessageBox::warning(tab,QObject::tr("Bộ phát OOXML"),
+            QObject::tr("Thiếu bộ phát OOXML trong thư mục ppt-native. Hãy Repair hoặc cài lại Dũng Office."));
+        return true;
+    }
+    const auto bytes=info.size();
+    const auto handoff=std::make_shared<QTemporaryDir>();
+    const QString copy=handoff->filePath("presentation.pptx");
+    if(!handoff->isValid()||!QFile::copy(source,copy)||
+       QFileInfo(copy).size()!=bytes||!d->importSnapshotCurrent()){
+        QMessageBox::warning(tab,QObject::tr("Bộ phát OOXML"),
+            QObject::tr("Không tạo được bản trình chiếu độc lập. Tệp gốc chưa bị thay đổi."));
+        return true;
+    }
+    auto* process=new QProcess(qApp);
+    const QPointer<DocumentTab> owner(tab);
+    process->setWorkingDirectory(root);
+    process->setProgram(exe);
+    QStringList args{copy,QString::number(start),QStringLiteral("--skip-hidden")};
+    if(transitionTarget>=0)args<<QStringLiteral("--preview-transition")<<QString::number(transitionTarget);
+    if(fullscreen){
+        args<<QStringLiteral("--fullscreen");
+        const int screenIndex=int(QGuiApplication::screens().indexOf(screen));
+        if(screenIndex>=0)args<<QStringLiteral("--screen")<<QString::number(screenIndex);
+    }
+    process->setArguments(args);
+    const auto reportError=[owner](const QString& reason){
+        if(owner)QMessageBox::warning(owner.data(),QObject::tr("Lỗi bộ phát OOXML"),reason);
+    };
+    QObject::connect(process,&QProcess::finished,process,[process,handoff,reportError](int code,QProcess::ExitStatus status){
+        if(status==QProcess::CrashExit||code!=0)
+            reportError(QObject::tr("Bộ phát OOXML kết thúc bất thường (mã %1).").arg(code));
+        process->deleteLater();
+    });
+    QObject::connect(process,&QProcess::errorOccurred,process,[process,handoff,reportError](QProcess::ProcessError error){
+        if(error!=QProcess::FailedToStart)return;
+        reportError(QObject::tr("Không khởi động được bộ phát OOXML."));
+        process->deleteLater();
+    });
+    process->start();
+    return true;
+#else
+    Q_UNUSED(tab);Q_UNUSED(d);Q_UNUSED(start);Q_UNUSED(fullscreen);Q_UNUSED(screen);Q_UNUSED(transitionTarget);
+    return false;
+#endif
+}
 bool handlePptAction(DocumentTab* tab, const QString& id) {
     if (!id.startsWith(QLatin1String("ppt."))) return false;
     if (!tab || tab->kind() != dung::DocKind::Presentation) return true;
@@ -667,6 +725,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         }
         d->waitInputIdle();
         if(d->currentPart()!=part||!d->importSnapshotCurrent())return true;
+        if(launchNativePptx(tab,d,start,false,nullptr,part))return true;
         auto* show=new SlideShow(d,start,tab,false);
         if(!show->previewIncomingTransition(part)){
             show->close();QMessageBox::information(tab,QObject::tr("Xem Morph"),QObject::tr("Không thể xem chuyển cảnh của slide này."));
@@ -1503,6 +1562,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
             do{--start;}while(start>=0&&QString::fromStdString(d->partInfo(start)).contains(hidden));
             if(start<0)return true;
         }
+        if(launchNativePptx(safeTab.data(),d,start,false,nullptr,beforeMorph?previewPart:-1))return true;
         auto* show=new SlideShow(d,start,safeTab.data(),false);
         if(beforeMorph&&!show->previewIncomingTransition(previewPart)){
             show->close();
@@ -1661,61 +1721,8 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
         safeTab->setPptNotesMode(false);
         d->waitInputIdle();
         const int start=(id==QLatin1String("ppt.show")||id==QLatin1String("ppt.showTimed")||signatureFromStart)?0:d->currentPart();
-        // One primary PPTX player. Keep the in-process renderer only for
-        // operations/formats the OOXML player does not yet support.
-#ifdef Q_OS_WIN
         const bool normalShow=id==QLatin1String("ppt.show")||id==QLatin1String("ppt.showHere")||id==QLatin1String("ppt.preview");
-        if(normalShow&&d&&!tab->pptMasterMode()&&!tab->pptNotesMode()&&
-           !d->isNew()){
-            const QString source=QString::fromStdString(dung::toUtf8(d->workingCopy()));
-            const QFileInfo info(source);
-            if(d->importSnapshotCurrent()&&source.endsWith(".pptx",Qt::CaseInsensitive)&&
-               info.isFile()&&info.size()>0&&info.size()<=128LL*1024*1024){
-                const QString root=QCoreApplication::applicationDirPath()+"/ppt-native";
-                const QString exe=root+"/dung-pptnativeprobe.exe";
-                if(!QFileInfo(exe).isFile()){
-                    QMessageBox::warning(tab,QObject::tr("Bộ phát OOXML"),
-                        QObject::tr("Thiếu bộ phát OOXML trong thư mục ppt-native. Hãy Repair hoặc cài lại Dũng Office."));
-                    return true;
-                }
-                const auto bytes=info.size();
-                const auto handoff=std::make_shared<QTemporaryDir>();
-                const QString copy=handoff->filePath("presentation.pptx");
-                if(!handoff->isValid()||!QFile::copy(source,copy)||
-                   QFileInfo(copy).size()!=bytes||!d->importSnapshotCurrent()){
-                    QMessageBox::warning(tab,QObject::tr("Bộ phát OOXML"),
-                        QObject::tr("Không tạo được bản trình chiếu độc lập. Tệp gốc chưa bị thay đổi."));
-                    return true;
-                }
-                auto* process=new QProcess(qApp);
-                const QPointer<DocumentTab> owner(safeTab);
-                process->setWorkingDirectory(root);
-                process->setProgram(exe);
-                QStringList args{copy,QString::number(start),QStringLiteral("--skip-hidden")};
-                if(fullscreen){
-                    args<<QStringLiteral("--fullscreen");
-                    const int screenIndex=int(QGuiApplication::screens().indexOf(screen.data()));
-                    if(screenIndex>=0)args<<QStringLiteral("--screen")<<QString::number(screenIndex);
-                }
-                process->setArguments(args);
-                const auto reportError=[owner](const QString& reason){
-                    if(owner)QMessageBox::warning(owner.data(),QObject::tr("Lỗi bộ phát OOXML"),reason);
-                };
-                QObject::connect(process,&QProcess::finished,process,[process,handoff,reportError](int code,QProcess::ExitStatus status){
-                    if(status==QProcess::CrashExit||code!=0)
-                        reportError(QObject::tr("Bộ phát OOXML kết thúc bất thường (mã %1).").arg(code));
-                    process->deleteLater();
-                });
-                QObject::connect(process,&QProcess::errorOccurred,process,[process,handoff,reportError](QProcess::ProcessError error){
-                    if(error!=QProcess::FailedToStart)return;
-                    reportError(QObject::tr("Không khởi động được bộ phát OOXML."));
-                    process->deleteLater();
-                });
-                process->start();
-                return true;
-            }
-        }
-#endif
+        if(normalShow&&launchNativePptx(safeTab.data(),d,start,fullscreen,screen.data()))return true;
         new SlideShow(d,start,safeTab.data(),fullscreen,screen.data(),intervalMs,signature);
     } else if (id == QLatin1String("ppt.notes") || id == QLatin1String("ppt.normal")) {
         tab->setPptNotesMode(id == QLatin1String("ppt.notes"));
