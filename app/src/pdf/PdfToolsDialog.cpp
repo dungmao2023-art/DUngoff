@@ -1,3 +1,4 @@
+#include <QLineF>
 // SPDX-License-Identifier: MPL-2.0
 #include "PdfToolsDialog.h"
 #include "PdfOcr.h"
@@ -117,6 +118,7 @@ public:
     std::function<void(QPointF)> placeNote;
     void setNoteMode(bool on){noteMode=on;drag=false;setCursor(on?Qt::CrossCursor:Qt::IBeamCursor);update();}
     bool hasPage() const{return !page.image.isNull();}
+    void setStagedImage(QImage image){stagedImage=std::move(image);setSelection({});update();}
     QSize naturalSize() const{return page.image.size();}
     QList<QRectF> markupBounds() const{
         QList<QRectF> result;
@@ -163,7 +165,7 @@ public:
         inlineField->show();inlineField->raise();inlineField->setFocus();inlineField->selectAll();
         return true;
     }
-    void setPage(printrender::PagePreview p){closeInline();page=std::move(p);selectedText.clear();selection.clear();drag=false;update();}
+    void setPage(printrender::PagePreview p){closeInline();stagedImage={};page=std::move(p);selectedText.clear();selection.clear();drag=false;update();}
     void setSelection(const printrender::PageSelection& s){selection=s.bounds;selectedText=s.text;update();}
 protected:
     bool eventFilter(QObject* object,QEvent* event)override{
@@ -191,9 +193,9 @@ protected:
     void paintEvent(QPaintEvent*)override{
         QPainter p(this);p.fillRect(rect(),QColor(235,238,243));
         const auto r=imageRect();if(r.isEmpty())return;
-        p.drawImage(r,page.image);
+        p.drawImage(r,stagedImage.isNull()?page.image:stagedImage);
         p.save();p.translate(r.topLeft());p.scale(r.width(),r.height());p.setPen(Qt::NoPen);
-        p.setBrush(QColor(255,195,0,100));for(const auto& polygon:page.matches)p.drawPolygon(polygon);
+        p.setBrush(QColor(255,195,0,100));if(stagedImage.isNull())for(const auto& polygon:page.matches)p.drawPolygon(polygon);
         p.setBrush(QColor(35,115,235,110));for(const auto& polygon:selection)p.drawPolygon(polygon);
         p.restore();
         if(drag){p.setBrush(QColor(35,115,235,35));p.setPen(QColor(35,115,235));p.drawRect(QRectF(start,current).normalized());}
@@ -245,6 +247,7 @@ private:
     QRectF inlineBounds;
     std::function<void(QString)> inlineApply;
     printrender::PagePreview page;
+    QImage stagedImage;
     QList<QPolygonF> selection;
     QPointF start,current;bool drag=false,noteMode=false;
 };
@@ -1637,6 +1640,8 @@ QWidget* PdfToolsDialog::buildSearch() {
     });
     if(!pdfedit::available())edit->setToolTip(tr("Bản cài chưa có PDFium Editing SDK."));
     auto session=std::make_shared<PdfEditSession>();
+    struct RamEdits {QVector<QVector<pdfedit::TextChange>> history{{}};int cursor=0;bool pending()const{return cursor>0&&!history[cursor].isEmpty();}void reset(){history.clear();history.append(QVector<pdfedit::TextChange>{});cursor=0;}};
+    auto ram=std::make_shared<RamEdits>();
     auto browsing=std::make_shared<bool>(false);
     auto initializedPath=std::make_shared<QString>();
     auto refreshNav=[=]{
@@ -1649,6 +1654,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     };
     auto clear=[=](bool clearCache=true){if(clearCache)pageCache->clear();selectionIdentity->clear();highlight->setEnabled(false);underline->setEnabled(false);snapshot->reset();*browsing=false;list->clear();text->setExtraSelections({});text->clear();canvas->setPage({});copy->setEnabled(false);edit->setEnabled(false);annotate->setChecked(false);annotate->setEnabled(false);insertImage->setChecked(false);insertImage->setEnabled(false);moveImage->setChecked(false);moveImage->setEnabled(false);replaceImage->setChecked(false);replaceImage->setEnabled(false);deleteImage->setChecked(false);deleteImage->setEnabled(false);addText->setChecked(false);addText->setEnabled(false);status->clear();refreshNav();};
     auto openRange=[=](int page){
+        if(ram->pending()){status->setText(tr("Lưu hoặc hoàn tác bản nháp chữ trước khi chuyển trang."));return;}
         const QString path=m_searchFile->text();
         const PdfSourceSnapshot source(path);
         // The raster cache belongs to an unchanged revision, not to the
@@ -1704,6 +1710,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     });
     auto rejectStale=[=]{clear();status->setText(tr("PDF nguồn đã thay đổi. Hãy tìm lại."));};
     auto copyCurrent=[=]{
+        if(ram->pending()){status->setText(tr("Lưu bản nháp trước khi sao chép lớp chữ PDF."));return;}
         if(!snapshot->has_value()||!snapshot->value().unchanged()){rejectStale();return;}
         if(!canvas->selectedText.isEmpty())QApplication::clipboard()->setText(canvas->selectedText);
     };
@@ -1719,22 +1726,32 @@ QWidget* PdfToolsDialog::buildSearch() {
     };
     auto syncSession=[=]{
         const bool active=session->active();
+        const bool pending=ram->pending();
+        if(pending){findToggle->setChecked(false);showText->setChecked(false);imageToggle->setChecked(false);}
+        findToggle->setEnabled(!pending);showText->setEnabled(!pending);go->setEnabled(!pending);
+        list->setEnabled(!pending);jump->setEnabled(!pending);openPage->setEnabled(!pending);browse->setEnabled(!pending);
+        refreshNav();if(pending){previous->setEnabled(false);next->setEnabled(false);}
+        const bool noteReady=canvas->hasPage()&&!pending&&!findQpdf().isEmpty();
+        annotate->setEnabled(noteReady);addText->setEnabled(noteReady);imageToggle->setEnabled(!pending);
+        insertImage->setEnabled(noteReady&&pdfedit::available());moveImage->setEnabled(insertImage->isEnabled());replaceImage->setEnabled(insertImage->isEnabled());deleteImage->setEnabled(insertImage->isEnabled());
         sourceRow->setEnabled(!active);ocrPage->setEnabled(!active&&list->currentItem());
         if(m_toolList){
             m_toolList->setEnabled(!active);
             m_toolList->setToolTip(active?tr("Lưu bản cuối hoặc hủy phiên để chuyển công cụ PDF khác."):QString());
         }
         startSession->setVisible(!active);finishSession->setVisible(active);cancelSession->setVisible(active);
-        finishSession->setEnabled(active&&session->changes>0);
+        finishSession->setEnabled(active&&(session->changes>0||pending));
         undoSession->setVisible(active);redoSession->setVisible(active);
-        undoSession->setEnabled(active&&session->canUndo());redoSession->setEnabled(active&&session->canRedo());
+        undoSession->setEnabled(active&&(ram->cursor>0||session->canUndo()));redoSession->setEnabled(active&&(ram->cursor+1<ram->history.size()||(!pending&&session->canRedo())));
         m_searchFile->setToolTip(active?tr("Phiên chỉnh sửa tạm của %1").arg(session->original):m_searchFile->text());
         if(m_embedded){
-            const bool dirty=active&&session->changes>0;
+            const bool dirty=active&&(session->changes>0||pending);
             if(m_readerDirty!=dirty){m_readerDirty=dirty;emit readerChanged();}
         }
     };
     auto editDest=[=](const QString& source,const QString& label){
+        if(ram->pending()){status->setText(tr("Lưu bản nháp chữ trước khi dùng công cụ khác."));return QString();}
+        ram->reset();
         if(!session->active()){
             const auto dest=pickDest(this,source,label);
             return !dest.isEmpty()&&m_destinationCheck&&!m_destinationCheck(dest)?QString():dest;
@@ -1745,24 +1762,31 @@ QWidget* PdfToolsDialog::buildSearch() {
         return session->directory->filePath(QStringLiteral("edit-%1.pdf").arg(++session->serial));
     };
     auto endSession=[=](const QString& path){
+        const auto prior=*ram;ram->reset();
         const int page=qMax(1,jump->value());
         const auto info=printrender::pdfInfo(path);
-        if(!info.ok){QMessageBox::warning(this,tr("Phiên PDF"),info.error);return false;}
+        if(!info.ok){*ram=prior;QMessageBox::warning(this,tr("Phiên PDF"),info.error);return false;}
         switchReader(path,page,info.pages);
         if(!snapshot->has_value()||snapshot->value().path!=path||!snapshot->value().unchanged()){
             const auto oldInfo=printrender::pdfInfo(session->current);
             if(oldInfo.ok)switchReader(session->current,page,oldInfo.pages);
-            return false;
+            *ram=prior;return false;
         }
         session->directory.reset();session->original.clear();session->current.clear();session->identity.clear();session->serial=0;session->changes=0;
         session->history.clear();session->cursor=-1;
         syncSession();return true;
     };
     auto exportSession=[=]{
-        if(!session->active()||!session->changes)return true;
+        if(!session->active()||(!session->changes&&!ram->pending()))return true;
         const auto dest=pickDest(this,session->original,tr("Đã chỉnh sửa"));if(dest.isEmpty())return false;
         if(m_destinationCheck&&!m_destinationCheck(dest))return false;
-        if(!publishSession(*session,dest)){
+        bool published=false;
+        if(ram->pending()){
+            const auto result=pdfedit::replaceObjects(session->current,ram->history[ram->cursor],dest,session->identity);
+            published=result.ok;
+            if(!published){showResult(result,tr("Lưu bản PDF"));return false;}
+        }else published=publishSession(*session,dest);
+        if(!published){
             QMessageBox::warning(this,tr("Lưu bản cuối"),tr("Không lưu được bản cuối. Phiên chỉnh sửa vẫn được giữ."));return false;
         }
         if(!endSession(dest)){
@@ -1797,7 +1821,21 @@ QWidget* PdfToolsDialog::buildSearch() {
         }
         syncSession();status->setText(tr("Đang sửa nhiều lần. Bấm Lưu bản cuối khi hoàn tất. Tệp gốc không đổi."));
     });
+    auto showRam=[=](const QVector<pdfedit::TextChange>& changes){
+        if(changes.isEmpty()){canvas->setStagedImage({});return true;}
+        const auto preview=pdfedit::previewTextChanges(session->current,changes,jump->value(),canvas->naturalSize(),session->identity);
+        if(!preview.error.isEmpty()||preview.image.isNull()){status->setText(preview.error);return false;}
+        canvas->setStagedImage(preview.image);return true;
+    };
     auto navigateHistory=[=](int delta){
+        if(!session->active())return;
+        const int draft=ram->cursor+delta;
+        if(draft>=0&&draft<ram->history.size()){
+            if(showRam(ram->history[draft])){ram->cursor=draft;canvas->clearSelection();syncSession();status->setText(tr("Bản nháp chữ · %1 đối tượng chưa lưu.").arg(ram->history[draft].size()));}
+            return;
+        }
+        if(ram->pending())return;
+        ram->reset();
         if(!session->active()||(delta<0?!session->canUndo():!session->canRedo()))return;
         const int index=session->cursor+delta;
         const auto rev=session->history.at(index);
@@ -1828,10 +1866,10 @@ QWidget* PdfToolsDialog::buildSearch() {
     canvas->undoEdit=[=]{if(session->active()&&undoSession->isEnabled())undoSession->click();};
     canvas->redoEdit=[=]{if(session->active()&&redoSession->isEnabled())redoSession->click();};
     canvas->saveEdit=[=]{if(session->active()&&finishSession->isEnabled())finishSession->click();};
-    canvas->findText=[=]{findToggle->setChecked(true);query->setFocus(Qt::ShortcutFocusReason);query->selectAll();};
+    canvas->findText=[=]{if(ram->pending())return;findToggle->setChecked(true);query->setFocus(Qt::ShortcutFocusReason);query->selectAll();};
     connect(cancelSession,&QPushButton::clicked,w,[=]{
         if(!session->active())return;
-        if(session->changes&&QMessageBox::question(this,tr("Hủy phiên PDF"),tr("Bỏ tất cả chỉnh sửa chưa lưu?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+        if((session->changes||ram->pending())&&QMessageBox::question(this,tr("Hủy phiên PDF"),tr("Bỏ tất cả chỉnh sửa chưa lưu?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
         if(endSession(session->original)&&m_embedded)startSession->click();
     });
     if(m_embedded){
@@ -1858,18 +1896,19 @@ QWidget* PdfToolsDialog::buildSearch() {
             return ok;
         };
         m_readerRevision=[=]{
+            if(ram->pending())return QString();
             if(!snapshot->has_value()||!snapshot->value().unchanged())return QString();
             return snapshot->value().path;
         };
         m_focusReader=[=]{canvas->setFocus(Qt::OtherFocusReason);};
-        m_findReader=[=]{findToggle->setChecked(true);query->setFocus();query->selectAll();};
+        m_findReader=[=]{if(ram->pending())return;findToggle->setChecked(true);query->setFocus();query->selectAll();};
         m_copyReader=copyCurrent;
         m_stepReader=[=](int delta){canvas->turnPage(delta);};
         m_zoomReader=[=](int delta){if(delta==0)zoom->setCurrentIndex(2);else stepZoom(delta);};
         m_undoReader=[=](bool redo){navigateHistory(redo?1:-1);};
     }
     m_confirmClose=[=]{
-        if(!session->active()||!session->changes)return true;
+        if(!session->active()||(!session->changes&&!ram->pending()))return true;
         const auto answer=QMessageBox::warning(this,tr("PDF chưa lưu"),tr("Phiên PDF có chỉnh sửa chưa lưu. Lưu bản cuối trước khi đóng?"),
             QMessageBox::Save|QMessageBox::Discard|QMessageBox::Cancel,QMessageBox::Save);
         if(answer==QMessageBox::Save)return exportSession();
@@ -2036,13 +2075,30 @@ QWidget* PdfToolsDialog::buildSearch() {
         }
         if(line.isEmpty()){status->setText(tr("Chọn nguyên một đối tượng chữ trên một dòng để sửa."));return;}
         const auto selected=line.center();
+        QString currentText=old;
+        auto sameTarget=[=](const pdfedit::TextChange& change){return change.page==page&&change.oldText==old&&change.selected&&
+            QLineF(*change.selected,selected).length()<.00001;};
+        for(const auto& change:ram->history[ram->cursor])if(sameTarget(change))currentText=change.newText;
         const auto apply=[=](QString replacement){
-            if(replacement.normalized(QString::NormalizationForm_C)==old.normalized(QString::NormalizationForm_C)){
+            if(replacement.normalized(QString::NormalizationForm_C)==currentText.normalized(QString::NormalizationForm_C)){
                 status->setText(tr("Nội dung không đổi."));return;
             }
             if(!snapshot->has_value()||snapshot->value().path!=source.path||!source.unchanged()||
                 !list->currentItem()||list->currentItem()->data(Qt::UserRole).toInt()!=page||
                 dungpdf::fingerprint(source.path)!=identity){rejectStale();return;}
+            if(session->active()&&session->current==source.path&&session->identity==identity&&*browsing){
+                auto changes=ram->history[ram->cursor];
+                for(int i=changes.size()-1;i>=0;--i)if(sameTarget(changes[i]))changes.removeAt(i);
+                if(replacement.normalized(QString::NormalizationForm_C)!=old.normalized(QString::NormalizationForm_C))
+                    changes.append({page,old,replacement,selected});
+                if(!showRam(changes))return;
+                while(ram->history.size()>ram->cursor+1)ram->history.removeLast();
+                ram->history.append(changes);++ram->cursor;
+                if(ram->history.size()>32){ram->history.removeAt(1);--ram->cursor;}
+                canvas->clearSelection();syncSession();
+                status->setText(tr("RAM · %1 đối tượng đã sửa, chưa ghi PDF. Nhấp đúp để sửa tiếp, Lưu PDF để xuất bản.").arg(changes.size()));
+                return;
+            }
             const auto dest=editDest(source.path,tr("Sửa chữ"));if(dest.isEmpty())return;
             if(!source.unchanged()){rejectStale();return;}
             // PDFium rejects encrypted sources and validates the original
@@ -2062,7 +2118,7 @@ QWidget* PdfToolsDialog::buildSearch() {
             progress.hide();setEnabled(enabled);
             continueEditing(result,tr("Sửa chữ PDF"),page);
         };
-        if(canvas->beginInline(old,line,apply))
+        if(canvas->beginInline(currentText,line,apply))
             status->setText(tr("Nhập trực tiếp trên trang · Enter áp dụng · Esc hủy. Chuyển trang bỏ bản nháp chưa áp dụng."));
     });
 
@@ -2091,6 +2147,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         edit->click();
     };
     canvas->select=[=](QPointF from,QPointF to){
+        if(ram->pending()){status->setText(tr("Nhấp đúp vào vị trí chữ gốc để sửa tiếp, hoặc Lưu PDF."));return;}
         selectionIdentity->clear();highlight->setEnabled(false);underline->setEnabled(false);
         const auto* item=list->currentItem();
         if(!item){canvas->setSelection({});copy->setEnabled(false);edit->setEnabled(false);return;}
@@ -2137,12 +2194,13 @@ QWidget* PdfToolsDialog::buildSearch() {
     });
     // Changing search options must not discard the page in normal reading mode.
     // Existing search results, however, must be invalidated before a new search.
-    auto invalidateSearch=[=]{if(!*browsing&&snapshot->has_value())openRange(qMax(1,jump->value()));};
+    auto invalidateSearch=[=]{if(ram->pending())return;if(!*browsing&&snapshot->has_value())openRange(qMax(1,jump->value()));};
     connect(query,&QLineEdit::textChanged,w,invalidateSearch);
     connect(first,&QSpinBox::valueChanged,w,invalidateSearch);
     connect(last,&QSpinBox::valueChanged,w,invalidateSearch);
     connect(match,&QCheckBox::toggled,w,invalidateSearch);
     connect(go,&QPushButton::clicked,w,[=]{
+        if(ram->pending())return;
         const int readingPage=qMax(1,jump->value());
         const QString path=m_searchFile->text(),needle=query->text();
         if(needle.trimmed().isEmpty()){status->setText(tr("Nhập chữ cần tìm."));query->setFocus();return;}
