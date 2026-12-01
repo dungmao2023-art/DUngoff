@@ -177,7 +177,7 @@ jobs:
           cmake -S . -B app-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_BUILD_PPT_NATIVE_PROBE=ON -DDUNG_PDFIUM_ROOT="$PWD/app-build/pdfium"
           cmake --build app-build --target DungOffice dung-pdftest dung-pdfuitest dung-pptnativeprobe dung-margintest --parallel 2
           ./app-build/dung-margintest 2>&1 | tee creative-report/word-margins.log
-      - name: Verify cached PDF source, dirty-region rendering and mixed object export
+      - name: Verify retained PDFium document lifetime, dirty-region rendering and mixed object export
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
