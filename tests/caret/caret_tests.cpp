@@ -241,6 +241,14 @@ void runDoc(dung::Engine& eng, const QString& label, const QString& path, bool w
         pump(1500);
         const QImage multi = vp->grab().toImage().scaled(vp->size()).convertToFormat(QImage::Format_RGB32);
         multi.save(outDir + "/" + label + "-multi.png");
+        // Explicit write-target queries must still reach the engine, but
+        // identical header results must not repaint document tiles.
+        const auto stableRange=view.selectedCellRange();
+        const auto queryBefore=view.headerQueries(),paintBefore=view.headerRepaints();
+        bool stable=true;
+        for(int i=0;i<10;++i)stable=stable&&view.selectedCellRange()==stableRange;
+        check(!stableRange.isEmpty()&&stable&&view.headerQueries()==queryBefore+10&&view.headerRepaints()==paintBefore,
+              label+": xác minh vùng 10 lần, không vẽ lại tiêu đề nếu dữ liệu không đổi");
         const QRect selection = view.cellSelectionViewRect();
         const QRect cell = view.cellCursorViewRect();
         const bool covers = selection.width() > cell.width() && selection.height() > cell.height() &&
