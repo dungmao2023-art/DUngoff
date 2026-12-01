@@ -1275,6 +1275,27 @@ int main(int argc, char** argv) {
                   pdfedit::hitTextObject(inventory.objects,first.bounds.center())==0&&
                   pdfedit::hitTextObject(inventory.objects,second.bounds.center())==1,
                   "Exact PDF object geometry distinguishes identical text");
+            pdfedit::PreviewSource cached;
+            const auto identity=fingerprint(duplicate);
+            pdfedit::ObjectChanges journal;
+            // Reverse journal order relative to native object order.
+            journal.text.append({1,"SAME","SECOND",second.bounds.center()});
+            journal.text.append({1,"SAME","FIRST",first.bounds.center()});
+            const bool loaded=cached.load(duplicate,identity);
+            const auto preview=cached.render(journal,1,QSize(595,842));
+            const auto bounds=cached.textBoundsForPage(journal,1);
+            CHECK(loaded&&preview.error.isEmpty()&&bounds.size()==2&&!bounds[0].isEmpty()&&!bounds[1].isEmpty()&&
+                  bounds[0].center().y()>bounds[1].center().y()&&
+                  bounds[0]==cached.textBounds(journal,1,journal.text[0])&&
+                  bounds[1]==cached.textBounds(journal,1,journal.text[1]),
+                  "Batch glyph bounds retain journal order for two independent same-page targets");
+            auto stale=journal;stale.text[0].newText="STALE";
+            const auto staleBounds=cached.textBoundsForPage(stale,1);
+            const auto otherPage=cached.textBoundsForPage(journal,2);
+            CHECK(staleBounds.size()==2&&staleBounds[0].isEmpty()&&staleBounds[1].isEmpty()&&
+                  otherPage.size()==2&&otherPage[0].isEmpty()&&otherPage[1].isEmpty()&&
+                  fingerprint(duplicate)==identity,
+                  "Batch bounds reject stale journals and wrong pages without writing PDF");
             auto overlapping=inventory.objects;overlapping[1].bounds=overlapping[0].bounds;
             CHECK(pdfedit::hitTextObject(overlapping,first.bounds.center())==-1,
                   "Overlapping text objects are never guessed");
