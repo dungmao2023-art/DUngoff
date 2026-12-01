@@ -60,7 +60,9 @@ struct DraftDocument {
     ObjectChanges changes;
     quint64 hits=0,builds=0,updates=0;
     QMap<int,QMap<int,QRectF>> imageTargets;
-    void clear(){if(document)FPDF_CloseDocument(document);document=nullptr;changes={};imageTargets.clear();}
+    QMap<int,QVector<int>> textTargets;
+    QMap<int,QStringList> expectedText;
+    void clear(){if(document)FPDF_CloseDocument(document);document=nullptr;changes={};imageTargets.clear();textTargets.clear();expectedText.clear();}
 };
 bool sameJournal(const ObjectChanges& a,const ObjectChanges& b){
     if(a.text.size()!=b.text.size()||a.images.size()!=b.images.size())return false;
@@ -512,6 +514,64 @@ static bool updateDraftImage(DraftDocument& draft,const ObjectChanges& batch){
     draft.changes=batch;++draft.updates;
     return true;
 }
+// Change only one already resolved text object. The immutable source
+// selection stays unchanged; the expected page text is verified before
+// and after mutation. Never reuse an uncertain partially changed draft.
+static bool updateDraftText(DraftDocument& draft,const ObjectChanges& batch){
+    if(!draft.document||draft.changes.text.size()!=batch.text.size()||
+       draft.changes.images.size()!=batch.images.size())return false;
+    ObjectChanges comparable=batch;
+    int changed=-1;
+    for(qsizetype i=0;i<batch.text.size();++i){
+        const auto& old=draft.changes.text[i];const auto& next=batch.text[i];
+        if(old.page!=next.page||old.oldText!=next.oldText||old.selected!=next.selected)return false;
+        if(old.newText!=next.newText){
+            if(changed>=0)return false;
+            changed=int(i);comparable.text[i].newText=old.newText;
+        }
+    }
+    if(changed<0||!sameJournal(draft.changes,comparable))return false;
+    const auto& old=draft.changes.text[changed];const auto& next=batch.text[changed];
+    int ordinal=0;
+    for(int i=0;i<changed;++i)if(batch.text[i].page==old.page)++ordinal;
+    const auto targets=draft.textTargets.value(old.page);
+    if(ordinal>=targets.size())return false;
+    const int index=targets[ordinal];
+    auto expected=draft.expectedText.value(old.page);
+    if(index<0||index>=expected.size()||expected[index]!=old.newText.normalized(QString::NormalizationForm_C))return false;
+    const auto value=next.newText.normalized(QString::NormalizationForm_C);
+    bool mutated=false,ok=false;
+    {
+        Page pg{FPDF_LoadPage(draft.document,old.page-1)};
+        if(!pg.p)return false;
+        FPDF_PAGEOBJECT target=nullptr;
+        {
+            Text tp{FPDFText_LoadPage(pg.p)};
+            if(!tp.p||texts(pg.p,tp.p)!=expected)return false;
+            int ordinal=0;
+            for(int i=0;i<FPDFPage_CountObjects(pg.p);++i){
+                auto object=FPDFPage_GetObject(pg.p,i);
+                if(object&&FPDFPageObj_GetType(object)==FPDF_PAGEOBJ_TEXT&&ordinal++==index){target=object;break;}
+            }
+        }
+        if(!target||FPDFTextObj_GetTextRenderMode(target)!=FPDF_TEXTRENDERMODE_FILL)return false;
+        mutated=true;
+        ok=FPDFText_SetText(target,reinterpret_cast<FPDF_WIDESTRING>(value.utf16()))&&FPDFPage_GenerateContent(pg.p);
+    }
+    expected[index]=value;
+    if(ok){
+        Page pg{FPDF_LoadPage(draft.document,old.page-1)};
+        if(!pg.p)ok=false;
+        else{
+            Text tp{FPDFText_LoadPage(pg.p)};
+            ok=tp.p&&texts(pg.p,tp.p)==expected;
+        }
+    }
+    if(!ok){if(mutated)draft.clear();return false;}
+    draft.expectedText[old.page]=expected;
+    draft.changes=batch;++draft.updates;
+    return true;
+}
 #endif
 static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges& batch,
     const QString& dest,const QByteArray& expectedSource,int previewPage=0,QSize pixels={},QImage* preview=nullptr,const QByteArray* memory=nullptr,QRect region={},void* retainedDraft=nullptr){
@@ -563,7 +623,7 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
         if(result.ok)++draft->hits;
         return result;
     }
-    if(draft&&updateDraftImage(*draft,batch)){
+    if(draft&&(updateDraftImage(*draft,batch)||updateDraftText(*draft,batch))){
         const auto result=renderDraftDocument(draft->document,previewPage,pixels,region,preview);
         return result;
     }
@@ -574,6 +634,7 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
     const int pages=FPDF_GetPageCount(doc.p);
     if((!byPage.isEmpty()&&byPage.lastKey()>pages)||(preview&&previewPage>pages))return fail(QStringLiteral("Trang không hợp lệ."));
     QMap<int,QStringList> expectedPages;
+    QMap<int,QVector<int>> textTargets;
     QMap<int,QMap<int,QRectF>> expectedImages;
     for(auto it=byPage.cbegin();it!=byPage.cend();++it){
         Page pg{FPDF_LoadPage(doc.p,it.key()-1)};
@@ -613,6 +674,7 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
             if(found<0||replacements.contains(found))
                 return fail(QStringLiteral("Chọn đúng một đối tượng chữ nguyên vẹn, không sửa trùng đối tượng."));
             replacements.insert(found,change.newText);
+            textTargets[it.key()].append(found);
         }
         for(auto replacement=replacements.cbegin();replacement!=replacements.cend();++replacement){
             const auto& value=replacement.value();
@@ -685,7 +747,7 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
         // Failed mutations never replace the previous renderable document.
         if(draft){
             draft->clear();
-            draft->changes=batch;draft->imageTargets=expectedImages;draft->document=doc.p;doc.p=nullptr;++draft->builds;
+            draft->changes=batch;draft->imageTargets=expectedImages;draft->textTargets=textTargets;draft->expectedText=expectedPages;draft->document=doc.p;doc.p=nullptr;++draft->builds;
         }
         return result;
     }
