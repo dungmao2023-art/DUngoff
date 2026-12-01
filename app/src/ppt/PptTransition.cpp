@@ -403,6 +403,14 @@ Result patchXml(const QByteArray& xml, const Options& o, QByteArray* output) {
         case Effect::PullRight: fragment += QStringLiteral("<p:pull dir=\"r\"/>"); break;
         case Effect::PullUp: fragment += QStringLiteral("<p:pull dir=\"u\"/>"); break;
         case Effect::PullDown: fragment += QStringLiteral("<p:pull dir=\"d\"/>"); break;
+        case Effect::CoverLeftUp: fragment += QStringLiteral("<p:cover dir=\"lu\"/>"); break;
+        case Effect::CoverRightUp: fragment += QStringLiteral("<p:cover dir=\"ru\"/>"); break;
+        case Effect::CoverLeftDown: fragment += QStringLiteral("<p:cover dir=\"ld\"/>"); break;
+        case Effect::CoverRightDown: fragment += QStringLiteral("<p:cover dir=\"rd\"/>"); break;
+        case Effect::PullLeftUp: fragment += QStringLiteral("<p:pull dir=\"lu\"/>"); break;
+        case Effect::PullRightUp: fragment += QStringLiteral("<p:pull dir=\"ru\"/>"); break;
+        case Effect::PullLeftDown: fragment += QStringLiteral("<p:pull dir=\"ld\"/>"); break;
+        case Effect::PullRightDown: fragment += QStringLiteral("<p:pull dir=\"rd\"/>"); break;
         default: return fail(QStringLiteral("Hiệu ứng không hợp lệ."));
         }
         fragment += QStringLiteral("</p:transition>");
