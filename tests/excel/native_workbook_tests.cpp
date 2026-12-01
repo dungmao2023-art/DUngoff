@@ -86,6 +86,16 @@ int main(int argc,char** argv){
     check(!verifyGridBatch(sparse,{{0,0,"5"},{1,1,"=A1"}},&atomic,&error)&&atomic==previous,
           "Failed batch never publishes partial worksheet");
     check(!verifyGridBatch(sparse,{{0,0,"5"},{0,0,"6"}},&atomic,&error),"Reject duplicate cell in one batch");
+    QStringList series;
+    check(extendGridSeries("1","3",3,&series,&error)&&series==QStringList({"5","7","9"}),"AutoFill ascending numbers");
+    check(extendGridSeries("10","7",3,&series,&error)&&series==QStringList({"4","1","-2"}),"AutoFill descending numbers");
+    check(extendGridSeries("0.25","0.5",2,&series,&error)&&series==QStringList({"0.75","1"}),"AutoFill fractional step");
+    check(extendGridSeries("2024-02-28","2024-02-29",2,&series,&error)&&series==QStringList({"2024-03-01","2024-03-02"}),"AutoFill leap-day ISO dates");
+    check(extendGridSeries("SV001","SV003",2,&series,&error)&&series==QStringList({"SV005","SV007"}),"AutoFill identifier prefix and padding");
+    check(extendGridSeries("001","002",2,&series,&error)&&series==QStringList({"003","004"}),"AutoFill leading-zero codes");
+    const auto beforeSeries=series;
+    check(!extendGridSeries("A001","B002",2,&series,&error)&&series==beforeSeries&&
+          !extendGridSeries("1","2",nativeEditLimit+1,&series,&error),"Refuse ambiguous and oversized series atomically");
     QVector<PlainCellChange> large;
     for(int rr=0;rr<128;++rr)for(int cc=0;cc<16;++cc)
         large.append({rr,cc,QString::number(rr*16+cc)});
