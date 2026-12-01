@@ -7,8 +7,7 @@
 #include "pdf/PdfTextEdit.h"
 #include "print/PrintRender.h"
 #include <QApplication>
-#include <QPdfWriter>
-#include <QPainter>
+#include <QFile>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QPushButton>
@@ -34,14 +33,29 @@ int main(int argc,char** argv){
     if(!temp.isValid())return 1;
     const auto source=temp.filePath(QStringLiteral("reader-test.pdf"));
     {
-        QPdfWriter writer(source);
-        writer.setResolution(72);
-        QPainter p(&writer);
-        if(!p.isActive())return 1;
-        p.drawText(40,80,QStringLiteral("PAGE ONE"));
-        if(!writer.newPage())return 1;
-        p.drawText(40,80,QStringLiteral("PAGE TWO"));
-        p.end();
+        // Standard PDF font rather than a Qt subset font: native replacement
+        // tests must exercise predictable glyph coverage on every platform.
+        QByteArray bytes="%PDF-1.4\n";
+        QList<qint64> offsets;
+        auto obj=[&](const QByteArray& body){
+            offsets.append(bytes.size());
+            bytes+=QByteArray::number(offsets.size())+" 0 obj\n"+body+"\nendobj\n";
+        };
+        obj("<< /Type /Catalog /Pages 2 0 R >>");
+        obj("<< /Type /Pages /Count 2 /Kids [4 0 R 6 0 R] >>");
+        obj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+        for(int i=0;i<2;++i){
+            obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents "+
+                QByteArray::number(5+i*2)+" 0 R >>");
+            const QByteArray stream=i==0?"BT /F1 24 Tf 72 720 Td (PAGE ONE) Tj ET":"BT /F1 24 Tf 72 720 Td (PAGE TWO) Tj ET";
+            obj("<< /Length "+QByteArray::number(stream.size())+" >>\nstream\n"+stream+"\nendstream");
+        }
+        const auto xref=bytes.size();
+        bytes+="xref\n0 "+QByteArray::number(offsets.size()+1)+"\n0000000000 65535 f \n";
+        for(auto offset:offsets)bytes+=QByteArray::number(offset).rightJustified(10,'0')+" 00000 n \n";
+        bytes+="trailer\n<< /Size "+QByteArray::number(offsets.size()+1)+" /Root 1 0 R >>\nstartxref\n"+QByteArray::number(xref)+"\n%%EOF\n";
+        QFile output(source);
+        if(!output.open(QIODevice::WriteOnly)||output.write(bytes)!=bytes.size())return 1;
     }
     const auto hash=dungpdf::fingerprint(source);
     int failures=0;bool ran=false;
@@ -275,6 +289,38 @@ int main(int argc,char** argv){
                     }
                 }
             }
+        }
+        if(pdfedit::available()){
+            auto stage=[&](int number,const QString& replacement){
+                pageList->setCurrentRow(number-1);
+                QApplication::processEvents();
+                const auto objects=pdfedit::inspectTextObjects(base,number,hash);
+                const auto image=printrender::previewText(base,number,QSize(1800,2520),QString()).image;
+                if(objects.objects.size()!=1||image.isNull())return false;
+                const auto size=QSizeF(image.size()).scaled(QSizeF(canvas->size()),Qt::KeepAspectRatio);
+                const auto center=objects.objects.first().bounds.center();
+                const QPointF hit((canvas->width()-size.width())/2+center.x()*size.width(),
+                    (canvas->height()-size.height())/2+center.y()*size.height());
+                QMouseEvent event(QEvent::MouseButtonDblClick,hit,canvas->mapToGlobal(hit.toPoint()),
+                    Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+                QApplication::sendEvent(canvas,&event);
+                auto* field=canvas->findChild<QLineEdit*>("pdfInlineTextEditor");
+                if(!field||field->isHidden())return false;
+                field->setText(replacement);
+                QMetaObject::invokeMethod(field,"returnPressed",Qt::DirectConnection);
+                return field->isHidden()&&save->isEnabled()&&file->text()==base&&dungpdf::fingerprint(base)==hash;
+            };
+            check(stage(1,"EDIT ONE"),"Stage first page in RAM without a PDF rewrite");
+            check(pageList->isEnabled()&&next->isEnabled(),"Page navigation stays enabled with RAM edits");
+            check(stage(2,"EDIT TWO"),"Stage second page in same RAM session");
+            pageList->setCurrentRow(0);
+            check(page->value()==1&&save->isEnabled()&&file->text()==base,"Revisit first draft page without rewriting PDF");
+            undo->click();check(save->isEnabled()&&redo->isEnabled(),"Undo second draft preserves first draft");
+            undo->click();check(!save->isEnabled()&&redo->isEnabled(),"Undo all drafts returns to clean source");
+            redo->click();redo->click();check(save->isEnabled()&&file->text()==base,"Redo restores both RAM edits");
+            undo->click();undo->click();
+            check(!save->isEnabled()&&dungpdf::fingerprint(base)==hash&&dungpdf::fingerprint(source)==hash,
+                  "RAM edit history leaves source and working PDF bytes untouched");
         }
         const auto final=temp.filePath(QStringLiteral("reader-final.pdf"));
         enum class Expected{None,Note,CloseCancel,Save};
