@@ -256,6 +256,28 @@ int main(int argc, char** argv) {
               root.exists(previous)&&root.exists(keep)&&root.exists(alias)&&root.exists(future)&&root.exists(document),
               "cleanup only stale recognized downloads; keep previous usable candidate, equivalent and future versions and unrelated files");
     }
+    {
+        QTemporaryDir dir;QDir root(dir.path());
+        root.mkpath("1.0.0");root.mkpath("2.0.0");root.mkpath("2.5.0");
+        const auto old=root.filePath("1.0.0/DungOffice-Setup-1.0.0-x64.exe"),
+            verified=root.filePath("2.0.0/DungOffice-Setup-2.0.0-x64.exe"),
+            corrupt=root.filePath("2.5.0/DungOffice-Setup-2.5.0-x64.exe");
+        auto write=[](const QString& path,const QByteArray& data){
+            QFile file(path);return file.open(QIODevice::WriteOnly|QIODevice::Truncate)&&file.write(data)==data.size();
+        };
+        const auto hash=QString::fromLatin1(hexOf("fixture"));
+        check(write(old,"fixture")&&write(verified,"fixture")&&write(corrupt,"fixture"),"create cached installer fixtures");
+        check(update::saveInstallerReceipt(old,hash)&&update::saveInstallerReceipt(verified,hash)&&
+              update::saveInstallerReceipt(corrupt,hash),"persist valid installer receipts");
+        QString found;
+        check(update::verifyCachedInstaller(verified,&found)&&found==hash,"recheck cached installer SHA-256");
+        check(write(corrupt,"changed")&&!update::verifyCachedInstaller(corrupt,&found)&&found.isEmpty(),
+              "reject tampered installer with unchanged receipt");
+        check(update::cleanDownloadCache(dir.path(),"3.0.0")==1&&
+              !QFileInfo::exists(old)&&!QFileInfo::exists(old+".sha256")&&
+              update::verifyCachedInstaller(verified)&&QFileInfo::exists(corrupt),
+              "retain newest verified fallback even when newest older installer is corrupt; remove stale receipt");
+    }
     testParseMessage();
     testSingleInstance(QCoreApplication::applicationFilePath());
     std::printf("\nKẾT QUẢ: %s (đạt %d, lỗi %d)\n", g_fail ? "CÓ LỖI" : "TẤT CẢ ĐẠT", g_pass, g_fail);
