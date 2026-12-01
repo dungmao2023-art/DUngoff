@@ -167,6 +167,8 @@ public:
     bool directTextMode=false;
     void setDirectTextMode(bool active){directTextMode=active;drag=false;setCursor(active?Qt::PointingHandCursor:Qt::IBeamCursor);update();}
     bool inlineEditing()const{return inlineField&& !inlineField->isHidden();}
+    QString inlineDraft()const{return inlineEditing()?inlineField->text():QString();}
+    bool applyingInline()const{return inlineApplying;}
     void closeInline(){
         if(inlineField)inlineField->hide();
         inlineApply={};draftColor={};draftScale=initialScale=1.;if(inlineStateChanged)inlineStateChanged(false);
@@ -1840,7 +1842,16 @@ QWidget* PdfToolsDialog::buildSearch() {
         m_ocrFirst->setValue(current);m_ocrLast->setValue(current);
         m_tabs->setCurrentIndex(Ocr);
     });
-    auto rejectStale=[=]{clear();status->setText(tr("PDF nguồn đã thay đổi. Hãy tìm lại."));};
+    auto rejectStale=[=]{
+        const auto draft=canvas->inlineDraft();
+        const bool hadDraft=canvas->inlineEditing();
+        clear();status->setText(tr("PDF nguồn đã thay đổi. Hãy tìm lại."));
+        if(hadDraft&&!draft.isEmpty()){
+            QMessageBox box(QMessageBox::Warning,tr("Sửa chữ PDF"),
+                tr("Nguồn PDF đã thay đổi. Chưa áp dụng bản nháp. Có thể sao chép chữ từ phần Chi tiết."),QMessageBox::Ok,this);
+            box.setDetailedText(draft);box.exec();
+        }
+    };
     auto copyCurrent=[=]{
         if(ram->pending()){status->setText(tr("Lưu bản nháp trước khi sao chép lớp chữ PDF."));return;}
         if(!snapshot->has_value()||!snapshot->value().unchanged()){rejectStale();return;}
@@ -2551,7 +2562,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     auto* freshness=new QTimer(w);
     freshness->setInterval(750);
     connect(freshness,&QTimer::timeout,w,[=]{
-        if(w->isVisible()&&snapshot->has_value()&&!snapshot->value().unchanged())rejectStale();
+        if(w->isVisible()&&!canvas->applyingInline()&&snapshot->has_value()&&!snapshot->value().unchanged())rejectStale();
     });
     freshness->start();
     canvas->inlineCancelled=[=]{status->setText(tr("Đã hủy bản nháp chữ; PDF không thay đổi."));};
@@ -2585,9 +2596,7 @@ QWidget* PdfToolsDialog::buildSearch() {
             if(!snapshot->has_value()||snapshot->value().path!=source.path||!source.unchanged()||
                 !list->currentItem()||list->currentItem()->data(Qt::UserRole).toInt()!=page||
                 dungpdf::fingerprint(source.path)!=identity){
-                rejectStale();
-                QMessageBox box(QMessageBox::Warning,tr("Sửa chữ PDF"),tr("Nguồn hoặc trang đã thay đổi. Chưa áp dụng bản nháp. Có thể sao chép chữ từ phần Chi tiết."),QMessageBox::Ok,this);
-                box.setDetailedText(replacement);box.exec();return false;
+                rejectStale();return false;
             }
             if(session->active()&&session->current==source.path&&session->identity==identity&&*browsing){
                 auto changes=ram->history[ram->cursor];
@@ -2610,10 +2619,7 @@ QWidget* PdfToolsDialog::buildSearch() {
             }
             if(fillColor.isValid()||scale!=1.){status->setText(tr("Bắt đầu phiên chỉnh sửa PDF trước khi đổi màu hoặc cỡ chữ."));return false;}
             const auto dest=editDest(source.path,tr("Sửa chữ"));if(dest.isEmpty())return false;
-            if(!source.unchanged()){
-                rejectStale();QMessageBox box(QMessageBox::Warning,tr("Sửa chữ PDF"),tr("Nguồn đã thay đổi. Chưa áp dụng. Có thể sao chép bản nháp từ phần Chi tiết."),QMessageBox::Ok,this);
-                box.setDetailedText(replacement);box.exec();return false;
-            }
+            if(!source.unchanged()){rejectStale();return false;}
             // PDFium rejects encrypted sources and validates the original
             // content identity itself. Keep its full-file rewrite and qpdf
             // validation off the UI thread; only publish a successful result.
