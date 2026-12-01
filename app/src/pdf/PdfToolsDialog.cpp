@@ -11,6 +11,7 @@
 #include <QTextEdit>
 #include <QTextCharFormat>
 #include <QColor>
+#include <QColorDialog>
 #include <optional>
 #include <memory>
 #include <QApplication>
@@ -150,15 +151,23 @@ public:
     }
     QString selectedText;
     std::function<void()> inlineCancelled;
+    std::function<void(bool)> inlineStateChanged;
+    QColor inlineColor()const{return draftColor;}
+    void setInlineColor(QColor color){
+        if(!inlineEditing()||!color.isValid())return;
+        draftColor=color;
+        inlineField->setStyleSheet(QStringLiteral("QLineEdit{background:white;color:%1;border:2px solid #2563EB;padding:2px;}").arg(color.name()));
+        inlineField->setFocus();
+    }
     std::function<void(QPointF)> editObjectAt;
     bool directTextMode=false;
     void setDirectTextMode(bool active){directTextMode=active;drag=false;setCursor(active?Qt::PointingHandCursor:Qt::IBeamCursor);update();}
     bool inlineEditing()const{return inlineField&& !inlineField->isHidden();}
     void closeInline(){
         if(inlineField)inlineField->hide();
-        inlineApply={};
+        inlineApply={};draftColor={};if(inlineStateChanged)inlineStateChanged(false);
     }
-    bool beginInline(const QString& value,const QRectF& bounds,std::function<void(QString)> apply){
+    bool beginInline(const QString& value,const QRectF& bounds,QColor color,std::function<void(QString,QColor)> apply){
         if(!hasPage()||bounds.isEmpty()||!apply)return false;
         if(!inlineField){
             inlineField=new QLineEdit(this);
@@ -170,14 +179,16 @@ public:
             QObject::connect(inlineField,&QLineEdit::returnPressed,this,[this]{
                 if(!inlineEditing())return;
                 const auto value=inlineField->text();
-                auto apply=std::move(inlineApply);
+                auto apply=std::move(inlineApply);const auto color=draftColor;
                 closeInline();setFocus();
-                if(apply)apply(value);
+                if(apply)apply(value,color);
             });
         }
-        inlineBounds=bounds;inlineApply=std::move(apply);
+        inlineBounds=bounds;inlineApply=std::move(apply);draftColor=color;
+        inlineField->setStyleSheet(QStringLiteral("QLineEdit{background:white;color:%1;border:2px solid #2563EB;padding:2px;}").arg(color.isValid()?color.name():QStringLiteral("#17294D")));
         inlineField->setText(value);positionInline();
         inlineField->show();inlineField->raise();inlineField->setFocus();inlineField->selectAll();
+        if(inlineStateChanged)inlineStateChanged(true);
         return true;
     }
     void setPage(printrender::PagePreview p){closeInline();resetLiveImage();imageDragging=false;imageBounds={};stagedImage={};page=std::move(p);selectedText.clear();selection.clear();drag=false;update();}
@@ -298,7 +309,8 @@ private:
     }
     QLineEdit* inlineField=nullptr;
     QRectF inlineBounds;
-    std::function<void(QString)> inlineApply;
+    std::function<void(QString,QColor)> inlineApply;
+    QColor draftColor;
     printrender::PagePreview page;
     QImage stagedImage,liveImage;
     QList<QPolygonF> selection;
@@ -1639,6 +1651,14 @@ QWidget* PdfToolsDialog::buildSearch() {
     directText->setObjectName(QStringLiteral("pdfDirectEditMode"));directText->setCheckable(true);directText->setEnabled(false);
     directText->setToolTip(tr("Bật chế độ sửa chữ: nhấp một lần vào chữ trên trang, Enter áp dụng, Esc hủy."));
     actions->insertWidget(0,directText);
+    auto* textColor=new QPushButton(tr("Màu chữ"),w);textColor->setObjectName(QStringLiteral("pdfTextColor"));textColor->setEnabled(false);actions->insertWidget(2,textColor);
+    canvas->inlineStateChanged=[=](bool active){textColor->setEnabled(active);};
+    connect(textColor,&QPushButton::clicked,w,[=]{
+        if(!canvas->inlineEditing())return;
+        const auto current=canvas->inlineColor();
+        const auto color=QColorDialog::getColor(current.isValid()?current:QColor(Qt::black),this,tr("Màu chữ PDF"));
+        if(color.isValid())canvas->setInlineColor(color);
+    });
     auto* annotate=new QPushButton(tr("Thêm ghi chú"),w);annotate->setObjectName("pdfAddNote");annotate->setCheckable(true);annotate->setEnabled(false);bottom->addWidget(annotate);
     auto* addText=new QPushButton(tr("Chèn chữ"),w);addText->setObjectName("pdfInsertText");addText->setCheckable(true);addText->setEnabled(false);bottom->addWidget(addText);
     auto* imageToggle=new QPushButton(tr("Công cụ ảnh…"),w);imageToggle->setObjectName(QStringLiteral("pdfImageToolsToggle"));imageToggle->setCheckable(true);
@@ -1905,7 +1925,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         for(qsizetype i=0;i<a.deletedImages.size();++i)if(a.deletedImages[i].page!=b.deletedImages[i].page||a.deletedImages[i].selected!=b.deletedImages[i].selected)return false;
         for(int i=0;i<a.text.size();++i){
             const auto& x=a.text[i];const auto& y=b.text[i];
-            if(x.page!=y.page||x.oldText!=y.oldText||x.newText!=y.newText||x.selected!=y.selected)return false;
+            if(x.page!=y.page||x.oldText!=y.oldText||x.newText!=y.newText||x.selected!=y.selected||x.fillColor!=y.fillColor)return false;
         }
         for(int i=0;i<a.images.size();++i){
             const auto& x=a.images[i];const auto& y=b.images[i];
@@ -2515,12 +2535,12 @@ QWidget* PdfToolsDialog::buildSearch() {
         }
         if(line.isEmpty()){status->setText(tr("Chọn nguyên một đối tượng chữ trên một dòng để sửa."));return;}
         const auto selected=line.center();
-        QString currentText=old;
+        QString currentText=old;QColor currentColor;
         auto sameTarget=[=](const pdfedit::TextChange& change){return change.page==page&&change.oldText==old&&change.selected&&
             QLineF(*change.selected,selected).length()<.00001;};
-        for(const auto& change:ram->history[ram->cursor].text)if(sameTarget(change))currentText=change.newText;
-        const auto apply=[=](QString replacement){
-            if(replacement.normalized(QString::NormalizationForm_C)==currentText.normalized(QString::NormalizationForm_C)){
+        for(const auto& change:ram->history[ram->cursor].text)if(sameTarget(change)){currentText=change.newText;currentColor=change.fillColor;}
+        const auto apply=[=](QString replacement,QColor fillColor){
+            if(replacement.normalized(QString::NormalizationForm_C)==currentText.normalized(QString::NormalizationForm_C)&&fillColor==currentColor){
                 status->setText(tr("Nội dung không đổi."));return;
             }
             if(!snapshot->has_value()||snapshot->value().path!=source.path||!source.unchanged()||
@@ -2532,11 +2552,12 @@ QWidget* PdfToolsDialog::buildSearch() {
                 // native text object can update the retained draft directly.
                 int existing=-1;
                 for(int i=0;i<changes.text.size();++i)if(sameTarget(changes.text[i])){existing=i;break;}
-                if(replacement.normalized(QString::NormalizationForm_C)==old.normalized(QString::NormalizationForm_C)){
+                const bool original= replacement.normalized(QString::NormalizationForm_C)==old.normalized(QString::NormalizationForm_C)&&!fillColor.isValid();
+                if(original){
                     if(existing>=0)changes.text.removeAt(existing);
-                }else if(existing>=0)changes.text[existing].newText=replacement;
-                else changes.text.append({page,old,replacement,selected});
-                const auto target=existing>=0&&replacement.normalized(QString::NormalizationForm_C)!=old.normalized(QString::NormalizationForm_C)
+                }else if(existing>=0){changes.text[existing].newText=replacement;changes.text[existing].fillColor=fillColor;}
+                else changes.text.append({page,old,replacement,selected,fillColor});
+                const auto target=existing>=0&&!original
                     ?std::optional<pdfedit::TextChange>(changes.text[existing]):std::nullopt;
                 if(!showRam(changes,{},target))return;
                 while(ram->history.size()>ram->cursor+1)ram->history.removeLast();
@@ -2546,6 +2567,7 @@ QWidget* PdfToolsDialog::buildSearch() {
                 status->setText(tr("RAM · %1 đối tượng đã sửa, chưa ghi PDF. Nhấp đúp để sửa tiếp, Lưu PDF để xuất bản.").arg(changes.size()));
                 return;
             }
+            if(fillColor.isValid()){status->setText(tr("Bắt đầu phiên chỉnh sửa PDF trước khi đổi màu chữ."));return;}
             const auto dest=editDest(source.path,tr("Sửa chữ"));if(dest.isEmpty())return;
             if(!source.unchanged()){rejectStale();return;}
             // PDFium rejects encrypted sources and validates the original
@@ -2571,7 +2593,7 @@ QWidget* PdfToolsDialog::buildSearch() {
             for(int i=0;i<cached->changes.text.size()&&i<cached->textBounds.size();++i)
                 if(sameTarget(cached->changes.text[i])&&cached->changes.text[i].newText==currentText&&!cached->textBounds[i].isEmpty())inlineRect=cached->textBounds[i];
         }
-        if(canvas->beginInline(currentText,inlineRect,apply))
+        if(canvas->beginInline(currentText,inlineRect,currentColor,apply))
             status->setText(tr("Nhập trực tiếp trên trang · Enter áp dụng · Esc hủy. Chuyển trang bỏ bản nháp chưa áp dụng."));
     });
 
@@ -2605,7 +2627,7 @@ QWidget* PdfToolsDialog::buildSearch() {
                     if(change.oldText!=object.text||!change.selected||QLineF(*change.selected,object.bounds.center()).length()>=.00001)continue;
                     bool active=false;
                     for(const auto& current:journal.text)if(current.page==page&&current.oldText==change.oldText&&
-                        current.selected==change.selected&&current.newText==change.newText){active=true;break;}
+                        current.selected==change.selected&&current.newText==change.newText&&current.fillColor==change.fillColor){active=true;break;}
                     if(active&&!cached->textBounds[k].isEmpty())visible=cached->textBounds[k];
                 }
             }
