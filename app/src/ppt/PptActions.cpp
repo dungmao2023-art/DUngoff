@@ -1691,7 +1691,7 @@ bool handlePptAction(DocumentTab* tab, const QString& id) {
                 const QPointer<DocumentTab> owner(safeTab);
                 process->setWorkingDirectory(root);
                 process->setProgram(exe);
-                QStringList args{copy,QString::number(start)};
+                QStringList args{copy,QString::number(start),QStringLiteral("--skip-hidden")};
                 if(fullscreen){
                     args<<QStringLiteral("--fullscreen");
                     const int screenIndex=int(QGuiApplication::screens().indexOf(screen.data()));
