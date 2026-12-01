@@ -1092,14 +1092,12 @@ private:
     FramePose basePose(const Visual& v)const{
         FramePose p;p.position=v.position;p.rotation=v.rotation;p.clip=QRectF(QPointF(),v.size);return p;
     }
-    struct PreparedMotion {QPainterPath path;qreal length=0;};
+    using PreparedMotion=PreparedMotionPath;
     void prepareMotionPaths(){
         m_motionPaths.clear();
-        QTransform transform;transform.scale(m_page->width(),m_page->height());
         for(const auto& group:m_groups)for(const auto& effect:group.effects){
             if(!effect.motion)continue;
-            PreparedMotion prepared;prepared.path=transform.map(effect.motionPath);
-            prepared.length=prepared.path.length();
+            PreparedMotion prepared;prepared.prepare(effect.motionPath,m_page->size());
             m_motionPaths.insert(&effect,std::move(prepared));
         }
     }
@@ -1125,8 +1123,7 @@ private:
                     if(e.motion&&!removed){
                         const auto found=m_motionPaths.constFind(&e);
                         if(found!=m_motionPaths.cend()&&found->length>0){
-                            const auto& path=found->path;
-                            p.position+=path.pointAtPercent(path.percentAtLength(found->length*progress));
+                            p.position+=found->sample(progress);
                         }
                     }
                     p.rotation+=e.rotationBy*progress;
