@@ -192,6 +192,38 @@ int main(int argc,char** argv){
     check(model.headerData(maxColumns-1,Qt::Horizontal).toString()=="XFD"&&
           model.headerData(maxRows-1,Qt::Vertical).toInt()==maxRows&&
           cellAddress(maxRows-1,maxColumns-1)=="XFD1048576","Excel grid headers and far-cell navigation");
+    {
+        NativeGridModel batchModel;batchModel.setSheet({});
+        QVector<NativeGridModel::CellUpdate> updates;
+        NativeCell value;value.type="inlineStr";value.value="batch";
+        for(int r=10;r<30;++r)for(int c=20;c<40;++c)updates.append({r,c,value});
+        int notifications=0;bool exact=true,allApplied=true;
+        QObject::connect(&batchModel,&QAbstractItemModel::dataChanged,&batchModel,
+            [&](const QModelIndex& first,const QModelIndex& last,const QList<int>&){
+                ++notifications;
+                exact=exact&&first.row()==10&&first.column()==20&&last.row()==29&&last.column()==39;
+                allApplied=allApplied&&batchModel.rawValue(batchModel.index(29,39))=="batch";
+            });
+        check(batchModel.restoreCells(updates)&&notifications==1&&exact&&allApplied,
+              "400-cell native edit is atomic and emits one exact repaint rectangle");
+        batchModel.disconnect();
+        for(auto& u:updates)u.cell.reset();
+        check(batchModel.restoreCells(updates)&&!batchModel.data(batchModel.index(29,39)).isValid(),
+              "Batch Undo removes inserted sparse cells");
+        check(!batchModel.restoreCells({{10,20,value},{maxRows,0,value}})&&
+              !batchModel.data(batchModel.index(10,20)).isValid(),
+              "Invalid batch rejected before changing any cell");
+        check(!batchModel.restoreCells({{10,20,value},{10,20,value}})&&
+              !batchModel.data(batchModel.index(10,20)).isValid(),
+              "Duplicate cell batch rejected atomically");
+        int sparseSignals=0;bool singleCells=true;
+        QObject::connect(&batchModel,&QAbstractItemModel::dataChanged,&batchModel,
+            [&](const QModelIndex& first,const QModelIndex& last,const QList<int>&){
+                ++sparseSignals;singleCells=singleCells&&first==last;
+            });
+        check(batchModel.restoreCells({{0,0,value},{maxRows-1,maxColumns-1,value}})&&
+              sparseSignals==2&&singleCells,"Distant cells never invalidate the whole spreadsheet");
+    }
     check(workbook.readSheet(1,&data,&error)&&data.cells.size()==1,"Load only requested second sheet");
     QTemporaryDir temp;
     const auto plainPath=temp.filePath("plain.xlsx"),savedPath=temp.filePath("saved.xlsx");
