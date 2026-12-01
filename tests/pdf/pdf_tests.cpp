@@ -1027,6 +1027,26 @@ int main(int argc, char** argv) {
                       "Undo native text mutation restores original draft pixels without reopening PDF");
                 CHECK(cached.inspectText(1).objects.first().text=="ORIGINAL 1"&&readFile(withImage)==beforeMove,
                       "Retained text mutations do not alter immutable native source");
+                pdfedit::ObjectChanges colored;
+                colored.text.append({1,"ORIGINAL 1","ORIGINAL 1",std::nullopt,QColor(220,25,30)});
+                const auto colorPreview=cached.render(colored,1,rasterSize);
+                const auto plainPreview=pdfedit::previewPageObjects(withImage,{},1,rasterSize,identity);
+                CHECK(colorPreview.error.isEmpty()&&plainPreview.error.isEmpty()&&colorPreview.image!=plainPreview.image,
+                      "Native PDF fill color changes glyph pixels without changing text");
+                const auto colorFile=P("native-colored-text.pdf");
+                const auto colorExport=pdfedit::replacePageObjects(withImage,colored,colorFile,identity);
+                CHECK(colorExport.ok&&readFile(withImage)==beforeMove,
+                      "Export native text fill color without modifying original PDF");
+                if(colorExport.ok){
+                    const auto sha=fingerprint(colorFile);
+                    const auto inventory=pdfedit::inspectTextObjects(colorFile,1,sha);
+                    const auto reopened=pdfedit::previewPageObjects(colorFile,{},1,rasterSize,sha);
+                    CHECK(inventory.error.isEmpty()&&inventory.objects.size()==1&&inventory.objects[0].text=="ORIGINAL 1"&&
+                          reopened.error.isEmpty()&&reopened.image==colorPreview.image,
+                          "Reopened native colored text preserves content and preview pixels");
+                }
+                CHECK(cached.render({},1,rasterSize).image==plainPreview.image,
+                      "Undo color-only native edit restores original text pixels");
                 const auto output=pdfedit::replacePageObjects(withImage,mixed,mixedFile,identity);
                 CHECK(output.ok&&info(mixedFile).pages==2&&readFile(withImage)==beforeMove,
                       "Mixed text and image edits persist together in one verified export");
