@@ -22,6 +22,7 @@
 #include <QComboBox>
 #include <QInputDialog>
 #include <QMessageBox>
+#include <QProgressDialog>
 #include <QFileDialog>
 #include <QMouseEvent>
 #include <QKeyEvent>
@@ -463,13 +464,17 @@ int main(int argc,char** argv){
                   "RAM edit history leaves source and working PDF bytes untouched");
         }
         const auto final=temp.filePath(QStringLiteral("reader-final.pdf"));
-        enum class Expected{None,Note,CloseCancel,Save};
+        enum class Expected{None,Note,CloseCancel,SaveCancel,Save};
         Expected expected=Expected::None;
         QTimer modal;
         modal.setInterval(25);
         QObject::connect(&modal,&QTimer::timeout,dlg,[&]{
             auto* active=QApplication::activeModalWidget();
             if(!active||active==dlg)return;
+            if(qobject_cast<QProgressDialog*>(active))return;
+            if(auto* dialog=qobject_cast<QFileDialog*>(active);dialog&&expected==Expected::SaveCancel){
+                expected=Expected::None;dialog->reject();return;
+            }
             if(auto* input=qobject_cast<QInputDialog*>(active);input&&expected==Expected::Note){
                 expected=Expected::None;input->setTextValue(QStringLiteral("Ghi chú kiểm thử"));input->accept();return;
             }
@@ -518,6 +523,10 @@ int main(int argc,char** argv){
         expected=Expected::CloseCancel;
         dlg->reject();
         check(expected==Expected::None&&dlg->isVisible()&&file->text()==revised,"cancel close preserves unsaved changes");
+        expected=Expected::SaveCancel;save->click();
+        check(expected==Expected::None&&dlg->isVisible()&&file->text()==revised&&
+              save->isEnabled()&&undo->isEnabled()&&dungpdf::fingerprint(revised)==revisedHash&&
+              !QFileInfo::exists(final),"Cancel export preserves current revision and undo history");
         expected=Expected::Save;pressShortcut(QKeySequence::Save);
         check(expected==Expected::None,"save dialog completed");
         check(QFileInfo::exists(final),"final PDF exists at chosen path");
