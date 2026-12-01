@@ -213,7 +213,9 @@ private:
             m_status->setText(tr("Không áp dụng vùng: %1").arg(error));return false;
         }
         // Publish only after the entire batch passed validation.
-        for(const auto& edit:edits)m_model->restoreCell(m_model->index(edit.row,edit.column),edit.after);
+        QVector<NativeGridModel::CellUpdate> updates;updates.reserve(edits.size());
+        for(const auto& edit:edits)updates.append({edit.row,edit.column,edit.after});
+        if(!m_model->restoreCells(updates)){m_status->setText(tr("Không áp dụng được vùng thay đổi."));return false;}
         m_pending.append(std::move(edits));m_redoEdits.clear();
         m_formula->setText(m_model->formulaOrValue(m_view->currentIndex()));refreshEdits();
         m_status->setText(tr("%1 ô thay đổi chờ lưu · tệp nguồn không đổi").arg(pendingCount()));
@@ -364,7 +366,9 @@ private:
         if(!patchNativeStyles(m_editXml,styles,m_model->styleCount(),&verified,&error)){
             m_status->setText(tr("Không áp được định dạng: %1").arg(error));return;
         }
-        for(const auto& edit:edits)m_model->restoreCell(m_model->index(edit.row,edit.column),edit.after);
+        QVector<NativeGridModel::CellUpdate> updates;updates.reserve(edits.size());
+        for(const auto& edit:edits)updates.append({edit.row,edit.column,edit.after});
+        if(!m_model->restoreCells(updates)){m_status->setText(tr("Không áp dụng được vùng thay đổi."));return;}
         m_pending.append(std::move(edits));m_redoEdits.clear();refreshEdits();
         m_status->setText(tr("Định dạng đã áp dụng, có thể hoàn tác hoặc lưu bản sao."));
     }
@@ -372,8 +376,9 @@ private:
         auto& from=redo?m_redoEdits:m_pending;auto& to=redo?m_pending:m_redoEdits;
         if(from.isEmpty())return;
         const auto batch=from.last();
-        for(const auto& edit:batch)
-            m_model->restoreCell(m_model->index(edit.row,edit.column),redo?std::optional<NativeCell>(edit.after):edit.before);
+        QVector<NativeGridModel::CellUpdate> updates;updates.reserve(batch.size());
+        for(const auto& edit:batch)updates.append({edit.row,edit.column,redo?std::optional<NativeCell>(edit.after):edit.before});
+        if(!m_model->restoreCells(updates)){m_status->setText(tr("Không thể khôi phục vùng thay đổi."));return;}
         from.removeLast();to.append(batch);
         const auto ix=m_model->index(batch.first().row,batch.first().column);
         m_view->setCurrentIndex(ix);m_formula->setText(m_model->formulaOrValue(ix));refreshEdits();
