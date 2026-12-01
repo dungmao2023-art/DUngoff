@@ -3,6 +3,8 @@
 // Tên lệnh/đối số được kiểm chứng bằng `dung-smoketest --word` (xem tools/smoketest/word_tests.cpp),
 // không suy đoán.
 #pragma once
+#include <algorithm>
+#include <cmath>
 #include <string>
 #include <utility>
 #include <vector>
@@ -33,6 +35,25 @@ Call tableDimension(bool row, unsigned twips);
 Call enablePageBand(bool header, const std::string& pageStyle);
 Call insertFootnote(bool endnote);
 Call insertImage(const std::string& fileUrl);          // file:///...
+// A locked image must fit both dimensions. Work in integer hundredths of
+// a centimetre, matching the precision of the resize dialog.
+struct ImageSizeRange {int minimum=0,maximum=0;};
+inline ImageSizeRange lockedImageRange(double primary,double secondary){
+    if(!std::isfinite(primary)||!std::isfinite(secondary)||primary<=0||secondary<=0)return {};
+    const double ratio=secondary/primary;
+    if(!std::isfinite(ratio)||ratio<0.0001||ratio>10000.)return {};
+    const int low=std::max(1,int(std::ceil(1./ratio)));
+    const int high=std::min(10000,int(std::floor(10000./ratio)));
+    return high>=low?ImageSizeRange{low,high}:ImageSizeRange{};
+}
+inline bool validLockedImageSize(int oldW,int oldH,int newW,int newH){
+    if(oldW<=0||oldH<=0||newW<=0||newH<=0)return false;
+    // A 0.01 cm spinbox step is about 5.67 twips; allow only rounding
+    // of either dimension, not an arbitrary absolute scale tolerance.
+    const double ideal=double(newW)*oldH/oldW;
+    const double rounding=3.5*(1.+double(oldH)/oldW);
+    return std::abs(newH-ideal)<=rounding;
+}
 Call hyperlink(const std::string& text, const std::string& url);
 Call findNext(const std::string& text, bool backward, bool matchCase = false);
 Call replaceAll(const std::string& find, const std::string& replacement, bool matchCase = false);
