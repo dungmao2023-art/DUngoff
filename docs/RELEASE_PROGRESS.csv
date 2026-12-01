@@ -37,7 +37,7 @@ id,priority,group,weight,stage,remaining_low_hours,remaining_high_hours,evidence
 "D01","P0","PDF","5","integrated","6","16","#39 merged PASS; tìm/đọc/copy theo trang; còn highlight canvas/password/native GUI"
 "D02","P0","PDF","5","integrated","3","10","#73/#62/#98 merged; qpdf and stdlib backup publication/final replacement/range tests PASS; #152 rotation PASS both OS; port and owner-only extraction warning tests pending fresh CI; blank-page removal confirmation and stale preview guard pending CI; real pikepdf and GUI pending"
 "D03","P0","PDF","8","integrated","6","18","#15/#26/#27; ODG copy, fidelity"
-"D04","P0","PDF","13","partial","32","100","PDFium native text/image edits and RAM draft integrated in main; ea78ea77/080f24e8/b704ea4d/2b36d13; Windows latency/font/layout/export and complex PDFs pending"
+"D04","P0","PDF","13","partial","32","100","PDFium native text/image and RAM history integrated; unified six history commit paths 6589467; shared input validation and preserve invalid inline drafts 2e17edb; Windows latency/font/layout/export and complex PDFs pending"
 "D05","P0","PDF","5","integrated","8","24","#42 merged Unicode vector stamp; #193 Unicode numbers Linux PASS Windows pending; preview and GUI pending"
 "D06","P0","PDF","8","partial","8","24","#31/#40/#63/#111 merged; source metadata guard CI 45953089425 both OS; Linux OCR PASS 45907636579; bounded image and cancellation checks 5e1ca6d pending CI; Windows runtime/GUI pending"
 "D07","P0","PDF","13","scoped","24","80","Prototype form/annotation/redaction; chữ ký an toàn, không cam kết đầy đủ"
