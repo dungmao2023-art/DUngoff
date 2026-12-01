@@ -207,47 +207,71 @@ PreviewSource::DraftStats PreviewSource::draftStats()const{
     return {};
 }
 QRectF PreviewSource::textBounds(const ObjectChanges& journal,int page,const TextChange& target)const{
+    int selected=-1;
+    for(int i=0;i<journal.text.size();++i){
+        const auto& change=journal.text[i];
+        if(change.page==page&&change.oldText==target.oldText&&change.selected==target.selected){
+            if(selected>=0)return {};
+            selected=i;
+        }
+    }
+    if(selected<0)return {};
+    return collectTextBounds(journal,page,selected).value(selected);
+}
+QVector<QRectF> PreviewSource::textBoundsForPage(const ObjectChanges& journal,int page)const{
+    return collectTextBounds(journal,page,-1);
+}
+QVector<QRectF> PreviewSource::collectTextBounds(const ObjectChanges& journal,int page,int onlyIndex)const{
+    QVector<QRectF> result(journal.text.size());
 #ifdef DUNG_HAVE_PDFIUM_EDIT
     QMutexLocker lock(&mutex);
-    if(!m_native||!m_native->draft.document||!sameJournal(m_native->draft.changes,journal))return {};
+    if(!m_native||!m_native->draft.document||!sameJournal(m_native->draft.changes,journal))return result;
     const auto& draft=m_native->draft;
-    int ordinal=0,selected=-1;
-    for(const auto& change:journal.text)if(change.page==page){
-        if(change.oldText==target.oldText&&change.selected==target.selected){
-            if(selected>=0)return {};
-            selected=ordinal;
-        }
-        ++ordinal;
-    }
+    if(page<1||page>FPDF_GetPageCount(draft.document))return result;
     const auto targets=draft.textTargets.value(page);
-    if(selected<0||selected>=targets.size())return {};
-    const int index=targets[selected];
+    const auto expected=draft.expectedText.value(page);
+    QMap<int,int> requested;
+    int ordinal=0;
+    for(int i=0;i<journal.text.size();++i){
+        if(journal.text[i].page!=page)continue;
+        if(ordinal>=targets.size())return result;
+        const int index=targets[ordinal++];
+        if(index<0||index>=expected.size()||requested.contains(index))return result;
+        if(onlyIndex<0||i==onlyIndex)requested.insert(index,i);
+    }
+    if(ordinal!=targets.size()||requested.isEmpty())return result;
     Page pg{FPDF_LoadPage(draft.document,page-1)};
-    if(!pg.p)return {};
+    if(!pg.p)return result;
     const double w=FPDF_GetPageWidthF(pg.p),h=FPDF_GetPageHeightF(pg.p);
-    if(!std::isfinite(w)||!std::isfinite(h)||w<=0||h<=0||FPDFPage_GetRotation(pg.p)!=0)return {};
+    if(!std::isfinite(w)||!std::isfinite(h)||w<=0||h<=0||FPDFPage_GetRotation(pg.p)!=0)return result;
     FS_RECTF pageBox{};
     if(!FPDF_GetPageBoundingBox(pg.p,&pageBox)||std::abs(pageBox.left)>.01||
-       std::abs(pageBox.bottom)>.01||std::abs(pageBox.right-w)>.01||std::abs(pageBox.top-h)>.01)return {};
+       std::abs(pageBox.bottom)>.01||std::abs(pageBox.right-w)>.01||std::abs(pageBox.top-h)>.01)return result;
+    Text tp{FPDFText_LoadPage(pg.p)};
+    if(!tp.p)return result;
     int n=0;
-    for(int i=0;i<FPDFPage_CountObjects(pg.p);++i){
+    const int count=FPDFPage_CountObjects(pg.p);
+    for(int i=0;i<count&&!requested.isEmpty();++i){
         auto object=FPDFPage_GetObject(pg.p,i);
-        if(!object||FPDFPageObj_GetType(object)!=FPDF_PAGEOBJ_TEXT||n++!=index)continue;
-        if(FPDFTextObj_GetTextRenderMode(object)!=FPDF_TEXTRENDERMODE_FILL)return {};
+        if(!object||FPDFPageObj_GetType(object)!=FPDF_PAGEOBJ_TEXT)continue;
+        const int index=n++;
+        const auto slot=requested.find(index);
+        if(slot==requested.end())continue;
+        const int destination=slot.value();
+        requested.erase(slot);
+        if(FPDFTextObj_GetTextRenderMode(object)!=FPDF_TEXTRENDERMODE_FILL)continue;
         FS_MATRIX matrix{};
         if(!FPDFPageObj_GetMatrix(object,&matrix)||matrix.a<=0||matrix.d<=0||
-           std::abs(matrix.b)>.0001||std::abs(matrix.c)>.0001)return {};
-        Text tp{FPDFText_LoadPage(pg.p)};
-        const auto expected=draft.expectedText.value(page);
-        if(!tp.p||index>=expected.size()||readText(object,tp.p)!=expected[index])return {};
+           std::abs(matrix.b)>.0001||std::abs(matrix.c)>.0001)continue;
+        if(readText(object,tp.p)!=expected[index])continue;
         float l=0,b=0,r=0,t=0;
         if(!FPDFPageObj_GetBounds(object,&l,&b,&r,&t)||
            !std::isfinite(l)||!std::isfinite(b)||!std::isfinite(r)||!std::isfinite(t)||
-           r<=l||t<=b||l<0||b<0||r>w||t>h)return {};
-        return QRectF(l/w,1-t/h,(r-l)/w,(t-b)/h);
+           r<=l||t<=b||l<0||b<0||r>w||t>h)continue;
+        result[destination]=QRectF(l/w,1-t/h,(r-l)/w,(t-b)/h);
     }
 #endif
-    return {};
+    return result;
 }
 QRectF PreviewSource::assetBounds(const ObjectChanges::ImageAsset& asset)const{
 #ifdef DUNG_HAVE_PDFIUM_EDIT
