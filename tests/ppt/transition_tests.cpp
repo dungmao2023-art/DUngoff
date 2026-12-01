@@ -1291,6 +1291,23 @@ int main(int argc, char** argv) {
     check(!patchAnimationSequenceXml(sequence,{first,second},&out).ok,"reject existing timing");
     check(!patchAnimationSequenceXml(twoShapes,{},&out).ok,"reject empty sequence");
     {
+        AnimationOptions firstSlot;firstSlot.shapeId=42;firstSlot.fade=true;firstSlot.durationMs=700;
+        AnimationOptions secondSlot;secondSlot.shapeId=43;secondSlot.fade=true;secondSlot.durationMs=300;
+        secondSlot.trigger=AnimationTrigger::AfterPrevious;
+        QList<AnimationOptions> sequence{firstSlot,secondSlot};
+        QList<AnimationTiming> plan;
+        check(moveAnimationSlot(&sequence,1,-1).ok&&sequence[0].shapeId==43&&sequence[1].shapeId==42&&
+              sequence[0].trigger==AnimationTrigger::Click&&sequence[1].trigger==AnimationTrigger::AfterPrevious&&
+              planAnimation(sequence,&plan).ok&&plan[1].startMs==300,"Reorder preserves click and relative timing slots");
+        check(!moveAnimationSlot(&sequence,0,-1).ok&&sequence[0].shapeId==43,"Reject out-of-range move without mutation");
+        check(moveAnimationSlot(&sequence,0,1).ok&&sequence[0].shapeId==42&&sequence[1].shapeId==43,
+              "Reorder in either direction");
+        AnimationOptions leave=firstSlot;leave.exit=true;leave.trigger=AnimationTrigger::AfterPrevious;
+        sequence={firstSlot,leave};
+        check(!moveAnimationSlot(&sequence,1,-1).ok&&!sequence[0].exit&&sequence[1].exit,
+              "Reject exit before entrance without mutation");
+    }
+    {
         AnimationOptions e;e.shapeId=42;e.spinDegrees=180;e.durationMs=1000;
         e.smoothStart=20;e.smoothEnd=30;e.repeatCount=2;e.autoReverse=true;
         QByteArray authored,recreated;QList<AnimationOptions> loaded;
