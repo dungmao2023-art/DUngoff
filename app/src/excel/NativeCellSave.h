@@ -37,7 +37,7 @@ inline bool savePlainCellCopy(const QString& source,const QByteArray& expected,i
     }
     for(const auto& change:changes){
         QByteArray next;
-        if(!patchPlainCell(edited,change.row,change.column,change.replacement,&next,error))return false;
+        if(!patchScalarCell(edited,change.row,change.column,change.replacement,&next,error))return false;
         edited=std::move(next);
     }
     if(ooxml::fingerprint(source)!=expected)return ooxml::fail(error,"Source changed during edit");
@@ -53,7 +53,9 @@ inline bool savePlainCellCopy(const QString& source,const QByteArray& expected,i
     for(auto it=last.cbegin();it!=last.cend();++it){
         const int row=int(it.key()>>14),column=int(it.key()&16383);
         const auto* cell=data.cell(row,column);
-        if(!cell||cell->value!=it.value()){
+        QString type;
+        if(!scalarInput(it.value(),&type)||!cell||cell->value!=it.value()||
+           (type=="n"?!(cell->type.isEmpty()||cell->type=="n"):cell->type!=type)){
             QFile::remove(destination);return ooxml::fail(error,"Saved cell verification failed");
         }
     }
