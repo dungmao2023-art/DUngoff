@@ -37,6 +37,15 @@ struct ThemeContext{
     QString layout,master,theme,majorLatin,minorLatin;
     QHash<QString,QColor> palette;
     QHash<QString,QString> mapping;
+    // Keep the original list indexes, including unsupported entries.
+    // A value of phClr delegates color to the referencing bgRef.
+    QHash<int,QString> solidBackgroundStyles;
+    QColor backgroundStyleColor(int index,const QColor& placeholder)const{
+        const auto value=solidBackgroundStyles.value(index);
+        if(value=="phClr")return placeholder;
+        if(value.startsWith('#'))return QColor(value);
+        return color(value);
+    }
     QColor color(const QString& role)const{
         return palette.value(mapping.value(role,role));
     }
@@ -61,6 +70,38 @@ inline void readColorMap(const QByteArray& xml,QHash<QString,QString>* mapping,b
         }else if(r.isEndElement())--depth;
     }
     if(!r.hasError()&&found)for(auto i=result.cbegin();i!=result.cend();++i)mapping->insert(i.key(),i.value());
+}
+inline QHash<int,QString> readSolidBackgroundStyles(const QByteArray& xml){
+    const QString a="http://schemas.openxmlformats.org/drawingml/2006/main";
+    QXmlStreamReader r(xml);int depth=0,list=0,style=0,index=0,colors=0;QString value;bool supported=false;
+    QHash<int,QString> result;
+    while(!r.atEnd()){
+        r.readNext();if(r.isDTD())return {};
+        if(r.isStartElement()){
+            if(++depth>96)return {};
+            const auto ns=r.namespaceUri(),name=r.name();
+            if(depth==4&&ns==a&&name==QStringLiteral("bgFillStyleLst")){if(list)return {};list=depth;index=1000;}
+            else if(list&&depth==list+1){
+                ++index;style=depth;colors=0;value.clear();
+                supported=ns==a&&name==QStringLiteral("solidFill");
+            }else if(style&&depth==style+1&&ns==a&&(name==QStringLiteral("srgbClr")||name==QStringLiteral("schemeClr"))){
+                if(++colors!=1)supported=false;
+                const auto val=r.attributes().value("val").toString();
+                if(name==QStringLiteral("srgbClr")){
+                    if(val.size()!=6||!QColor("#"+val).isValid())supported=false;
+                    else value="#"+val;
+                }else value=val;
+            }else if(style&&depth>style)supported=false;
+        }else if(r.isEndElement()){
+            if(depth==style){
+                if(supported&&colors==1&&!value.isEmpty())result.insert(index,value);
+                style=0;
+            }
+            if(depth==list)list=0;
+            --depth;
+        }
+    }
+    return r.hasError()?QHash<int,QString>{}:result;
 }
 inline ThemeContext loadTheme(const PresentationModel& model,int slideIndex){
     ThemeContext ctx;
@@ -105,7 +146,7 @@ inline ThemeContext loadTheme(const PresentationModel& model,int slideIndex){
             if(depth==fonts)fonts=0;--depth;
         }
     }
-    if(!r.hasError()){ctx.palette=std::move(palette);ctx.majorLatin=majorFont;ctx.minorLatin=minorFont;}
+    if(!r.hasError()){ctx.palette=std::move(palette);ctx.majorLatin=majorFont;ctx.minorLatin=minorFont;ctx.solidBackgroundStyles=readSolidBackgroundStyles(bytes);}
     return ctx;
 }
 }
