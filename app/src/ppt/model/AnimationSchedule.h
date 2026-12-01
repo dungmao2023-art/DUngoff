@@ -79,7 +79,8 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
             if(leaves->children.size()!=1||delay||leaf.first("from")||leaf.first("to"))return false;
             const auto fill=t->attr("fill");
             if(!fill.isEmpty()&&fill!="hold"&&fill!="freeze"&&fill!="remove")return false;
-            e.hold=fill=="hold"||fill=="freeze"||(fill.isEmpty()&&n.attr("fill")=="hold");
+            const auto inheritedFill=n.attr("fill");
+            e.hold=fill=="hold"||fill=="freeze"||(fill.isEmpty()&&(inheritedFill=="hold"||inheritedFill=="freeze"));
             const auto rev=t->attr("autoRev");
             if(!rev.isEmpty()&&rev!="0"&&rev!="1"&&rev!="true"&&rev!="false")return false;
             e.autoReverse=rev=="1"||rev=="true";
@@ -92,7 +93,14 @@ inline bool decodeScheduledEffect(const TimingNode& n,int base,ScheduledEffect* 
             }
             auto fraction=[&](const QString& key,int& value){
                 const auto raw=t->attr(key);if(raw.isEmpty())return true;
-                bool ok=false;const int n=raw.toInt(&ok);
+                bool ok=false;
+                if(raw.endsWith('%')){
+                    // OOXML percentage lexical form: 20% == 20000.
+                    const qreal scaled=raw.chopped(1).toDouble(&ok)*1000.;
+                    if(!ok||!std::isfinite(scaled)||scaled<0||scaled>100000)return false;
+                    value=qRound(scaled);return true;
+                }
+                const int n=raw.toInt(&ok);
                 if(!ok||n<0||n>100000)return false;
                 value=n;return true;
             };
