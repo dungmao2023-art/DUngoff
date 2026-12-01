@@ -1457,6 +1457,17 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             connect(m_animationAdd,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationCopy"));});
             connect(m_animationExit,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationExitEffect.1"));});
             addRow->addWidget(m_animationAdd,1);addRow->addWidget(m_animationExit,1);layout->addLayout(addRow);
+            auto* extraRow=new QHBoxLayout;
+            auto* emphasis=new QPushButton(tr("+ Emphasis"),m_animationPane);
+            emphasis->setObjectName(QStringLiteral("PptAnimationAddEmphasis"));
+            auto* menu=new QMenu(emphasis);
+            menu->addAction(tr("Spin · Xoay"),this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationEffect.17"));});
+            menu->addAction(tr("Grow/Shrink · Đổi kích thước"),this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationEffect.18"));});
+            emphasis->setMenu(menu);
+            auto* path=new QPushButton(tr("+ Motion Path"),m_animationPane);
+            path->setObjectName(QStringLiteral("PptAnimationAddPath"));
+            connect(path,&QPushButton::clicked,this,[this]{if(!m_pptMaster&&!m_pptNotes)handlePptAction(this,QStringLiteral("ppt.animationEffect.16"));});
+            extraRow->addWidget(emphasis,1);extraRow->addWidget(path,1);layout->addLayout(extraRow);
         }
         m_animationSummary=new QLabel(m_animationPane);m_animationSummary->setWordWrap(true);layout->addWidget(m_animationSummary);
         auto* timelineTitle=new QLabel(tr("Thứ tự phát · Timeline"),m_animationPane);
@@ -2531,6 +2542,8 @@ void DocumentTab::refreshAnimationPane(){
         if(auto* apply=m_animationPane->findChild<QPushButton*>(QStringLiteral("PptNativeTimingApply")))apply->setEnabled(false);
         if(m_animationAdd)m_animationAdd->setEnabled(false);
         if(m_animationExit)m_animationExit->setEnabled(false);
+        for(const auto& name:{QStringLiteral("PptAnimationAddEmphasis"),QStringLiteral("PptAnimationAddPath")})
+            if(auto* button=m_animationPane->findChild<QPushButton*>(name))button->setEnabled(false);
         return;
     }
     if(QApplication::activeModalWidget()){m_animationRefresh->start(500);return;}
@@ -2602,6 +2615,10 @@ void DocumentTab::refreshAnimationPane(){
         m_animationExit->setEnabled(!automatic);
         m_animationExit->setToolTip(automatic?unavailable:tr("Chọn đối tượng và hiệu ứng biến mất"));
     }
+    for(const auto& name:{QStringLiteral("PptAnimationAddEmphasis"),QStringLiteral("PptAnimationAddPath")})
+        if(auto* button=m_animationPane->findChild<QPushButton*>(name)){
+            button->setEnabled(!automatic);button->setToolTip(automatic?unavailable:tr("Thêm Animation cho đối tượng"));
+        }
     if(auto* edit=m_animationPane->findChild<QPushButton*>(QStringLiteral("PptAnimationEdit"))){
         edit->setEnabled(true);
         edit->setToolTip(automatic&&!authorable?tr("Đổi thời lượng và độ trễ, giữ timing gốc"):tr("Chỉnh từng hiệu ứng đã xác minh, thời lượng, độ trễ và thứ tự."));
