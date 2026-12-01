@@ -243,7 +243,26 @@ Set-Content -LiteralPath (Join-Path $oldPlayer "web\index.html") -Value "<html>r
 Set-Content -LiteralPath (Join-Path $oldPlayer "web\assets\old.js") -Value "old player"
 Copy-Item -LiteralPath $Docx -Destination $keepFile
 $keepHash = (Get-FileHash -LiteralPath $keepFile).Hash
+$programManifest = Join-Path $dir1 "PROGRAM-FILES.sha256"
+$staleBinary = Join-Path $dir1 "ppt-native\cleanup-fixture-old.dll"
+$modifiedBinary = Join-Path $dir1 "ppt-native\cleanup-fixture-modified.dll"
+$unlistedBinary = Join-Path $dir1 "ppt-native\cleanup-fixture-unlisted.dll"
+Set-Content -LiteralPath $staleBinary -Value "old shipped binary fixture"
+Set-Content -LiteralPath $modifiedBinary -Value "original shipped binary fixture"
+Set-Content -LiteralPath $unlistedBinary -Value "unlisted fixture"
+$staleHash = (Get-FileHash -LiteralPath $staleBinary).Hash.ToLowerInvariant()
+$modifiedHash = (Get-FileHash -LiteralPath $modifiedBinary).Hash.ToLowerInvariant()
+Ok (Test-Path -LiteralPath $programManifest) "[repair] installed program inventory exists"
+Add-Content -LiteralPath $programManifest -Encoding UTF8 -Value "$staleHash  ppt-native\cleanup-fixture-old.dll","$modifiedHash  ppt-native\cleanup-fixture-modified.dll"
+Set-Content -LiteralPath $modifiedBinary -Value "changed after installation"
+$keepModifiedHash = (Get-FileHash -LiteralPath $modifiedBinary).Hash
+$keepUnlistedHash = (Get-FileHash -LiteralPath $unlistedBinary).Hash
 Install "repair-cleanup" "main,dict_vi" $tasksAll $dir1
+Ok (-not (Test-Path -LiteralPath $staleBinary)) "[repair] removes unchanged obsolete inventoried binary"
+Ok ((Test-Path -LiteralPath $modifiedBinary) -and ((Get-FileHash -LiteralPath $modifiedBinary).Hash -eq $keepModifiedHash)) "[repair] preserves modified obsolete binary"
+Ok ((Test-Path -LiteralPath $unlistedBinary) -and ((Get-FileHash -LiteralPath $unlistedBinary).Hash -eq $keepUnlistedHash)) "[repair] preserves unlisted binary"
+Ok ((Select-String -LiteralPath (Join-Path $Report "setup-repair-cleanup.log") -SimpleMatch "OBSOLETE_PROGRAM_REMOVED: ppt-native\cleanup-fixture-old.dll" -Quiet)) "[repair] obsolete binary cleanup logged"
+Remove-Item -LiteralPath $modifiedBinary,$unlistedBinary -ErrorAction SilentlyContinue
 Ok (-not (Test-Path -LiteralPath $oldPlayer)) "[repair] removed retired browser player directory"
 Ok ((Select-String -LiteralPath (Join-Path $Report "setup-repair-cleanup.log") -SimpleMatch "RETIRED_PPT_PLAYER_REMOVED" -Quiet)) "[repair] cleanup logged"
 Ok ((Test-Path -LiteralPath $keepFile) -and ((Get-FileHash -LiteralPath $keepFile).Hash -eq $keepHash)) "[repair] user document unchanged"
