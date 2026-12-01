@@ -1291,6 +1291,39 @@ int main(int argc, char** argv) {
     check(!patchAnimationSequenceXml(sequence,{first,second},&out).ok,"reject existing timing");
     check(!patchAnimationSequenceXml(twoShapes,{},&out).ok,"reject empty sequence");
     {
+        AnimationOptions e;e.shapeId=42;e.durationMs=500;e.spinDegrees=90;e.repeatCount=3;
+        AnimationOptions next;next.shapeId=43;next.trigger=AnimationTrigger::AfterPrevious;
+        for(bool reverse:{false,true})for(bool hold:{false,true}){
+            e.autoReverse=reverse;e.holdFinal=hold;
+            QByteArray authored,recreated;QList<AnimationOptions> loaded;QList<AnimationTiming> plan;
+            dung::pptmodel::TimingTree tree;QVector<dung::pptmodel::AnimationGroup> schedule;
+            const int span=reverse?3000:1500;
+            check(planAnimation({e,next},&plan).ok&&plan.size()==2&&plan[1].startMs==span&&
+                  patchAnimationSequenceXml(twoShapes,{e,next},&authored).ok&&
+                  readAnimationSequenceXml(authored,&loaded).ok&&loaded.size()==2&&
+                  loaded[0].repeatCount==3&&loaded[0].autoReverse==reverse&&loaded[0].holdFinal==hold&&
+                  patchAnimationSequenceXml(twoShapes,loaded,&recreated).ok&&authored==recreated,
+                  "Repeated emphasis timing round trip");
+            check(dung::pptmodel::readTimingTree(authored,&tree)&&
+                  dung::pptmodel::compileAnimationGroups(tree,&schedule)&&schedule.size()==1&&
+                  std::any_of(schedule[0].effects.cbegin(),schedule[0].effects.cend(),[&](const auto& item){
+                      return item.shapeId==42&&item.durationMs==span&&item.repeatCount==3;
+                  }),"Native repeat schedule matches authoring");
+        }
+        dung::pptmodel::ScheduledEffect effect;effect.durationMs=1500;effect.repeatCount=3;
+        check(dung::pptmodel::emphasisProgress(effect,250)==0.5&&
+              dung::pptmodel::emphasisProgress(effect,500)==0&&
+              dung::pptmodel::emphasisProgress(effect,1500)==1,"Repeat cycle boundaries");
+        effect.autoReverse=true;effect.durationMs=3000;
+        check(dung::pptmodel::emphasisProgress(effect,500)==1&&
+              dung::pptmodel::emphasisProgress(effect,750)==0.5&&
+              dung::pptmodel::emphasisProgress(effect,3000)==0,"Auto reverse repeated cycles");
+        effect.autoReverse=false;effect.hold=false;
+        check(dung::pptmodel::emphasisProgress(effect,3000)==0,"Repeat remove final pose");
+        e.repeatCount=21;
+        check(!patchAnimationSequenceXml(twoShapes,{e},&out).ok,"Reject excessive repeat count");
+    }
+    {
         for(int kind=0;kind<3;++kind)for(bool reverse:{false,true})for(bool hold:{false,true}){
             AnimationOptions e;e.shapeId=42;e.durationMs=800;e.autoReverse=reverse;e.holdFinal=hold;
             if(kind==0)e.spinDegrees=180;
