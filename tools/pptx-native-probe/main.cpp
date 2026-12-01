@@ -861,10 +861,8 @@ private:
                 const auto v=m_visuals.value(e.shapeId);
                 auto& p=poses[e.shapeId];
                 if(e.emphasis){
-                    qreal progress=qBound(qreal(0),qreal(ms-e.startMs)/qMax(1,e.durationMs),qreal(1));
-                    const bool removed=!e.hold&&progress>=1;
-                    if(removed)progress=0;
-                    if(e.autoReverse)progress=1-qAbs(2*progress-1);
+                    const qreal progress=emphasisProgress(e,ms);
+                    const bool removed=!e.hold&&ms-e.startMs>=e.durationMs;
                     if(e.motion&&!removed){
                         const auto found=m_motionPaths.constFind(&e);
                         if(found!=m_motionPaths.cend()&&found->length>0){
