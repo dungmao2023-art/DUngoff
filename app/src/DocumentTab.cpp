@@ -2666,11 +2666,13 @@ void DocumentTab::rebuildParts() {
     m_rebuildingParts = true;
     const int n = m_doc->partCount(), cur = m_doc->currentPart();
     if (m_sheets) {
+        const QSignalBlocker sheetSignals(m_sheets);
         while (m_sheets->count() > n) m_sheets->removeTab(m_sheets->count() - 1);
         for (int i = 0; i < n; ++i) {
             const QString name = qs(m_doc->partName(i));
-            if (i < m_sheets->count()) m_sheets->setTabText(i, name);
-            else m_sheets->addTab(name);
+            if (i < m_sheets->count()) {
+                if(m_sheets->tabText(i)!=name)m_sheets->setTabText(i,name);
+            } else m_sheets->addTab(name);
         }
         m_sheets->setCurrentIndex(cur);
     }
@@ -2702,7 +2704,7 @@ void DocumentTab::tryFormulaPick(int part,const std::string& sheet,unsigned gene
     if(generation!=m_pickGeneration || !isVisible() || !m_doc || !m_view ||
        !m_formulaAssistant || !m_formulaAssistant->isVisible())return;
     // Never sleep on the GUI thread waiting for selection callbacks.
-    if(!m_doc->inputIdleFor(100)) {
+    if(m_view->interactionActive()||!m_doc->inputIdleFor(100)) {
         if(retries>0) QTimer::singleShot(40,this,[this,part,sheet,generation,retries]{
             tryFormulaPick(part,sheet,generation,retries-1);
         });
@@ -3213,6 +3215,14 @@ void DocumentTab::onEngineEvent(int type, const QString& payload) {
                         for(int i=0;i<count;++i)m_pendingThumbnails.insert(i);
                     if(isVisible()&&!m_pendingThumbnails.isEmpty())m_slideRefresh->start(250);
                 }
+            } else if(type==LOK_CALLBACK_SET_PART&&m_sheets&&m_sheets->count()==count&&part>=0&&part<count) {
+                // Sheet names/order may still change in a same-count operation.
+                // A plain navigation avoids rebuilding only if the current
+                // immutable import is still authoritative.
+                if(m_doc->importSnapshotCurrent()){
+                    const QSignalBlocker guard(m_sheets);
+                    m_sheets->setCurrentIndex(part);
+                }else rebuildParts();
             } else rebuildParts();
             m_view->resetForPartChange();
         }
