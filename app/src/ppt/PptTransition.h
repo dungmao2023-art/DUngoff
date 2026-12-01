@@ -8,7 +8,7 @@
 #include <cmath>
 #include "QuickDiagram.h"
 namespace ppttransition {
-enum class Effect { None, Fade, PushLeft, WipeLeft, Dissolve, PushRight, PushUp, PushDown, WipeRight, WipeUp, WipeDown, Morph };
+enum class Effect { None, Fade, PushLeft, WipeLeft, Dissolve, PushRight, PushUp, PushDown, WipeRight, WipeUp, WipeDown, Morph, CoverLeft, CoverRight, CoverUp, CoverDown, PullLeft, PullRight, PullUp, PullDown };
 struct Options { Effect effect = Effect::Fade; int speed = 1; bool onClick = true; int autoAdvanceMs = 0; int morphDurationMs = 2000; bool preserveMorphAdvance = true; };
 struct Result { bool ok = false; QString error; };
 // Full content identity; empty means unreadable, never a valid fingerprint.
