@@ -178,6 +178,36 @@ int main(int argc, char** argv) {
             check(!dung::pptmodel::readNativeTransition(xml).supported,"Reject invalid geometric transition parameters");
         }
     }
+    {
+        using K=slideshow::TransitionKind;
+        struct AuthorCase {Effect effect;K kind;int dx,dy,spokes;};
+        const AuthorCase cases[]{
+            {Effect::SplitHorizontalOut,K::Split,0,0,4},
+            {Effect::SplitHorizontalIn,K::Split,0,-1,4},
+            {Effect::SplitVerticalOut,K::Split,1,0,4},
+            {Effect::SplitVerticalIn,K::Split,1,-1,4},
+            {Effect::BlindsHorizontal,K::Blinds,0,0,4},
+            {Effect::BlindsVertical,K::Blinds,1,0,4},
+            {Effect::CheckerHorizontal,K::Checkerboard,1,0,4},
+            {Effect::CheckerVertical,K::Checkerboard,0,0,4},
+            {Effect::Circle,K::Circle,0,0,4},
+            {Effect::Diamond,K::Diamond,0,0,4},
+            {Effect::Wheel1,K::Wheel,0,0,1},
+            {Effect::Wheel2,K::Wheel,0,0,2},
+            {Effect::Wheel3,K::Wheel,0,0,3},
+            {Effect::Wheel4,K::Wheel,0,0,4},
+            {Effect::Wheel8,K::Wheel,0,0,8}
+        };
+        for(const auto& item:cases){
+            Options options;options.effect=item.effect;
+            QByteArray patched;
+            const bool written=patchXml(slidePush,options,&patched).ok;
+            const auto decoded=dung::pptmodel::readNativeTransition(patched);
+            check(written&&decoded.supported&&decoded.plan.kind==item.kind&&
+                  decoded.plan.dx==item.dx&&decoded.plan.dy==item.dy&&decoded.plan.spokes==item.spokes,
+                  "Geometric transition authoring round trip");
+        }
+    }
     const QByteArray slideFallback=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:unknown"><mc:AlternateContent><mc:Choice Requires="x"><p:transition><x:unknown/></p:transition></mc:Choice><mc:Fallback><p:transition spd="fast"><p:wipe dir="d"/></p:transition></mc:Fallback></mc:AlternateContent></p:sld>)XML";
     const auto declaredFallback=dung::pptmodel::readNativeTransition(slideFallback);
     check(declaredFallback.present&&declaredFallback.supported&&declaredFallback.plan.kind==slideshow::TransitionKind::Wipe&&
