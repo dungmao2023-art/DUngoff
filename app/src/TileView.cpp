@@ -83,7 +83,9 @@ TileView::TileView(dung::Document* doc, QWidget* parent)
     connect(&m_synthTimer, &QTimer::timeout, this, &TileView::refreshAllTiles);
     m_blink.setInterval(530);
     connect(&m_blink, &QTimer::timeout, this, [this] {
-        if (m_blinkFrozen) return;
+        // An inactive or invisible caret cannot change any rendered pixel.
+        // Avoid waking the document tile renderer while using a sidebar.
+        if (m_blinkFrozen || !isVisible() || !hasFocus() || !m_hasCaret || !m_caretVisible) return;
         m_blinkOn = !m_blinkOn;
         updateCaretRegion();
     });
@@ -311,7 +313,7 @@ void TileView::showEvent(QShowEvent* event) {
     // Set engine zoom/visible area before the first paint of a reopened tab.
     m_areaTimer.stop();
     sendVisibleArea();
-    m_blink.start();
+    restartBlink();
     viewport()->update();
 }
 
@@ -500,12 +502,16 @@ QRegion TileView::selectionPaintRegion() const {
 }
 
 void TileView::updateCaretRegion() {
-    if (m_hasCaret) viewport()->update(toView(m_caret).adjusted(-3,-3,3,3));
+    if (!m_hasCaret || !isVisible()) return;
+    const QRect damage=toView(m_caret).adjusted(-3,-3,3,3).intersected(viewport()->rect());
+    if(damage.isEmpty())return;
+    viewport()->update(damage);
 }
 
 void TileView::restartBlink() {
     m_blinkOn = true;
-    m_blink.start();   // khởi động lại chu kỳ: hiện liền ~530ms rồi mới tắt
+    if(isVisible()&&hasFocus()&&m_hasCaret&&m_caretVisible)m_blink.start();
+    else m_blink.stop();
     updateCaretRegion();
 }
 
@@ -1104,6 +1110,7 @@ void TileView::focusOutEvent(QFocusEvent* e) {
     carettrace::log("focus: RA");
     cancelComposition();
     QAbstractScrollArea::focusOutEvent(e);
+    m_blink.stop();
     viewport()->update();
 }
 
