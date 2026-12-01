@@ -81,6 +81,13 @@ public:
         auto* close=new QPushButton(tr("Đóng"),this);
         auto* edit=new QPushButton(tr("Sửa ô"),this);
         auto* paste=new QPushButton(tr("Dán"),this);
+        auto* copyStyle=new QPushButton(tr("Lấy định dạng"),this);
+        auto* pasteStyle=new QPushButton(tr("Áp định dạng"),this);
+        copyStyle->setToolTip(tr("Lấy font, màu, viền, căn lề và định dạng số của ô hiện tại."));
+        pasteStyle->setToolTip(tr("Áp định dạng đã lấy vào các ô có sẵn trong vùng chọn; không đổi dữ liệu."));
+        top->addWidget(copyStyle);top->addWidget(pasteStyle);
+        connect(copyStyle,&QPushButton::clicked,this,[this]{captureStyle();});
+        connect(pasteStyle,&QPushButton::clicked,this,[this]{applyCapturedStyle();});
         auto* fillDown=new QPushButton(tr("Điền xuống"),this);
         auto* fillRight=new QPushButton(tr("Điền phải"),this);
         auto* seriesDown=new QPushButton(tr("Chuỗi ↓"),this);
@@ -140,7 +147,7 @@ public:
     bool openWorkbook(const QString& source,const QString& preferredSheet,QString* error){
         const auto hash=ooxml::fingerprint(source);
         if(hash.size()!=32||!m_workbook.open(source,error)||ooxml::fingerprint(source)!=hash)return ooxml::fail(error,"Workbook unavailable or changed");
-        m_source=source;m_sourceHash=hash;m_geometry={};m_pending.clear();m_redoEdits.clear();refreshEdits();
+        m_source=source;m_sourceHash=hash;m_geometry={};m_capturedStyle=-1;m_pending.clear();m_redoEdits.clear();refreshEdits();
         QSignalBlocker guard(m_sheets);m_sheets->clear();
         int selected=0;
         for(int i=0;i<m_workbook.sheets().size();++i){
@@ -159,7 +166,7 @@ public:
         QDialog::done(result);
     }
 private:
-    struct Edit {int row,column;std::optional<NativeCell> before;NativeCell after;};
+    struct Edit {int row,column;std::optional<NativeCell> before;NativeCell after;bool valueChanged=true;};
     using EditBatch=QVector<Edit>;
     int pendingCount()const{int n=0;for(const auto& batch:m_pending)n+=int(batch.size());return n;}
     void refreshEdits(){
@@ -255,6 +262,44 @@ private:
         }
         stageBatch(changes);
     }
+    void captureStyle(){
+        const auto* cell=m_model->storedCell(m_view->currentIndex());
+        if(!cell||cell->style<0||cell->style>=m_model->styleCount()){
+            m_status->setText(tr("Chọn ô có định dạng trong workbook."));return;
+        }
+        m_capturedStyle=cell->style;m_status->setText(tr("Đã lấy định dạng ô. Chọn vùng đích và bấm Áp định dạng."));
+    }
+    void applyCapturedStyle(){
+        if(m_capturedStyle<0||m_capturedStyle>=m_model->styleCount()||m_editXml.isEmpty()||
+           !m_workbook.sourcePresent()||!m_view->isEnabled()){
+            m_status->setText(tr("Cần lấy định dạng và chọn sheet cho phép chỉnh sửa."));return;
+        }
+        const auto ranges=m_view->selectionModel()->selection();
+        if(ranges.size()!=1){m_status->setText(tr("Chọn một vùng hình chữ nhật."));return;}
+        const auto range=ranges.first();
+        if(qint64(range.height())*range.width()>nativeEditLimit){
+            m_status->setText(tr("Vùng định dạng vượt quá giới hạn."));return;
+        }
+        EditBatch edits;NativeStyleChanges styles;
+        for(int r=range.top();r<=range.bottom();++r)for(int c=range.left();c<=range.right();++c){
+            const auto* cell=m_model->storedCell(m_model->index(r,c));
+            if(!cell){m_status->setText(tr("Hiện chỉ áp định dạng lên ô có sẵn; chưa thay đổi vùng nào."));return;}
+            if(cell->style==m_capturedStyle)continue;
+            NativeCell after=*cell;after.style=m_capturedStyle;
+            edits.append({r,c,*cell,after,false});styles.insert(cellKey(r,c),m_capturedStyle);
+        }
+        if(edits.isEmpty())return;
+        if(pendingCount()+edits.size()>nativeEditLimit){
+            m_status->setText(tr("Đã tới giới hạn thao tác. Hãy lưu bản sao."));return;
+        }
+        QByteArray verified;QString error;
+        if(!patchNativeStyles(m_editXml,styles,m_model->styleCount(),&verified,&error)){
+            m_status->setText(tr("Không áp được định dạng: %1").arg(error));return;
+        }
+        for(const auto& edit:edits)m_model->restoreCell(m_model->index(edit.row,edit.column),edit.after);
+        m_pending.append(std::move(edits));m_redoEdits.clear();refreshEdits();
+        m_status->setText(tr("Định dạng đã áp dụng, có thể hoàn tác hoặc lưu bản sao."));
+    }
     void undoEdit(bool redo){
         auto& from=redo?m_redoEdits:m_pending;auto& to=redo?m_pending:m_redoEdits;
         if(from.isEmpty())return;
@@ -274,9 +319,13 @@ private:
             sourceInfo.absolutePath()+"/"+sourceInfo.completeBaseName()+"-native.xlsx",tr("Excel (*.xlsx)"));
         if(dest.isEmpty())return;
         QVector<PlainCellChange> changes;
-        for(const auto& batch:m_pending)for(const auto& edit:batch)changes.append({edit.row,edit.column,edit.after.value});
+        NativeStyleChanges styles;
+        for(const auto& batch:m_pending)for(const auto& edit:batch){
+            if(edit.valueChanged)changes.append({edit.row,edit.column,edit.after.value});
+            else styles.insert(cellKey(edit.row,edit.column),edit.after.style);
+        }
         QString error;
-        if(!savePlainCellCopy(m_source,m_sourceHash,m_sheets->currentData().toInt(),changes,dest,&error,m_geometry)){
+        if(!savePlainCellCopy(m_source,m_sourceHash,m_sheets->currentData().toInt(),changes,dest,&error,m_geometry,styles)){
             QMessageBox::warning(this,tr("Không lưu được XLSX"),error);return;
         }
         m_pending.clear();m_redoEdits.clear();
@@ -359,6 +408,7 @@ private:
     QString m_source;QByteArray m_sourceHash,m_editXml;
     QVector<EditBatch> m_pending,m_redoEdits;
     NativeGeometryChanges m_geometry;
+    int m_capturedStyle=-1;
     QPushButton *m_undo=nullptr,*m_redo=nullptr,*m_save=nullptr;
     QSet<int> m_customRows,m_customColumns;
     bool m_applyingGeometry=false;
