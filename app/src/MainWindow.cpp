@@ -765,6 +765,9 @@ void MainWindow::showPalette() {
     add("newXlsx", tr("Sổ làm việc Excel mới"), QStringLiteral("Ctrl+N"));
     add("newPpt", tr("Bản trình chiếu mới"));
     add("openPdf", tr("Mở tệp PDF"));
+#ifdef Q_OS_WIN
+    add("openPptNative", tr("Trình chiếu PPTX trực tiếp (OOXML, chỉ xem)"));
+#endif
     add("open", tr("Mở tệp…"), QStringLiteral("Ctrl+O"));
     add("save", tr("Lưu"), QStringLiteral("Ctrl+S"));
     add("saveAs", tr("Lưu thành bản sao…"), QStringLiteral("Ctrl+Shift+S"));
@@ -807,6 +810,12 @@ void MainWindow::runCommand(const QString& id) {
     else if (id == QLatin1String("newXlsx")) newDoc(DocKind::Spreadsheet);
     else if (id == QLatin1String("newPpt")) newDoc(DocKind::Presentation);
     else if (id == QLatin1String("openPdf")) openDialog(QStringLiteral("PDF (*.pdf)"));
+#ifdef Q_OS_WIN
+    else if (id == QLatin1String("openPptNative")) {
+        const auto path=QFileDialog::getOpenFileName(this,tr("Trình chiếu PPTX trực tiếp"),QString(),QStringLiteral("PowerPoint (*.pptx)"));
+        if(!path.isEmpty())openNativePptxReadOnly(this,path);
+    }
+#endif
     else if (id == QLatin1String("about")) showAbout();
     else if (id == QLatin1String("feedback")) showFeedback();
     else onAppAction(id);
@@ -1268,15 +1277,12 @@ void MainWindow::openPath(const QString& path) {
     QApplication::restoreOverrideCursor();
     if (!doc) {
 #ifdef Q_OS_WIN
-        if(path.endsWith(QStringLiteral(".pptx"),Qt::CaseInsensitive)){
-            const QFileInfo info(path);
-            if(info.isFile()&&info.size()>0&&info.size()<=128LL*1024*1024){
-                const auto answer=QMessageBox::question(this,tr("Mở PowerPoint bằng OOXML"),
-                    tr("Engine chỉnh sửa chưa mở được tệp:\n%1\n\nBạn có muốn mở bản gốc bằng bộ phát OOXML để trình chiếu (chỉ xem, không chỉnh sửa hay lưu đè)?").arg(err),
-                    QMessageBox::Yes|QMessageBox::No,QMessageBox::Yes);
-                if(answer==QMessageBox::Yes)openNativePptxReadOnly(this,path);
-                return;
-            }
+        if(canOpenNativePptxReadOnly(path)){
+            const auto answer=QMessageBox::question(this,tr("Mở PowerPoint bằng OOXML"),
+                tr("Engine chỉnh sửa chưa mở được tệp:\n%1\n\nBạn có muốn mở bản gốc bằng bộ phát OOXML để trình chiếu (chỉ xem, không chỉnh sửa hay lưu đè)?").arg(err),
+                QMessageBox::Yes|QMessageBox::No,QMessageBox::Yes);
+            if(answer==QMessageBox::Yes)openNativePptxReadOnly(this,path);
+            return;
         }
 #endif
         QMessageBox::warning(this, tr("Không mở được tệp"), err);
