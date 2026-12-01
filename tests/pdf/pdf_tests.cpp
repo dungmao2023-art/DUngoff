@@ -927,6 +927,39 @@ int main(int argc, char** argv) {
                 CHECK(result.ok&&verified.error.isEmpty()&&qAbs(verified.bounds.width()-resized.width())<.001&&
                       qAbs(verified.bounds.height()-resized.height())<.001&&readFile(withImage)==beforeMove,
                       "Canvas resize geometry persists as actual PDF image object");
+                const auto mixedFile=P("native-mixed-ram.pdf");
+                pdfedit::ObjectChanges mixed;
+                mixed.text.append({1,"ORIGINAL 1","REPLACED 1",std::nullopt});
+                mixed.images.append({2,picked.bounds.center(),resized});
+                pdfedit::PreviewSource cached;
+                QString cacheError;
+                CHECK(cached.load(withImage,identity,&cacheError)&&cached.matches(withImage,identity),
+                      "Load immutable SHA-verified PDF bytes once");
+                const auto firstPreview=cached.render(mixed,1,QSize(595,842));
+                const auto secondPreview=cached.render(mixed,2,QSize(595,842));
+                CHECK(firstPreview.error.isEmpty()&&secondPreview.error.isEmpty()&&
+                      !firstPreview.image.isNull()&&!secondPreview.image.isNull()&&
+                      !QFileInfo::exists(mixedFile)&&readFile(withImage)==beforeMove,
+                      "Render mixed text and image edits in RAM without writing PDF");
+                const auto output=pdfedit::replacePageObjects(withImage,mixed,mixedFile,identity);
+                CHECK(output.ok&&info(mixedFile).pages==2&&readFile(withImage)==beforeMove,
+                      "Mixed text and image edits persist together in one verified export");
+                if(output.ok){
+                    const auto hash=fingerprint(mixedFile);
+                    const auto words=pdfedit::inspectTextObjects(mixedFile,1,hash);
+                    const auto image=pdfedit::inspectImageAt(mixedFile,2,resized.center(),hash);
+                    CHECK(words.error.isEmpty()&&words.objects.size()==1&&words.objects.first().text=="REPLACED 1"&&
+                          image.error.isEmpty()&&qAbs(image.bounds.width()-resized.width())<.001,
+                          "Reopened mixed PDF retains changed text and actual resized image");
+                }
+                auto invalid=mixed;
+                invalid.images[0].bounds.setHeight(resized.height()*.5);
+                CHECK(!pdfedit::replacePageObjects(withImage,invalid,P("native-mixed-invalid.pdf"),identity).ok&&
+                      !QFileInfo::exists(P("native-mixed-invalid.pdf")),
+                      "Invalid image transform rejects entire mixed PDF batch");
+                CHECK(!cached.load(withImage,QByteArray(32,'x'),&cacheError)&&
+                      !cached.matches(withImage,identity)&&!cached.render(mixed,1,QSize(595,842)).error.isEmpty(),
+                      "Invalid source identity clears previous preview buffer");
             }
             const auto movedResult=pdfedit::moveImage(withImage,2,QPointF(.5,.5),QPointF(.75,.8),15,fingerprint(withImage),moved);
             if(!movedResult.ok)std::cerr<<movedResult.error.toStdString()<<'\n';
