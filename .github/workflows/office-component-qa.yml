@@ -113,14 +113,15 @@ jobs:
         run: |
           cmake -S . -B design-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_BUILD_APP=OFF -DDUNG_BUILD_TESTS=OFF -DDUNG_BUILD_DESIGN_TESTS=ON -DDUNG_BUILD_NATIVE_XLSX_TESTS=ON
           cmake --build design-build --target dung-designtest dung-datatest dung-nativexlsxtest --parallel 2
-      - name: Verify native Excel editing, geometry, format and save round trips
+      - name: Verify native Excel UI, editing, geometry, format and staged save round trips
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
           set -o pipefail
           mkdir -p design-report
           python3 tests/excel/make_native_fixture.py design-report/native-workbook.xlsx
-          ./design-build/dung-nativexlsxtest design-report/native-workbook.xlsx 2>&1 | tee design-report/native-xlsx.log
+          echo "$GITHUB_SHA" > design-report/NATIVE-XLSX-COMMIT.txt
+          timeout 120s ./design-build/dung-nativexlsxtest design-report/native-workbook.xlsx 2>&1 | tee design-report/native-xlsx.log
       - name: Verify creative workspaces, clipboard import and editable Excel summaries
         env:
           QT_QPA_PLATFORM: offscreen
