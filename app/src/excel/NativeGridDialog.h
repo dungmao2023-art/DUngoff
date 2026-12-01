@@ -66,7 +66,7 @@ public:
         bottom->addWidget(edit);bottom->addWidget(m_undo);
         bottom->addWidget(m_redo);bottom->addWidget(m_save);bottom->addWidget(close);layout->addLayout(bottom);
         connect(edit,&QPushButton::clicked,this,[this]{m_view->edit(m_view->currentIndex());});
-        m_model->editRequested=[this](const QModelIndex& index,const QString& value){return stageEdit(index,value);};
+        // Editable flags are enabled only after a verified editable sheet loads.
         connect(m_undo,&QPushButton::clicked,this,[this]{undoEdit(false);});
         connect(m_redo,&QPushButton::clicked,this,[this]{undoEdit(true);});
         connect(m_save,&QPushButton::clicked,this,[this]{saveCopy();});
@@ -160,7 +160,9 @@ private:
             effective.append(change);
         }
         if(edits.isEmpty())return true;
-        if(pendingCount()+edits.size()>64){m_status->setText(tr("Tối đa 64 ô thay đổi mỗi lượt lưu."));return false;}
+        if(pendingCount()+edits.size()>64||qint64(m_editXml.size())*(pendingCount()+edits.size())>32LL*1024*1024){
+            m_status->setText(tr("Đã tới giới hạn xử lý của phiên. Hãy lưu bản sao trước."));return false;
+        }
         QByteArray verified;QString error;
         if(!verifyGridBatch(m_editXml,effective,&verified,&error)){
             m_status->setText(tr("Không áp dụng vùng: %1").arg(error));return false;
@@ -231,7 +233,7 @@ private:
         if(index<0)return false;
         NativeSheetData data;QString why;
         if(!m_workbook.readSheet(m_sheets->itemData(index).toInt(),&data,&why)){
-            m_model->setSheet({});m_view->setEnabled(false);m_formula->clear();
+            m_editXml.clear();m_model->editRequested={};m_model->setSheet({});m_view->setEnabled(false);m_formula->clear();
             m_status->setText(tr("Không đọc được sheet: %1").arg(why));return ooxml::fail(error,why);
         }
         m_redoEdits.clear();refreshEdits();
@@ -241,6 +243,8 @@ private:
         if(zip.open(m_source,&ignored)&&ooxml::readPart(zip,m_workbook.sheets().at(m_sheets->itemData(index).toInt()).part,&candidate,&ignored,4LL*1024*1024)&&
            plainWorksheetForSave(candidate,&ignored))m_editXml=std::move(candidate);
         const auto count=data.cells.size();
+        m_model->editRequested={};
+        if(!m_editXml.isEmpty())m_model->editRequested=[this](const QModelIndex& ix,const QString& value){return stageEdit(ix,value);};
         m_model->setSheet(std::move(data));m_view->setEnabled(true);
         m_view->setCurrentIndex(m_model->index(0,0));
         m_status->setText(m_editXml.isEmpty()?tr("%1 ô · chỉ đọc · dùng trình chỉnh sửa đầy đủ cho sheet này").arg(count):tr("%1 ô · nhấp đúp để sửa · lưu bản sao").arg(count));
