@@ -164,14 +164,14 @@ QMap<QString, QString> parseChecksums(const QString& text) {
     return m;
 }
 
-QString expectedHash(const QString& checksumText, const QString& installerName, QString* err) {
+QString expectedHash(const QString& checksumText, const QString& installerName, QString* err, bool allowBare) {
     const auto m = parseChecksums(checksumText);
     const QString key = installerName.toLower();
     if (m.contains(key)) return m.value(key);
     // Tệp .sha256 riêng của bộ cài có thể chỉ chứa đúng một mã không kèm tên.
     static const QRegularExpression bare(QStringLiteral("^\\s*([0-9A-Fa-f]{64})\\s*$"));
     const auto mm = bare.match(checksumText);
-    if (mm.hasMatch()) return mm.captured(1).toLower();
+    if (allowBare && mm.hasMatch()) return mm.captured(1).toLower();
     if (err) *err = QObject::tr("Không có mã SHA-256 rõ ràng cho \"%1\" trong tệp checksum (thiếu hoặc mâu thuẫn).").arg(installerName);
     return {};
 }
