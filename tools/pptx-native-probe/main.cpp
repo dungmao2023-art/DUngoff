@@ -242,6 +242,54 @@ QImage renderGroupTexture(const PresentationModel& model,const SceneNode& group,
     const bool ok=paintGroupChildren(painter,model,group,s,0,cache,complete);painter.end();
     return ok?image:QImage{};
 }
+// Bounded alpha-mask blur, evaluated once when a slide is loaded.
+// The mask follows the authored crop and flips, never paints a solid box
+// around transparent source pixels. Three box passes approximate a blur.
+struct ShadowRaster {QImage image;QRectF bounds;};
+ShadowRaster pictureShadowRaster(const SceneNode& node,const QImage& source,QSizeF size,qreal scale){
+    if(!node.shadow.color.isValid()||source.isNull()||size.isEmpty())return {};
+    const qreal ratio=qMin(qreal(1),1024./qMax(size.width(),size.height()));
+    const QSize pixels(qMax(1,qCeil(size.width()*ratio)),qMax(1,qCeil(size.height()*ratio)));
+    const int radius=qCeil(node.shadow.blur*scale*ratio/2);
+    if(radius>64)return {};
+    const int pad=radius*3+2,w=pixels.width()+2*pad,h=pixels.height()+2*pad;
+    if(qint64(w)*h>2*1024*1024)return {};
+    QImage mask(w,h,QImage::Format_ARGB32_Premultiplied);
+    if(mask.isNull())return {};
+    mask.fill(Qt::transparent);
+    {
+        QPainter painter(&mask);painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        QRectF target(pad,pad,pixels.width(),pixels.height());
+        painter.translate(target.center());painter.scale(node.flipH?-1:1,node.flipV?-1:1);painter.translate(-target.center());
+        const auto c=node.imageCrop;
+        painter.drawImage(target,source,QRectF(c.x()*source.width(),c.y()*source.height(),c.width()*source.width(),c.height()*source.height()));
+    }
+    QVector<int> alpha(w*h),scratch(w*h);
+    for(int y=0;y<h;++y)for(int x=0;x<w;++x)alpha[y*w+x]=qAlpha(mask.pixel(x,y));
+    auto blur=[&](bool horizontal){
+        const int lines=horizontal?h:w,length=horizontal?w:h;
+        auto index=[&](int line,int i){return horizontal?line*w+i:i*w+line;};
+        for(int line=0;line<lines;++line){
+            int sum=0;
+            for(int i=0;i<=radius&&i<length;++i)sum+=alpha[index(line,i)];
+            for(int i=0;i<length;++i){
+                scratch[index(line,i)]=sum/(2*radius+1);
+                if(i-radius>=0)sum-=alpha[index(line,i-radius)];
+                if(i+radius+1<length)sum+=alpha[index(line,i+radius+1)];
+            }
+        }
+        alpha.swap(scratch);
+    };
+    if(radius)for(int pass=0;pass<3;++pass){blur(true);blur(false);}
+    const auto color=node.shadow.color;
+    for(int y=0;y<h;++y){
+        auto* line=reinterpret_cast<QRgb*>(mask.scanLine(y));
+        for(int x=0;x<w;++x)line[x]=qPremultiply(qRgba(color.red(),color.green(),color.blue(),alpha[y*w+x]*color.alpha()/255));
+    }
+    const qreal angle=(node.shadow.direction/60000.-(node.shadow.rotate?0:node.rotation))*3.14159265358979323846/180.;
+    const QPointF delta(std::cos(angle)*node.shadow.distance*scale,std::sin(angle)*node.shadow.distance*scale);
+    return {mask,QRectF(delta-QPointF(pad/ratio,pad/ratio),QSizeF(w/ratio,h/ratio))};
+}
 class Surface final : public QQuickPaintedItem {
 public:
     explicit Surface(const QColor& color,QQuickItem* parent,QImage image={}):QQuickPaintedItem(parent),m_background(color),m_image(std::move(image)){}
@@ -250,10 +298,17 @@ public:
         setTransformOrigin(QQuickItem::Center);
         setAntialiasing(true);
     }
+    void installShadow(const ShadowRaster& shadow){
+        if(shadow.image.isNull())return;
+        m_shadow=new Surface(QColor(Qt::transparent),this,shadow.image);
+        m_shadow->setPosition(shadow.bounds.topLeft());m_shadow->setSize(shadow.bounds.size());
+        m_shadow->setTextureSize(shadow.image.size());m_shadow->setZ(-1);
+    }
+    bool hasShadow()const{return m_shadow!=nullptr;}
     void setReveal(const slideshow::TransitionPlan& plan,qreal fraction){
         fraction=qBound(qreal(0),fraction,qreal(1));
         if(m_reveal.kind==plan.kind&&m_reveal.dx==plan.dx&&m_reveal.dy==plan.dy&&m_reveal.spokes==plan.spokes&&m_revealFraction==fraction)return;
-        m_reveal=plan;m_revealFraction=fraction;update();
+        m_reveal=plan;m_revealFraction=fraction;if(m_shadow)m_shadow->setVisible(fraction>=1);update();
     }
     void paint(QPainter* p) override{
         p->setRenderHint(QPainter::Antialiasing);
@@ -273,6 +328,7 @@ public:
 
     }
 private:
+    Surface* m_shadow=nullptr;
     QColor m_background;
     SceneNode m_node;
     QImage m_image;
@@ -465,7 +521,16 @@ public:
             root->setTransformOrigin(QQuickItem::Center);root->setRotation(node.rotation);root->setZ(visible++);
             auto* clip=new QQuickItem(root);clip->setSize(b.size());clip->setClip(true);
             auto* poseScale=new PoseScale(clip);
+            ShadowRaster shadow;
+            if(node.shadow.color.isValid()){
+                shadow=pictureShadowRaster(node,image,b.size(),s);
+                if(shadow.image.isNull()||shadow.image.sizeInBytes()>textureBudget){
+                    shadow={};warn("Picture outer shadow exceeds native raster budget");
+                }else textureBudget-=shadow.image.sizeInBytes();
+            }
             auto* item=new Surface(node,std::move(image),s,clip);
+            item->installShadow(shadow);
+            if(item->hasShadow())clip->setClip(false);
             item->setSize(b.size());item->setTextureSize(tex);
             m_visuals.insert(node.id,{root,clip,item,poseScale,b.size(),b.topLeft(),node.rotation});
         }
@@ -983,6 +1048,7 @@ private:
                 else{clip.setHeight(v.size.height()*t);if(effect.dy>0)clip.moveBottom(v.size.height());}
             }
             v.clip->setPosition(clip.topLeft());v.clip->setSize(clip.size());
+            v.clip->setClip(!v.surface->hasShadow()||clip!=QRectF(QPointF(),v.size));
             v.surface->setPosition(-clip.topLeft());
         }
     }
@@ -990,6 +1056,7 @@ private:
         v.root->setPosition(v.position);v.root->setRotation(v.rotation);
         v.root->setVisible(true);v.root->setOpacity(1);v.root->setScale(1);
         v.clip->setPosition(QPointF());v.clip->setSize(v.size);v.surface->setPosition(QPointF());
+        v.clip->setClip(!v.surface->hasShadow());
         v.scale->setFactors(1,1,v.size);
     }
     struct FramePose {
@@ -1096,6 +1163,7 @@ private:
             if(v.clip->size()!=p.clip.size())v.clip->setSize(p.clip.size());
             if(v.surface->position()!=-p.clip.topLeft())v.surface->setPosition(-p.clip.topLeft());
             v.scale->setFactors(p.factors.width(),p.factors.height(),v.size);
+            v.clip->setClip(!v.surface->hasShadow()||p.clip!=QRectF(QPointF(),v.size));
             v.surface->setReveal(p.reveal,p.revealFraction);
         }
     }

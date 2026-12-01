@@ -87,6 +87,17 @@ int main(int argc, char** argv) {
             after.gradient.angle=0;
             check(!sameMorphAppearance(before,after),"Changed gradient direction does not reuse old Morph appearance");
         }
+        {
+            const QByteArray xml=R"XML(<a:outerShdw xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" blurRad="50800" dist="38100" dir="2700000" algn="tl" rotWithShape="0"><a:prstClr val="black"><a:alpha val="40000"/></a:prstClr></a:outerShdw>)XML";
+            QXmlStreamReader reader(xml);reader.readNextStartElement();bool supported=false;
+            const auto shadow=readPictureShadow(reader,theme,&supported);
+            check(supported&&shadow.blur==50800&&shadow.distance==38100&&shadow.direction==2700000&&!shadow.rotate&&shadow.color.alpha()==102,
+                  "Reference picture shadow resolves blur offset and alpha");
+            SceneNode a,b;a.shadow=shadow;b=a;
+            check(sameMorphAppearance(a,b),"Identical picture shadow retains Morph appearance");
+            b.shadow.distance=0;
+            check(!sameMorphAppearance(a,b),"Changed shadow requires independent Morph appearance");
+        }
         const auto unsupported=inheritedBackground(bg("<a:gradFill/>"),layout,master,theme);
         check(unsupported.present&&!unsupported.color.isValid()&&!unsupported.warning.isEmpty(),"Unsupported explicit background is not mistaken for inherited solid color");
     }

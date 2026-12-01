@@ -71,6 +71,46 @@ inline LinearShapeFill readLinearShapeFill(QXmlStreamReader& r,const ThemeContex
     *supported=ok&&!r.hasError()&&hasStops&&hasLine&&fill.stops.size()>=2;
     return *supported?fill:LinearShapeFill{};
 }
+struct PictureShadow {
+    QColor color;
+    qreal blur=0,distance=0;
+    int direction=0;
+    bool rotate=true;
+    bool operator==(const PictureShadow& other)const{
+        return color==other.color&&blur==other.blur&&distance==other.distance&&direction==other.direction&&rotate==other.rotate;
+    }
+};
+inline PictureShadow readPictureShadow(QXmlStreamReader& r,const ThemeContext& theme,bool* supported){
+    const QString a="http://schemas.openxmlformats.org/drawingml/2006/main";
+    PictureShadow shadow;bool ok=true;
+    const auto at=r.attributes();
+    auto emu=[&](const QString& key,qreal& value){
+        if(!at.hasAttribute(key))return;
+        bool valid=false;value=at.value(key).toDouble(&valid);
+        if(!valid||!std::isfinite(value)||value<0||value>1270000)ok=false;
+    };
+    emu("blurRad",shadow.blur);emu("dist",shadow.distance);
+    if(at.hasAttribute("dir")){
+        bool valid=false;shadow.direction=at.value("dir").toInt(&valid);
+        if(!valid||shadow.direction<0||shadow.direction>=21600000)ok=false;
+    }
+    for(const auto& key:{QStringLiteral("sx"),QStringLiteral("sy"),QStringLiteral("kx"),QStringLiteral("ky")}){
+        if(!at.hasAttribute(key))continue;
+        bool valid=false;const auto v=at.value(key).toInt(&valid);
+        if(!valid||v!=(key.startsWith('s')?100000:0))ok=false;
+    }
+    const auto rotate=at.value("rotWithShape");
+    if(!rotate.isEmpty()&&rotate!=QStringLiteral("0")&&rotate!=QStringLiteral("1")&&rotate!=QStringLiteral("false")&&rotate!=QStringLiteral("true"))ok=false;
+    shadow.rotate=rotate!=QStringLiteral("0")&&rotate!=QStringLiteral("false");
+    int count=0;
+    while(r.readNextStartElement()){
+        if(r.namespaceUri()!=a){ok=false;r.skipCurrentElement();continue;}
+        bool unsupported=false;shadow.color=readDrawingColor(r,theme,&unsupported);
+        if(++count!=1||unsupported||!shadow.color.isValid())ok=false;
+    }
+    *supported=ok&&!r.hasError()&&count==1;
+    return *supported?shadow:PictureShadow{};
+}
 struct SceneNode {
     unsigned id=0;
     QString kind,name,text,geometry,mediaPart,fontFamily,creationId;
@@ -85,6 +125,7 @@ struct SceneNode {
     bool flipH=false,flipV=false,hidden=false;
     QColor fill,stroke,textColor;
     LinearShapeFill gradient;
+    PictureShadow shadow;
     qreal fontPt=0;
     bool bold=false,hasTransform=false,inheritedTransform=false;
     PlaceholderKey placeholder;
@@ -367,8 +408,14 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
             }
             // Until the shadow renderer can extend the painted bounds safely,
             // never report these omitted authored effects as complete coverage.
-            if(ns==a&&name==QStringLiteral("outerShdw"))
-                warn(textProps?QStringLiteral("Text outer shadow not resolved"):QStringLiteral("Shape or picture outer shadow not resolved"));
+            if(ns==a&&name==QStringLiteral("outerShdw")){
+                if(node.kind=="pic"&&props&&depth==props+2&&parents.isEmpty()){
+                    bool supported=false;node.shadow=readPictureShadow(r,theme,&supported);
+                    if(!supported)warn("Picture outer shadow parameters not resolved");
+                    --depth;continue;
+                }
+                warn(textProps?QStringLiteral("Text outer shadow not resolved"):QStringLiteral("Shape or grouped picture outer shadow not resolved"));
+            }
             if(ns==a&&(name==QStringLiteral("innerShdw")||name==QStringLiteral("glow")||
                        name==QStringLiteral("reflection")||name==QStringLiteral("softEdge")||
                        name==QStringLiteral("blur")))warn("Shape or text effect not resolved");
