@@ -271,6 +271,26 @@ void runDoc(dung::Engine& eng, const QString& label, const QString& path, bool w
                   label + ": viền xanh ở cạnh phải và dưới vùng kéo thật",
                   QString("bottom=%1 right=%2").arg(bottom).arg(right));
         }
+        // A high-frequency mouse can repeatedly report an identical point.
+        // Wait past the coalescing interval to catch redundant engine dispatch.
+        const QPoint repeatedStart(120,60),repeatedEnd(210,100);
+        const auto repeatedMoves=view.coalescedDragDispatches();
+        const auto repeatedUps=view.mouseUpDispatches();
+        QMouseEvent repeatedDown(QEvent::MouseButtonPress,repeatedStart,vp->mapToGlobal(repeatedStart),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+        QApplication::sendEvent(vp,&repeatedDown);
+        for(int i=0;i<8;++i){
+            QMouseEvent sameMove(QEvent::MouseMove,repeatedEnd,vp->mapToGlobal(repeatedEnd),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
+            QApplication::sendEvent(vp,&sameMove);
+            pump(15);
+        }
+        QMouseEvent repeatedUp(QEvent::MouseButtonRelease,repeatedEnd,vp->mapToGlobal(repeatedEnd),Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
+        QApplication::sendEvent(vp,&repeatedUp);
+        check(view.coalescedDragDispatches()==repeatedMoves&&view.mouseUpDispatches()==repeatedUps+1,
+              label+": stationary duplicate drag events do not wake the engine; mouse-up retained");
+        pump(500);
+        const QRect repeatedSelection=view.cellSelectionViewRect();
+        check(repeatedSelection.contains(repeatedStart)&&repeatedSelection.contains(repeatedEnd),
+              label+": stationary duplicate filtering preserves the selected range");
         click(vp,QPoint(120,60));pump(500);
         check(view.cellSelectionViewRect()==view.cellCursorViewRect(),label + ": click một ô xóa viền vùng cũ");
         const auto releases=view.mouseUpDispatches();
