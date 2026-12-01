@@ -1375,6 +1375,40 @@ int main(int argc, char** argv) {
               decodedFly.durationMs==800&&decodedFly.exit==exiting,
               "Synchronized diagonal Fly entrance and exit decode both authored motion channels");
     }
+    // OOXML floating point values can use decimal or scientific notation.
+    for(bool exiting:{false,true}){
+        using namespace dung::pptmodel;
+        AnimationOptions zoom;zoom.shapeId=42;zoom.filter=AnimationFilter::Zoom;zoom.durationMs=800;zoom.exit=exiting;
+        QByteArray xml;TimingTree timing;
+        const bool parsed=patchAnimationXml(animXml,zoom,&xml).ok&&readTimingTree(xml,&timing);
+        auto findEffect=[](auto&& self,TimingNode& n)->TimingNode*{
+            if(n.name=="cTn"&&n.attributes.contains("presetClass"))return &n;
+            for(auto& child:n.children)if(auto* found=self(self,child))return found;
+            return nullptr;
+        };
+        auto* effect=parsed?findEffect(findEffect,timing.root):nullptr;
+        auto rewrite=[](auto&& self,TimingNode& n,const QString& value)->int{
+            int count=0;
+            if((n.name=="strVal"||n.name=="fltVal")&&n.attr("val")=="0"){
+                n.name="fltVal";n.attributes.insert("val",value);++count;
+            }
+            for(auto& child:n.children)count+=self(self,child,value);
+            return count;
+        };
+        ScheduledEffect decodedZoom;
+        const bool accepted=effect&&rewrite(rewrite,*effect,QStringLiteral("0.00e0"))==2&&
+            decodeScheduledEffect(*effect,0,&decodedZoom)&&decodedZoom.kind==slideshow::TransitionKind::Zoom&&
+            decodedZoom.durationMs==800&&decodedZoom.exit==exiting;
+        check(accepted,"Numeric zero lexical variants decode Zoom entrance and exit");
+        if(accepted){
+            auto invalidate=[](auto&& self,TimingNode& n)->void{
+                if(n.name=="fltVal"&&n.attr("val")=="0.00e0")n.attributes.insert("val",QStringLiteral("0.5"));
+                for(auto& child:n.children)self(self,child);
+            };
+            invalidate(invalidate,*effect);
+            check(!decodeScheduledEffect(*effect,0,&decodedZoom),"Nonzero size keyframes must not silently decode as Zoom");
+        }
+    }
     AnimationOptions invalidFilter;invalidFilter.shapeId=42;invalidFilter.filter=static_cast<AnimationFilter>(99);
     check(!patchAnimationXml(animXml,invalidFilter,&out).ok,"reject unknown animation filter");
     check(!patchAnimationXml(animated,anim,&out).ok,"refuse overwrite existing animation");
@@ -1691,6 +1725,19 @@ int main(int argc, char** argv) {
           automaticDecoded[1].filter==AnimationFilter::TurnAndGrow&&
           patchAnimationSequenceXml(twoShapes,automaticDecoded,&growRecreated).ok&&growCreated==growRecreated,
           "edit and round-trip native Turn and Grow without replacing with Fade");
+    {
+        using namespace dung::pptmodel;
+        auto numericGrow=growCreated;
+        numericGrow.replace("<p:fltVal val=\"90\"","<p:fltVal val=\"9e1\"");
+        numericGrow.replace("<p:fltVal val=\"0\"","<p:fltVal val=\"0.0\"");
+        TimingTree timing;
+        QVector<AnimationGroup> groups;
+        bool found=false;
+        if(readTimingTree(numericGrow,&timing)&&compileAnimationGroups(timing,&groups))
+            for(const auto& group:groups)for(const auto& effect:group.effects)
+                if(effect.turnAndGrow&&effect.durationMs==500)found=true;
+        check(found,"Turn and Grow decodes equivalent decimal and exponent keyframes");
+    }
     auto unsupportedAuto=autoWipe;unsupportedAuto.filter=AnimationFilter::Zoom;
     check(!patchAnimationSequenceXml(twoShapes,{autoFirst,unsupportedAuto},&out).ok,
           "reject unsupported automatic effect rather than replace with Fade");
