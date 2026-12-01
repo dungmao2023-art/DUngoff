@@ -46,7 +46,14 @@ bool editableText(const QString& text){
     }
     return true;
 }
-struct Session{Session(){FPDF_InitLibrary();}~Session(){FPDF_DestroyLibrary();}};
+// All calls, including retained read-only documents, are serialized by mutex.
+int libraryUsers=0;
+struct Session{
+    Session(){if(libraryUsers++==0)FPDF_InitLibrary();}
+    ~Session(){if(--libraryUsers==0)FPDF_DestroyLibrary();}
+    Session(const Session&)=delete;
+    Session& operator=(const Session&)=delete;
+};
 struct Doc{FPDF_DOCUMENT p;~Doc(){if(p)FPDF_CloseDocument(p);}};
 struct Page{FPDF_PAGE p;~Page(){if(p)FPDF_ClosePage(p);}};
 struct Text{FPDF_TEXTPAGE p;~Text(){if(p)FPDFText_ClosePage(p);}};
@@ -76,27 +83,16 @@ QStringList texts(FPDF_PAGE p,FPDF_TEXTPAGE t){
 }
 }
 #endif
-TextInventory inspectTextObjects(const QString& source,int page,const QByteArray& expectedSource){
+#ifdef DUNG_HAVE_PDFIUM_EDIT
+namespace {
+TextInventory inspectTextDocument(FPDF_DOCUMENT document,int page){
     TextInventory result;
     auto reject=[&](const QString& message){result.objects.clear();result.error=message;return result;};
-#ifndef DUNG_HAVE_PDFIUM_EDIT
-    return reject(QStringLiteral("Bản cài chưa có PDFium Editing SDK."));
-#else
-    QFile input(source);
-    if(expectedSource.size()!=32||!input.open(QIODevice::ReadOnly)||input.size()<=0||input.size()>128LL*1024*1024)
-        return reject(QStringLiteral("Không đọc được nguồn PDF."));
-    const auto bytes=input.readAll();
-    if(input.error()!=QFileDevice::NoError||bytes.size()!=input.size()||
-       QCryptographicHash::hash(bytes,QCryptographicHash::Sha256)!=expectedSource)
-        return reject(QStringLiteral("PDF nguồn đã thay đổi."));
-    input.close();
-    QMutexLocker lock(&mutex);Session session;
-    Doc doc{FPDF_LoadMemDocument64(bytes.constData(),size_t(bytes.size()),nullptr)};
-    if(!doc.p||FPDF_GetSecurityHandlerRevision(doc.p)!=-1||FPDF_GetSignatureCount(doc.p)!=0||
-       FPDF_GetFormType(doc.p)!=FORMTYPE_NONE)
+    if(!document||FPDF_GetSecurityHandlerRevision(document)!=-1||FPDF_GetSignatureCount(document)!=0||
+       FPDF_GetFormType(document)!=FORMTYPE_NONE)
         return reject(QStringLiteral("Chưa hỗ trợ chỉnh PDF mã hóa, có chữ ký hoặc form."));
-    if(page<1||page>FPDF_GetPageCount(doc.p))return reject(QStringLiteral("Trang không hợp lệ."));
-    Page pg{FPDF_LoadPage(doc.p,page-1)};
+    if(page<1||page>FPDF_GetPageCount(document))return reject(QStringLiteral("Trang không hợp lệ."));
+    Page pg{FPDF_LoadPage(document,page-1)};
     if(!pg.p)return reject(QStringLiteral("Không mở được trang."));
     const double pw=FPDF_GetPageWidthF(pg.p),ph=FPDF_GetPageHeightF(pg.p);
     FS_RECTF box{};
@@ -126,29 +122,15 @@ TextInventory inspectTextObjects(const QString& source,int page,const QByteArray
         result.objects.append({text,QRectF(l/pw,1-t/ph,(r-l)/pw,(t-b)/ph)});
     }
     return result;
-#endif
 }
-ImageSelection inspectImageAt(const QString& source,int page,QPointF point,const QByteArray& expectedSource){
+ImageSelection inspectImageDocument(FPDF_DOCUMENT document,int page,QPointF point){
     auto reject=[](const QString& message){return ImageSelection{{},message};};
-#ifndef DUNG_HAVE_PDFIUM_EDIT
-    return reject(QStringLiteral("Bản cài chưa có PDFium Editing SDK."));
-#else
-    QFile input(source);
-    if(expectedSource.size()!=32||!std::isfinite(point.x())||!std::isfinite(point.y())||
-       !QRectF(0,0,1,1).contains(point)||!input.open(QIODevice::ReadOnly)||
-       input.size()<=0||input.size()>128LL*1024*1024)
-        return reject(QStringLiteral("Nguồn hoặc vị trí không hợp lệ."));
-    const auto bytes=input.readAll();
-    if(input.error()!=QFileDevice::NoError||bytes.size()!=input.size()||
-       QCryptographicHash::hash(bytes,QCryptographicHash::Sha256)!=expectedSource)
-        return reject(QStringLiteral("PDF nguồn đã thay đổi."));
-    input.close();
-    QMutexLocker lock(&mutex);Session session;
-    Doc doc{FPDF_LoadMemDocument64(bytes.constData(),size_t(bytes.size()),nullptr)};
-    if(!doc.p||FPDF_GetSecurityHandlerRevision(doc.p)!=-1||FPDF_GetSignatureCount(doc.p)!=0||
-       FPDF_GetFormType(doc.p)!=FORMTYPE_NONE||page<1||page>FPDF_GetPageCount(doc.p))
+    if(!std::isfinite(point.x())||!std::isfinite(point.y())||!QRectF(0,0,1,1).contains(point))
+        return reject(QStringLiteral("Vị trí chọn ảnh không hợp lệ."));
+    if(!document||FPDF_GetSecurityHandlerRevision(document)!=-1||FPDF_GetSignatureCount(document)!=0||
+       FPDF_GetFormType(document)!=FORMTYPE_NONE||page<1||page>FPDF_GetPageCount(document))
         return reject(QStringLiteral("Chưa hỗ trợ chỉnh ảnh trên PDF này."));
-    Page pg{FPDF_LoadPage(doc.p,page-1)};
+    Page pg{FPDF_LoadPage(document,page-1)};
     if(!pg.p)return reject(QStringLiteral("Không mở được trang."));
     const double pw=FPDF_GetPageWidthF(pg.p),ph=FPDF_GetPageHeightF(pg.p);
     FS_RECTF box{};
@@ -180,7 +162,52 @@ ImageSelection inspectImageAt(const QString& source,int page,QPointF point,const
     if(bounds.isEmpty()||!QRectF(0,0,1,1).contains(bounds))
         return reject(QStringLiteral("Ảnh vượt ngoài trang."));
     return {bounds,{}};
+}
+}
 #endif
+struct PreviewSource::NativeReadState {
+#ifdef DUNG_HAVE_PDFIUM_EDIT
+    // Own the bytes independently so PDFium never references a freed buffer.
+    QByteArray bytes;
+    FPDF_DOCUMENT document=nullptr;
+    std::unique_ptr<Session> session;
+    explicit NativeReadState(const QByteArray& data):bytes(data){
+        QMutexLocker lock(&mutex);
+        session=std::make_unique<Session>();
+        document=FPDF_LoadMemDocument64(bytes.constData(),size_t(bytes.size()),nullptr);
+    }
+    ~NativeReadState(){
+        QMutexLocker lock(&mutex);
+        if(document)FPDF_CloseDocument(document);
+        session.reset();
+    }
+#else
+    explicit NativeReadState(const QByteArray&){}
+#endif
+};
+TextInventory PreviewSource::inspectText(int page)const{
+#ifdef DUNG_HAVE_PDFIUM_EDIT
+    QMutexLocker lock(&mutex);
+    if(m_native)return inspectTextDocument(m_native->document,page);
+#endif
+    return {{},QStringLiteral("Chưa có tài liệu PDF native trong RAM.")};
+}
+ImageSelection PreviewSource::inspectImage(int page,QPointF point)const{
+#ifdef DUNG_HAVE_PDFIUM_EDIT
+    QMutexLocker lock(&mutex);
+    if(m_native)return inspectImageDocument(m_native->document,page,point);
+#endif
+    return {{},QStringLiteral("Chưa có tài liệu PDF native trong RAM.")};
+}
+TextInventory inspectTextObjects(const QString& source,int page,const QByteArray& expectedSource){
+    PreviewSource buffer;QString error;
+    if(!buffer.load(source,expectedSource,&error))return {{},error};
+    return buffer.inspectText(page);
+}
+ImageSelection inspectImageAt(const QString& source,int page,QPointF point,const QByteArray& expectedSource){
+    PreviewSource buffer;QString error;
+    if(!buffer.load(source,expectedSource,&error))return {{},error};
+    return buffer.inspectImage(page,point);
 }
 static dungpdf::Result editImage(const QString& source,int page,const QString& imagePath,
                            std::optional<QPointF> selected,QPointF center,
@@ -581,6 +608,11 @@ bool PreviewSource::load(const QString& source,const QByteArray& expectedSource,
     if(file.error()!=QFileDevice::NoError||bytes.size()!=file.size()||
        QCryptographicHash::hash(bytes,QCryptographicHash::Sha256)!=expectedSource)
         return reject(QStringLiteral("PDF nguồn đã thay đổi."));
+#ifdef DUNG_HAVE_PDFIUM_EDIT
+    auto native=std::make_shared<NativeReadState>(bytes);
+    if(!native->document)return reject(QStringLiteral("Không mở được PDF bằng PDFium."));
+    m_native=std::move(native);
+#endif
     m_bytes=std::move(bytes);m_path=source;m_identity=expectedSource;
     if(error)error->clear();
     return true;
