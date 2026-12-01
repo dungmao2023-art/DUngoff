@@ -7,6 +7,24 @@ namespace dung::excel {
 // Limited lossless edit primitive: replace the text of an existing plain
 // numeric or inline-string cell. Never rewrite the sheet, its namespaces,
 // styles, relationships, formulas, rich text, or extension elements.
+// Formula-free save is deliberately narrow until dependency recalculation
+// is connected. Reject sheets with dependent or unsupported structures.
+inline bool plainWorksheetForSave(const QByteArray& xml,QString* error=nullptr){
+    QXmlStreamReader r(xml);int depth=0;bool root=false;
+    while(!r.atEnd()){
+        r.readNext();if(r.isDTD())return ooxml::fail(error,"DTD is unsupported");
+        if(r.isStartElement()){
+            ++depth;const auto n=r.name();const bool own=r.namespaceUri()==spreadsheetNs;
+            if(depth==1){root=own&&n==QLatin1String("worksheet");if(!root)return ooxml::fail(error,"Invalid worksheet");}
+            if(own&&(n==QLatin1String("f")||n==QLatin1String("sheetProtection")||
+                n==QLatin1String("mergeCells")||n==QLatin1String("tableParts")||
+                n==QLatin1String("dataValidations")||n==QLatin1String("conditionalFormatting")||
+                n==QLatin1String("extLst")))
+                return ooxml::fail(error,"Workbook contains formulas or dependent structures; use the full editor");
+        }else if(r.isEndElement())--depth;
+    }
+    return root&&!r.hasError() ? true : ooxml::fail(error,"Invalid worksheet XML");
+}
 inline bool patchPlainCell(const QByteArray& xml,int row,int col,const QString& replacement,
                            QByteArray* out,QString* error=nullptr){
     if(!out||row<0||row>=maxRows||col<0||col>=maxColumns||replacement.size()>32767)
@@ -24,7 +42,9 @@ inline bool patchPlainCell(const QByteArray& xml,int row,int col,const QString& 
             const bool own=r.namespaceUri()==spreadsheetNs;
             const auto name=r.name();
             if(depth==1){root=own&&name==QLatin1String("worksheet");if(!root)return ooxml::fail(error,"Invalid worksheet");}
-            if(depth==2&&own&&name==QLatin1String("sheetProtection"))return ooxml::fail(error,"Protected worksheet");
+                if(depth==2&&own&&(name==QLatin1String("sheetProtection")||name==QLatin1String("mergeCells")||
+                name==QLatin1String("tableParts")||name==QLatin1String("dataValidations")))
+                return ooxml::fail(error,"Worksheet contains protected or dependent structures");
             if(depth==2&&own&&name==QLatin1String("sheetData"))inData=true;
             if(inData&&depth==3&&own&&name==QLatin1String("row"))inRow=true;
             if(inRow&&depth==4&&own&&name==QLatin1String("c")){
