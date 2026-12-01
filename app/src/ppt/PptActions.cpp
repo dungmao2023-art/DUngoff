@@ -48,6 +48,7 @@
 #include <QListWidget>
 #include <QAbstractItemModel>
 #include <QSet>
+#include <QHash>
 #include <QPointer>
 #include <QRegularExpression>
 #include <QGuiApplication>
@@ -189,6 +190,7 @@ class AnimationTimelineGraphic final : public QLabel {
 public:
     using QLabel::QLabel;
     QList<int> visibleRows;
+    QHash<int,QRectF> visibleBars;
     QRectF selectedBar;
     int selectedRow=-1,spanMs=1,originMs=0;
     bool selectedTimed=false,selectedEndVisible=false;
@@ -245,8 +247,13 @@ protected:
                     // Select on the same press, then start dragging if the
                     // pointer is over that row's bar. A rejected selection
                     // (for example unsaved form edits) must not start a drag.
+                    const bool hit=visibleBars.contains(row)&&visibleBars.value(row).adjusted(-4,-3,4,3).contains(QPointF(x,y));
+                    const int beforeOrigin=originMs,beforeSpan=spanMs;
                     if(row!=selectedRow&&rowSelected)rowSelected(row);
-                    if(row==selectedRow&&selectedBar.adjusted(-4,-3,4,3).contains(QPointF(x,y))){
+                    // Selecting another row may recenter the zoom window.
+                    // Do not begin an unintended drag on a shifted ruler.
+                    if(hit&&row==selectedRow&&beforeOrigin==originMs&&beforeSpan==spanMs&&
+                       selectedBar.adjusted(-4,-3,4,3).contains(QPointF(x,y))){
                         dragRow=row;dragX=event->pos().x();dragWidth=width();dragSpan=spanMs;
                         resizeEnd=selectedTimed&&selectedEndVisible&&qAbs(x-selectedBar.right())<=8;
                         setCursor(resizeEnd?Qt::SizeHorCursor:Qt::ClosedHandCursor);
@@ -2455,7 +2462,14 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         for(const int seconds:{1,2,5,10,20})timelineScale->addItem(QObject::tr("%1 giây").arg(seconds),seconds*1000);
         timelineScale->setToolTip(QObject::tr("Phóng to vùng thời gian quanh hiệu ứng đang chọn. Chọn Toàn nhóm để xem tổng thể."));
         timelineScaleRow->addWidget(new QLabel(QObject::tr("Khung thời gian"),&dialog));
-        timelineScaleRow->addWidget(timelineScale);timelineScaleRow->addStretch();
+        timelineScaleRow->addWidget(timelineScale);
+        auto* previousGroup=new QPushButton(QObject::tr("‹ Nhóm"),&dialog);
+        auto* nextGroup=new QPushButton(QObject::tr("Nhóm ›"),&dialog);
+        auto* groupPicker=new QComboBox(&dialog);
+        groupPicker->setAccessibleName(QObject::tr("Nhóm Animation"));
+        groupPicker->setToolTip(QObject::tr("Chuyển trực tiếp tới một nhóm phát Animation."));
+        timelineScaleRow->addStretch();
+        timelineScaleRow->addWidget(previousGroup);timelineScaleRow->addWidget(groupPicker);timelineScaleRow->addWidget(nextGroup);
         sequenceLayout->addWidget(timelineCaption);sequenceLayout->addLayout(timelineScaleRow);
         sequenceLayout->addWidget(timelineGraphic);
         auto* historyRow=new QHBoxLayout;
@@ -2497,13 +2511,31 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
         auto drawTimeline=[&]{
             QList<ppttransition::AnimationTiming> plan;
             const auto valid=ppttransition::planAnimation(effects,&plan);
-            timelineGraphic->visibleRows.clear();
+            timelineGraphic->visibleRows.clear();timelineGraphic->visibleBars.clear();
             timelineGraphic->selectedRow=-1;
             timelineGraphic->selectedBar=QRectF();
             timelineGraphic->setVisible(valid.ok&&!plan.isEmpty());
             timelineCaption->setVisible(valid.ok&&!plan.isEmpty());
-            timelineScale->setEnabled(valid.ok&&!plan.isEmpty());
-            if(!valid.ok||plan.isEmpty())return;
+            const bool available=valid.ok&&!plan.isEmpty();
+            timelineScale->setEnabled(available);
+            {
+                const QSignalBlocker block(groupPicker);
+                groupPicker->clear();
+                if(available){
+                    for(int k=0;k<plan.size();++k){
+                        if(k>0&&plan[k].click==plan[k-1].click)continue;
+                        groupPicker->addItem(QObject::tr("Nhóm %1").arg(plan[k].click),k);
+                    }
+                    const int selected=qBound(0,list->currentRow(),int(plan.size())-1);
+                    int index=0;
+                    while(index+1<groupPicker->count()&&groupPicker->itemData(index+1).toInt()<=selected)++index;
+                    groupPicker->setCurrentIndex(index);
+                }
+            }
+            groupPicker->setEnabled(available);
+            previousGroup->setEnabled(available&&groupPicker->currentIndex()>0);
+            nextGroup->setEnabled(available&&groupPicker->currentIndex()+1<groupPicker->count());
+            if(!available)return;
             const int selected=qBound(0,list->currentRow(),int(plan.size())-1);
             const int click=plan[selected].click;
             QList<int> group;int total=0;
@@ -2542,6 +2574,7 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 const qreal end=axisLeft+qreal(axisWidth)*(p.endMs-origin)/span;
                 const qreal left=qBound(qreal(axisLeft),x,qreal(axisRight-3));
                 const QRectF bar(left,y+2,qBound(qreal(3),end-left,qreal(axisRight)-left),12);
+                timelineGraphic->visibleBars.insert(row,bar);
                 painter.setBrush(o.exit?QColor("#B45309"):QColor("#0F766E"));
                 painter.setPen(row==selected?QPen(QColor("#172554"),2):QPen(Qt::NoPen));
                 painter.drawRoundedRect(bar,3,3);
@@ -2565,6 +2598,17 @@ QPushButton#AnimationPrimary{background:#C45530;color:white;font-weight:700;}
                 .arg(group.size()>shown?QObject::tr(" · đang xem %1–%2").arg(offset+1).arg(offset+shown):QString()));
         };
         QObject::connect(timelineScale,&QComboBox::currentIndexChanged,&dialog,[&](int){drawTimeline();});
+        auto selectGroup=[&](int index){
+            if(index<0||index>=groupPicker->count())return;
+            const int row=groupPicker->itemData(index).toInt();
+            if(timelineGraphic->rowSelected)timelineGraphic->rowSelected(row);
+            // A pending form edit can veto the selection; restore the
+            // picker to the actual selection instead of showing stale state.
+            drawTimeline();
+        };
+        QObject::connect(groupPicker,qOverload<int>(&QComboBox::activated),&dialog,selectGroup);
+        QObject::connect(previousGroup,&QPushButton::clicked,&dialog,[&]{selectGroup(groupPicker->currentIndex()-1);});
+        QObject::connect(nextGroup,&QPushButton::clicked,&dialog,[&]{selectGroup(groupPicker->currentIndex()+1);});
         auto updateTimeline=[&] {
             QList<ppttransition::AnimationTiming> plan;
             const auto result=ppttransition::planAnimation(effects,&plan);
