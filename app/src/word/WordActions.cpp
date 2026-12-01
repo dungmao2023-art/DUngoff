@@ -28,6 +28,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
+#include <QTimer>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QSpinBox>
@@ -933,10 +934,22 @@ bool handleAction(const QString& id, DocumentTab* tab, QWidget* parent) {
             b.recipient = ss(recipients->toPlainText()); b.signerRole = ss(role->text().trimmed().toUpper()); b.signerName = ss(signer->text().trimmed());
             return adminBlockHtml(b, head, tail);
         };
-        auto refresh = [&] { preview->setHtml(QString::fromStdString(render())); };
+        // Preview is derived UI, not the data inserted into the document.
+        // Coalesce a typing burst instead of rebuilding QTextDocument for
+        // every character; insertion below still calls render() on live fields.
+        QTimer previewTimer;
+        previewTimer.setSingleShot(true);previewTimer.setInterval(120);
+        QString lastPreview;
+        auto refresh = [&] {
+            const auto html=QString::fromStdString(render());
+            if(html==lastPreview)return;
+            lastPreview=html;preview->setHtml(html);
+        };
+        QObject::connect(&previewTimer,&QTimer::timeout,&dlg,refresh);
+        auto queuePreview=[&]{previewTimer.start();};
         for (auto* e : {agency, parentAgency, number, place, title, subject, role, signer})
-            QObject::connect(e, &QLineEdit::textChanged, &dlg, refresh);
-        QObject::connect(recipients, &QPlainTextEdit::textChanged, &dlg, refresh);
+            QObject::connect(e, &QLineEdit::textChanged, &dlg, queuePreview);
+        QObject::connect(recipients, &QPlainTextEdit::textChanged, &dlg, queuePreview);
         refresh();
         auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
         box->button(QDialogButtonBox::Ok)->setText(QObject::tr("Chèn vào văn bản"));
