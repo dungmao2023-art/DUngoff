@@ -1787,7 +1787,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         refreshNav();
         const bool noteReady=canvas->hasPage()&&!pending&&!findQpdf().isEmpty();
         annotate->setEnabled(noteReady);addText->setEnabled(noteReady);imageToggle->setEnabled(canvas->hasPage());
-        insertImage->setEnabled(noteReady&&pdfedit::available());moveImage->setEnabled(canvas->hasPage()&&pdfedit::available()&&(active||noteReady));replaceImage->setEnabled(insertImage->isEnabled());deleteImage->setEnabled(moveImage->isEnabled());
+        insertImage->setEnabled(canvas->hasPage()&&pdfedit::available()&&(active||noteReady));moveImage->setEnabled(canvas->hasPage()&&pdfedit::available()&&(active||noteReady));replaceImage->setEnabled(insertImage->isEnabled());deleteImage->setEnabled(moveImage->isEnabled());
         sourceRow->setEnabled(!active);ocrPage->setEnabled(!active&&list->currentItem());
         if(m_toolList){
             m_toolList->setEnabled(!active);
@@ -1885,7 +1885,8 @@ QWidget* PdfToolsDialog::buildSearch() {
         status->setText(error);return false;
     };
     auto sameChanges=[](const pdfedit::ObjectChanges& a,const pdfedit::ObjectChanges& b){
-        if(a.text.size()!=b.text.size()||a.images.size()!=b.images.size()||a.deletedImages.size()!=b.deletedImages.size())return false;
+        if(a.text.size()!=b.text.size()||a.images.size()!=b.images.size()||a.deletedImages.size()!=b.deletedImages.size()||a.assets.size()!=b.assets.size())return false;
+        for(qsizetype i=0;i<a.assets.size();++i){const auto& x=a.assets[i];const auto& y=b.assets[i];if(x.page!=y.page||x.selected!=y.selected||x.center!=y.center||x.widthPercent!=y.widthPercent||x.pixels.cacheKey()!=y.pixels.cacheKey())return false;}
         for(qsizetype i=0;i<a.deletedImages.size();++i)if(a.deletedImages[i].page!=b.deletedImages[i].page||a.deletedImages[i].selected!=b.deletedImages[i].selected)return false;
         for(int i=0;i<a.text.size();++i){
             const auto& x=a.text[i];const auto& y=b.text[i];
@@ -1904,6 +1905,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         for(const auto& change:changes.text)if(change.page==page)local.text.append(change);
         for(const auto& change:changes.images)if(change.page==page)local.images.append(change);
         for(const auto& change:changes.deletedImages)if(change.page==page)local.deletedImages.append(change);
+        for(const auto& change:changes.assets)if(change.page==page)local.assets.append(change);
         if(local.isEmpty()){
             if(!session->active()||!previewSource->matches(session->current,session->identity))previewSource->clear();
             canvas->setStagedImage({});return true;
@@ -1923,6 +1925,7 @@ QWidget* PdfToolsDialog::buildSearch() {
             for(const auto& change:ram->history[ram->cursor].text)if(change.page==page)before.text.append(change);
             for(const auto& change:ram->history[ram->cursor].images)if(change.page==page)before.images.append(change);
             for(const auto& change:ram->history[ram->cursor].deletedImages)if(change.page==page)before.deletedImages.append(change);
+            for(const auto& change:ram->history[ram->cursor].assets)if(change.page==page)before.assets.append(change);
             if(sameChanges(cached->changes,before)){
                 if(textTarget)previousRaster=cached->image;
                 const auto size=canvas->naturalSize();
@@ -2149,6 +2152,9 @@ QWidget* PdfToolsDialog::buildSearch() {
         for(const auto& deletion:ram->history[ram->cursor].deletedImages)if(deletion.page==page&&result.bounds.contains(deletion.selected)){
             status->setText(tr("Ảnh này đã bị xóa trong bản nháp."));return QRectF();
         }
+        for(const auto& asset:ram->history[ram->cursor].assets)if(asset.page==page&&asset.selected&&result.bounds.contains(*asset.selected)){
+            status->setText(tr("Lưu bản nháp trước khi di chuyển ảnh thay thế."));return QRectF();
+        }
         *imageIdentity=identity;*imageStart=result.bounds.center();
         return result.bounds;
     };
@@ -2212,6 +2218,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         }
         if(!replaced)local.images.append({page,imageStart->value(),bounds});
         for(const auto& deletion:ram->history[ram->cursor].deletedImages)if(deletion.page==page)local.deletedImages.append(deletion);
+        for(const auto& asset:ram->history[ram->cursor].assets)if(asset.page==page)local.assets.append(asset);
         if(local.size()>256)return;
         const auto pixels=canvas->naturalSize().scaled(QSize(1000,1400),Qt::KeepAspectRatio);
         if(pixels.isEmpty())return;
@@ -2250,6 +2257,34 @@ QWidget* PdfToolsDialog::buildSearch() {
         const double width=qAbs(original.bounds.width()-bounds.width())<.000001?0.:bounds.width()*100.;
         const auto dest=editDest(source.path,tr("Chỉnh ảnh"));if(dest.isEmpty())return;
         continueEditing(pdfedit::moveImage(source.path,page,hit,bounds.center(),width,identity,dest),tr("Chỉnh ảnh PDF"),page);
+    };
+    auto stageAsset=[=](int page,const QString& path,std::optional<QPointF> selected,QPointF center,double width){
+        QString error;
+        auto pixels=pdfedit::loadImagePixels(path,&error);
+        if(pixels.isNull()){status->setText(error);return;}
+        auto changes=ram->history[ram->cursor];
+        if(selected){
+            for(const auto& move:changes.images)if(move.page==page&&move.selected==*selected){status->setText(tr("Hoàn tác di chuyển hoặc lưu PDF trước khi thay ảnh này."));return;}
+            for(const auto& deletion:changes.deletedImages)if(deletion.page==page&&deletion.selected==*selected){status->setText(tr("Ảnh đã bị xóa."));return;}
+        }
+        int existing=-1;
+        if(selected)for(int i=0;i<changes.assets.size();++i)if(changes.assets[i].page==page&&changes.assets[i].selected==selected){existing=i;break;}
+        pdfedit::ObjectChanges::ImageAsset asset{page,selected,center,width,std::move(pixels)};
+        if(existing>=0)changes.assets[existing]=asset;else changes.assets.append(asset);
+        if(changes.assetBytes()>64LL*1024*1024){status->setText(tr("Ảnh trong bản nháp vượt 64 MiB. Lưu PDF để tiếp tục."));return;}
+        // Bound retained image history as well as current journal. Images are
+        // shared by value, so count unique pixel buffers across revisions.
+        QHash<qint64,qint64> buffers;
+        for(int i=0;i<=ram->cursor;++i)for(const auto& a:ram->history[i].assets)buffers.insert(a.pixels.cacheKey(),a.pixels.sizeInBytes());
+        for(const auto& a:changes.assets)buffers.insert(a.pixels.cacheKey(),a.pixels.sizeInBytes());
+        qint64 total=0;for(auto bytes:buffers)total+=bytes;
+        if(total>128LL*1024*1024){status->setText(tr("Lịch sử ảnh vượt 128 MiB. Lưu PDF để giải phóng bộ nhớ."));return;}
+        if(!showRam(changes))return;
+        while(ram->history.size()>ram->cursor+1)ram->history.removeLast();
+        ram->history.append(changes);++ram->cursor;
+        if(ram->history.size()>32){ram->history.removeAt(1);--ram->cursor;}
+        canvas->clearSelection();syncSession();
+        status->setText(tr("Đã cập nhật ảnh trong RAM · Ctrl+Z hoàn tác, Lưu PDF để xuất bản."));
     };
     canvas->placeNote=[=](QPointF point){
         if(addText->isChecked()){
@@ -2291,6 +2326,7 @@ QWidget* PdfToolsDialog::buildSearch() {
                 for(const auto& deletion:changes.deletedImages)if(deletion.page==page&&deletion.selected==center){
                     status->setText(tr("Ảnh này đã bị xóa."));return;
                 }
+                for(const auto& asset:changes.assets)if(asset.page==page&&asset.selected&&*asset.selected==center){status->setText(tr("Lưu hoặc hoàn tác ảnh thay thế trước khi xóa."));return;}
                 QRectF dirty=selected.bounds;
                 if(moved>=0){dirty=dirty.united(changes.images[moved].bounds);changes.images.removeAt(moved);}
                 else for(const auto& change:changes.images)if(change.page==page&&change.selected==center){
@@ -2318,6 +2354,13 @@ QWidget* PdfToolsDialog::buildSearch() {
             const auto image=QFileDialog::getOpenFileName(this,tr("Chọn ảnh thay thế"),QString(),tr("Ảnh (*.png *.jpg *.jpeg)"));
             if(image.isEmpty())return;
             if(!source.unchanged()||dungpdf::fingerprint(source.path)!=identity){rejectStale();return;}
+            if(session->active()&&session->current==source.path&&session->identity==identity&&*browsing){
+                if(!ensureNativeSource(source.path,identity))return;
+                const auto original=previewSource->inspectImage(page,point);
+                if(!original.error.isEmpty()){status->setText(original.error);return;}
+                stageAsset(page,image,original.bounds.center(),original.bounds.center(),30);
+                return;
+            }
             const auto dest=editDest(source.path,tr("Thay ảnh"));if(dest.isEmpty())return;
             continueEditing(runWithPasswords({source.path},[=]{return pdfedit::replaceImage(source.path,page,point,image,identity,dest);}),tr("Thay ảnh PDF"),page);
             return;
@@ -2336,6 +2379,9 @@ QWidget* PdfToolsDialog::buildSearch() {
             const int width=QInputDialog::getInt(this,tr("Kích thước ảnh"),tr("Chiều rộng (% trang). Giữ tỷ lệ ảnh."),30,5,100,5,&accepted);
             if(!accepted)return;
             if(!source.unchanged()||dungpdf::fingerprint(source.path)!=identity){rejectStale();return;}
+            if(session->active()&&session->current==source.path&&session->identity==identity&&*browsing){
+                stageAsset(page,image,std::nullopt,point,width);return;
+            }
             const auto dest=editDest(source.path,tr("Chèn ảnh"));if(dest.isEmpty())return;
             continueEditing(runWithPasswords({source.path},[=]{return pdfedit::insertImage(source.path,page,image,point,width,identity,dest);}),tr("Chèn ảnh PDF"),page);
             return;
