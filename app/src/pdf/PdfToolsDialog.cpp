@@ -1680,7 +1680,7 @@ QWidget* PdfToolsDialog::buildSearch() {
     });
     if(!pdfedit::available())edit->setToolTip(tr("Bản cài chưa có PDFium Editing SDK."));
     auto session=std::make_shared<PdfEditSession>();
-    struct RamEdits {QVector<QVector<pdfedit::TextChange>> history{QVector<pdfedit::TextChange>{}};int cursor=0;bool pending()const{return cursor>0&&!history[cursor].isEmpty();}void reset(){history.clear();history.append(QVector<pdfedit::TextChange>{});cursor=0;}};
+    struct RamEdits {QVector<pdfedit::ObjectChanges> history{pdfedit::ObjectChanges{}};int cursor=0;bool pending()const{return cursor>0&&!history[cursor].isEmpty();}void reset(){history.clear();history.append(pdfedit::ObjectChanges{});cursor=0;}};
     auto ram=std::make_shared<RamEdits>();
     auto browsing=std::make_shared<bool>(false);
     auto initializedPath=std::make_shared<QString>();
@@ -1767,14 +1767,14 @@ QWidget* PdfToolsDialog::buildSearch() {
     auto syncSession=[=]{
         const bool active=session->active();
         const bool pending=ram->pending();
-        if(pending){findToggle->setChecked(false);showText->setChecked(false);imageToggle->setChecked(false);copy->setEnabled(false);highlight->setEnabled(false);underline->setEnabled(false);annotate->setChecked(false);addText->setChecked(false);}
+        if(pending){findToggle->setChecked(false);showText->setChecked(false);insertImage->setChecked(false);replaceImage->setChecked(false);deleteImage->setChecked(false);copy->setEnabled(false);highlight->setEnabled(false);underline->setEnabled(false);annotate->setChecked(false);addText->setChecked(false);}
         findToggle->setEnabled(!pending);showText->setEnabled(!pending);go->setEnabled(!pending);
         // Navigation is independent of the draft history. Only source-based
         // tools (search, copy, markup, image mutations) remain locked.
         refreshNav();
         const bool noteReady=canvas->hasPage()&&!pending&&!findQpdf().isEmpty();
-        annotate->setEnabled(noteReady);addText->setEnabled(noteReady);imageToggle->setEnabled(!pending);
-        insertImage->setEnabled(noteReady&&pdfedit::available());moveImage->setEnabled(insertImage->isEnabled());replaceImage->setEnabled(insertImage->isEnabled());deleteImage->setEnabled(insertImage->isEnabled());
+        annotate->setEnabled(noteReady);addText->setEnabled(noteReady);imageToggle->setEnabled(canvas->hasPage());
+        insertImage->setEnabled(noteReady&&pdfedit::available());moveImage->setEnabled(canvas->hasPage()&&pdfedit::available()&&(active||noteReady));replaceImage->setEnabled(insertImage->isEnabled());deleteImage->setEnabled(insertImage->isEnabled());
         sourceRow->setEnabled(!active);ocrPage->setEnabled(!active&&list->currentItem());
         if(m_toolList){
             m_toolList->setEnabled(!active);
@@ -1823,7 +1823,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         if(m_destinationCheck&&!m_destinationCheck(dest))return false;
         bool published=false;
         if(ram->pending()){
-            const auto result=pdfedit::replaceObjects(session->current,ram->history[ram->cursor],dest,session->identity);
+            const auto result=pdfedit::replacePageObjects(session->current,ram->history[ram->cursor],dest,session->identity);
             published=result.ok;
             if(!published){showResult(result,tr("Lưu bản PDF"));return false;}
         }else published=publishSession(*session,dest);
@@ -1862,26 +1862,28 @@ QWidget* PdfToolsDialog::buildSearch() {
         }
         syncSession();status->setText(tr("Đang sửa nhiều lần. Bấm Lưu bản cuối khi hoàn tất. Tệp gốc không đổi."));
     });
-    struct RamRaster {QString path;QByteArray identity;QVector<pdfedit::TextChange> changes;QImage image;};
+    struct RamRaster {QString path;QByteArray identity;pdfedit::ObjectChanges changes;QImage image;};
     auto rasters=std::make_shared<QHash<int,RamRaster>>();
-    auto showRam=[=](const QVector<pdfedit::TextChange>& changes){
+    auto showRam=[=](const pdfedit::ObjectChanges& changes){
         if(changes.size()>256){status->setText(tr("Tối đa 256 đối tượng trong một phiên sửa chữ."));return false;}
-        QVector<pdfedit::TextChange> local;
+        pdfedit::ObjectChanges local;
         const int page=list->currentItem()?list->currentItem()->data(Qt::UserRole).toInt():0;
-        for(const auto& change:changes)if(change.page==page)local.append(change);
+        for(const auto& change:changes.text)if(change.page==page)local.text.append(change);
+        for(const auto& change:changes.images)if(change.page==page)local.images.append(change);
         if(local.isEmpty()){canvas->setStagedImage({});return true;}
         if(!session->active()||!snapshot->has_value()||snapshot->value().path!=session->current||!snapshot->value().unchanged())return false;
         const auto cached=rasters->constFind(page);
         if(cached!=rasters->cend()&&cached->path==session->current&&cached->identity==session->identity&&
-           cached->image.size()==canvas->naturalSize()&&cached->changes.size()==local.size()){
+           cached->image.size()==canvas->naturalSize()&&cached->changes.text.size()==local.text.size()&&cached->changes.images.size()==local.images.size()){
             bool same=true;
-            for(int i=0;i<local.size();++i){
-                const auto& a=local[i];const auto& b=cached->changes[i];
+            for(int i=0;i<local.text.size();++i){
+                const auto& a=local.text[i];const auto& b=cached->changes.text[i];
                 if(a.oldText!=b.oldText||a.newText!=b.newText||a.selected!=b.selected){same=false;break;}
             }
+            for(int i=0;same&&i<local.images.size();++i){const auto& a=local.images[i];const auto& b=cached->changes.images[i];if(a.selected!=b.selected||a.bounds!=b.bounds)same=false;}
             if(same){canvas->setStagedImage(cached->image);return true;}
         }
-        const auto preview=pdfedit::previewTextChanges(session->current,local,page,canvas->naturalSize(),session->identity);
+        const auto preview=pdfedit::previewPageObjects(session->current,local,page,canvas->naturalSize(),session->identity);
         if(!preview.error.isEmpty()||preview.image.isNull()){status->setText(preview.error);return false;}
         // At most three additional full page rasters; a revision or text
         // change invalidates only the corresponding page's cached preview.
@@ -2025,22 +2027,46 @@ QWidget* PdfToolsDialog::buildSearch() {
     connect(underline,&QPushButton::clicked,w,[=]{saveMarkup(dungpdf::MarkupKind::Underline);});
     canvas->pickImage=[=](QPointF point){
         imageIdentity->clear();
-        if(ram->pending()||!list->currentItem()||!snapshot->has_value()||!snapshot->value().unchanged())return QRectF();
+        if(!list->currentItem()||!snapshot->has_value()||!snapshot->value().unchanged())return QRectF();
         const auto source=snapshot->value();
         const auto identity=session->active()&&session->current==source.path?session->identity:dungpdf::fingerprint(source.path);
-        const auto result=pdfedit::inspectImageAt(source.path,list->currentItem()->data(Qt::UserRole).toInt(),point,identity);
+        const int page=list->currentItem()->data(Qt::UserRole).toInt();
+        const auto& edits=ram->history[ram->cursor].images;
+        int staged=-1;
+        for(int i=0;i<edits.size();++i)if(edits[i].page==page&&edits[i].bounds.contains(point)){
+            if(staged>=0){status->setText(tr("Ảnh đã sửa chồng nhau."));return QRectF();}
+            staged=i;
+        }
+        if(staged>=0){*imageIdentity=identity;*imageStart=edits[staged].selected;return edits[staged].bounds;}
+        const auto result=pdfedit::inspectImageAt(source.path,page,point,identity);
         if(!result.error.isEmpty()){status->setText(result.error);return QRectF();}
-        *imageIdentity=identity;*imageStart=point;
+        for(const auto& change:edits)if(change.page==page&&result.bounds.contains(change.selected)){
+            status->setText(tr("Ảnh đã chuyển khỏi vị trí gốc."));return QRectF();
+        }
+        *imageIdentity=identity;*imageStart=result.bounds.center();
         return result.bounds;
     };
     canvas->applyImage=[=](QPointF selected,QRectF bounds){
-        if(ram->pending()||!list->currentItem()||!snapshot->has_value()||!snapshot->value().unchanged()){rejectStale();return;}
+        if(!list->currentItem()||!snapshot->has_value()||!snapshot->value().unchanged()){rejectStale();return;}
         const auto source=snapshot->value();const int page=list->currentItem()->data(Qt::UserRole).toInt();
         const auto identity=*imageIdentity;const auto hit=imageStart->value_or(selected);
         moveImage->setChecked(false);
         if(identity.size()!=32||dungpdf::fingerprint(source.path)!=identity){rejectStale();return;}
         const auto original=pdfedit::inspectImageAt(source.path,page,hit,identity);
         if(!original.error.isEmpty()){status->setText(original.error);return;}
+        if(session->active()&&session->current==source.path&&session->identity==identity&&*browsing){
+            auto changes=ram->history[ram->cursor];
+            for(int i=changes.images.size()-1;i>=0;--i)
+                if(changes.images[i].page==page&&original.bounds.contains(changes.images[i].selected))changes.images.removeAt(i);
+            if(bounds!=original.bounds)changes.images.append({page,original.bounds.center(),bounds});
+            if(!showRam(changes))return;
+            while(ram->history.size()>ram->cursor+1)ram->history.removeLast();
+            ram->history.append(changes);++ram->cursor;
+            if(ram->history.size()>32){ram->history.removeAt(1);--ram->cursor;}
+            canvas->clearSelection();syncSession();
+            status->setText(tr("RAM · %1 đối tượng chữ/ảnh đã sửa, chưa ghi PDF.").arg(changes.size()));
+            return;
+        }
         const double width=qAbs(original.bounds.width()-bounds.width())<.000001?0.:bounds.width()*100.;
         const auto dest=editDest(source.path,tr("Chỉnh ảnh"));if(dest.isEmpty())return;
         continueEditing(pdfedit::moveImage(source.path,page,hit,bounds.center(),width,identity,dest),tr("Chỉnh ảnh PDF"),page);
@@ -2142,7 +2168,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         QString currentText=old;
         auto sameTarget=[=](const pdfedit::TextChange& change){return change.page==page&&change.oldText==old&&change.selected&&
             QLineF(*change.selected,selected).length()<.00001;};
-        for(const auto& change:ram->history[ram->cursor])if(sameTarget(change))currentText=change.newText;
+        for(const auto& change:ram->history[ram->cursor].text)if(sameTarget(change))currentText=change.newText;
         const auto apply=[=](QString replacement){
             if(replacement.normalized(QString::NormalizationForm_C)==currentText.normalized(QString::NormalizationForm_C)){
                 status->setText(tr("Nội dung không đổi."));return;
@@ -2152,9 +2178,9 @@ QWidget* PdfToolsDialog::buildSearch() {
                 dungpdf::fingerprint(source.path)!=identity){rejectStale();return;}
             if(session->active()&&session->current==source.path&&session->identity==identity&&*browsing){
                 auto changes=ram->history[ram->cursor];
-                for(int i=changes.size()-1;i>=0;--i)if(sameTarget(changes[i]))changes.removeAt(i);
+                for(int i=changes.text.size()-1;i>=0;--i)if(sameTarget(changes.text[i]))changes.text.removeAt(i);
                 if(replacement.normalized(QString::NormalizationForm_C)!=old.normalized(QString::NormalizationForm_C))
-                    changes.append({page,old,replacement,selected});
+                    changes.text.append({page,old,replacement,selected});
                 if(!showRam(changes))return;
                 while(ram->history.size()>ram->cursor+1)ram->history.removeLast();
                 ram->history.append(changes);++ram->cursor;
