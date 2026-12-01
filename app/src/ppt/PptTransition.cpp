@@ -395,6 +395,14 @@ Result patchXml(const QByteArray& xml, const Options& o, QByteArray* output) {
         case Effect::WipeRight: fragment += QStringLiteral("<p:wipe dir=\"r\"/>"); break;
         case Effect::WipeUp: fragment += QStringLiteral("<p:wipe dir=\"u\"/>"); break;
         case Effect::WipeDown: fragment += QStringLiteral("<p:wipe dir=\"d\"/>"); break;
+        case Effect::CoverLeft: fragment += QStringLiteral("<p:cover dir=\"l\"/>"); break;
+        case Effect::CoverRight: fragment += QStringLiteral("<p:cover dir=\"r\"/>"); break;
+        case Effect::CoverUp: fragment += QStringLiteral("<p:cover dir=\"u\"/>"); break;
+        case Effect::CoverDown: fragment += QStringLiteral("<p:cover dir=\"d\"/>"); break;
+        case Effect::PullLeft: fragment += QStringLiteral("<p:pull dir=\"l\"/>"); break;
+        case Effect::PullRight: fragment += QStringLiteral("<p:pull dir=\"r\"/>"); break;
+        case Effect::PullUp: fragment += QStringLiteral("<p:pull dir=\"u\"/>"); break;
+        case Effect::PullDown: fragment += QStringLiteral("<p:pull dir=\"d\"/>"); break;
         default: return fail(QStringLiteral("Hiệu ứng không hợp lệ."));
         }
         fragment += QStringLiteral("</p:transition>");
