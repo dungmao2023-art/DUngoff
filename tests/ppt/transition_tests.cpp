@@ -368,8 +368,24 @@ int main(int argc, char** argv) {
         const auto twoVisibility=scheduleHead+groupXml(false,
             wrapEffect("clickEffect","entr",0,appear)+wrapEffect("afterEffect","exit",500,exitZoom))+scheduleTail;
         check(dung::pptmodel::readTimingTree(twoVisibility,&scheduleTree)&&
+              dung::pptmodel::compileAnimationGroups(scheduleTree,&groups)&&groups.size()==1&&
+              groups[0].effects.size()==2&&!groups[0].effects[0].exit&&groups[0].effects[1].exit&&
+              groups[0].span==1100,
+              "Sequential entrance and exit retain visibility lifecycle");
+        const auto lifecycle=scheduleHead+groupXml(false,
+            wrapEffect("clickEffect","entr",0,appear)+wrapEffect("afterEffect","emph",100,spin)+
+            wrapEffect("afterEffect","exit",600,exitZoom))+scheduleTail;
+        check(dung::pptmodel::readTimingTree(lifecycle,&scheduleTree)&&
+              dung::pptmodel::compileAnimationGroups(scheduleTree,&groups)&&groups.size()==1&&
+              groups[0].effects.size()==3&&!groups[0].effects[0].exit&&
+              groups[0].effects[1].emphasis&&groups[0].effects[2].exit&&groups[0].span==1200,
+              "Entrance Spin Exit evaluates held emphasis before exit");
+        const auto overlap=scheduleHead+groupXml(false,
+            wrapEffect("clickEffect","entr",0,appear)+wrapEffect("afterEffect","emph",100,spin)+
+            wrapEffect("withEffect","exit",300,exitZoom))+scheduleTail;
+        check(dung::pptmodel::readTimingTree(overlap,&scheduleTree)&&
               !dung::pptmodel::compileAnimationGroups(scheduleTree,&groups),
-              "Reject entrance and exit on the same object in one group until lifecycle ordering is supported");
+              "Reject overlapping emphasis and exit in a paired visibility lifecycle");
     }
     auto badSchedule=scheduleXml;badSchedule.replace("5400000","not-a-number");
     check(dung::pptmodel::readTimingTree(badSchedule,&scheduleTree)&&!dung::pptmodel::compileAnimationGroups(scheduleTree,&groups),
