@@ -352,6 +352,25 @@ int main(int argc, char** argv) {
               groups[0].effects[0].exit==exit&&groups[0].span==600,
               "Native Zoom supports numeric/formula zero and entrance/exit keyframes");
     }
+    {
+        auto sameGrow=grow;sameGrow.replace("spid=\"43\"","spid=\"42\"");
+        const auto exitZoom=disappear+zoomLeaf("ppt_w",true,true)+zoomLeaf("ppt_h",true,true);
+        const auto compoundExit=scheduleHead+groupXml(false,
+            wrapEffect("clickEffect","exit",0,exitZoom)+wrapEffect("withEffect","emph",0,spin)+
+            wrapEffect("withEffect","emph",0,sameGrow)+wrapEffect("withEffect","path",100,motion))+scheduleTail;
+        check(dung::pptmodel::readTimingTree(compoundExit,&scheduleTree)&&
+              dung::pptmodel::compileAnimationGroups(scheduleTree,&groups)&&groups.size()==1&&
+              groups[0].effects.size()==4&&groups[0].effects[0].exit&&
+              groups[0].effects[0].kind==slideshow::TransitionKind::Zoom&&
+              groups[0].effects[1].rotationBy==90&&groups[0].effects[2].autoReverse&&
+              groups[0].effects[3].motion&&groups[0].span==700,
+              "Exit combines with Spin Grow and delayed Motion Path");
+        const auto twoVisibility=scheduleHead+groupXml(false,
+            wrapEffect("clickEffect","entr",0,appear)+wrapEffect("afterEffect","exit",500,exitZoom))+scheduleTail;
+        check(dung::pptmodel::readTimingTree(twoVisibility,&scheduleTree)&&
+              !dung::pptmodel::compileAnimationGroups(scheduleTree,&groups),
+              "Reject entrance and exit on the same object in one group until lifecycle ordering is supported");
+    }
     auto badSchedule=scheduleXml;badSchedule.replace("5400000","not-a-number");
     check(dung::pptmodel::readTimingTree(badSchedule,&scheduleTree)&&!dung::pptmodel::compileAnimationGroups(scheduleTree,&groups),
           "Native schedule rejects invalid rotation instead of silently substituting Fade");
