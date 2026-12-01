@@ -128,7 +128,7 @@ inline QString simpleBackgroundImageId(const QByteArray& xml){
                 for(const auto& attr:r.attributes()){
                     bool ok=false;const int n=attr.value().toInt(&ok);
                     if(!ok||n!=0||!attr.namespaceUri().isEmpty()||
-                       (attr.name()!="l"&&attr.name()!="t"&&attr.name()!="r"&&attr.name()!="b"))valid=false;
+                       (attr.name()!=QStringLiteral("l")&&attr.name()!=QStringLiteral("t")&&attr.name()!=QStringLiteral("r")&&attr.name()!=QStringLiteral("b")))valid=false;
                 }
             }else valid=false;
         }else if(r.isEndElement()){
@@ -151,7 +151,7 @@ inline QString backgroundImagePart(const PresentationModel& model,const QString&
             if(++depth==1&&(r.namespaceUri()!=ns||r.name()!=QStringLiteral("Relationships")))return {};
             if(depth!=2||r.namespaceUri()!=ns||r.name()!=QStringLiteral("Relationship")||r.attributes().value("Id")!=id)continue;
             const auto at=r.attributes();
-            if(seen||at.value("Type")!=imageType||(!at.value("TargetMode").isEmpty()&&at.value("TargetMode")!="Internal"))return {};
+            if(seen||at.value("Type")!=imageType||(!at.value("TargetMode").isEmpty()&&at.value("TargetMode")!=QStringLiteral("Internal")))return {};
             seen=true;const auto raw=at.value("Target").toString();
             if(raw.isEmpty()||raw.contains(':')||raw.contains(QLatin1Char(0x5c))||raw.contains('%')||raw.contains('?')||raw.contains('#'))return {};
             part=QDir::cleanPath(raw.startsWith('/')?raw.mid(1):info.path()+"/"+raw);
