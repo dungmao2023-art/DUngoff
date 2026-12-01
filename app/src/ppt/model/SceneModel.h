@@ -23,6 +23,54 @@ struct SceneTextRun {
     QColor color;
     int bold=-1,italic=-1,underline=-1,strike=-1;
 };
+struct LinearShapeFill {
+    QVector<QPair<qreal,QColor>> stops;
+    int angle=0;
+    bool scaled=true;
+    bool operator==(const LinearShapeFill& other)const{
+        return stops==other.stops&&angle==other.angle&&scaled==other.scaled;
+    }
+};
+// Consume the complete gradFill. Support ordered linear stops with the
+// existing DrawingML color transformations; never approximate path fills.
+inline LinearShapeFill readLinearShapeFill(QXmlStreamReader& r,const ThemeContext& theme,bool* supported){
+    const QString a="http://schemas.openxmlformats.org/drawingml/2006/main";
+    LinearShapeFill fill;bool ok=true,hasStops=false,hasLine=false;
+    const auto attrs=r.attributes();
+    const auto rotate=attrs.value("rotWithShape"),flip=attrs.value("flip");
+    if((!rotate.isEmpty()&&rotate!=QStringLiteral("1")&&rotate!=QStringLiteral("true"))||
+       (!flip.isEmpty()&&flip!=QStringLiteral("none")))ok=false;
+    while(r.readNextStartElement()){
+        if(r.namespaceUri()!=a){ok=false;r.skipCurrentElement();continue;}
+        if(r.name()==QStringLiteral("gsLst")&&!hasStops){
+            hasStops=true;
+            while(r.readNextStartElement()){
+                if(r.namespaceUri()!=a||r.name()!=QStringLiteral("gs")){ok=false;r.skipCurrentElement();continue;}
+                qreal pos=0;
+                if(!drawingPercent(r.attributes().value("pos").toString(),&pos)||pos<0||pos>1)ok=false;
+                QColor color;int count=0;
+                while(r.readNextStartElement()){
+                    if(r.namespaceUri()!=a){ok=false;r.skipCurrentElement();continue;}
+                    bool unsupported=false;
+                    const auto candidate=readDrawingColor(r,theme,&unsupported);
+                    if(++count!=1||unsupported||!candidate.isValid())ok=false;
+                    color=candidate;
+                }
+                if(count!=1||fill.stops.size()>=64||(!fill.stops.isEmpty()&&pos<=fill.stops.last().first))ok=false;
+                else fill.stops.append({pos,color});
+            }
+        }else if(r.name()==QStringLiteral("lin")&&!hasLine){
+            hasLine=true;bool angleOk=false;fill.angle=r.attributes().value("ang").toInt(&angleOk);
+            const auto scaled=r.attributes().value("scaled");
+            if(!angleOk||fill.angle<0||fill.angle>=21600000||
+               (!scaled.isEmpty()&&scaled!=QStringLiteral("0")&&scaled!=QStringLiteral("1")&&scaled!=QStringLiteral("false")&&scaled!=QStringLiteral("true")))ok=false;
+            fill.scaled=scaled!=QStringLiteral("0")&&scaled!=QStringLiteral("false");
+            r.skipCurrentElement();
+        }else{ok=false;r.skipCurrentElement();}
+    }
+    *supported=ok&&!r.hasError()&&hasStops&&hasLine&&fill.stops.size()>=2;
+    return *supported?fill:LinearShapeFill{};
+}
 struct SceneNode {
     unsigned id=0;
     QString kind,name,text,geometry,mediaPart,fontFamily,creationId;
@@ -36,6 +84,7 @@ struct SceneNode {
     bool connectorSupported=true;
     bool flipH=false,flipV=false,hidden=false;
     QColor fill,stroke,textColor;
+    LinearShapeFill gradient;
     qreal fontPt=0;
     bool bold=false,hasTransform=false,inheritedTransform=false;
     PlaceholderKey placeholder;
@@ -280,7 +329,12 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
                     lineDepth=depth;qreal w=0;
                     if(at.hasAttribute("w")&&num(at,"w",&w)&&w>=0)node.strokeEmu=w;
                 }
-                if(name==QStringLiteral("gradFill")||name==QStringLiteral("pattFill"))warn("Complex shape fill not resolved");
+                if(name==QStringLiteral("gradFill")){
+                    bool supported=false;node.gradient=readLinearShapeFill(r,theme,&supported);
+                    if(!supported)warn("Complex shape gradient not resolved");
+                    --depth;continue;
+                }
+                if(name==QStringLiteral("pattFill"))warn("Complex shape fill not resolved");
             }
             if(node.kind=="cxnSp"&&props&&ns==a){
                 if(name==QStringLiteral("gd")&&at.value("name")==QStringLiteral("adj1")){

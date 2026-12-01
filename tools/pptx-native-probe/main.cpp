@@ -154,7 +154,16 @@ void drawNode(QPainter* p,const SceneNode& node,const QImage& image,qreal emuSca
             p->setFont(QFont("Sans Serif",9));
             p->drawText(rect,Qt::AlignCenter|Qt::TextWordWrap,QStringLiteral("Chưa hỗ trợ: ")+node.name);
         }else{
-            p->setBrush(node.fill.isValid()?QBrush(node.fill):QBrush(Qt::NoBrush));
+            if(!node.gradient.stops.isEmpty()){
+                const qreal radians=node.gradient.angle/60000.*3.14159265358979323846/180.;
+                const QPointF axis(std::cos(radians),std::sin(radians));
+                const QRectF area=node.gradient.scaled?QRectF(0,0,1,1):rect;
+                const qreal half=(qAbs(axis.x())*area.width()+qAbs(axis.y())*area.height())/2;
+                QLinearGradient gradient(area.center()-axis*half,area.center()+axis*half);
+                if(node.gradient.scaled)gradient.setCoordinateMode(QGradient::ObjectBoundingMode);
+                for(const auto& stop:node.gradient.stops)gradient.setColorAt(stop.first,stop.second);
+                p->setBrush(QBrush(gradient));
+            }else p->setBrush(node.fill.isValid()?QBrush(node.fill):QBrush(Qt::NoBrush));
             p->setPen(node.stroke.isValid()?QPen(node.stroke,1):QPen(Qt::NoPen));
             if(node.geometry=="ellipse")p->drawEllipse(rect);
             else if(node.geometry=="roundRect")p->drawRoundedRect(rect,8,8);

@@ -57,7 +57,7 @@ inline bool sameMorphAppearance(const SceneNode& a,const SceneNode& b){
            a.imageCrop==b.imageCrop&&a.pictureEffects==b.pictureEffects&&a.strokeEmu==b.strokeEmu&&a.connectorBend==b.connectorBend&&
            a.connectorSupported==b.connectorSupported&&sameGroupChildren(a,b)&&
            a.text==b.text&&sameTextRuns(a.textRuns,b.textRuns)&&a.fontFamily==b.fontFamily&&a.fontPt==b.fontPt&&
-           a.bold==b.bold&&a.fill==b.fill&&a.stroke==b.stroke&&a.textColor==b.textColor&&
+           a.bold==b.bold&&a.fill==b.fill&&a.gradient==b.gradient&&a.stroke==b.stroke&&a.textColor==b.textColor&&
            a.flipH==b.flipH&&a.flipV==b.flipV&&a.alignment==b.alignment&&a.anchor==b.anchor&&
            a.insetLeft==b.insetLeft&&a.insetRight==b.insetRight&&a.insetTop==b.insetTop&&a.insetBottom==b.insetBottom&&
            (a.text.isEmpty()||a.bounds.size()==b.bounds.size());

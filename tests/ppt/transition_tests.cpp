@@ -75,6 +75,18 @@ int main(int argc, char** argv) {
             invalid.readNextStartElement();unsupported=false;
             check(readPictureEffects(invalid,theme,&unsupported).isEmpty()&&unsupported,"Reject invalid BiLevel threshold");
         }
+        {
+            const QByteArray gradientXml=R"XML(<a:gradFill xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:gsLst><a:gs pos="0"><a:srgbClr val="FFFFFF"><a:lumMod val="95000"/></a:srgbClr></a:gs><a:gs pos="46000"><a:srgbClr val="FFFFFF"/></a:gs><a:gs pos="100000"><a:srgbClr val="FFFFFF"><a:alpha val="0"/></a:srgbClr></a:gs></a:gsLst><a:lin ang="5400000" scaled="1"/></a:gradFill>)XML";
+            QXmlStreamReader reader(gradientXml);reader.readNextStartElement();bool supported=false;
+            const auto gradient=readLinearShapeFill(reader,theme,&supported);
+            check(supported&&gradient.stops.size()==3&&gradient.angle==5400000&&gradient.scaled&&
+                  gradient.stops.first().second.red()==242&&gradient.stops.last().second.alpha()==0,
+                  "Reference linear gradient preserves color transforms and transparent final stop");
+            SceneNode before,after;before.gradient=gradient;after=before;
+            check(sameMorphAppearance(before,after),"Identical linear gradient retains Morph appearance");
+            after.gradient.angle=0;
+            check(!sameMorphAppearance(before,after),"Changed gradient direction does not reuse old Morph appearance");
+        }
         const auto unsupported=inheritedBackground(bg("<a:gradFill/>"),layout,master,theme);
         check(unsupported.present&&!unsupported.color.isValid()&&!unsupported.warning.isEmpty(),"Unsupported explicit background is not mistaken for inherited solid color");
     }
