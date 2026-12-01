@@ -130,6 +130,13 @@ void UpdateChecker::startDownload(const update::Release& rel, const update::Asse
             emit failed(err);
             return;
         }
-        if(isPack)emit templatesVerified(dest,expectedHex);else emit verified(dest, expectedHex);
+        if(isPack)emit templatesVerified(dest,expectedHex);
+        else {
+            if(!update::saveInstallerReceipt(dest,expectedHex,&err)){
+                emit failed(err.isEmpty()?tr("Bộ cài đã tải nhưng chưa lưu được SHA-256 dự phòng."):err);
+                return;
+            }
+            emit verified(dest,expectedHex);
+        }
     });
 }
