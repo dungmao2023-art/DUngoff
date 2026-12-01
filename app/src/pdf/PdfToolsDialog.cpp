@@ -2287,18 +2287,32 @@ QWidget* PdfToolsDialog::buildSearch() {
         const auto dest=editDest(source.path,tr("Chỉnh ảnh"));if(dest.isEmpty())return;
         continueEditing(pdfedit::moveImage(source.path,page,hit,bounds.center(),width,identity,dest),tr("Chỉnh ảnh PDF"),page);
     };
-    auto stageAsset=[=](int page,const QString& path,std::optional<QPointF> selected,QPointF center,double width){
+    auto stageAsset=[=](int page,const QString& path,std::optional<QPointF> selected,QPointF center,double width,int assetIndex=-1,QRectF fitBounds=QRectF()){
         QString error;
         auto pixels=pdfedit::loadImagePixels(path,&error);
         if(pixels.isNull()){status->setText(error);return;}
         auto changes=ram->history[ram->cursor];
         if(selected){
-            for(const auto& move:changes.images)if(move.page==page&&move.selected==*selected){status->setText(tr("Hoàn tác di chuyển hoặc lưu PDF trước khi thay ảnh này."));return;}
+            for(int i=0;i<changes.images.size();++i)if(changes.images[i].page==page&&changes.images[i].selected==*selected){
+                fitBounds=changes.images[i].bounds;changes.images.removeAt(i);break;
+            }
             for(const auto& deletion:changes.deletedImages)if(deletion.page==page&&deletion.selected==*selected){status->setText(tr("Ảnh đã bị xóa."));return;}
         }
-        int existing=-1;
-        if(selected)for(int i=0;i<changes.assets.size();++i)if(changes.assets[i].page==page&&changes.assets[i].selected==selected){existing=i;break;}
+        int existing=assetIndex;
+        if(existing<0&&selected)for(int i=0;i<changes.assets.size();++i)if(changes.assets[i].page==page&&changes.assets[i].selected==selected){existing=i;break;}
+        if(existing>=0){
+            if(existing>=changes.assets.size()||changes.assets[existing].page!=page)return;
+            if(fitBounds.isEmpty())fitBounds=previewSource->assetBounds(changes.assets[existing]);
+            selected=changes.assets[existing].selected;
+        }
         pdfedit::ObjectChanges::ImageAsset asset{page,selected,center,width,std::move(pixels)};
+        if(!fitBounds.isEmpty()){
+            const auto natural=previewSource->assetBounds(asset);
+            if(natural.isEmpty()){status->setText(tr("Không xác định được tỷ lệ ảnh thay thế."));return;}
+            const double scale=qMin(fitBounds.width()/natural.width(),fitBounds.height()/natural.height());
+            asset.overrideBounds=QRectF(QPointF(),natural.size()*scale);
+            asset.overrideBounds.moveCenter(fitBounds.center());
+        }
         if(existing>=0)changes.assets[existing]=asset;else changes.assets.append(asset);
         if(changes.assetBytes()>64LL*1024*1024){status->setText(tr("Ảnh trong bản nháp vượt 64 MiB. Lưu PDF để tiếp tục."));return;}
         // Bound retained image history as well as current journal. Images are
@@ -2408,7 +2422,20 @@ QWidget* PdfToolsDialog::buildSearch() {
             if(!source.unchanged()||dungpdf::fingerprint(source.path)!=identity){rejectStale();return;}
             if(session->active()&&session->current==source.path&&session->identity==identity&&*browsing){
                 if(!ensureNativeSource(source.path,identity))return;
-                const auto original=previewSource->inspectImage(page,point);
+                const auto& changes=ram->history[ram->cursor];
+                int assetHit=-1;QRectF fit;
+                for(int k=0;k<changes.assets.size();++k)if(changes.assets[k].page==page){
+                    const auto r=previewSource->assetBounds(changes.assets[k]);
+                    if(r.contains(point)){if(assetHit>=0){status->setText(tr("Có nhiều ảnh chồng nhau."));return;}assetHit=k;fit=r;}
+                }
+                if(assetHit>=0){
+                    stageAsset(page,image,changes.assets[assetHit].selected,fit.center(),30,assetHit,fit);return;
+                }
+                int moved=-1;
+                for(int k=0;k<changes.images.size();++k)if(changes.images[k].page==page&&changes.images[k].bounds.contains(point)){
+                    if(moved>=0){status->setText(tr("Có nhiều ảnh chồng nhau."));return;}moved=k;
+                }
+                const auto original=previewSource->inspectImage(page,moved>=0?changes.images[moved].selected:point);
                 if(!original.error.isEmpty()){status->setText(original.error);return;}
                 stageAsset(page,image,original.bounds.center(),original.bounds.center(),30);
                 return;
