@@ -2201,10 +2201,10 @@ QWidget* PdfToolsDialog::buildSearch() {
         bool replaced=false;
         for(const auto& change:ram->history[ram->cursor].images)if(change.page==page){
             auto copy=change;
-            if(copy.selected==*imageStart){copy.bounds=bounds;replaced=true;}
+            if(copy.selected==imageStart->value()){copy.bounds=bounds;replaced=true;}
             local.images.append(copy);
         }
-        if(!replaced)local.images.append({page,*imageStart,bounds});
+        if(!replaced)local.images.append({page,imageStart->value(),bounds});
         if(local.size()>256)return;
         const auto pixels=canvas->naturalSize().scaled(QSize(1000,1400),Qt::KeepAspectRatio);
         if(pixels.isEmpty())return;
