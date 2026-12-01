@@ -215,6 +215,49 @@ PreviewSource::DraftStats PreviewSource::draftStats()const{
 #endif
     return {};
 }
+QRectF PreviewSource::textBounds(const ObjectChanges& journal,int page,const TextChange& target)const{
+#ifdef DUNG_HAVE_PDFIUM_EDIT
+    QMutexLocker lock(&mutex);
+    if(!m_native||!m_native->draft.document||!sameJournal(m_native->draft.changes,journal))return {};
+    const auto& draft=m_native->draft;
+    int ordinal=0,selected=-1;
+    for(const auto& change:journal.text)if(change.page==page){
+        if(change.oldText==target.oldText&&change.selected==target.selected){
+            if(selected>=0)return {};
+            selected=ordinal;
+        }
+        ++ordinal;
+    }
+    const auto targets=draft.textTargets.value(page);
+    if(selected<0||selected>=targets.size())return {};
+    const int index=targets[selected];
+    Page pg{FPDF_LoadPage(draft.document,page-1)};
+    if(!pg.p)return {};
+    const double w=FPDF_GetPageWidthF(pg.p),h=FPDF_GetPageHeightF(pg.p);
+    if(!std::isfinite(w)||!std::isfinite(h)||w<=0||h<=0||FPDFPage_GetRotation(pg.p)!=0)return {};
+    FS_RECTF pageBox{};
+    if(!FPDF_GetPageBoundingBox(pg.p,&pageBox)||std::abs(pageBox.left)>.01||
+       std::abs(pageBox.bottom)>.01||std::abs(pageBox.right-w)>.01||std::abs(pageBox.top-h)>.01)return {};
+    int n=0;
+    for(int i=0;i<FPDFPage_CountObjects(pg.p);++i){
+        auto object=FPDFPage_GetObject(pg.p,i);
+        if(!object||FPDFPageObj_GetType(object)!=FPDF_PAGEOBJ_TEXT||n++!=index)continue;
+        if(FPDFTextObj_GetTextRenderMode(object)!=FPDF_TEXTRENDERMODE_FILL)return {};
+        FS_MATRIX matrix{};
+        if(!FPDFPageObj_GetMatrix(object,&matrix)||matrix.a<=0||matrix.d<=0||
+           std::abs(matrix.b)>.0001||std::abs(matrix.c)>.0001)return {};
+        Text tp{FPDFText_LoadPage(pg.p)};
+        const auto expected=draft.expectedText.value(page);
+        if(!tp.p||index>=expected.size()||readText(object,tp.p)!=expected[index])return {};
+        float l=0,b=0,r=0,t=0;
+        if(!FPDFPageObj_GetBounds(object,&l,&b,&r,&t)||
+           !std::isfinite(l)||!std::isfinite(b)||!std::isfinite(r)||!std::isfinite(t)||
+           r<=l||t<=b||l<0||b<0||r>w||t>h)return {};
+        return QRectF(l/w,1-t/h,(r-l)/w,(t-b)/h);
+    }
+#endif
+    return {};
+}
 TextInventory PreviewSource::inspectText(int page)const{
 #ifdef DUNG_HAVE_PDFIUM_EDIT
     QMutexLocker lock(&mutex);
