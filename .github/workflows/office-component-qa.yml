@@ -177,7 +177,7 @@ jobs:
           cmake -S . -B app-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_BUILD_PPT_NATIVE_PROBE=ON -DDUNG_PDFIUM_ROOT="$PWD/app-build/pdfium"
           cmake --build app-build --target DungOffice dung-pdftest dung-pdfuitest dung-pptnativeprobe dung-margintest --parallel 2
           ./app-build/dung-margintest 2>&1 | tee creative-report/word-margins.log
-      - name: Verify incremental native text and image mutations, retained draft and atomic export
+      - name: Verify live PDF image drag, native incremental mutations and atomic export
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
@@ -187,6 +187,8 @@ jobs:
           grep -F "PASS reader test has real PDFium editing backend" creative-report/pdf-reader.log
           grep -F "PASS Stage second page in same RAM session" creative-report/pdf-reader.log
           grep -F "PASS RAM edit history leaves source and working PDF bytes untouched" creative-report/pdf-reader.log
+          grep -F "PASS Actual PDF drag preview rendered before release without editing file" creative-report/pdf-reader.log
+          grep -F "PASS Mouse release commits image gesture only to RAM journal" creative-report/pdf-reader.log
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
