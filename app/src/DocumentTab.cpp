@@ -1648,6 +1648,14 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             edit->setToolTip(tr("Chỉnh từng hiệu ứng đã xác minh, thời lượng, độ trễ và thứ tự."));
             auto editSelected=[this](QListWidgetItem* item){
                 if(m_pptMaster||m_pptNotes)return;
+                if(item&&m_animationPane->property("nativeAuthorableTimeline").toBool()){
+                    const auto target=item->data(Qt::UserRole+8).toUInt();
+                    const int part=item->data(Qt::UserRole+9).toInt();
+                    const int row=m_animationList->row(item);
+                    if(target&&part==m_doc->currentPart()&&row>=0){
+                        handlePptAction(this,QStringLiteral("ppt.animationEdit.row.%1.%2.%3").arg(part).arg(row).arg(target));return;
+                    }
+                }
                 if(item&&m_animationPane->property("nativeAutomaticTimeline").toBool()){
                     const auto shape=item->data(Qt::UserRole).toUInt();
                     const auto part=item->data(Qt::UserRole+1).toInt();
@@ -1657,11 +1665,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 }
                 handlePptAction(this,QStringLiteral("ppt.animationEdit"));
             };
-            connect(edit,&QPushButton::clicked,this,[this,editSelected]{
-                if(m_animationPane->property("nativeAuthorableTimeline").toBool()&&!m_pptMaster&&!m_pptNotes)
-                    handlePptAction(this,QStringLiteral("ppt.animationEdit"));
-                else editSelected(m_animationList->currentItem());
-            });
+            connect(edit,&QPushButton::clicked,this,[this,editSelected]{editSelected(m_animationList->currentItem());});
             layout->addWidget(edit);
             connect(m_animationList,&QListWidget::itemDoubleClicked,this,editSelected);
             auto* replace=new QPushButton(tr("Thay danh sách…"),m_animationPane);
@@ -2537,7 +2541,7 @@ void DocumentTab::scheduleAnimationPaneRefresh(){
 void DocumentTab::refreshAnimationPane(){
     if(!m_animationList||!animationPaneOpen()||!isVisible())return;
     if(m_pptMaster||m_pptNotes){
-        m_animationInventoryKey.clear();m_animationList->clear();m_animationSummary->setText(tr("Trở về chế độ slide thường để xem Animation."));
+        m_animationInventoryKey.clear();m_animationPane->setProperty("nativeTimingMiss",QByteArray());m_animationList->clear();m_animationSummary->setText(tr("Trở về chế độ slide thường để xem Animation."));
         if(auto* timing=m_animationPane->findChild<QWidget*>(QStringLiteral("PptInlineNativeTiming")))timing->hide();
         if(auto* apply=m_animationPane->findChild<QPushButton*>(QStringLiteral("PptNativeTimingApply")))apply->setEnabled(false);
         if(m_animationAdd)m_animationAdd->setEnabled(false);
@@ -2687,6 +2691,7 @@ void DocumentTab::refreshAnimationPane(){
         }
         else details+=QStringLiteral(" · ")+tr("Chưa rõ vị trí thời gian");
         auto* item=new QListWidgetItem(m_animationList);
+        if(authorable&&effect.targetNumber>0){item->setData(Qt::UserRole+8,uint(effect.targetNumber));item->setData(Qt::UserRole+9,part);}
         if(automatic&&effect.targetNumber>0){
             item->setData(Qt::UserRole,uint(effect.targetNumber));item->setData(Qt::UserRole+1,part);
             item->setData(Qt::UserRole+2,effect.startMs);item->setData(Qt::UserRole+3,effect.durationMs);
