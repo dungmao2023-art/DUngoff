@@ -48,6 +48,51 @@ struct SlideScene {
     QVector<SceneNode> nodes;
     QStringList warnings;
 };
+// Background precedence is slide > layout > master. An explicit but
+// unsupported fill must not silently inherit an unrelated solid background.
+struct BackgroundChoice {bool present=false;QColor color;QString warning;};
+inline BackgroundChoice solidBackground(const QByteArray& xml,const ThemeContext& theme){
+    const QString p="http://schemas.openxmlformats.org/presentationml/2006/main",
+        a="http://schemas.openxmlformats.org/drawingml/2006/main";
+    QXmlStreamReader r(xml);int depth=0,bg=0,props=0,fill=0;
+    BackgroundChoice result;int colors=0;bool unsupported=false;
+    while(!r.atEnd()){
+        r.readNext();if(r.isDTD())return {true,{},QStringLiteral("Invalid background XML")};
+        if(r.isStartElement()){
+            ++depth;
+            const auto ns=r.namespaceUri(),name=r.name();
+            if(depth==3&&ns==p&&name==QStringLiteral("bg")){
+                if(result.present)return {true,{},QStringLiteral("Duplicate background")};
+                result.present=true;bg=depth;
+            }
+            if(!bg)continue;
+            if(depth==bg+1&&ns==p&&name==QStringLiteral("bgPr"))props=depth;
+            else if(props&&depth==props+1&&ns==a&&name==QStringLiteral("solidFill"))fill=depth;
+            else if(fill&&depth==fill+1&&ns==a&&(name==QStringLiteral("srgbClr")||name==QStringLiteral("schemeClr"))){
+                const auto value=r.attributes().value("val").toString();
+                if(++colors!=1)unsupported=true;
+                result.color=name==QStringLiteral("srgbClr")&&value.size()==6?QColor("#"+value):
+                    name==QStringLiteral("schemeClr")?theme.color(value):QColor();
+            }else if(depth>bg)unsupported=true;
+        }else if(r.isEndElement()){
+            if(depth==fill)fill=0;
+            if(depth==props)props=0;
+            if(depth==bg)bg=0;
+            --depth;
+        }
+    }
+    if(r.hasError())return {true,{},QStringLiteral("Invalid background XML")};
+    if(result.present&&(unsupported||colors!=1||!result.color.isValid())){
+        result.color={};result.warning=QStringLiteral("Background fill not resolved");
+    }
+    return result;
+}
+inline BackgroundChoice inheritedBackground(const QByteArray& slide,const QByteArray& layout,const QByteArray& master,const ThemeContext& theme){
+    auto result=solidBackground(slide,theme);
+    if(!result.present&&!layout.isEmpty())result=solidBackground(layout,theme);
+    if(!result.present&&!master.isEmpty())result=solidBackground(master,theme);
+    return result;
+}
 inline bool readScene(const PresentationModel& model,int index,SlideScene* out,QString* error=nullptr){
     auto fail=[&](const QString& why){if(error)*error=why;return false;};
     if(!out)return fail("Missing scene output.");
@@ -59,11 +104,14 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
         pr="http://schemas.openxmlformats.org/package/2006/relationships";
     SlideScene scene;scene.pageEmu=model.pageEmu();
     const auto theme=loadTheme(model,index);
-    QByteArray inheritedXml;
+    QByteArray layoutXml,masterXml;
     QVector<PlaceholderPose> layoutPoses,masterPoses;
-    if(!theme.layout.isEmpty()&&model.readPart(theme.layout,&inheritedXml))layoutPoses=placeholderPoses(inheritedXml);
-    if(!theme.master.isEmpty()&&model.readPart(theme.master,&inheritedXml))masterPoses=placeholderPoses(inheritedXml);
+    if(!theme.layout.isEmpty()&&model.readPart(theme.layout,&layoutXml))layoutPoses=placeholderPoses(layoutXml);
+    if(!theme.master.isEmpty()&&model.readPart(theme.master,&masterXml))masterPoses=placeholderPoses(masterXml);
     auto warn=[&](const QString& value){if(!scene.warnings.contains(value))scene.warnings.append(value);};
+    const auto background=inheritedBackground(xml,layoutXml,masterXml,theme);
+    if(background.color.isValid())scene.background=background.color;
+    if(!background.warning.isEmpty())warn(background.warning);
     QHash<QString,QString> media;
     const QFileInfo slide(model.slidePart(index));
     QByteArray relationships;
@@ -86,7 +134,7 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
         if(rr.hasError())return fail(rr.errorString());
     }
     QXmlStreamReader r(xml);
-    int depth=0,tree=0,obj=0,props=0,xf=0,nv=0,paragraph=0,textDepth=0,fillDepth=0,lineDepth=0,bg=0,bgProps=0,textProps=0;
+    int depth=0,tree=0,obj=0,props=0,xf=0,nv=0,paragraph=0,textDepth=0,fillDepth=0,lineDepth=0,bg=0,textProps=0;
     bool root=false,off=false,ext=false;
     SceneNode node;
     SceneTextRun run;int runDepth=0;
@@ -106,13 +154,7 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
             const auto ns=r.namespaceUri(),name=r.name();const auto at=r.attributes();
             if(depth==1){root=ns==p&&name==QStringLiteral("sld");if(!root)return fail("Not a slide.");}
             if(depth==3&&ns==p&&name==QStringLiteral("bg"))bg=depth;
-            if(bg&&ns==p&&name==QStringLiteral("bgPr"))bgProps=depth;
-            if(bgProps&&ns==a&&(name==QStringLiteral("srgbClr")||name==QStringLiteral("schemeClr"))&&depth==bgProps+2){
-                const auto value=at.value("val").toString();
-                const auto c=name==QStringLiteral("srgbClr")?color(value):theme.color(value);
-                if(c.isValid())scene.background=c;else warn("Background color not resolved");
-            }
-            if(bg&&ns==a&&(name==QStringLiteral("gradFill")||name==QStringLiteral("blipFill")))warn("Background requires theme or fill resolution");
+            if(bg)continue;
             if(depth==3&&ns==p&&name==QStringLiteral("spTree"))tree=depth;
             if(tree&&ns==p&&(depth==tree+1||(obj&&node.kind=="grpSp"&&depth==obj+1))){
                 if(name==QStringLiteral("sp")||name==QStringLiteral("pic")||name==QStringLiteral("cxnSp")||name==QStringLiteral("grpSp")||name==QStringLiteral("graphicFrame")){
@@ -246,7 +288,7 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
             if(depth==textDepth)textDepth=0;if(depth==textProps)textProps=0;
             if(depth==paragraph)paragraph=0;if(depth==xf)xf=0;if(depth==props)props=0;
             if(depth==fillDepth)fillDepth=0;if(depth==lineDepth)lineDepth=0;
-            if(depth==bgProps)bgProps=0;if(depth==bg)bg=0;
+            if(depth==bg)bg=0;
             if(depth==obj){
                 if(!node.id||ids.contains(node.id))return fail("Missing or duplicate shape ID.");
                 ids.insert(node.id);node.hasTransform=off&&ext;
