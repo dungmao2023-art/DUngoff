@@ -300,8 +300,8 @@ private:
         m_model->editRequested={};
         if(!m_editXml.isEmpty())m_model->editRequested=[this](const QModelIndex& ix,const QString& value){return stageEdit(ix,value);};
         const bool limited=data.geometryLimited;
-        applySheetGeometry(data);
-        m_model->setSheet(std::move(data));m_view->setEnabled(true);
+        m_model->setSheet(data);
+        applySheetGeometry(data);m_view->setEnabled(true);
         m_view->setCurrentIndex(m_model->index(0,0));
         m_status->setText(m_editXml.isEmpty()?tr("%1 ô · chỉ đọc · dùng trình chỉnh sửa đầy đủ cho sheet này").arg(count):tr("%1 ô · nhấp đúp để sửa · lưu bản sao").arg(count));
         if(limited)m_status->setText(m_status->text()+tr(" · kích thước một số hàng chưa hiển thị."));
