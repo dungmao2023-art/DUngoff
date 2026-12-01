@@ -290,6 +290,32 @@ int main(int argc, char** argv) {
           dung::pptmodel::compileAnimationGroups(scheduleTree,&groups)&&groups.size()==1&&
           groups[0].effects.size()==1&&groups[0].effects[0].motion&&groups[0].span==600,
           "Native motion path is scheduled as a click effect");
+    {
+        auto sameGrow=grow;sameGrow.replace("spid=\"43\"","spid=\"42\"");
+        const auto compound=scheduleHead+groupXml(false,
+            wrapEffect("clickEffect","emph",0,spin)+
+            wrapEffect("withEffect","emph",0,sameGrow)+
+            wrapEffect("withEffect","path",100,motion))+scheduleTail;
+        const bool compiled=dung::pptmodel::readTimingTree(compound,&scheduleTree)&&
+            dung::pptmodel::compileAnimationGroups(scheduleTree,&groups);
+        check(compiled&&groups.size()==1&&groups[0].effects.size()==3&&groups[0].span==700&&
+              groups[0].effects[0].shapeId==42&&groups[0].effects[0].rotationBy==90&&
+              groups[0].effects[1].shapeId==42&&groups[0].effects[1].scaleX==1.5&&
+              groups[0].effects[1].autoReverse&&groups[0].effects[2].shapeId==42&&
+              groups[0].effects[2].motion&&groups[0].effects[2].startMs==100,
+              "Compound native Spin Grow and Motion Path preserve shared target and independent timing");
+        const auto sequential=scheduleHead+groupXml(false,
+            wrapEffect("clickEffect","emph",0,spin)+wrapEffect("afterEffect","emph",500,sameGrow))+scheduleTail;
+        check(dung::pptmodel::readTimingTree(sequential,&scheduleTree)&&
+              dung::pptmodel::compileAnimationGroups(scheduleTree,&groups)&&groups.size()==1&&
+              groups[0].effects.size()==2&&groups[0].span==1100,
+              "Same-object sequential emphasis retains independent delays");
+        const auto ambiguous=scheduleHead+groupXml(false,
+            wrapEffect("clickEffect","entr",0,appear)+wrapEffect("withEffect","emph",0,spin))+scheduleTail;
+        check(dung::pptmodel::readTimingTree(ambiguous,&scheduleTree)&&
+              !dung::pptmodel::compileAnimationGroups(scheduleTree,&groups),
+              "Do not silently accept unsupported simultaneous entrance and emphasis");
+    }
     // Numeric and formula zero keyframes must produce the same native Zoom.
     auto zoomLeaf=[](const QByteArray& property,bool exit,bool numeric){
         const QByteArray zero=numeric?QByteArray("<p:fltVal val=\"0\"/>"):QByteArray("<p:strVal val=\"0\"/>");
