@@ -105,6 +105,11 @@ if(DUNG_BUILD_PPT_NATIVE_PROBE)
     app/src/ppt/native/NativePlayer.cpp app/src/ppt/native/NativePlayer.h)
   target_include_directories(dung-ppt-native PUBLIC app/src/ppt)
   target_link_libraries(dung-ppt-native PUBLIC Qt6::Core Qt6::Gui Qt6::Quick)
+  if(TARGET DungOffice)
+    target_sources(DungOffice PRIVATE app/src/ppt/native/NativeEditor.cpp app/src/ppt/native/NativeEditor.h)
+    target_link_libraries(DungOffice PRIVATE dung-ppt-native)
+    target_compile_definitions(DungOffice PRIVATE DUNG_NATIVE_PPT_EDITOR=1)
+  endif()
   add_executable(dung-pptnativeprobe
     tools/pptx-native-probe/main.cpp
     app/src/ppt/PptTransition.cpp
