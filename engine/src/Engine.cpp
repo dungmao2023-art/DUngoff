@@ -19,6 +19,7 @@
 #include <deque>
 #include <functional>
 #include <future>
+#include <utility>
 #include <optional>
 #include <random>
 #include <sstream>
@@ -382,20 +383,16 @@ void lokWake(void* data) {
 template <class F> static auto onEngine(F&& f) -> decltype(f()) {
     using R = decltype(f());
     if (!g_engineThread || g_engineThread->onThisThread()) return f();
-    std::promise<void> done;
-    auto fut = done.get_future();
-    std::optional<std::conditional_t<std::is_void_v<R>, int, R>> result;
+    // packaged_task stores a thrown C++ exception in the future instead of
+    // unwinding the engine loop and leaving the waiting caller blocked.
+    auto task=std::make_shared<std::packaged_task<R()>>(std::forward<F>(f));
+    auto result=task->get_future();
     {
         std::lock_guard<std::mutex> g(g_engineThread->mutex);
-        g_engineThread->queue.emplace_back([&] {
-            if constexpr (std::is_void_v<R>) f();
-            else result.emplace(f());
-            done.set_value();
-        });
+        g_engineThread->queue.emplace_back([task]{(*task)();});
     }
     g_engineThread->post();
-    fut.wait();
-    if constexpr (!std::is_void_v<R>) return std::move(*result);
+    return result.get();
 }
 
 // ---------------------------------------------------------------- Bảng thay thế phông
