@@ -1,0 +1,84 @@
+name: Engine callback diagnostics (no installer)
+on:
+  push:
+    branches: ["audit/engine-measurement"]
+    paths:
+      - ".github/workflows/engine-measurement.yml"
+      - "tools/probe/repaint.cpp"
+      - "tools/probe/run_engine_matrix.py"
+  workflow_dispatch:
+    inputs:
+      coda_sha256:
+        description: "Optional independently verified SHA-256 of engine-coda-25.04.9.2-headless archive"
+        required: false
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: engine-diagnostics-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  windows-engine-diagnostics:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+      ENGINE_TAG: engine-26.8.3.2-headless
+      ENGINE_SHA256: cb7664001dfb51a31467f2b1849e294e6564d607a91baea5c4efa215010ad492
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Prepare fixtures and compile only the engine probe
+        run: |
+          New-Item -ItemType Directory -Force report | Out-Null
+          python -m py_compile tools/probe/run_engine_matrix.py
+          if ($LASTEXITCODE) { exit 1 }
+          python -m pip install --only-binary=:all: openpyxl python-docx python-pptx
+          if ($LASTEXITCODE) { exit 1 }
+          python tests/fixtures/make_fixtures.py fixtures
+          if ($LASTEXITCODE) { exit 1 }
+          cmake -S . -B build/probe -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_BUILD_APP=OFF -DDUNG_BUILD_TESTS=ON -DDUNG_BUILD_PPT_NATIVE_PROBE=OFF -DDUNG_BUILD_NATIVE_XLSX_TESTS=OFF -DDUNG_BUILD_DESIGN_TESTS=OFF 2>&1 | Tee-Object report/configure.log
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build/probe --target dung-repaintprobe --parallel 2 2>&1 | Tee-Object report/build.log
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Fetch pinned V2 engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./scripts/fetch-engine.ps1 -Tag $env:ENGINE_TAG -Sha256 $env:ENGINE_SHA256 -OutDir build/v2
+      - name: Optional pinned CODA engine
+        if: inputs.coda_sha256 != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODA_SHA256: ${{ inputs.coda_sha256 }}
+        run: |
+          if ($env:CODA_SHA256 -notmatch '^[0-9a-fA-F]{64}$') { throw 'CODA SHA-256 must be verified and 64 hex digits' }
+          ./scripts/fetch-engine.ps1 -Tag engine-coda-25.04.9.2-headless -Sha256 $env:CODA_SHA256 -OutDir build/coda
+      - name: Measure callbacks, tile latency, UNO results and hangs
+        env:
+          CODA_SHA256: ${{ inputs.coda_sha256 }}
+        run: |
+          $exe = Get-ChildItem build/probe -Recurse -Filter dung-repaintprobe.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Probe not built' }
+          $argsList = @('--probe', $exe.FullName, '--v2-program', "$PWD/build/v2/engine/program", '--fixtures', "$PWD/fixtures", '--output', "$PWD/report/matrix", '--timeout', '90')
+          if ($env:CODA_SHA256) {
+            $argsList += @('--coda-program', "$PWD/build/coda/engine/program")
+          }
+          python tools/probe/run_engine_matrix.py @argsList
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Upload all diagnostic results even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-callback-matrix
+          path: report/
+          if-no-files-found: warn
