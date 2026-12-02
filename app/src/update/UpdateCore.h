@@ -39,6 +39,9 @@ struct Release {
 
 // Phân tích JSON của GET /repos/{owner}/{repo}/releases/latest.
 Release parseRelease(const QByteArray& json);
+// Select the highest stable application release with matching installer/checksum.
+// Ignore engine, SDK, template-only and prerelease tags.
+Release selectAppRelease(const QByteArray& json);
 
 // Chỉ https và máy chủ chính xác github.com hoặc *.github.com / *.githubusercontent.com (chống lừa kiểu github.com.evil.com, user@host).
 bool isTrustedUrl(const QUrl& u);
