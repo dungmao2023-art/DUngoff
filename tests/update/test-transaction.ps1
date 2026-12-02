@@ -69,9 +69,24 @@ try {
       if(-not (Test-Path (Join-Path $install 'old-only.txt')) -or (Test-Path (Join-Path $install 'new-only.txt'))){throw 'Old tree not restored exactly'}
       if(-not (Test-Path (Join-Path $record.quarantine 'new-only.txt'))){throw 'Failed installation not quarantined'}
     }
-    Write-Host "PASS $scenario"
+    # Emit on success stream so Tee-Object captures the assertion evidence.
+    Write-Output "PASS $scenario"
     Start-Sleep -Milliseconds 500
   }
+  # Incorrect checksum must never run setup or modify the installed bytes.
+  $before=(Get-FileHash -LiteralPath (Join-Path $install 'DungOffice.exe')).Hash
+  $run=Join-Path $root 'bad-checksum'
+  New-Item -ItemType Directory -Path $run | Out-Null
+  $badHash=if($hash -eq ('0'*64)){'1'*64}else{'0'*64}
+  & pwsh -NoProfile -NonInteractive -File $supervisor -InstallRoot $install -Installer $setup -Sha256 $badHash -ExpectedVersion '9.9.9' -ParentPid 2147483647 -RunDir $run
+  $code=$LASTEXITCODE
+  $record=Get-Content -LiteralPath (Join-Path $run 'state.json') -Raw | ConvertFrom-Json
+  if($code -eq 0 -or $record.state -ne 'not-installed' -or
+     (Get-FileHash -LiteralPath (Join-Path $install 'DungOffice.exe')).Hash -ne $before){
+    throw 'Bad checksum changed installation or was accepted'
+  }
+  Write-Output 'PASS bad-checksum'
+  Start-Sleep -Milliseconds 500
 }finally{
   $env:LOCALAPPDATA=$originalLocal
   Remove-Item Env:FIXTURE_INSTALL_FAIL,Env:FIXTURE_HEALTH_FAIL -ErrorAction SilentlyContinue
