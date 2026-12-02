@@ -215,6 +215,7 @@ public:
         // The callback can close the editor or enter a nested event loop.
         const auto apply=inlineApply;const auto color=draftColor;const auto scale=draftScale;
         QScopedValueRollback<bool> guard(inlineApplying,true);
+        if(inlineNativePreviewChanged)inlineNativePreviewChanged();
         if(apply&&apply(value,color,scale)){
             if(inlineEditing())closeInline();
             setFocus();return true;
@@ -2677,8 +2678,8 @@ QWidget* PdfToolsDialog::buildSearch() {
     });
     canvas->inlineNativePreviewChanged=[=]{
         ++textLive->generation;textLive->pending.reset();textLiveTimer->stop();
-        canvas->setInlineNativeImage({});
-        if(!canvas->inlineEditing()){textLiveTarget->reset();return;}
+        if(!canvas->inlineEditing()){canvas->setInlineNativeImage({});textLiveTarget->reset();return;}
+        if(!canvas->inlineDirty()||canvas->applyingInline()){canvas->setInlineNativeImage({});return;}
         if(!canvas->inlineDirty()||canvas->applyingInline()||!textLiveTarget->has_value()||
            !session->active()||!*browsing||!snapshot->has_value()||!snapshot->value().unchanged()||
            snapshot->value().path!=session->current||!list->currentItem()||
@@ -2687,9 +2688,12 @@ QWidget* PdfToolsDialog::buildSearch() {
         if(list->currentItem()->data(Qt::UserRole).toInt()!=target.page)return;
         target.newText=canvas->inlineDraft();target.fillColor=canvas->inlineColor();target.scale=canvas->inlineScale();
         auto local=changesForPage(ram->history[ram->cursor],target.page);
-        bool replaced=false;
-        for(auto& change:local.text)if(change.oldText==target.oldText&&change.selected==target.selected){change=target;replaced=true;break;}
-        if(!replaced)local.text.append(target);
+        const bool original=target.newText.normalized(QString::NormalizationForm_C)==target.oldText.normalized(QString::NormalizationForm_C)&&!target.fillColor.isValid()&&target.scale==1.;
+        int existing=-1;
+        for(int i=0;i<local.text.size();++i)if(local.text[i].oldText==target.oldText&&local.text[i].selected==target.selected){existing=i;break;}
+        if(original){if(existing>=0)local.text.removeAt(existing);}
+        else if(existing>=0)local.text[existing]=target;
+        else local.text.append(target);
         if(local.size()>256)return;
         const auto pixels=canvas->naturalSize().scaled(QSize(1000,1400),Qt::KeepAspectRatio);
         if(pixels.isEmpty())return;
