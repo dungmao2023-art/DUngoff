@@ -136,6 +136,7 @@ struct SlideScene {
     QSizeF pageEmu;
     QColor background=Qt::white;
     QString backgroundMediaPart;
+    QVector<PictureEffect> backgroundPictureEffects;
     QVector<SceneNode> nodes;
     QStringList warnings;
 };
@@ -199,12 +200,13 @@ inline BackgroundChoice inheritedBackground(const QByteArray& slide,const QByteA
 }
 // A conservative first image-background path: internal raster, stretch
 // to page, no tile, crop, color transform or external relationship.
-inline QString simpleBackgroundImageId(const QByteArray& xml){
+inline QString simpleBackgroundImageId(const QByteArray& xml, const ThemeContext* theme=nullptr, QVector<PictureEffect>* effects=nullptr){
     const QString p="http://schemas.openxmlformats.org/presentationml/2006/main",
         a="http://schemas.openxmlformats.org/drawingml/2006/main",
         rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     QXmlStreamReader r(xml);int depth=0,bg=0,props=0,fill=0,stretch=0;
     QString id;bool seen=false,valid=true,hasStretch=false;
+    if(effects)effects->clear();
     while(!r.atEnd()){
         r.readNext();if(r.isDTD())return {};
         if(r.isStartElement()){
@@ -218,6 +220,12 @@ inline QString simpleBackgroundImageId(const QByteArray& xml){
             else if(fill&&depth==fill+1&&ns==a&&name==QStringLiteral("blip")){
                 if(!id.isEmpty()||!r.attributes().value(rel,"link").isEmpty())valid=false;
                 id=r.attributes().value(rel,"embed").toString();
+                if(theme&&effects){
+                    bool unsupported=false;
+                    *effects=readPictureEffects(r,*theme,&unsupported);
+                    if(unsupported)valid=false;
+                    --depth;
+                }
             }else if(fill&&depth==fill+1&&ns==a&&name==QStringLiteral("stretch")){
                 if(hasStretch)valid=false;hasStretch=true;stretch=depth;
             }else if(((stretch&&depth==stretch+1&&name==QStringLiteral("fillRect"))||
@@ -283,7 +291,7 @@ inline bool readScene(const PresentationModel& model,int index,SlideScene* out,Q
             ownerXml=layoutXml;owner=theme.layout;
             if(!solidBackground(layoutXml,theme).present){ownerXml=masterXml;owner=theme.master;}
         }
-        scene.backgroundMediaPart=backgroundImagePart(model,owner,simpleBackgroundImageId(ownerXml));
+        scene.backgroundMediaPart=backgroundImagePart(model,owner,simpleBackgroundImageId(ownerXml,&theme,&scene.backgroundPictureEffects));
         if(scene.backgroundMediaPart.isEmpty())warn(background.warning);
     }
     QHash<QString,QString> media;
