@@ -6,6 +6,9 @@
 #include <filesystem>
 #include <vector>
 #include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <future>
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -33,6 +36,43 @@ static void report(const char* label, const Box& b) {
     printf("REPAINT %s: điểm ảnh đổi=%ld vùng=[%d,%d]-[%d,%d]\n", label, b.n, b.x0, b.y0, b.x1, b.y1);
 }
 
+// Component QA: verify the actual saved package independently of callbacks.
+static int ownerQa(Engine& eng,const fs::path& out,const std::string& mode) {
+    if(mode!="writer"&&mode!="calc")return 2;
+    std::string error;
+    auto doc=eng.createNew(mode=="writer"?DocKind::Text:DocKind::Spreadsheet,&error);
+    if(!doc){printf("OWNER_QA open failed: %s\n",error.c_str());return 1;}
+    doc->setClientView(256,256,3840,3840,0,0,3840,3840);
+    if(!doc->hasAsyncOwner()){printf("OWNER_QA missing dedicated owner\n");return 1;}
+    if(mode=="calc")doc->command(".uno:GoToCell",Document::stringArg("ToPoint","F2"));
+    doc->waitInputIdle();
+    const std::u16string marker=u"Dung Office 0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    const auto start=std::chrono::steady_clock::now();
+    for(char16_t ch:marker){
+        doc->postKeyDeferred(LOK_KEYEVENT_KEYINPUT,int(ch),0);
+        doc->postKeyDeferred(LOK_KEYEVENT_KEYUP,int(ch),0);
+    }
+    if(mode=="calc"){
+        doc->postKeyDeferred(LOK_KEYEVENT_KEYINPUT,0,1280);
+        doc->postKeyDeferred(LOK_KEYEVENT_KEYUP,0,1280);
+    }
+    const auto submitMs=std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now()-start).count();
+    auto rendered=doc->paintTileAsync(256,256,0,0,3840,3840);
+    if(!rendered.valid()||rendered.wait_for(std::chrono::seconds(20))!=std::future_status::ready){
+        printf("OWNER_QA tile timeout\n");return 1;
+    }
+    auto pixels=rendered.get();
+    if(pixels.size()!=256u*256u*4u||doc->inputDispatchPending()||doc->inputDispatchFailed()){
+        printf("OWNER_QA invalid tile or input state\n");return 1;
+    }
+    doc->waitInputIdle();
+    const auto saved=doc->saveAs(out/(mode=="writer"?"ordered.docx":"ordered.xlsx"));
+    printf("OWNER_QA %s submit_ms=%lld pixels=%zu saved=%d message=%s\n",
+           mode.c_str(),static_cast<long long>(submitMs),pixels.size(),int(saved.ok),saved.message.c_str());
+    return saved.ok?0:1;
+}
+
 int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc < 5) { printf("thiếu tham số\n"); return 2; }
@@ -42,6 +82,11 @@ int main(int argc, char** argv) {
     std::string err;
     auto eng = Engine::create(prog, out / "profile", out / "work", &err);
     if (!eng) { printf("REPAINT %s: LỖI khởi động engine: %s\n", mode.c_str(), err.c_str()); return 2; }
+    if(argc>5&&std::string(argv[5])=="--owner-qa"){
+        const int rc=ownerQa(*eng,out,mode);
+        fflush(stdout);
+        std::_Exit(rc);
+    }
     auto doc = eng->open(file, &err);
     if (!doc) { printf("REPAINT %s: LỖI mở tệp: %s\n", mode.c_str(), err.c_str()); return 2; }
 
