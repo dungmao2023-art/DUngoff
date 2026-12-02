@@ -12,6 +12,8 @@
 #include <QSet>
 #include <QImageReader>
 #include <QImage>
+#include <QRawFont>
+#include <QCoreApplication>
 #include <cmath>
 #include <algorithm>
 #include <utility>
@@ -136,6 +138,86 @@ QString readText(FPDF_PAGEOBJECT o,FPDF_TEXTPAGE t){
     QVector<FPDF_WCHAR> b; b.resize(int(n/2));
     if(FPDFTextObj_GetText(o,t,b.data(),n)!=n||b.last()!=0)return {};
     return QString::fromUtf16(reinterpret_cast<const char16_t*>(b.constData()),b.size()-1);
+}
+// Only use known local TrueType candidates with editable embedding rights.
+// Explicit CID mappings preserve Vietnamese text extraction across PDFium builds.
+FPDF_PAGEOBJECT fallbackLatinText(FPDF_DOCUMENT doc,FPDF_PAGEOBJECT original,const QString& value){
+    bool nonAscii=false;
+    for(const QChar ch:value){
+        const auto u=ch.unicode();
+        if(u>127)nonAscii=true;
+        if(!(u>=32&&u<=126)&&!(u>=0x00a0&&u<=0x024f)&&!(u>=0x1e00&&u<=0x1eff))return nullptr;
+    }
+    if(!nonAscii||FPDFPageObj_CountMarks(original)!=0)return nullptr;
+    FS_MATRIX matrix{};float size=0;
+    unsigned int r=0,g=0,b=0,alpha=0;
+    if(!FPDFPageObj_GetMatrix(original,&matrix)||matrix.a<=0||matrix.d<=0||
+       std::abs(matrix.b)>.0001||std::abs(matrix.c)>.0001||
+       !FPDFTextObj_GetFontSize(original,&size)||!std::isfinite(size)||size<=0||size>400||
+       !FPDFPageObj_GetFillColor(original,&r,&g,&b,&alpha))return nullptr;
+    QStringList candidates{
+        QDir(QCoreApplication::applicationDirPath()).filePath("fonts/DejaVuSans.ttf"),
+        QDir(QCoreApplication::applicationDirPath()).filePath("engine/share/fonts/truetype/DejaVuSans.ttf"),
+        QStringLiteral("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+        QStringLiteral("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf")
+    };
+#ifdef Q_OS_WIN
+    candidates.append(QDir(qEnvironmentVariable("WINDIR","C:/Windows")).filePath("Fonts/arial.ttf"));
+#endif
+    for(const auto& path:candidates){
+        QFile file(path);
+        if(!file.open(QIODevice::ReadOnly)||file.size()<=0||file.size()>16*1024*1024)continue;
+        const auto bytes=file.readAll();
+        const QRawFont font(bytes,size,QFont::PreferNoHinting);
+        if(!font.isValid())continue;
+        // OS/2 fsType: reject restricted, bitmap-only, and preview/print-only
+        // embedding; the complete font is embedded (no subsetting).
+        const auto os2=font.fontTable("OS/2");
+        if(os2.size()<10)continue;
+        const unsigned fsType=(unsigned(uchar(os2[8]))<<8)|unsigned(uchar(os2[9]));
+        if((fsType&0x0002)||(fsType&0x0200)||((fsType&0x0004)&&!(fsType&0x0008)))continue;
+        QMap<ushort,uint32_t> cids;
+        QByteArray cidMap(2,'\0');
+        QVector<QByteArray> pairs;
+        QVector<uint32_t> codes;
+        bool supported=true;
+        for(const QChar ch:value){
+            const auto u=ch.unicode();
+            if(!cids.contains(u)){
+                const auto glyphs=font.glyphIndexesForString(QString(ch));
+                if(glyphs.size()!=1||glyphs[0]==0||glyphs[0]>65535){supported=false;break;}
+                const uint32_t cid=uint32_t(cids.size()+1),glyph=glyphs[0];
+                cids.insert(u,cid);
+                cidMap.append(char((glyph>>8)&255));cidMap.append(char(glyph&255));
+                pairs.append("<"+QByteArray::number(cid,16).rightJustified(4,'0')+"> <"+
+                             QByteArray::number(u,16).rightJustified(4,'0')+">\n");
+            }
+            codes.append(cids.value(u));
+        }
+        if(!supported)continue;
+        QByteArray cmap="/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
+            "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
+            "/CMapName /DungOfficeFallback def\n/CMapType 2 def\n"
+            "1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n";
+        for(int start=0;start<pairs.size();start+=100){
+            const int count=qMin(100,int(pairs.size())-start);
+            cmap+=QByteArray::number(count)+" beginbfchar\n";
+            for(int i=start;i<start+count;++i)cmap+=pairs[i];
+            cmap+="endbfchar\n";
+        }
+        cmap+="endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n";
+        auto face=FPDFText_LoadCidType2Font(doc,reinterpret_cast<const uint8_t*>(bytes.constData()),
+            uint32_t(bytes.size()),cmap.constData(),reinterpret_cast<const uint8_t*>(cidMap.constData()),uint32_t(cidMap.size()));
+        if(!face)continue;
+        auto object=FPDFPageObj_CreateTextObj(doc,face,size);
+        FPDFFont_Close(face);
+        if(!object)continue;
+        if(FPDFText_SetCharcodes(object,codes.constData(),size_t(codes.size()))&&
+           FPDFPageObj_SetMatrix(object,&matrix)&&FPDFPageObj_SetFillColor(object,r,g,b,alpha))
+            return object;
+        FPDFPageObj_Destroy(object);
+    }
+    return nullptr;
 }
 struct Writer:FPDF_FILEWRITE{
     QFile* f;
@@ -856,8 +938,28 @@ static dungpdf::Result changeTextBatch(const QString& source,const ObjectChanges
         }
         for(auto replacement=replacements.cbegin();replacement!=replacements.cend();++replacement){
             const auto& value=replacement.value();
-            if(expected[replacement.key()]!=value&&!FPDFText_SetText(objects[replacement.key()],reinterpret_cast<FPDF_WIDESTRING>(value.utf16())))
-                return fail(QStringLiteral("Font hoặc nội dung không hỗ trợ thay chữ."));
+            if(expected[replacement.key()]!=value){
+                auto original=objects[replacement.key()];
+                // Keep the original font whenever the new glyphs round-trip.
+                const bool set=FPDFText_SetText(original,reinterpret_cast<FPDF_WIDESTRING>(value.utf16()));
+                bool verified=false;
+                if(set){Text check{FPDFText_LoadPage(pg.p)};verified=check.p&&readText(original,check.p)==value;}
+                if(!verified){
+                    auto substitute=fallbackLatinText(doc.p,original,value);
+                    if(!substitute)return fail(QStringLiteral("Font gốc thiếu ký tự và chưa có font thay thế phù hợp."));
+                    int objectIndex=-1;
+                    for(int k=0;k<FPDFPage_CountObjects(pg.p);++k)
+                        if(FPDFPage_GetObject(pg.p,k)==original){objectIndex=k;break;}
+                    if(objectIndex<0||!FPDFPage_RemoveObject(pg.p,original)){
+                        FPDFPageObj_Destroy(substitute);return fail(QStringLiteral("Không thay được font đối tượng."));
+                    }
+                    FPDFPageObj_Destroy(original);
+                    if(!FPDFPage_InsertObjectAtIndex(pg.p,substitute,size_t(objectIndex))){
+                        FPDFPageObj_Destroy(substitute);return fail(QStringLiteral("Không giữ được thứ tự lớp chữ."));
+                    }
+                    objects[replacement.key()]=substitute;
+                }
+            }
             expected[replacement.key()]=value;
         }
         for(auto color=colors.cbegin();color!=colors.cend();++color){
