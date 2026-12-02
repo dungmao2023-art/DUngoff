@@ -6,6 +6,8 @@ on:
       - '.github/workflows/update-transaction-qa.yml'
       - 'scripts/update-transaction.ps1'
       - 'tests/update/test-transaction.ps1'
+      - 'app/src/update/**'
+      - 'tests/update/update_tests.cpp'
 permissions:
   contents: read
 jobs:
@@ -41,3 +43,23 @@ jobs:
             ${{ runner.temp }}/rollback-fixture-*/**/state.json
             ${{ runner.temp }}/rollback-fixture-*/**/setup.log
           if-no-files-found: warn
+
+  release-selection:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt for updater unit tests
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qt6-base-dev qt6-base-private-dev cmake ninja-build libgl-dev
+      - name: Compile and run updater tests only
+        run: |
+          set -o pipefail
+          mkdir -p report
+          cmake -S . -B build/qa -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/qa --target dung-updatetest --parallel 2
+          ./build/qa/app/dung-updatetest | tee report/update-core.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-core-evidence
+          path: report/
