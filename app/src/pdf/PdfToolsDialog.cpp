@@ -2643,7 +2643,8 @@ QWidget* PdfToolsDialog::buildSearch() {
             status->setText(tr("Đối tượng chữ này nằm ngoài phạm vi sửa native (một dòng, tối đa 500 ký tự)."));return;
         }
         const auto identity=*selectionIdentity;
-        if(identity.size()!=32||dungpdf::fingerprint(source.path)!=identity){rejectStale();return;}
+        const bool verifiedPrivate=session->active()&&session->current==source.path&&session->identity==identity&&*browsing;
+        if(identity.size()!=32||(!verifiedPrivate&&dungpdf::fingerprint(source.path)!=identity)){rejectStale();return;}
         const auto bounds=canvas->markupBounds();
         QRectF line;
         for(const auto& rect:bounds){
@@ -2664,7 +2665,8 @@ QWidget* PdfToolsDialog::buildSearch() {
             }
             if(!snapshot->has_value()||snapshot->value().path!=source.path||!source.unchanged()||
                 !list->currentItem()||list->currentItem()->data(Qt::UserRole).toInt()!=page||
-                dungpdf::fingerprint(source.path)!=identity){
+                (!(session->active()&&session->current==source.path&&session->identity==identity&&*browsing)&&
+                 dungpdf::fingerprint(source.path)!=identity)){
                 rejectStale();return false;
             }
             if(session->active()&&session->current==source.path&&session->identity==identity&&*browsing){
