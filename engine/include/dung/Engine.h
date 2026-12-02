@@ -170,6 +170,14 @@ public:
 
     // --- Nhập liệu (toạ độ chuột theo twip) ---
     void postKey(int type, int charCode, int keyCode);
+    // GUI-only ordered submission: on a dedicated LOK owner, enqueue without
+    // waiting; on the legacy direct backend, retain synchronous semantics.
+    void postKeyDeferred(int type,int charCode,int keyCode);
+    void postMouseMoveDeferred(int x,int y,int count,int buttons,int modifier);
+    void postExtTextInputDeferred(int type,std::string utf8Text);
+    bool inputDispatchPending() const { return m_pendingInput.load()!=0; }
+    // An owner-side exception is surfaced rather than pretending input was saved.
+    bool inputDispatchFailed() const { return m_inputDispatchFailed.load(); }
     void postMouse(int type, int twipX, int twipY, int count, int buttons, int modifier);
     void setGraphicSelection(int type,int twipX,int twipY);
     // Chữ đang soạn của bộ gõ (IME) qua LOK_EXT_TEXTINPUT: type = 0 (đặt chữ đang soạn), 1 (POS), 2 (END, chốt).
@@ -207,7 +215,7 @@ public:
     // state, this is readable immediately after waiting for engine input.
     std::vector<std::string> commandStatePayloads();
 
-    bool modified() const { return m_modified || m_importPendingSave; }
+    bool modified() const { return m_modified || m_importPendingSave || inputDispatchPending() || inputDispatchFailed(); }
     // The immutable import package describes the live document only until
     // its first edit; saving may clear modified without updating that package.
     bool importSnapshotCurrent() const { return !m_modified && !m_importSnapshotStale; }
@@ -241,6 +249,9 @@ private:
     Engine* m_engine = nullptr;
     std::unique_ptr<lok::Document> m_doc;
     std::shared_ptr<std::atomic_bool> m_asyncAlive = std::make_shared<std::atomic_bool>(true);
+    std::atomic<unsigned> m_pendingInput{0};
+    std::atomic_bool m_inputDispatchFailed{false};
+    bool enqueueInput(std::function<void()> task);
     int m_viewId = -1;
     DocKind m_kind = DocKind::Other;
     bool m_readOnly = false;
