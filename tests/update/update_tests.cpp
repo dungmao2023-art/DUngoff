@@ -245,6 +245,18 @@ int main(int argc, char** argv) {
         return s.sendToRunning(args.mid(3), 5000) ? 0 : 3;
     }
     testVersions();
+    using Observation=update::AttemptObservation;
+    check(update::observeUpdateAttempt("1.0.0","2.0.0","1.0.0")==Observation::OlderThanTarget,
+          "old version after update attempt is not success");
+    check(update::observeUpdateAttempt("1.0.0","2.0.0","2.0.0")==Observation::TargetReached,
+          "observe target version after app startup");
+    check(update::observeUpdateAttempt("1.0.0","2.0.0","3.0.0")==Observation::NewerThanTarget,
+          "newer installed version is not a rollback");
+    check(update::observeUpdateAttempt("2.0.0","2.0.0","2.0.0")==Observation::RepairUnconfirmed,
+          "same version launch cannot prove repair succeeded");
+    check(update::observeUpdateAttempt("2.0.0","1.0.0","1.0.0")==Observation::Invalid&&
+          update::observeUpdateAttempt("1.0.0","bad","1.0.0")==Observation::Invalid,
+          "invalid or unauthorized downgrade attempt rejected");
     testUrls();
     testRelease();
     testChecksums();

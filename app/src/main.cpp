@@ -95,6 +95,13 @@ int main(int argc, char* argv[]) {
         });
         if (!files.isEmpty()) w.openFiles(files);
 
+        // Only the normal primary application observes an update attempt.
+        // A visible, running event loop is weaker than full health acceptance.
+        if(!pptPreview)QTimer::singleShot(0,&w,[&w]{
+            const auto message=UpdateDialog::observePendingAttempt();
+            if(!message.isEmpty())w.statusBar()->showMessage(message,30000);
+        });
+
         // Tự kiểm tra cập nhật: MẶC ĐỊNH TẮT; chỉ khi người dùng tự bật, tối đa mỗi ngày một lần, chỉ hiện thông báo nhỏ.
         if (!pptPreview && UpdateDialog::autoCheckDue()) {
             QTimer::singleShot(8000, &w, [&w] {

@@ -21,6 +21,10 @@ Version parseVersion(const QString& s);
 int compare(const Version& a, const Version& b);
 // true khi candidate mới hơn current. Không phân tích được phiên bản nào -> false và err có lý do (KHÔNG coi là "mới hơn").
 bool isNewer(const QString& current, const QString& candidate, QString* err = nullptr);
+// Observe the version reached by a later application launch. This is not
+// proof of installer success or of the health of every installed component.
+enum class AttemptObservation { Invalid, OlderThanTarget, TargetReached, NewerThanTarget, RepairUnconfirmed };
+AttemptObservation observeUpdateAttempt(const QString& previous,const QString& target,const QString& running);
 
 struct Asset {
     QString name;

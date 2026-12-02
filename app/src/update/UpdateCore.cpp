@@ -87,6 +87,15 @@ bool isNewer(const QString& current, const QString& candidate, QString* err) {
     return compare(d, c) > 0;
 }
 
+AttemptObservation observeUpdateAttempt(const QString& previous,const QString& target,const QString& running){
+    const auto p=parseVersion(previous),t=parseVersion(target),r=parseVersion(running);
+    if(!p.valid||!t.valid||!r.valid||compare(t,p)<0)return AttemptObservation::Invalid;
+    const int relation=compare(r,t);
+    if(relation<0)return AttemptObservation::OlderThanTarget;
+    if(relation>0)return AttemptObservation::NewerThanTarget;
+    return compare(t,p)==0?AttemptObservation::RepairUnconfirmed:AttemptObservation::TargetReached;
+}
+
 bool isTrustedUrl(const QUrl& u) {
     if (!u.isValid() || u.scheme() != QLatin1String("https")) return false;
     if (!u.userInfo().isEmpty()) return false;

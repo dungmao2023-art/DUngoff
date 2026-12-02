@@ -18,6 +18,8 @@ public:
     static bool autoCheckEnabled();
     static bool autoCheckDue();      // bật + quá 24 giờ kể từ lần cuối
     static void markChecked();
+    // Record the version observed after the main window starts; no silent execution.
+    static QString observePendingAttempt();
 
 private:
     void startCheck();

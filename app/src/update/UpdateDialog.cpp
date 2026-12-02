@@ -22,6 +22,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSettings>
+#include <QVariantMap>
 #include <QTextBrowser>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -38,6 +39,35 @@ bool UpdateDialog::autoCheckDue() {
 
 void UpdateDialog::markChecked() { QSettings().setValue(QStringLiteral("update/lastCheck"), QDateTime::currentSecsSinceEpoch()); }
 
+namespace {
+const QString kAttempt=QStringLiteral("update/lastInstallAttempt");
+QString attemptMessage(const QVariantMap& record){
+    const auto target=record.value(QStringLiteral("target")).toString();
+    if(!update::safeReleaseSegment(target))return {};
+    if(record.value(QStringLiteral("launchFailed")).toBool())
+        return QObject::tr("Lần cập nhật %1: không khởi chạy được bộ cài. Có thể thử Repair.").arg(target);
+    if(!record.contains(QStringLiteral("observed")))return QObject::tr("Chưa xác nhận kết quả lần cài %1.").arg(target);
+    const auto observed=record.value(QStringLiteral("observed")).toString();
+    using O=update::AttemptObservation;
+    switch(update::observeUpdateAttempt(record.value(QStringLiteral("previous")).toString(),target,observed)){
+        case O::OlderThanTarget:return QObject::tr("Chưa chạy được bản %1; phiên bản hiện mở là %2. Có thể lần cài đã bị hủy hoặc lỗi. Kiểm tra bộ cài dự phòng.").arg(target,observed);
+        case O::TargetReached:return QObject::tr("Đã mở ứng dụng phiên bản %1 sau lần cập nhật; chưa xác minh toàn bộ công cụ.").arg(observed);
+        case O::NewerThanTarget:return QObject::tr("Đang mở phiên bản %1 mới hơn lần cài %2.").arg(observed,target);
+        case O::RepairUnconfirmed:return QObject::tr("Đã mở lại phiên bản %1; chưa xác nhận kết quả Repair.").arg(observed);
+        default:return {};
+    }
+}
+}
+QString UpdateDialog::observePendingAttempt(){
+    QSettings settings;
+    auto record=settings.value(kAttempt).toMap();
+    if(record.isEmpty()||record.contains(QStringLiteral("observed")))return {};
+    record.insert(QStringLiteral("observed"),QCoreApplication::applicationVersion());
+    settings.setValue(kAttempt,record);
+    settings.sync();
+    return attemptMessage(record);
+}
+
 UpdateDialog::UpdateDialog(QWidget* parent) : QDialog(parent), m_checker(new UpdateChecker(this)) {
     setWindowTitle(tr("Cập nhật Dũng Office"));
     resize(560, 460);
@@ -45,7 +75,8 @@ UpdateDialog::UpdateDialog(QWidget* parent) : QDialog(parent), m_checker(new Upd
     v->addWidget(new QLabel(tr("<b>Phiên bản hiện tại:</b> %1<br><span style='color:#697992'>Ứng dụng chỉ kết nối mạng khi bạn bấm \"Kiểm tra\" (hoặc khi bạn tự bật kiểm tra hằng ngày bên dưới). "
                                "Không bao giờ tự cài: bộ cài chỉ chạy khi bạn bấm, sau khi đã kiểm tra SHA-256.</span>")
                                .arg(QCoreApplication::applicationVersion()), this));
-    m_status = new QLabel(tr("Chưa kiểm tra."), this);
+    const auto previousAttempt=attemptMessage(QSettings().value(kAttempt).toMap());
+    m_status = new QLabel(previousAttempt.isEmpty()?tr("Chưa kiểm tra."):previousAttempt.toHtmlEscaped(), this);
     m_status->setWordWrap(true);
     v->addWidget(m_status);
     m_notes = new QTextBrowser(this);
@@ -179,7 +210,11 @@ UpdateDialog::UpdateDialog(QWidget* parent) : QDialog(parent), m_checker(new Upd
         if (QMessageBox::question(this, tr("Chạy bộ cài"),
                 tr("Bộ cài sẽ chạy riêng. Hãy lưu và đóng mọi tài liệu của Dũng Office trước.\nChạy bộ cài bây giờ?")) != QMessageBox::Yes) return;
 #ifdef Q_OS_WIN
-        const QString path=m_installer, hash=m_installerHash;
+        const QString path=m_installer, hash=m_installerHash,target=m_release.version;
+        const QString previous=QCoreApplication::applicationVersion();
+        if(update::observeUpdateAttempt(previous,target,previous)==update::AttemptObservation::Invalid){
+            QMessageBox::warning(this,tr("Cập nhật"),tr("Không xác minh được phiên bản bộ cài."));return;
+        }
         QString error;
         if(!update::verifyFile(path,hash,&error)){
             m_run->setEnabled(false);QMessageBox::warning(this,tr("Kiểm tra bộ cài"),error);return;
@@ -189,14 +224,27 @@ UpdateDialog::UpdateDialog(QWidget* parent) : QDialog(parent), m_checker(new Upd
         // Leave the modal dialog first, then invoke MainWindow::closeEvent:
         // the existing save/discard/cancel prompts and workspace flush remain authoritative.
         accept();
-        QTimer::singleShot(0,owner.data(),[owner,path,hash]{
+        QTimer::singleShot(0,owner.data(),[owner,path,hash,target,previous]{
             if(!owner)return;
             QString error;
             if(!update::verifyFile(path,hash,&error)){
                 QMessageBox::warning(owner.data(),QObject::tr("Kiểm tra bộ cài"),error);return;
             }
             if(!owner->close())return;
+            // Store an attempt before launching. A crash, cancellation or
+            // failed installer must not silently be recorded as success.
+            QSettings settings;
+            QVariantMap record{{QStringLiteral("previous"),previous},{QStringLiteral("target"),target},
+                               {QStringLiteral("started"),QDateTime::currentSecsSinceEpoch()}};
+            settings.setValue(kAttempt,record);settings.sync();
+            if(settings.status()!=QSettings::NoError){
+                owner->show();
+                QMessageBox::warning(owner.data(),QObject::tr("Cập nhật"),QObject::tr("Không ghi được trạng thái phục hồi; chưa chạy bộ cài."));
+                return;
+            }
             if(!QProcess::startDetached(path,{})){
+                record.insert(QStringLiteral("launchFailed"),true);
+                settings.setValue(kAttempt,record);settings.sync();
                 owner->show();
                 QMessageBox::warning(owner.data(),QObject::tr("Cập nhật"),QObject::tr("Không khởi chạy được bộ cài. Hãy mở lại mục Update."));
             }
