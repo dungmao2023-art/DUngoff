@@ -101,13 +101,16 @@ if(WIN32 AND DUNG_BUILD_APP AND NOT DUNG_BUILD_PPT_NATIVE_PROBE)
 endif()
 if(DUNG_BUILD_PPT_NATIVE_PROBE)
   find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Quick)
+  add_library(dung-ppt-native STATIC
+    app/src/ppt/native/NativePlayer.cpp app/src/ppt/native/NativePlayer.h)
+  target_include_directories(dung-ppt-native PUBLIC app/src/ppt)
+  target_link_libraries(dung-ppt-native PUBLIC Qt6::Core Qt6::Gui Qt6::Quick)
   add_executable(dung-pptnativeprobe
     tools/pptx-native-probe/main.cpp
     app/src/ppt/PptTransition.cpp
     app/src/word/PageMargins.cpp
     app/src/tools/filetools/ZipLite.cpp)
-  target_include_directories(dung-pptnativeprobe PRIVATE app/src/ppt)
-  target_link_libraries(dung-pptnativeprobe PRIVATE Qt6::Core Qt6::Gui Qt6::Quick dung-miniz)
+  target_link_libraries(dung-pptnativeprobe PRIVATE dung-ppt-native dung-miniz)
   # Allow pure native QA with DUNG_BUILD_APP=OFF; no office modules or LOK.
   if(NOT TARGET dung-ppttransitiontest)
     add_executable(dung-ppttransitiontest
