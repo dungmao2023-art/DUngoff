@@ -580,9 +580,13 @@ std::unique_ptr<Engine> Engine::create(const fs::path& programDir, const fs::pat
     const char* modeEnv = std::getenv("DUNG_ENGINE_MODE");
     const std::string engineMode=modeEnv?modeEnv:"";
     const bool useUnipoll=engineMode=="unipoll";
-    const bool ownerDirect=engineMode=="owner-direct";
     // The headless SVP backend does not need the Windows VCL message hook.
     const bool headlessEngine = fs::exists(fs::absolute(programDir).parent_path() / "dung-engine-headless.txt");
+    // On the integrated refactor, exercise the owner-direct mode which
+    // passed Windows ordered-input and saved-package QA. Explicit direct
+    // remains available for comparison and recovery. Never select unipoll
+    // automatically; its Windows Writer probe failed.
+    const bool ownerDirect=engineMode=="owner-direct"||(engineMode.empty()&&headlessEngine);
     if(ownerDirect&&!headlessEngine){
         if(error)*error="Chế độ owner-direct yêu cầu engine Windows headless.";
         return nullptr;
