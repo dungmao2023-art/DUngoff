@@ -2147,7 +2147,10 @@ QWidget* PdfToolsDialog::buildSearch() {
            !list->currentItem()||list->currentItem()->data(Qt::UserRole).toInt()!=page){
             previewSource->clear();status->setText(tr("Nguồn hoặc trang PDF đã thay đổi."));return false;
         }
-        if(!preview.error.isEmpty()||preview.image.isNull()){status->setText(preview.error);return false;}
+        if(!preview.error.isEmpty()||preview.image.isNull()){
+            status->setText(preview.error.isEmpty()?tr("Không thể tạo bản xem trước trang PDF. Bản chỉnh sửa chưa được áp dụng."):preview.error);
+            return false;
+        }
         // At most three additional full page rasters; a revision or text
         // change invalidates only the corresponding page's cached preview.
         if(!rasters->contains(page)&&rasters->size()>=3)rasters->erase(rasters->begin());
@@ -2397,7 +2400,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         if(local.size()>256)return;
         const auto pixels=canvas->naturalSize().scaled(QSize(1000,1400),Qt::KeepAspectRatio);
         if(pixels.isEmpty())return;
-        dragState->pending=DragRequest{dragState->generation,session->current,session->identity,
+        dragState->pending=DragRequest{++dragState->generation,session->current,session->identity,
                                       page,pixels,std::move(local),*previewSource};
         if(!dragState->busy&&!dragTimer->isActive())dragTimer->start();
     };
