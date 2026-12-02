@@ -73,6 +73,25 @@ jobs:
             Get-Content $stderr
             if ($null -eq $run.ExitCode -or $run.ExitCode -ne 0) { throw "$kind owner QA failed" }
           }
+      - name: Validate default owner with existing document recovery and IME smoke suite
+        if: matrix.mode == 'owner-direct'
+        run: |
+          cmake --build build/probe --target dung-smoketest --parallel 2
+          if ($LASTEXITCODE) { exit 1 }
+          $exe = Get-ChildItem build/probe -Recurse -Filter dung-smoketest.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Missing smoketest executable' }
+          Remove-Item Env:DUNG_ENGINE_MODE -ErrorAction SilentlyContinue
+          foreach ($test in @('preedit','recover')) {
+            $stdout = "$PWD/report/$test.log"
+            $stderr = "$PWD/report/$test.err.log"
+            $p = Start-Process $exe.FullName -PassThru -NoNewWindow -ArgumentList @("--program","`"$PWD/build/lo/engine/program`"","--out","`"$PWD/report/$test`"","--$test","1") -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+            if (-not $p.WaitForExit(180000)) { Stop-Process $p -Force; throw "$test timeout" }
+            $p.Refresh()
+            Get-Content $stdout
+            Get-Content $stderr
+            if ($null -eq $p.ExitCode -or $p.ExitCode -ne 0) { throw "$test failed" }
+            if (-not (Select-String -Path $stderr -SimpleMatch 'dedicated owner: direct')) { throw 'Default owner was not selected' }
+          }
       - name: Independently verify saved packages
         run: |
           python -m pip install --only-binary=:all: python-docx openpyxl
