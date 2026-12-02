@@ -86,6 +86,7 @@
 #include <QPlainTextEdit>
 #include <QTextEdit>
 #include "pdf/PdfToolsDialog.h"
+#include "pdf/PdfOps.h"
 #include "tableutil/TableToolsDialog.h"
 #include <QTabWidget>
 #include <QTimer>
@@ -1252,6 +1253,23 @@ void MainWindow::openDialog(const QString& filter) {
                                                             filter.isEmpty() ? tr(kOpenFilter) : filter);
     if (!files.isEmpty()) s.setValue(QStringLiteral("lastDir"), QFileInfo(files.first()).absolutePath());
     openFiles(files);
+}
+
+int MainWindow::checkNativePdfOpen(const QString& path){
+    if(EngineHost::instance().isReady()||m_tabs->count()!=0)return 21;
+    const auto before=dungpdf::fingerprint(path);
+    if(before.size()!=32)return 22;
+    openPath(path);
+    auto* tab=current();
+    if(!tab||m_tabs->count()!=1||tab->document()!=nullptr||!tab->hasNativePdfReader()||
+       tab->kind()!=DocKind::Drawing||EngineHost::instance().isReady())return 23;
+    openPath(path);
+    if(current()!=tab||m_tabs->count()!=1)return 24;
+    refreshStatus();tab->focusEditor();tab->stepPart(1);tab->stepZoom(1);
+    if(!closeTab(m_tabs->indexOf(tab))||m_tabs->count()!=0||
+       EngineHost::instance().isReady()||dungpdf::fingerprint(path)!=before)return 25;
+    qInfo()<<"PASS Native PDF tab opens, navigates, deduplicates and closes without LOK";
+    return 0;
 }
 
 void MainWindow::openFiles(const QStringList& paths) {
