@@ -283,6 +283,52 @@ int runExcelTests(const fs::path& program, const fs::path& xlsx, const fs::path&
     check(r.ok, "Lưu thành excel-ket-qua.xlsx: " + r.message);
     doc.reset();
 
+    // Measure the real callback contract before replacing synchronous UI
+    // waits. Use a throwaway workbook, not the roundtrip result above.
+    step("đo callback native khi nhập công thức Excel");
+    auto latency=engine->open(src,&err);
+    check(bool(latency),"Mở fixture đo callback: "+err);
+    if(latency){
+        latency->setClientView(512,512,7680,7680,0,0,7680,7680);
+        latency->setPart(0);
+        gotoCell(*latency,"Z100");
+        latency->waitInputIdle();
+        struct CallbackMetrics {
+            std::atomic<long long> start{0},invalidate{-1},result{-1},formula{-1};
+            std::atomic<int> synthetic{0};
+        };
+        auto metrics=std::make_shared<CallbackMetrics>();
+        latency->setEventSink([metrics](const EngineEvent& event){
+            const auto start=metrics->start.load();
+            if(!start)return;
+            const auto elapsed=nowMs()-start;
+            auto first=[&](std::atomic<long long>& target){long long unset=-1;target.compare_exchange_strong(unset,elapsed);};
+            if(event.type==LOK_CALLBACK_INVALIDATE_TILES){
+                if(event.payload=="SYNTH")++metrics->synthetic;
+                else first(metrics->invalidate);
+            }
+            if(event.type==LOK_CALLBACK_UNO_COMMAND_RESULT&&event.payload.find(".uno:EnterString")!=std::string::npos)
+                first(metrics->result);
+            if(event.type==LOK_CALLBACK_CELL_FORMULA&&event.payload.find("1234567")!=std::string::npos)
+                first(metrics->formula);
+        });
+        latency->clearEvents();
+        metrics->start=nowMs();
+        latency->command(".uno:EnterString",Document::stringArg("StringName","=1234567+1"),true);
+        const auto dispatchMs=nowMs()-metrics->start.load();
+        // Bounded observation; missing events are reported, never treated as
+        // an acknowledgement. This is a test, not an additional UI wait.
+        for(int i=0;i<100&&(metrics->invalidate<0||metrics->result<0||metrics->formula<0);++i)
+            settle(20);
+        latency->setEventSink({});
+        info("EXCEL_CALLBACK_MS dispatch="+std::to_string(dispatchMs)+
+             " invalidate="+std::to_string(metrics->invalidate.load())+
+             " uno_result="+std::to_string(metrics->result.load())+
+             " formula="+std::to_string(metrics->formula.load())+
+             " synth_count="+std::to_string(metrics->synthetic.load())+" (-1=not observed)");
+        latency.reset();
+    }
+
     // Separate deterministic fixture: the broad Excel suite contains dynamic
     // array probes that may serialize differently on a second Save As.
     // Retain whole-sheet comparison and add an unedited repeated-save control.
