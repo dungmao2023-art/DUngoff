@@ -1,6 +1,7 @@
 // dung-repaintprobe: kiểm tra engine có VẼ LẠI tile sau khi gõ chữ hay không.
 // Cách dùng: dung-repaintprobe <thư mục program> <thư mục làm việc> <tệp> <writer|calc|impress>
 // In dòng "REPAINT <chế độ>: ..." và thoát mã 1 nếu gõ xong mà không có điểm ảnh nào đổi.
+#define LOK_USE_UNSTABLE_API
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
