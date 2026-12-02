@@ -65,6 +65,14 @@ int main(int argc, char* argv[]) {
         std::_Exit(0);
     }
 
+    if(qEnvironmentVariableIsSet("DUNG_NATIVE_PDF_OPEN_QA")){
+        qputenv("DUNG_NO_ENGINE","1");
+        QApplication::setOrganizationName(QStringLiteral("DungOfficeQA"));
+        QApplication::setApplicationName(QStringLiteral("DungOfficePdfOpenQA"));
+        MainWindow w;
+        return w.checkNativePdfOpen(qEnvironmentVariable("DUNG_NATIVE_PDF_OPEN_QA"));
+    }
+
     // Integrated creative workspace QA uses synthetic files and never starts the engine.
     if(qEnvironmentVariableIsSet("DUNG_CREATIVE_TEST_DIR")){
         qputenv("DUNG_NO_ENGINE","1");
