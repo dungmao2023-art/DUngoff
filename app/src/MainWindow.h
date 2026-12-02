@@ -35,6 +35,7 @@ public:
     int captureCreativeWorkspace(const QString& dir);
     int capturePptWorkspace(const QString& file, const QString& dir);
     int checkFloatLifecycle(const QString& dir);
+    int checkOfficeWarmup(const QString& dir);
 
 protected:
     void closeEvent(QCloseEvent* e) override;
@@ -74,6 +75,7 @@ private:
     QWidget* ensureCreativePage(int index);
     void startCreativeWarmup();
     bool warmNextOfficeTool();
+    bool warmOfficeTool(int step);
     void insertCreativeImage(const QImage& image);
     void onCurrentTabChanged();
     void selectDocumentTab(int index);

@@ -34,6 +34,24 @@ int main(int argc, char* argv[]) {
     QApplication::setFont(f);
     app.setStyleSheet(theme::styleSheet());
 
+    // Installed-binary QA: warm four synthetic documents twice, with a
+    // separate profile and no user recovery, tabs, or recent documents.
+    if(qEnvironmentVariableIsSet("DUNG_OFFICE_WARMUP_TEST_DIR")){
+        qputenv("DUNG_NO_ENGINE","1"); // suppress constructor's automatic start
+        QApplication::setOrganizationName(QStringLiteral("DungOfficeQA"));
+        QApplication::setApplicationName(QStringLiteral("DungOfficeWarmupQA"));
+        int result=1;
+        {
+            MainWindow w;
+            result=w.checkOfficeWarmup(qEnvironmentVariable("DUNG_OFFICE_WARMUP_TEST_DIR"));
+        }
+        QSettings().sync();
+#ifdef Q_OS_WIN
+        if(dung::liveDocumentCount()==0)TerminateProcess(GetCurrentProcess(),static_cast<UINT>(result));
+#endif
+        return result;
+    }
+
     // Integrated creative workspace QA uses synthetic files and never starts the engine.
     if(qEnvironmentVariableIsSet("DUNG_CREATIVE_TEST_DIR")){
         qputenv("DUNG_NO_ENGINE","1");

@@ -949,6 +949,13 @@ bool MainWindow::warmNextOfficeTool(){
     auto& host=EngineHost::instance();
     if(!host.isReady())return false;
     const int step=m_officeWarmStep++;
+    warmOfficeTool(step);
+    return true; // one attempted tool, not an assertion of success
+}
+
+bool MainWindow::warmOfficeTool(int step){
+    auto& host=EngineHost::instance();
+    if(step<0||step>=4||!host.isReady()||m_tabs->count()!=0)return false;
     const char* names[]={"Word","Excel","PowerPoint","PDF"};
     QElapsedTimer elapsed;elapsed.start();
     QString error;
@@ -997,7 +1004,33 @@ bool MainWindow::warmNextOfficeTool(){
         }
     }
     qInfo().noquote()<<"OFFICE_WARMUP"<<names[step]<<"ms="<<elapsed.elapsed()<<"ok="<<ok;
-    return true;
+    return ok;
+}
+
+int MainWindow::checkOfficeWarmup(const QString& dir){
+    if(!QDir().mkpath(dir))return 1;
+    QFile file(QDir(dir).filePath(QStringLiteral("office-warmup.log")));
+    if(!file.open(QIODevice::WriteOnly|QIODevice::Text))return 1;
+    QTextStream log(&file);
+    QElapsedTimer elapsed;elapsed.start();
+    if(!EngineHost::instance().start()){
+        log<<"FAIL engine startup: "<<EngineHost::instance().lastError()<<'\n';log.flush();return 1;
+    }
+    log<<"ENGINE_START_MS "<<elapsed.elapsed()<<'\n';log.flush();
+    const auto initial=m_stack->currentWidget();
+    const int live=dung::liveDocumentCount();
+    int failures=0;
+    const char* names[]={"Word","Excel","PowerPoint","PDF"};
+    for(int step=0;step<4;++step){
+        elapsed.restart();const bool first=warmOfficeTool(step);const auto cold=elapsed.elapsed();
+        elapsed.restart();const bool second=warmOfficeTool(step);const auto warm=elapsed.elapsed();
+        const bool unchanged=m_tabs->count()==0&&m_stack->currentWidget()==initial&&dung::liveDocumentCount()==live;
+        const bool ok=first&&second&&unchanged;
+        log<<(ok?"PASS ":"FAIL ")<<names[step]<<" first_ms="<<cold<<" repeat_ms="<<warm
+           <<" no_hidden_documents="<<unchanged<<'\n';log.flush();
+        if(!ok)++failures;
+    }
+    return failures?1:0;
 }
 
 void MainWindow::startCreativeWarmup(){

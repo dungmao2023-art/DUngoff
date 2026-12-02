@@ -239,6 +239,35 @@ Ok ((LnkTarget $desktopLnk) -eq "$dir1\DungOffice.exe") "[full] lối tắt màn
 RunInstalledApp "full" "$dir1\DungOffice.exe"
 RunInstalledApp "fulldiag" "$dir1\DungOffice.exe" -CleanDiag
 
+# Measure the actual installed executable, not an isolated build-tree binary.
+$warmReport = Join-Path $Report "office-warmup"
+New-Item -ItemType Directory -Force -Path $warmReport | Out-Null
+$warmLog = Join-Path $warmReport "office-warmup.log"
+Remove-Item -LiteralPath $warmLog -ErrorAction SilentlyContinue
+$previousWarm = $env:DUNG_OFFICE_WARMUP_TEST_DIR
+try {
+  $env:DUNG_OFFICE_WARMUP_TEST_DIR = (Resolve-Path -LiteralPath $warmReport).Path
+  $warmProcess = Start-Process -FilePath "$dir1\DungOffice.exe" -PassThru
+  if (-not $warmProcess.WaitForExit(120000)) {
+    $warmProcess.Kill()
+    $warmProcess.WaitForExit()
+    Ok $false "[warmup] timeout"
+  } else {
+    Ok ($warmProcess.ExitCode -eq 0) "[warmup] installed executable exits successfully"
+  }
+  if (Test-Path -LiteralPath $warmLog) {
+    Get-Content -LiteralPath $warmLog | ForEach-Object { Say "    $_" }
+    foreach ($kind in @("Word","Excel","PowerPoint","PDF")) {
+      Ok (Select-String -LiteralPath $warmLog -Pattern "^PASS $kind first_ms=\d+ repeat_ms=\d+ no_hidden_documents=1$" -Quiet) "[warmup] $kind measured twice without hidden documents"
+    }
+  } else { Ok $false "[warmup] missing measurement log" }
+} catch {
+  Ok $false "[warmup] $($_.Exception.Message)"
+} finally {
+  if ($null -eq $previousWarm) { Remove-Item Env:DUNG_OFFICE_WARMUP_TEST_DIR -ErrorAction SilentlyContinue }
+  else { $env:DUNG_OFFICE_WARMUP_TEST_DIR = $previousWarm }
+}
+
 # Repair over a previous installation: simulate the retired browser player
 # and verify that cleanup cannot remove a separate user-owned file.
 $oldPlayer = Join-Path $dir1 "ppt-player"
