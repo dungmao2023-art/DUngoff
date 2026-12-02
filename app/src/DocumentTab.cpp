@@ -23,6 +23,7 @@
 #include <QComboBox>
 #include <QSignalBlocker>
 #include <QCheckBox>
+#include <QSet>
 #include "ppt/PptIntentContext.h"
 #include "tools/dataassist/FormulaCatalog.h"
 #include <QSplitter>
@@ -839,7 +840,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         auto* title=new QLabel(tr("Tôi muốn"),body);title->setMinimumHeight(24);
         title->setStyleSheet(QStringLiteral("font-size:14px;font-weight:700;color:#263449;"));
         auto* titleRow=new QHBoxLayout;titleRow->setContentsMargins(0,0,0,0);titleRow->addWidget(title,1);
-        auto* closeIntent=new QToolButton(body);closeIntent->setText(QStringLiteral("×"));
+        auto* closeIntent=new QToolButton(body);closeIntent->setObjectName(QStringLiteral("PptIntentClose"));closeIntent->setText(QStringLiteral("×"));
         closeIntent->setFixedSize(26,26);closeIntent->setToolTip(tr("Thu gọn bảng Tôi muốn"));
         closeIntent->setAccessibleName(closeIntent->toolTip());
         connect(closeIntent,&QToolButton::clicked,pptLibraryToggle,[pptLibraryToggle]{pptLibraryToggle->setChecked(false);});
@@ -988,17 +989,6 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         libLayout->addWidget(intentHint);
         auto* subtitle=new QLabel(tr("Công cụ nhanh"),body);
         subtitle->setWordWrap(true);subtitle->setStyleSheet(QStringLiteral("color:#68768A;font-weight:600;"));libLayout->addWidget(subtitle);
-        auto* categories=new QWidget(body);
-        auto* categoryGrid=new QGridLayout(categories);categoryGrid->setContentsMargins(0,0,0,0);categoryGrid->setSpacing(6);
-        for(int k=1;k<category->count();++k){
-            auto* button=new QToolButton(categories);
-            button->setText(category->itemText(k).section(QStringLiteral(" · "),0,0));
-            button->setToolTip(category->itemText(k));button->setAccessibleName(category->itemText(k));
-            button->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);button->setMinimumHeight(30);
-            categoryGrid->addWidget(button,(k-1)/2,(k-1)%2);
-            connect(button,&QToolButton::clicked,this,[category,follow,k]{follow->setChecked(false);category->setCurrentIndex(k);});
-        }
-        libLayout->addWidget(categories);
         auto* grid=new QGridLayout;grid->setSpacing(4);libLayout->addLayout(grid);
         auto* moreTasks=new QPushButton(body);moreTasks->setObjectName(QStringLiteral("PptIntentMoreTasks"));moreTasks->setCheckable(true);
         moreTasks->setFocusPolicy(Qt::NoFocus);libLayout->addWidget(moreTasks);
@@ -1220,7 +1210,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 }else handlePptAction(this,id);
             });
         }
-        const QStringList hints{tr("Chọn một đối tượng hoặc nhóm nhu cầu dưới đây. Tìm “kiểm tra tương thích” để xem Morph, Animation và font gốc."),
+        const QStringList hints{tr("Chọn nhóm ở danh mục hoặc tìm công cụ. Dùng Kiểm tra tương thích để xem Morph, Animation và font gốc."),
             tr("Chọn hiệu ứng vào/ra; kiểm tra đối tượng, thời lượng và độ trễ trước khi áp dụng."),
             tr("Transition áp dụng giữa các slide, không phải cho từng đối tượng."),
             tr("Bôi đen chữ để định dạng; chọn hộp chữ để thêm Animation."),
@@ -1236,7 +1226,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             return false;
         };
         auto displayed=std::make_shared<QList<QToolButton*>>();
-        auto refill=[this,cards,category,search,grid,subtitle,categories,moreTasks,intentHint,hints,hasNativeMorph,displayed]{
+        auto refill=[this,cards,category,search,grid,subtitle,moreTasks,intentHint,hints,hasNativeMorph,displayed]{
             QString query=dataassist::foldVietnamese(search->text());
             query.remove(QStringLiteral("toi muon"));
             query.remove(QStringLiteral("lam cho"));
@@ -1244,7 +1234,6 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             words.removeAll(QStringLiteral("cua"));
             const int group=category->currentIndex();
             const bool overview=group==0&&words.isEmpty();
-            categories->setVisible(overview);
             const bool nativeMorph=hasNativeMorph();
             intentHint->setText(nativeMorph&&(group==3||group==4||group==5)?
                 (m_doc->canSaveImportedPptx()?tr("PPTX có Morph: dùng công cụ giữ Morph để chỉnh nội dung hoặc hình học. Chỉnh trực tiếp qua engine có thể làm mất hiệu ứng khi lưu."):
@@ -1254,14 +1243,17 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             QList<QToolButton*> matched,ordered;
             for(auto* card:cards){
                 const auto hay=card->property("intentSearch").toString();
-                bool match=!overview&&(group==0||card->property("intentGroup").toInt()==group);
+                bool match=group==0||card->property("intentGroup").toInt()==group;
                 const auto id=card->property("intentId").toString();
                 if(nativeMorph&&words.isEmpty()&&(id==QLatin1String("ppt.group")||id==QLatin1String("ppt.ungroup")))match=false;
                 for(const auto& word:words)if(!hay.contains(word)){match=false;break;}
                 if(match)matched<<card;
             }
             if(words.isEmpty()){
-                for(const auto& id:pptintent::recommendedCommands(group,nativeMorph)){
+                const auto recommendations=overview?
+                    QStringList{QStringLiteral("design"),QStringLiteral("animation"),QStringLiteral("ppt.preview"),QStringLiteral("ppt.compatibility")}:
+                    pptintent::recommendedCommands(group,nativeMorph);
+                for(const auto& id:recommendations){
                     for(auto* card:matched)if(card->property("intentId").toString()==id&&!ordered.contains(card)){ordered<<card;break;}
                 }
                 if(group==8||group==2){
@@ -1278,7 +1270,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             for(auto* card:matched){
                 if(ordered.contains(card))continue;
                 const auto id=card->property("intentId").toString();
-                if(!words.isEmpty()&&seenCommands.contains(id))continue;
+                if(group==0&&seenCommands.contains(id))continue;
                 ordered<<card;seenCommands.insert(id);
             }
             const bool compact=ordered.size()>4;
@@ -1303,7 +1295,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             }
             moreTasks->setVisible(compact);
             moreTasks->setText(moreTasks->isChecked()?QObject::tr("Thu gọn phương án"):QObject::tr("Xem thêm %1 phương án").arg(qMax(0,int(ordered.size())-4)));
-            subtitle->setText(overview?QObject::tr("Chọn nhóm hoặc nhập nhu cầu"):
+            subtitle->setText(overview?QObject::tr("Tất cả công cụ · %1/%2").arg(visible).arg(ordered.size()):
                 ordered.isEmpty()?QObject::tr("Không có phương án phù hợp. Thử từ khóa khác."):
                 compact&&!moreTasks->isChecked()?QObject::tr("Gợi ý phù hợp · %1/%2").arg(visible).arg(ordered.size()):
                 QObject::tr("%1 phương án · Chọn để thiết lập").arg(visible));
