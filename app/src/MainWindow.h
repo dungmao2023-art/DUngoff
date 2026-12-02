@@ -73,6 +73,7 @@ private:
     void showData();
     QWidget* ensureCreativePage(int index);
     void startCreativeWarmup();
+    bool warmNextOfficeTool();
     void insertCreativeImage(const QImage& image);
     void onCurrentTabChanged();
     void selectDocumentTab(int index);
@@ -108,6 +109,7 @@ private:
     dung::graphics::ImagePage* m_image=nullptr;
     dung::data::DataPage* m_data=nullptr;
     shell::IdleWarmup* m_creativeWarmup=nullptr;
+    int m_officeWarmStep=0;
     QLabel* m_zoomLabel;
     QSlider* m_zoom;
     shell::TopBar* m_top = nullptr;

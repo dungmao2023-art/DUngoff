@@ -83,6 +83,11 @@
 #include <QPlainTextEdit>
 #include <QTextEdit>
 #include "pdf/PdfToolsDialog.h"
+#include "pdf/PdfTextEdit.h"
+#include <QPdfWriter>
+#include <QCryptographicHash>
+#include <QDebug>
+#include <vector>
 #include "tableutil/TableToolsDialog.h"
 #include <QTabWidget>
 #include <QTimer>
@@ -937,18 +942,80 @@ void MainWindow::insertCreativeImage(const QImage& image){
     }
     tab->focusEditor();refreshStatus();
 }
+bool MainWindow::warmNextOfficeTool(){
+    // Only run when there is no user document, so initializing a disposable
+    // LOK view cannot steal the active view of a real document.
+    if(m_officeWarmStep>=4||m_tabs->count()!=0)return false;
+    auto& host=EngineHost::instance();
+    if(!host.isReady())return false;
+    const int step=m_officeWarmStep++;
+    const char* names[]={"Word","Excel","PowerPoint","PDF"};
+    QElapsedTimer elapsed;elapsed.start();
+    QString error;
+    bool ok=false;
+    if(step<3){
+        const DocKind kinds[]={DocKind::Text,DocKind::Spreadsheet,DocKind::Presentation};
+        auto scratch=host.createNew(kinds[step],&error);
+        if(scratch&&scratch->kind()==kinds[step]){
+            std::vector<unsigned char> tile(128*128*4);
+            scratch->setClientView(128,128,1920,1920,0,0,1920,1920);
+            scratch->paintTile(tile.data(),128,128,0,0,1920,1920);
+            ok=true;
+        }
+    }else{
+        QTemporaryDir temp;
+        if(temp.isValid()){
+            const auto path=temp.filePath(QStringLiteral("warmup.pdf"));
+            bool written=false;
+            {
+                QPdfWriter writer(path);
+                writer.setResolution(72);
+                QPainter painter(&writer);
+                if(painter.isActive()){
+                    painter.drawText(40,60,QStringLiteral("DungOffice"));
+                    written=painter.end();
+                }
+            }
+            if(written){
+                auto scratch=host.open(path,&error);
+                if(scratch&&scratch->kind()==DocKind::Drawing){
+                    std::vector<unsigned char> tile(128*128*4);
+                    scratch->setClientView(128,128,1920,1920,0,0,1920,1920);
+                    scratch->paintTile(tile.data(),128,128,0,0,1920,1920);
+                    ok=true;
+                }
+                if(pdfedit::available()){
+                    QFile source(path);
+                    pdfedit::PreviewSource preview;
+                    if(source.open(QIODevice::ReadOnly)){
+                        const auto digest=QCryptographicHash::hash(source.readAll(),QCryptographicHash::Sha256);
+                        source.close();
+                        ok=preview.load(path,digest,&error)&&!preview.render({},0,QSize(128,128)).image.isNull()&&ok;
+                    }else ok=false;
+                }
+            }
+        }
+    }
+    qInfo().noquote()<<"OFFICE_WARMUP"<<names[step]<<"ms="<<elapsed.elapsed()<<"ok="<<ok;
+    return true;
+}
+
 void MainWindow::startCreativeWarmup(){
-    if(m_creativeWarmup||qEnvironmentVariableIsSet("DUNG_DISABLE_WARMUP")||qEnvironmentVariableIsSet("DUNG_NO_ENGINE"))return;
+    if(m_creativeWarmup||qEnvironmentVariableIsSet("DUNG_DISABLE_WARMUP")||qEnvironmentVariableIsSet("DUNG_NO_ENGINE")||qEnvironmentVariableIsSet("DUNG_PPT_UI_ACCEPT_DIR"))return;
     m_creativeWarmup=new shell::IdleWarmup(this,[this]{
         return isVisible()&&!isMinimized()&&isActiveWindow()&&m_stack->currentWidget()==m_home&&
             QApplication::mouseButtons()==Qt::NoButton&&!QApplication::activeModalWidget()&&
             !QApplication::activePopupWidget()&&!QApplication::overrideCursor();
     },[this]{
+        // Follow with the already-existing creative workspace preload.
+        // Each idle tick performs at most one initialization. Skip document
+        // warmup while a user tab exists, without touching its native view.
+        if(warmNextOfficeTool())return false;
         if(!m_design)ensureCreativePage(0);
         else if(!m_diagram)ensureCreativePage(1);
         else if(!m_image)ensureCreativePage(2);
         else if(!m_data)ensureCreativePage(3);
-        return m_design&&m_diagram&&m_image&&m_data;
+        return m_design&&m_diagram&&m_image&&m_data&&m_officeWarmStep>=4;
     });
 }
 void MainWindow::showDesign(bool diagram){
