@@ -2075,6 +2075,28 @@ int MainWindow::capturePptWorkspace(const QString& file,const QString& dir) {
         more->click();pump(80);check(visibleCards()==4,QStringLiteral("collapsed catalog group %1").arg(group));
         shot(QStringLiteral("ppt-context-%1").arg(group));
     }
+    // A global search should not repeat the same action merely because it
+    // is listed under both Image and Shape. Clearing restores the prior group.
+    auto* intentSearch=tab->findChild<QLineEdit*>(QStringLiteral("PptIntentSearch"));
+    check(intentSearch!=nullptr,QStringLiteral("contextual search available"));
+    if(intentSearch){
+        category->setCurrentIndex(4);pump(80);
+        intentSearch->setText(QStringLiteral("resize"));pump(80);
+        if(more->isVisible()&&!more->isChecked()){more->click();pump(80);}
+        QStringList ids;
+        bool unique=true;
+        for(auto* card:library->findChildren<QToolButton*>(QStringLiteral("PptLibraryCard"))){
+            if(!card->isVisible())continue;
+            const auto id=card->property("intentId").toString();
+            if(ids.contains(id))unique=false;
+            ids.append(id);
+        }
+        check(unique&&ids.contains(QStringLiteral("ppt.resizeObject")),
+              QStringLiteral("global inspector search deduplicates shared resize command"));
+        intentSearch->clear();pump(80);
+        check(category->currentIndex()==4&&visibleCards()==4,
+              QStringLiteral("clearing inspector search restores compact object group"));
+    }
     auto clickRibbon=[&](const QString& name){
         for(int i=0;i<ribbonTabs->count();++i)if(ribbonTabs->tabText(i)==name){
             ribbonTabs->setCurrentIndex(i);
