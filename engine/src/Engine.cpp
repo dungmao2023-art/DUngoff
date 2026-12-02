@@ -19,6 +19,7 @@
 #include <deque>
 #include <functional>
 #include <future>
+#include <utility>
 #include <optional>
 #include <random>
 #include <sstream>
@@ -382,20 +383,17 @@ void lokWake(void* data) {
 template <class F> static auto onEngine(F&& f) -> decltype(f()) {
     using R = decltype(f());
     if (!g_engineThread || g_engineThread->onThisThread()) return f();
-    std::promise<void> done;
-    auto fut = done.get_future();
-    std::optional<std::conditional_t<std::is_void_v<R>, int, R>> result;
+    // packaged_task transports exceptions to the waiting caller instead of
+    // leaving a promise unsignalled and wedging the owner queue.
+    auto task=std::make_shared<std::packaged_task<R()>>(std::forward<F>(f));
+    auto future=task->get_future();
+    auto* owner=g_engineThread;
     {
-        std::lock_guard<std::mutex> g(g_engineThread->mutex);
-        g_engineThread->queue.emplace_back([&] {
-            if constexpr (std::is_void_v<R>) f();
-            else result.emplace(f());
-            done.set_value();
-        });
+        std::lock_guard<std::mutex> g(owner->mutex);
+        owner->queue.emplace_back([task]{(*task)();});
     }
-    g_engineThread->post();
-    fut.wait();
-    if constexpr (!std::is_void_v<R>) return std::move(*result);
+    owner->post();
+    return future.get();
 }
 
 // ---------------------------------------------------------------- Bảng thay thế phông
@@ -813,6 +811,9 @@ int liveDocumentCount() { return g_liveDocs.load(); }
 Document::Document() { ++g_liveDocs; }
 
 Document::~Document() {
+    // Drain accepted UI input before invalidating the lifetime token and
+    // destroying LOK. The GUI never deletes a document on its owner thread.
+    if(inputDispatchPending()&&hasAsyncOwner())onEngine([]{});
     m_asyncAlive->store(false);
     --g_liveDocs;
     if (m_doc) {
@@ -859,6 +860,8 @@ std::string Document::recoveryExt() const {
 
 bool Document::saveRecoveryCopy(const fs::path& dest, std::string* error, bool forceEngineExport) {
     auto fail = [&](const std::string& m) { if (error) *error = m; return false; };
+    if(inputDispatchPending()&&hasAsyncOwner())onEngine([]{});
+    if(inputDispatchFailed())return fail("Engine chưa xác nhận nhập liệu; giữ bản phục hồi trước.");
     if (m_workDir.empty()) return fail("Chưa có thư mục làm việc tạm.");
     const std::string ext = lowerExt(dest);
     if (!formatForExt(ext) || formatForExt(ext)->kind != m_kind) return fail("Đuôi tệp phục hồi không phù hợp: ." + ext);
@@ -1077,6 +1080,52 @@ namespace {
 long long steadyMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 }
 
+bool Document::enqueueInput(std::function<void()> task) {
+    if(!hasAsyncOwner()||!m_asyncAlive->load()||
+       (m_kind!=DocKind::Text&&m_kind!=DocKind::Spreadsheet))return false;
+    auto alive=m_asyncAlive;
+    auto* owner=g_engineThread;
+    {
+        std::lock_guard<std::mutex> lock(owner->mutex);
+        // Bound the pending input backlog; synchronous fallback remains FIFO.
+        // Never discard a key, IME commit or release to improve a metric.
+        if(m_pendingInput.load()>=64)return false;
+        owner->queue.emplace_back([this,alive,task=std::move(task)]() mutable {
+            if(!alive->load())return;
+            try {
+                task();
+            }catch(...) {
+                m_inputDispatchFailed.store(true);
+                std::fprintf(stderr,"[dung-engine] deferred input dispatch failed\n");
+            }
+            m_lastInputMs=steadyMs();
+            m_pendingInput.fetch_sub(1);
+        });
+        m_lastInputMs=steadyMs();
+        m_pendingInput.fetch_add(1);
+    }
+    owner->post();
+    return true;
+}
+
+void Document::postKeyDeferred(int type,int charCode,int keyCode) {
+    if(m_readOnly&&!isNavigationKey(charCode,keyCode))return;
+    if(!enqueueInput([this,type,charCode,keyCode]{postKey(type,charCode,keyCode);}))
+        postKey(type,charCode,keyCode);
+}
+
+void Document::postMouseMoveDeferred(int x,int y,int count,int buttons,int modifier) {
+    if(!enqueueInput([this,x,y,count,buttons,modifier]{
+        postMouse(LOK_MOUSEEVENT_MOUSEMOVE,x,y,count,buttons,modifier);
+    }))postMouse(LOK_MOUSEEVENT_MOUSEMOVE,x,y,count,buttons,modifier);
+}
+
+void Document::postExtTextInputDeferred(int type,std::string utf8Text) {
+    if(m_readOnly)return;
+    if(!enqueueInput([this,type,utf8Text]{postExtTextInput(type,utf8Text);}))
+        postExtTextInput(type,utf8Text);
+}
+
 void Document::postKey(int type, int charCode, int keyCode) {
     if (m_readOnly && !isNavigationKey(charCode, keyCode)) return; // chặn chỉnh sửa ở chế độ chỉ đọc
     m_lastInputMs = steadyMs();
@@ -1187,7 +1236,7 @@ bool Document::paste(const std::string& mime, const std::string& data) {
 
 bool Document::inputIdleFor(int quietMs) const {
     const auto last=std::max(m_lastInputMs.load(),m_lastEventMs.load());
-    return last==0 || steadyMs()-last>=quietMs;
+    return !inputDispatchPending() && (last==0 || steadyMs()-last>=quietMs);
 }
 
 void Document::waitInputIdle(int quietMs, int maxMs) {
@@ -1195,7 +1244,7 @@ void Document::waitInputIdle(int quietMs, int maxMs) {
     for (;;) {
         const long long now = steadyMs();
         const long long last = std::max(m_lastInputMs.load(), m_lastEventMs.load());
-        if (last == 0 || now - last >= quietMs || now - start >= maxMs) return;
+        if ((!inputDispatchPending() && (last == 0 || now - last >= quietMs)) || now - start >= maxMs) return;
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
 }
@@ -1343,6 +1392,11 @@ fs::path Document::suggestSaveAsPath(const std::string& wantedExt) const {
 
 SaveResult Document::saveAs(const fs::path& target, const SaveOptions& opts) {
     SaveResult r;
+    if(inputDispatchPending()&&hasAsyncOwner())onEngine([]{});
+    if(inputDispatchFailed()){
+        r.message="Engine chưa xử lý được một thao tác nhập liệu. Giữ tài liệu mở; không báo lưu thành công.";
+        return r;
+    }
     const std::string ext = lowerExt(target);
     const FormatInfo* info = formatForExt(ext);
     const bool isPdf = ext == "pdf";
