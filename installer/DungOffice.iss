@@ -388,48 +388,51 @@ begin
   end;
 end;
 
-procedure CleanObsoleteProgramFiles;
+// Validate the replacement before any irreversible legacy-file cleanup.
+function VerifyReplacementCore(const Root: String; var CurrentFiles: TArrayOfString): Boolean;
+var
+  Hash, Rel: String;
+  MainVerified, NativeVerified: Boolean;
+  I: Integer;
+begin
+  Result := False;
+  if not ReadProgramInventory(Root, CurrentFiles) then Exit;
+  MainVerified := False;
+  NativeVerified := False;
+  for I := 0 to GetArrayLength(CurrentFiles) - 1 do
+  begin
+    if not ParseProgramEntry(CurrentFiles[I], Hash, Rel) then Exit;
+    Rel := Lowercase(Rel);
+    if (Rel = 'dungoffice.exe') or (Rel = 'ppt-native\dung-pptnativeprobe.exe') then
+    begin
+      if not SafeProgramPath(Root, Rel) then Exit;
+      try
+        if CompareText(GetSHA256OfFile(Root + '\' + Rel), Hash) <> 0 then Exit;
+      except
+        Exit;
+      end;
+      if Rel = 'dungoffice.exe' then MainVerified := True
+      else NativeVerified := True;
+    end;
+  end;
+  Result := MainVerified and NativeVerified;
+end;
+
+procedure CleanObsoleteProgramFiles(const CurrentFiles: TArrayOfString);
 var
   Root, Hash, Rel, Target: String;
-  MainVerified, NativeVerified: Boolean;
-  CurrentFiles: TArrayOfString;
   CurrentNames: TStringList;
   I: Integer;
 begin
   if GetArrayLength(PreviousProgramFiles) = 0 then Exit;
   Root := ExpandConstant('{app}');
-  if not ReadProgramInventory(Root, CurrentFiles) then
-  begin
-    Log('Program cleanup skipped: replacement inventory missing or invalid');
-    Exit;
-  end;
-  MainVerified := False;
-  NativeVerified := False;
   CurrentNames := TStringList.Create;
   try
     CurrentNames.Sorted := True;
     for I := 0 to GetArrayLength(CurrentFiles) - 1 do
     begin
-      // Abort all cleanup if the replacement inventory is malformed.
       if not ParseProgramEntry(CurrentFiles[I], Hash, Rel) then Exit;
-      Rel := Lowercase(Rel);
-      CurrentNames.Add(Rel);
-      if (Rel = 'dungoffice.exe') or (Rel = 'ppt-native\dung-pptnativeprobe.exe') then
-      begin
-        if not SafeProgramPath(Root, Rel) then Exit;
-        try
-          if CompareText(GetSHA256OfFile(Root + '\' + Rel), Hash) <> 0 then Exit;
-        except
-          Exit;
-        end;
-        if Rel = 'dungoffice.exe' then MainVerified := True
-        else NativeVerified := True;
-      end;
-    end;
-    if not MainVerified or not NativeVerified then
-    begin
-      Log('Program cleanup skipped: replacement executables not verified');
-      Exit;
+      CurrentNames.Add(Lowercase(Rel));
     end;
     for I := 0 to GetArrayLength(PreviousProgramFiles) - 1 do
       if ParseProgramEntry(PreviousProgramFiles[I], Hash, Rel) then
@@ -461,10 +464,17 @@ var
   OldPlayer: String;
   Entry: TFindRec;
   SafeRoot: Boolean;
+  CurrentFiles: TArrayOfString;
 begin
   if CurStep <> ssPostInstall then
     Exit;
-  CleanObsoleteProgramFiles;
+  if not VerifyReplacementCore(ExpandConstant('{app}'), CurrentFiles) then
+  begin
+    Log('INSTALL_CORE_VERIFICATION_FAILED: preserving all legacy program files');
+    RaiseException('Replacement executables failed verification. Repair using a verified full installer.');
+  end;
+  Log('INSTALL_CORE_VERIFIED');
+  CleanObsoleteProgramFiles(CurrentFiles);
   OldPlayer := ExpandConstant('{app}\ppt-player');
   if not DirExists(OldPlayer) then
     Exit;

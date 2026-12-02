@@ -56,6 +56,7 @@ function Install($tag, $components, $tasks, $dir) {
   Say "== Cài [$tag]: $($sargs -join ' ')"
   $p = Start-Process $Setup -ArgumentList $sargs -PassThru -Wait
   Ok ($p.ExitCode -eq 0) "[$tag] bộ cài thoát mã 0 (thực tế $($p.ExitCode))"
+  Ok ((Test-Path -LiteralPath $logFile) -and (Select-String -LiteralPath $logFile -SimpleMatch "INSTALL_CORE_VERIFIED" -Quiet)) "[$tag] replacement main and native executables verified before cleanup"
   Ok ((Test-Path -LiteralPath $logFile) -and (Select-String -LiteralPath $logFile -SimpleMatch "DICTIONARY_NOTICE_UNICODE_OK" -Quiet)) "[$tag] actual dictionary memo Unicode round-trip"
   if ($p.ExitCode -ne 0 -and (Test-Path $logFile)) { Get-Content $logFile -Tail 40 | ForEach-Object { Say "    $_" } }
 }
