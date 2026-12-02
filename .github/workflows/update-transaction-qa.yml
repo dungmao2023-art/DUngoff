@@ -1,0 +1,43 @@
+name: Update transaction fault injection (no installer build)
+on:
+  push:
+    branches: [refactor/office-integrated]
+    paths:
+      - '.github/workflows/update-transaction-qa.yml'
+      - 'scripts/update-transaction.ps1'
+      - 'tests/update/test-transaction.ps1'
+permissions:
+  contents: read
+jobs:
+  rollback:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse supervisor and test scripts
+        run: |
+          foreach ($path in @('scripts/update-transaction.ps1','tests/update/test-transaction.ps1')) {
+            $tokens=$null; $errors=$null
+            $null=[System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path).Path,[ref]$tokens,[ref]$errors)
+            if ($errors.Count) { $errors | Format-List; throw "Invalid PowerShell: $path" }
+          }
+      - name: Inject failed setup, failed startup and successful update
+        run: |
+          New-Item -ItemType Directory -Force report | Out-Null
+          ./tests/update/test-transaction.ps1 2>&1 | Tee-Object report/rollback.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          foreach ($expected in @('PASS installer-failure','PASS health-failure','PASS success')) {
+            if (-not (Select-String -Path report/rollback.log -SimpleMatch $expected)) { throw "Missing $expected" }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rollback-transaction-evidence
+          path: |
+            report/rollback.log
+            ${{ runner.temp }}/rollback-fixture-*/**/state.json
+            ${{ runner.temp }}/rollback-fixture-*/**/setup.log
+          if-no-files-found: warn
