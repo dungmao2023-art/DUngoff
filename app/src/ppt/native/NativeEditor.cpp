@@ -14,7 +14,7 @@
 #include <QHBoxLayout>
 #include <QFileDialog>
 #include <QMessageBox>
-#include <QCloseEvent>
+#include <QTimer>
 #include <QQuickWindow>
 #include <QSignalBlocker>
 #include <QFileInfo>
@@ -77,10 +77,6 @@ public:
     QString error()const{return m_error;}
 protected:
     void reject()override{if(confirmClose())QDialog::reject();}
-    void closeEvent(QCloseEvent* event)override{
-        // Route window-close through the same guard once.
-        event->ignore();reject();
-    }
 private:
     int slide()const{return m_slide->value()-1;}
     bool confirmClose(){
@@ -165,6 +161,7 @@ private:
         playback.resize(1152,720);
         // The modal player uses the exact same in-memory model. The editor
         // cannot mutate it while playback is active.
+        QTimer::singleShot(0,window,[window]{startWindowPlayback(window);});
         playback.exec();
     }
     QString m_source,m_error;
