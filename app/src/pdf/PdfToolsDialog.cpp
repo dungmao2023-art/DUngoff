@@ -1689,6 +1689,10 @@ QWidget* PdfToolsDialog::buildSearch() {
     directText->setObjectName(QStringLiteral("pdfDirectEditMode"));directText->setCheckable(true);directText->setEnabled(false);
     directText->setToolTip(tr("Bật chế độ sửa chữ: nhấp một lần vào chữ trên trang, Enter áp dụng, Esc hủy."));
     actions->insertWidget(0,directText);
+    auto* blockMode=new QCheckBox(tr("Sửa khối chữ"),w);
+    blockMode->setObjectName("pdfTextBlockMode");
+    blockMode->setToolTip(tr("Nhấp vào một dòng trong khối chữ cùng cột để sửa nhiều dòng trong một lần."));
+    historyBar->insertWidget(2,blockMode);
     auto* textColor=new QPushButton(tr("Màu chữ"),w);textColor->setObjectName(QStringLiteral("pdfTextColor"));textColor->setEnabled(false);actions->insertWidget(2,textColor);
     auto* textSize=new QPushButton(tr("Cỡ chữ"),w);textSize->setObjectName(QStringLiteral("pdfTextSize"));textSize->setEnabled(false);actions->insertWidget(3,textSize);
     canvas->inlineStateChanged=[=](bool active){textColor->setEnabled(active);textSize->setEnabled(active);};
@@ -2754,6 +2758,54 @@ QWidget* PdfToolsDialog::buildSearch() {
             }
         }
         if(index<0){status->setText(tr("Không tìm thấy một đối tượng chữ độc lập tại vị trí này."));return;}
+        if(blockMode->isChecked()){
+            if(!session->active()||session->current!=path||session->identity!=identity||!*browsing){
+                status->setText(tr("Bắt đầu phiên chỉnh sửa PDF trước khi sửa khối chữ."));return;
+            }
+            const auto inventory=objects->inventory.objects;
+            const auto lines=pdfedit::textBlockAt(inventory,index);
+            if(lines.isEmpty()){status->setText(tr("Không xác định được khối nhiều dòng độc lập tại đây. Tắt Sửa khối chữ để sửa từng dòng."));return;}
+            auto changes=ram->history[ram->cursor];
+            auto matches=[&](const pdfedit::TextChange& a,const pdfedit::TextChange& b){
+                return a.page==b.page&&a.oldText==b.oldText&&a.selected&&b.selected&&QLineF(*a.selected,*b.selected).length()<.00001;
+            };
+            QStringList current;
+            for(int line:lines){
+                const auto& o=inventory[line];
+                pdfedit::TextChange target{page,o.text,o.text,o.bounds.center()};
+                QString value=o.text;
+                for(const auto& change:changes.text)if(matches(change,target)){value=change.newText;break;}
+                current.append(value);
+            }
+            bool ok=false;
+            const auto replacement=QInputDialog::getMultiLineText(this,tr("Sửa khối chữ PDF"),
+                tr("Sửa nội dung %1 dòng. Giữ nguyên số dòng và vị trí mỗi dòng.").arg(lines.size()),current.join(QLatin1Char('\n')),&ok);
+            if(!ok)return;
+            if(!snapshot->has_value()||snapshot->value().path!=path||!snapshot->value().unchanged()||
+               !session->active()||session->current!=path||session->identity!=identity||
+               !list->currentItem()||list->currentItem()->data(Qt::UserRole).toInt()!=page||
+               dungpdf::fingerprint(path)!=identity){rejectStale();return;}
+            QVector<pdfedit::TextChange> planned;QString error;
+            if(!pdfedit::planTextBlock(page,inventory,lines,replacement,&planned,&error)){status->setText(error);return;}
+            bool modified=false;
+            for(auto target:planned){
+                int existing=-1;
+                for(int k=0;k<changes.text.size();++k)if(matches(changes.text[k],target)){existing=k;break;}
+                if(existing>=0){
+                    const auto before=changes.text[existing];
+                    if(before.newText==target.newText)continue;
+                    target.fillColor=before.fillColor;target.scale=before.scale;
+                    if(target.newText==target.oldText&&!target.fillColor.isValid()&&target.scale==1.)changes.text.removeAt(existing);
+                    else changes.text[existing]=target;
+                    modified=true;
+                }else if(target.newText!=target.oldText){changes.text.append(target);modified=true;}
+            }
+            if(!modified){status->setText(tr("Khối chữ không thay đổi."));return;}
+            if(!showRam(changes))return;
+            ram->commit(changes);canvas->clearSelection();syncSession();
+            status->setText(tr("Đã sửa khối %1 dòng trong RAM. Hoàn tác cả khối bằng một thao tác; Lưu PDF để xuất bản.").arg(lines.size()));
+            return;
+        }
         const auto object=objects->inventory.objects.at(index);
         printrender::PageSelection selection;selection.text=object.text;selection.bounds.append(QPolygonF(object.bounds));
         canvas->setSelection(selection);*selectionIdentity=identity;
