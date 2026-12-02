@@ -240,6 +240,7 @@ private:
 
     Engine* m_engine = nullptr;
     std::unique_ptr<lok::Document> m_doc;
+    std::shared_ptr<std::atomic_bool> m_asyncAlive = std::make_shared<std::atomic_bool>(true);
     int m_viewId = -1;
     DocKind m_kind = DocKind::Other;
     bool m_readOnly = false;
