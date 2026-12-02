@@ -18,6 +18,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QTemporaryDir>
+#include <QMessageBox>
 #include <cstdlib>
 #include <vector>
 #ifdef Q_OS_WIN
@@ -64,6 +65,27 @@ int main(int argc, char* argv[]) {
         // wedge. All synthetic documents have already been destroyed.
         std::_Exit(0);
     }
+
+#ifdef Q_OS_WIN
+    // The independently running updater holds an exclusive Windows file
+    // handle while the old installation is being copied or replaced.
+    // The isolated health probe above deliberately bypasses this gate.
+    const auto standardInstall=QDir::cleanPath(QDir(qEnvironmentVariable("LOCALAPPDATA")).filePath("Programs/DungOffice"));
+    if(QDir::cleanPath(app.applicationDirPath()).compare(standardInstall,Qt::CaseInsensitive)==0){
+        const auto lockPath=QDir(QFileInfo(standardInstall).absolutePath()).filePath("DungOffice-update.lock");
+        const HANDLE probe=CreateFileW(reinterpret_cast<LPCWSTR>(lockPath.utf16()),GENERIC_READ,
+            FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if(probe!=INVALID_HANDLE_VALUE)CloseHandle(probe);
+        else{
+            const DWORD reason=GetLastError();
+            if(reason!=ERROR_FILE_NOT_FOUND&&reason!=ERROR_PATH_NOT_FOUND){
+                QMessageBox::information(nullptr,QObject::tr("Dũng Office đang cập nhật"),
+                    QObject::tr("Không thể xác nhận thư mục cài đặt sẵn sàng. Bộ cập nhật có thể đang thay thế chương trình; hãy mở lại sau khi giao dịch kết thúc."));
+                return 26;
+            }
+        }
+    }
+#endif
 
     if(qEnvironmentVariableIsSet("DUNG_NATIVE_PDF_OPEN_QA")){
         qputenv("DUNG_NO_ENGINE","1");
