@@ -30,7 +30,7 @@ public:
     bool hasCaret() const { return m_hasCaret; }
     bool caretBlinkActive() const { return m_blink.isActive(); }
     bool interactionActive() const { return m_pressButtons!=0 || m_dragPending || m_graphicDrag!=0; }
-    bool renderPending() const { return !m_deferredPaint.isEmpty() || m_tilePaintTimer.isActive(); }
+    bool renderPending() const { return !m_deferredPaint.isEmpty() || m_tilePaintTimer.isActive() || m_asyncTile.valid(); }
     int peakTilesPerPaint() const { return m_peakTilesPerPaint; }
     int cachedTileCount() const { return int(m_tiles.size()); }
     unsigned visibleAreaDispatches() const { return m_visibleAreaDispatches; }
@@ -131,6 +131,15 @@ private:
     QSet<quint64> m_dirtyTiles; // stale images are usable only on the same part/zoom
     QRegion m_deferredPaint;
     QTimer m_tilePaintTimer;
+    // At most one outstanding tile per view. Results from an old part/zoom
+    // must never be painted into the new viewport.
+    QTimer m_asyncTilePoll;
+    std::future<std::vector<uint8_t>> m_asyncTile;
+    quint64 m_asyncTileKey=0,m_viewGeneration=0,m_asyncViewGeneration=0;
+    quint64 m_contentGeneration=0,m_asyncContentGeneration=0;
+    bool m_asyncTileFailed=false;
+    bool queueAsyncTile(quint64 key,int tx,int ty);
+    void finishAsyncTile();
     int m_peakTilesPerPaint=0;
     QRect m_cellCursor, m_caret;   // twip; m_caret có thể rộng 0 nên dùng cờ m_hasCaret/m_hasCell, KHÔNG dùng isEmpty()
     QRect m_autoFillArea; // authoritative LOK callback rectangle in twips
