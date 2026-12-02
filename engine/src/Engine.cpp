@@ -813,6 +813,7 @@ int liveDocumentCount() { return g_liveDocs.load(); }
 Document::Document() { ++g_liveDocs; }
 
 Document::~Document() {
+    m_asyncAlive->store(false);
     --g_liveDocs;
     if (m_doc) {
         onEngine([&] {
@@ -927,6 +928,34 @@ void Document::documentSize(long& w, long& h) { onEngine([&] { m_doc->getDocumen
 
 void Document::paintTile(uint8_t* buffer, int pxW, int pxH, int twipX, int twipY, int twipW, int twipH) {
     onEngine([&] { m_doc->paintTile(buffer, pxW, pxH, twipX, twipY, twipW, twipH); });
+}
+
+bool Document::hasAsyncOwner() const {
+    return g_engineThread && !g_engineThread->onThisThread();
+}
+
+std::future<std::vector<uint8_t>> Document::paintTileAsync(
+    int pxW,int pxH,int twipX,int twipY,int twipW,int twipH) {
+    if(!hasAsyncOwner() || !m_asyncAlive->load() ||
+       pxW<=0 || pxH<=0 || pxW>2048 || pxH>2048 || twipW<=0 || twipH<=0) return {};
+    auto alive=m_asyncAlive;
+    // A queued render and document destruction are serialized on the same
+    // owner. If destruction happens on that owner first, skip the raw pointer.
+    auto task=std::make_shared<std::packaged_task<std::vector<uint8_t>()>>(
+        [this,alive,pxW,pxH,twipX,twipY,twipW,twipH] {
+            if(!alive->load())return std::vector<uint8_t>{};
+            std::vector<uint8_t> pixels(size_t(pxW)*size_t(pxH)*4,255);
+            m_doc->paintTile(pixels.data(),pxW,pxH,twipX,twipY,twipW,twipH);
+            return pixels;
+        });
+    auto future=task->get_future();
+    auto* owner=g_engineThread;
+    {
+        std::lock_guard<std::mutex> lock(owner->mutex);
+        owner->queue.emplace_back([task]{(*task)();});
+    }
+    owner->post();
+    return future;
 }
 
 bool Document::paintPartTile(uint8_t* buffer, int part, int pxW, int pxH, int twipX, int twipY, int twipW, int twipH) {
