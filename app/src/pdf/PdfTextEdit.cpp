@@ -13,6 +13,8 @@
 #include <QImageReader>
 #include <QImage>
 #include <cmath>
+#include <algorithm>
+#include <utility>
 #include <cstring>
 #include <optional>
 #ifdef DUNG_HAVE_PDFIUM_EDIT
@@ -24,6 +26,65 @@
 #include <fpdf_formfill.h>
 #endif
 namespace pdfedit {
+QVector<int> textBlockAt(const QVector<TextObject>& objects,int anchor){
+    if(anchor<0||anchor>=objects.size()||objects.size()>10000)return {};
+    const auto first=objects[anchor].bounds;
+    if(first.isEmpty()||!QRectF(0,0,1,1).contains(first))return {};
+    // Keep same-column, similar-height lines. Never infer reading order across columns.
+    QVector<int> candidates;
+    for(int i=0;i<objects.size();++i){
+        const auto r=objects[i].bounds;
+        if(r.isEmpty()||!QRectF(0,0,1,1).contains(r))continue;
+        if(r.height()<first.height()*.65||r.height()>first.height()*1.5)continue;
+        if(std::abs(r.left()-first.left())>first.height()*.65)continue;
+        if(!editableText(objects[i].text))continue;
+        candidates.append(i);
+    }
+    std::sort(candidates.begin(),candidates.end(),[&](int a,int b){return objects[a].bounds.top()<objects[b].bounds.top();});
+    const int start=candidates.indexOf(anchor);
+    if(start<0)return {};
+    auto adjacent=[&](int a,int b){
+        const auto x=objects[a].bounds,y=objects[b].bounds;
+        const qreal h=qMax(x.height(),y.height());
+        const qreal gap=y.top()-x.bottom();
+        return gap>=0&&gap<=h*1.2&&std::abs(y.left()-x.left())<=h*.65;
+    };
+    int lo=start,hi=start;
+    while(lo>0&&adjacent(candidates[lo-1],candidates[lo]))--lo;
+    while(hi+1<candidates.size()&&adjacent(candidates[hi],candidates[hi+1]))++hi;
+    if(hi-lo+1<2||hi-lo+1>20)return {};
+    QVector<int> lines;
+    for(int k=lo;k<=hi;++k)lines.append(candidates[k]);
+    // Reject ambiguous overlapping objects or fragmented lines in the selected column.
+    for(int i:lines){
+        const auto r=objects[i].bounds;
+        for(int j=0;j<objects.size();++j){
+            if(i==j)continue;
+            const auto other=objects[j].bounds;
+            if(r.intersects(other))return {};
+            if(other.top()<r.bottom()&&other.bottom()>r.top()&&
+               other.left()>=r.right()&&other.left()-r.right()<r.height()*.75)return {};
+        }
+    }
+    return lines;
+}
+bool planTextBlock(int page,const QVector<TextObject>& objects,const QVector<int>& lines,
+                   const QString& replacement,QVector<TextChange>* changes,QString* error){
+    auto reject=[&](const QString& why){if(error)*error=why;return false;};
+    if(!changes||page<1||lines.size()<2||lines.size()>20||
+       replacement.size()>10020||textBlockAt(objects,lines.first())!=lines)
+        return reject(QStringLiteral("Khối chữ không hợp lệ hoặc không xác định được từng dòng."));
+    const auto values=replacement.split(QLatin1Char('\n'));
+    if(values.size()!=lines.size())return reject(QStringLiteral("Giữ nguyên số dòng trong khối này."));
+    QVector<TextChange> planned;
+    for(int i=0;i<lines.size();++i){
+        const auto& original=objects[lines[i]];
+        const auto value=values[i].normalized(QString::NormalizationForm_C);
+        if(!editableText(value))return reject(QStringLiteral("Mỗi dòng cần 1–500 ký tự in được."));
+        planned.append({page,original.text,value,original.bounds.center()});
+    }
+    *changes=std::move(planned);if(error)error->clear();return true;
+}
 bool available(){
 #ifdef DUNG_HAVE_PDFIUM_EDIT
     return true;
