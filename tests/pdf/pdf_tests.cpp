@@ -1263,6 +1263,32 @@ int main(int argc, char** argv) {
                   "continue editing the latest PDF copy without altering either earlier version");
         }
         CHECK(!pdfedit::replaceObject(source,1,"ORIGINAL","REPLACED",P("native-partial.pdf")).ok,"reject partial object");
+        const auto blockSource=P("native-block.pdf"),blockDest=P("native-block-edited.pdf");
+        const auto blockBytes=makeCustomPdf({{"BT /F1 24 Tf 72 720 Td (LINE ONE) Tj ET BT /F1 24 Tf 72 692 Td (LINE TWO) Tj ET BT /F1 24 Tf 72 664 Td (LINE THREE) Tj ET BT /F1 24 Tf 350 720 Td (OTHER COLUMN) Tj ET",nullptr}});
+        writeFile(blockSource,blockBytes);
+        const auto blockIdentity=fingerprint(blockSource);
+        const auto blockInventory=pdfedit::inspectTextObjects(blockSource,1,blockIdentity);
+        CHECK(blockInventory.error.isEmpty()&&blockInventory.objects.size()==4,"Load real three-line PDF block and neighbouring column");
+        if(blockInventory.objects.size()==4){
+            const auto lines=pdfedit::textBlockAt(blockInventory.objects,1);
+            QVector<pdfedit::TextChange> blockPlan;QString blockError;
+            CHECK(lines==QVector<int>({0,1,2}),"PDF block contains ordered lines, not adjacent column");
+            CHECK(!pdfedit::planTextBlock(1,blockInventory.objects,lines,"ONE\nTWO",&blockPlan,&blockError),
+                  "Block rejects changed line count without mutating source");
+            if(pdfedit::planTextBlock(1,blockInventory.objects,lines,"NEW ONE\nNEW TWO\nNEW THREE",&blockPlan,&blockError)){
+                auto staged=pdfedit::previewTextChanges(blockSource,blockPlan,1,QSize(595,842),blockIdentity);
+                CHECK(staged.error.isEmpty()&&!staged.image.isNull()&&fingerprint(blockSource)==blockIdentity&&!QFileInfo::exists(blockDest),
+                      "Block updates native PDF raster without disk publication");
+                const auto saved=pdfedit::replaceObjects(blockSource,blockPlan,blockDest,blockIdentity);
+                CHECK(saved.ok&&readFile(blockSource)==blockBytes,"Publish verified multiline PDF edit atomically");
+                if(saved.ok){
+                    const auto result=pdfedit::inspectTextObjects(blockDest,1,fingerprint(blockDest));
+                    CHECK(result.objects.size()==4&&result.objects[0].text=="NEW ONE"&&result.objects[1].text=="NEW TWO"&&
+                          result.objects[2].text=="NEW THREE"&&result.objects[3].text=="OTHER COLUMN",
+                          "All new block lines are real extractable text; other column unchanged");
+                }
+            }else CHECK(false,"Plan multiline native block");
+        }
         const auto duplicate=P("native-duplicate.pdf"),duplicateOut=P("native-duplicate-edited.pdf");
         const auto duplicateBytes=makeCustomPdf({{"BT /F1 24 Tf 72 720 Td (SAME) Tj ET BT /F1 24 Tf 72 400 Td (SAME) Tj ET",nullptr}});
         writeFile(duplicate,duplicateBytes);
