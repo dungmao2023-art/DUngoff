@@ -1017,13 +1017,19 @@ bool MainWindow::warmOfficeTool(int step){
                     if(source.open(QIODevice::ReadOnly)){
                         const auto digest=QCryptographicHash::hash(source.readAll(),QCryptographicHash::Sha256);
                         source.close();
-                        ok=preview.load(path,digest,&error)&&!preview.render({},0,QSize(128,128)).image.isNull()&&ok;
+                        // PDF editor uses one-based page numbers, unlike LOK
+                        // part indices. Exercise the actual first page.
+                        const bool loaded=preview.load(path,digest,&error);
+                        const auto rendered=loaded?preview.render({},1,QSize(128,128)):pdfedit::TextPreview{};
+                        if(loaded&&!rendered.error.isEmpty())error=rendered.error;
+                        ok=loaded&&!rendered.image.isNull()&&ok;
                     }else ok=false;
                 }
             }
         }
     }
     qInfo().noquote()<<"OFFICE_WARMUP"<<names[step]<<"ms="<<elapsed.elapsed()<<"ok="<<ok;
+    if(!ok&&!error.isEmpty())qWarning().noquote()<<"OFFICE_WARMUP_ERROR"<<names[step]<<error;
     return ok;
 }
 
