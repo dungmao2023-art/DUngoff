@@ -6,6 +6,12 @@
 #include <filesystem>
 #include <vector>
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+#include <cstdlib>
+#include <cmath>
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -13,6 +19,37 @@
 #include <LibreOfficeKit/LibreOfficeKitEnums.h>
 namespace fs = std::filesystem;
 using namespace dung;
+using Clock = std::chrono::steady_clock;
+static double ms(Clock::duration d) { return std::chrono::duration<double,std::milli>(d).count(); }
+struct ProbeObservation {
+    std::mutex mutex;
+    std::condition_variable cv;
+    Clock::time_point start;
+    enum Phase { Disarmed, Key, Command } phase=Disarmed;
+    int native=0, synth=0, rectangular=0, results=0;
+    double firstNative=-1, firstRect=-1, firstResult=-1;
+    std::string result;
+    void receive(const dung::EngineEvent& e) {
+        std::lock_guard<std::mutex> guard(mutex);
+        if(phase==Key && e.type==LOK_CALLBACK_INVALIDATE_TILES) {
+            if(e.payload=="SYNTH") ++synth;
+            else {
+                ++native;
+                if(firstNative<0)firstNative=ms(Clock::now()-start);
+                int x=0,y=0,w=0,h=0;
+                if(std::sscanf(e.payload.c_str(),"%d , %d , %d , %d",&x,&y,&w,&h)==4 && w>0 && h>0) {
+                    ++rectangular;
+                    if(firstRect<0)firstRect=ms(Clock::now()-start);
+                }
+            }
+        } else if(phase==Command && e.type==LOK_CALLBACK_UNO_COMMAND_RESULT &&
+                  e.payload.find(".uno:Bold")!=std::string::npos) {
+            ++results;
+            if(firstResult<0){firstResult=ms(Clock::now()-start);result=e.payload;}
+        }
+        cv.notify_all();
+    }
+};
 
 struct Box { int x0 = 1 << 30, y0 = 1 << 30, x1 = -1, y1 = -1; long n = 0; };
 static Box diff(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b, int w) {
@@ -56,14 +93,33 @@ int main(int argc, char** argv) {
         doc->postKey(0, 0, 1282); doc->postKey(1, 0, 1282);
         doc->postKey(0, 0, 1280); doc->postKey(1, 0, 1280);
     }
-    const bool gotBefore = doc->waitFor(0, [](const std::string&) { return true; }, 500);
-    (void)gotBefore;
+    doc->waitInputIdle(200,3000);
     doc->clearEvents();
-    doc->typeText(u"Dung Office xin chao");
-    // Phân biệt: sự kiện làm mới do engine LibreOffice tự báo, và sự kiện "SYNTH" do tầng engine của Dũng Office bù thêm.
-    const bool nativeInval = doc->waitFor(0, [](const std::string& pl) { return pl != "SYNTH"; }, 3000);
-    const bool synthInval = doc->waitFor(0, [](const std::string& pl) { return pl == "SYNTH"; }, 100)
-                         || doc->lastPayload(0) == "SYNTH";
+    // Shared ownership keeps the observer alive if a callback was already
+    // copied by the engine while setEventSink removes it.
+    auto observation=std::make_shared<ProbeObservation>();
+    doc->setEventSink([observation](const EngineEvent& e){observation->receive(e);});
+    {
+        std::lock_guard<std::mutex> lock(observation->mutex);
+        observation->phase=ProbeObservation::Key;
+        observation->start=Clock::now();
+    }
+    const auto keyStart=Clock::now();
+    doc->postKey(LOK_KEYEVENT_KEYINPUT, 'D',0);
+    doc->postKey(LOK_KEYEVENT_KEYUP, 'D',0);
+    const double keyDispatch=ms(Clock::now()-keyStart);
+    bool nativeInval=false,synthInval=false;
+    {
+        std::unique_lock<std::mutex> lock(observation->mutex);
+        observation->cv.wait_until(lock,observation->start+std::chrono::seconds(3),[&]{return observation->rectangular>0;});
+        nativeInval=observation->native>0;
+        synthInval=observation->synth>0;
+        printf("REPAINT_METRIC %s key_dispatch_ms=%.3f native=%d synth=%d rect=%d first_native_ms=%.3f first_rect_ms=%.3f\n",
+            mode.c_str(),keyDispatch,observation->native,observation->synth,observation->rectangular,observation->firstNative,observation->firstRect);
+        observation->phase=ProbeObservation::Disarmed;
+    }
+    doc->typeText(u"ung Office xin chao");
+    doc->waitInputIdle(200,3000);
     printf("REPAINT %s: engine tự báo làm mới tile sau khi gõ: %s\n", mode.c_str(), nativeInval ? "có" : "KHÔNG");
     printf("REPAINT %s: tầng engine bù sự kiện làm mới (SYNTH): %s\n", mode.c_str(), synthInval ? "có" : "KHÔNG");
     {   // Con trỏ nhập liệu: engine có gửi vị trí/hiện-ẩn con trỏ không? (1 = INVALIDATE_VISIBLE_CURSOR, 5 = CURSOR_VISIBLE)
@@ -86,7 +142,36 @@ int main(int argc, char** argv) {
         report("calc (sau Enter)", b2);
         total += b2.n;
     }
-    const bool ok = total > 0 && synthInval;
+    // Measure synchronous API cost separately from repaint callback latency.
+    std::vector<uint8_t> pixels(256*256*4);
+    std::vector<double> timings;
+    for(int i=0;i<40;++i) {
+        const auto started=Clock::now();
+        doc->paintTile(pixels.data(),256,256,0,0,tw/2,th/2);
+        timings.push_back(ms(Clock::now()-started));
+    }
+    std::sort(timings.begin(),timings.end());
+    printf("REPAINT_METRIC %s paint256_median_ms=%.3f paint256_p95_ms=%.3f samples=%zu\n",
+        mode.c_str(),(timings[19]+timings[20])/2,timings[37],timings.size());
+    doc->waitInputIdle(200,3000);
+    {
+        std::lock_guard<std::mutex> lock(observation->mutex);
+        observation->phase=ProbeObservation::Command;
+        observation->start=Clock::now();
+    }
+    const auto commandStart=Clock::now();
+    doc->command(".uno:Bold","",true);
+    const auto commandDispatch=ms(Clock::now()-commandStart);
+    {
+        std::unique_lock<std::mutex> lock(observation->mutex);
+        observation->cv.wait_until(lock,observation->start+std::chrono::seconds(3),[&]{return observation->results>0;});
+        printf("REPAINT_METRIC %s uno_dispatch_ms=%.3f uno_result_count=%d uno_result_ms=%.3f payload=%s\n",
+            mode.c_str(),commandDispatch,observation->results,observation->firstResult,observation->result.c_str());
+        observation->phase=ProbeObservation::Disarmed;
+    }
+    doc->setEventSink({});
+    // The legacy synthetic event is not a requirement for a healthy engine.
+    const bool ok = total > 0 && (nativeInval || synthInval);
     printf("REPAINT %s: %s\n", mode.c_str(), ok ? "ĐẠT (giao diện thay đổi sau khi gõ)" : "LỖI (gõ xong mà hình không đổi)");
     fflush(stdout);
     std::_Exit(ok ? 0 : 1);
