@@ -26,6 +26,8 @@
 #include <QWheelEvent>
 #include <QRegularExpression>
 #include <cmath>
+#include <chrono>
+#include <utility>
 
 namespace {
 // Opt-in measurement only: never log keystrokes, cell addresses or text.
@@ -68,6 +70,9 @@ TileView::TileView(dung::Document* doc, QWidget* parent)
         m_deferredPaint=QRegion();
         if(isVisible()&&!region.isEmpty())viewport()->update(region);
     });
+    m_asyncTilePoll.setInterval(8);
+    m_asyncTilePoll.setTimerType(Qt::PreciseTimer);
+    connect(&m_asyncTilePoll,&QTimer::timeout,this,&TileView::finishAsyncTile);
     m_headerTimer.setSingleShot(true);
     m_headerTimer.setInterval(40);
     connect(&m_headerTimer, &QTimer::timeout, this, [this] {
@@ -154,6 +159,7 @@ void TileView::setZoom(int percent) {
     // Giữ điểm giữa màn hình khi đổi zoom
     const QPoint center = toTwips(viewport()->rect().center());
     m_zoom = percent;
+    ++m_viewGeneration;
     m_tiles.clear(); m_dirtyTiles.clear(); m_deferredPaint=QRegion(); m_tilePaintTimer.stop();
     updateScrollBars();
     const QPoint h = headerSize();
@@ -169,6 +175,7 @@ void TileView::resetForPartChange() {
     m_visibleAreaSent=false;
     clearDragMove();m_dragStarted=false;m_lastDragValid=false;m_pressButtons=0;
     m_hasCell = false; m_cellCursor = QRect(); m_rows.clear(); m_cols.clear(); m_pickValid = false; m_pickComplete = false;
+    ++m_viewGeneration;
     m_tiles.clear(); m_dirtyTiles.clear(); m_deferredPaint=QRegion(); m_tilePaintTimer.stop();
     m_selection.clear();
     m_graphicBounds=QRect();m_graphicPayload.clear();m_graphicDrag=0;
@@ -317,6 +324,43 @@ void TileView::showEvent(QShowEvent* event) {
     viewport()->update();
 }
 
+bool TileView::queueAsyncTile(quint64 key,int tx,int ty) {
+    if(m_asyncTileFailed||!m_doc->hasAsyncOwner())return false;
+    if(m_asyncTile.valid())return true; // completion schedules the next viewport paint
+    const int tt=tileTwips();
+    m_asyncTile=m_doc->paintTileAsync(kTilePx,kTilePx,tx*tt,ty*tt,tt,tt);
+    if(!m_asyncTile.valid())return false;
+    m_asyncTileKey=key;
+    m_asyncViewGeneration=m_viewGeneration;
+    m_asyncContentGeneration=m_contentGeneration;
+    m_asyncTilePoll.start();
+    return true;
+}
+
+void TileView::finishAsyncTile() {
+    if(!m_asyncTile.valid()){m_asyncTilePoll.stop();return;}
+    if(m_asyncTile.wait_for(std::chrono::milliseconds(0))!=std::future_status::ready)return;
+    m_asyncTilePoll.stop();
+    try {
+        auto pixels=m_asyncTile.get();
+        if(pixels.size()==size_t(kTilePx)*kTilePx*4 && m_asyncViewGeneration==m_viewGeneration) {
+            QImage owned=QImage(pixels.data(),kTilePx,kTilePx,kTilePx*4,QImage::Format_ARGB32_Premultiplied).copy();
+            if(!owned.isNull()){
+                if(!m_tiles.contains(m_asyncTileKey))trimTileCache(tileCacheLimit()-1);
+                m_tiles.insert(m_asyncTileKey,std::move(owned));
+                // Damage while rendering keeps the result usable as a stale
+                // preview only; schedule a fresh tile on the next paint.
+                if(m_asyncContentGeneration==m_contentGeneration)m_dirtyTiles.remove(m_asyncTileKey);
+                else m_dirtyTiles.insert(m_asyncTileKey);
+            }else m_asyncTileFailed=true;
+        }else if(pixels.empty() && m_asyncViewGeneration==m_viewGeneration)m_asyncTileFailed=true;
+    } catch(...) {
+        m_asyncTileFailed=true;
+        qWarning()<<"Asynchronous tile render failed; using existing synchronous path";
+    }
+    if(isVisible())viewport()->update();
+}
+
 void TileView::paintEvent(QPaintEvent* ev) {
     const UiTiming timing("paint");
     QPainter p(viewport());
@@ -361,6 +405,9 @@ void TileView::paintEvent(QPaintEvent* ev) {
                 if(holdLocalPreview&&it!=m_tiles.end()){
                     // Leave the dirty flag intact. Do not schedule a timer
                     // that would continuously retry these tiles during drag.
+                } else if(queueAsyncTile(key,tx,ty)) {
+                    // Draw the same-generation cached pixels or a placeholder.
+                    // The owner renders independently of the GUI paint event.
                 } else if(rendered>0&&(rendered>=tileBudget||frameBudget.elapsed()>=timeBudget)) {
                     deferred |= QRegion(target.intersected(content));
                 } else {
@@ -555,6 +602,7 @@ QVector<QRect> TileView::parseRects(const QString& s) {
 }
 
 void TileView::refreshAllTiles() {
+    ++m_contentGeneration;
     for(auto it=m_tiles.cbegin();it!=m_tiles.cend();++it)m_dirtyTiles.insert(it.key());
     if(isVisible()) {
         viewport()->update();
@@ -563,6 +611,7 @@ void TileView::refreshAllTiles() {
 }
 
 void TileView::invalidateTwips(const QRect& r) {
+    ++m_contentGeneration;
     const int tt = tileTwips();
     for (auto it = m_tiles.begin(); it != m_tiles.end();) {
         const int tx = int(it.key() >> 32), ty = int(it.key() & 0xffffffff);
@@ -590,6 +639,7 @@ void TileView::handleEvent(int type, const QString& payload) {
         // Engine Windows không tự báo làm mới sau khi gõ/ra lệnh: tầng engine phát "SYNTH".
         if (payload == QLatin1String("SYNTH")) {
             if(!isVisible()) {
+                ++m_contentGeneration;
                 for(auto it=m_tiles.cbegin();it!=m_tiles.cend();++it)m_dirtyTiles.insert(it.key());
                 break;
             }
