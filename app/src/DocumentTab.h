@@ -36,6 +36,7 @@ public:
     bool modifiedForUi() const;
     void focusEditor();
     void findPdfText();
+    void editNativePdf();
     QString title() const;
     QString activeFilePath() const;
     void setSaveConflictCheck(std::function<bool(const QString&)> check) { m_saveConflictCheck=std::move(check); }

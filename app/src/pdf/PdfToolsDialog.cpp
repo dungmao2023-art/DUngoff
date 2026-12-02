@@ -389,7 +389,7 @@ void PdfToolsDialog::run(QWidget* parent, Tab tab, const QString& initialPath) {
 }
 
 PdfToolsDialog* PdfToolsDialog::createEmbeddedReader(QWidget* parent,const QString& path) {
-    if(!printrender::available()||!printrender::pdfInfo(path).ok)return nullptr;
+    if(!printrender::available())return nullptr; // loadReader validates and opens the source once
     auto* reader=new PdfToolsDialog(parent,true);
     reader->setWindowFlags(Qt::Widget);
     reader->setObjectName(QStringLiteral("EmbeddedPdfReader"));
@@ -2238,6 +2238,21 @@ QWidget* PdfToolsDialog::buildSearch() {
             return snapshot->value().path;
         };
         m_focusReader=[=]{canvas->setFocus(Qt::OtherFocusReason);};
+        m_editReader=[=]{
+            if(canvas->inlineEditing()){canvas->setFocus(Qt::OtherFocusReason);return;}
+            if(!pdfedit::available()){
+                status->setText(tr("Bản cài thiếu PDFium Editing SDK; chỉ đọc được PDF."));return;
+            }
+            if(!session->active())startSession->click();
+            if(!session->active()){
+                status->setText(tr("Chưa tạo được phiên chỉnh sửa an toàn. PDF nguồn không bị thay đổi."));return;
+            }
+            if(directText->isEnabled()){
+                directText->setChecked(true);
+                canvas->setFocus(Qt::OtherFocusReason);
+                status->setText(tr("Nhấp vào chữ trên trang để sửa trực tiếp. Enter áp dụng, Esc hủy."));
+            }
+        };
         m_findReader=[=]{if(canvas->inlineDirty()||ram->pending())return;findToggle->setChecked(true);query->setFocus();query->selectAll();};
         m_copyReader=copyCurrent;
         m_stepReader=[=](int delta){canvas->turnPage(delta);};
@@ -2828,7 +2843,12 @@ QWidget* PdfToolsDialog::buildSearch() {
                 index=i;
             }
         }
-        if(index<0){status->setText(tr("Không tìm thấy một đối tượng chữ độc lập tại vị trí này."));return;}
+        if(index<0){
+            status->setText(objects->inventory.objects.isEmpty()
+                ?tr("Trang này không có đối tượng chữ có thể sửa. Nếu là ảnh scan, dùng OCR; chữ dạng đường nét hoặc font không hỗ trợ chưa sửa được.")
+                :tr("Không xác định được một đối tượng chữ độc lập tại vị trí này. Thử phóng to rồi nhấp vào chữ."));
+            return;
+        }
         const auto object=objects->inventory.objects.at(index);
         printrender::PageSelection selection;selection.text=object.text;selection.bounds.append(QPolygonF(object.bounds));
         canvas->setSelection(selection);*selectionIdentity=identity;
@@ -2874,6 +2894,11 @@ QWidget* PdfToolsDialog::buildSearch() {
         if(m_embedded){
             m_readerReady=info.ok&&canvas->hasPage();
             if(m_readerReady&&!session->active())startSession->click();
+            if(m_readerReady&&session->active()&&pdfedit::available()&&directText->isEnabled()){
+                directText->setChecked(true);
+            }else if(m_readerReady&&!pdfedit::available()){
+                status->setText(tr("Đọc PDF · bản cài chưa có PDFium Editing SDK."));
+            }
         }
     };
     connect(m_searchFile,&QLineEdit::textChanged,w,[=]{

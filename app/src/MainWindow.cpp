@@ -1613,7 +1613,7 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         nt->setCopyOrigin(original);
         addTab(nt);
     });
-    connect(tab->view(), &TileView::zoomChanged, this, [this, tab](int z) {
+    if(tab->view())connect(tab->view(), &TileView::zoomChanged, this, [this, tab](int z) {
         if (tab == current()) { QSignalBlocker b(m_zoom); m_zoom->setValue(z); m_zoomLabel->setText(QStringLiteral("%1%").arg(z)); }
     });
     selectDocumentTab(idx);
@@ -1693,7 +1693,7 @@ void MainWindow::onCurrentTabChanged() {
     auto* t = current();
     if (!t) { refreshStatus(); return; }
     filterDocumentTabs(m_tabs,m_tabs->currentIndex());
-    t->document()->activateView();
+    if(!t->hasNativePdfReader())t->document()->activateView();
     m_ribbon->setKind(t->kind(), t->readOnly());
     m_ribbon->setDocumentFonts(t->documentFontFamilies());
     m_ribbon->resetStates(t->states());
@@ -1761,7 +1761,7 @@ void MainWindow::onAppAction(const QString& id) {
     else if (id == QLatin1String("open")) openDialog();
     else if (id == QLatin1String("newWorkbook")) newDoc(DocKind::Spreadsheet);
     else if (id == QLatin1String("pdfEditCopy")) {
-        if(docVisible&&t->hasNativePdfReader()){t->focusEditor();return;}
+        if(docVisible&&t->hasNativePdfReader()){t->editNativePdf();return;}
         if (!docVisible || t->kind() != DocKind::Drawing || !t->readOnly()) return;
         const QString original = fromPath(t->document()->originalPath());
         if (!original.endsWith(QLatin1String(".pdf"), Qt::CaseInsensitive)) return;

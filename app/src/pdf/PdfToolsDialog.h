@@ -32,6 +32,7 @@ public:
     QString readerPath() const { return m_readerPath; }
     QString readerRevision() const { return m_readerRevision ? m_readerRevision() : QString(); }
     void focusReader() { if(m_focusReader)m_focusReader(); }
+    void editReader() { if(m_editReader)m_editReader(); }
     void findReader() { if(m_findReader)m_findReader(); }
     void copyReader() { if(m_copyReader)m_copyReader(); }
     void stepReader(int delta) { if(m_stepReader)m_stepReader(delta); }
@@ -52,7 +53,7 @@ private:
     QString m_readerPath;
     std::function<bool(bool)> m_saveReader;
     std::function<QString()> m_readerRevision;
-    std::function<void()> m_focusReader,m_findReader,m_copyReader;
+    std::function<void()> m_focusReader,m_findReader,m_copyReader,m_editReader;
     std::function<void(int)> m_stepReader,m_zoomReader;
     std::function<void(bool)> m_undoReader;
     std::function<bool(const QString&)> m_destinationCheck;

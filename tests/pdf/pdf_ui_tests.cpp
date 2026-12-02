@@ -105,6 +105,12 @@ int main(int argc,char** argv){
             auto* next=reader->findChild<QPushButton*>("pdfNextPage");
             auto* page=reader->findChild<QSpinBox*>("pdfPageNumber");
             check(file&&file->text()!=source&&dungpdf::fingerprint(file->text())==hash&&!reader->readerDirty(),"embedded reader starts private edit session");
+            if(pdfedit::available()){
+                auto* mode=reader->findChild<QPushButton*>("pdfDirectEditMode");
+                check(mode&&mode->isEnabled()&&mode->isChecked(),"embedded PDF opens with native text editing active");
+                if(mode){mode->setChecked(false);reader->editReader();
+                    check(mode->isChecked(),"shell edit action activates native PDF text mode");}
+            }
             if(next&&page){next->click();check(page->value()==2,"embedded reader page navigation");}
             auto* zoom=reader->findChild<QComboBox*>("pdfReaderZoom");
             check(zoom!=nullptr,"embedded zoom control present");

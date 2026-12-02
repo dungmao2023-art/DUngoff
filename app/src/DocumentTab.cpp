@@ -352,6 +352,27 @@ DocumentTab::DocumentTab(std::unique_ptr<dung::Document> doc, QWidget* parent)
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
 
+    // PDFium is the actual editor for PDF documents. Do not construct a
+    // hidden LibreOffice tile canvas, legacy controls, or event sink when
+    // the native reader can open the source. Keep the existing document
+    // handle for shell metadata until native-only document opening is ready.
+    if(m_doc->kind()==DocKind::Drawing&&m_doc->readOnly()&&!m_doc->isNew()){
+        const auto path=fromPath(m_doc->originalPath());
+        if(path.endsWith(QLatin1String(".pdf"),Qt::CaseInsensitive)){
+            m_pdfReader=PdfToolsDialog::createEmbeddedReader(this,path);
+            if(m_pdfReader){
+                v->addWidget(m_pdfReader,1);
+                m_pdfReader->setDestinationCheck([this](const QString& p){return checkSaveConflict(p);});
+                connect(m_pdfReader,&PdfToolsDialog::readerChanged,this,[this]{emit titleChanged();emit statusChanged();});
+                connect(m_pdfReader,&PdfToolsDialog::readerSaved,this,[this](const QString& p){
+                    m_savedPath=p;emit savedTo(p);emit titleChanged();emit statusChanged();
+                });
+                QTimer::singleShot(0,this,[this]{focusEditor();});
+                return;
+            }
+        }
+    }
+
     // ---- Băng cảnh báo (chỉ đọc / định dạng có rủi ro) ----
     if (m_doc->readOnly() || !m_doc->warnings().empty()) {
         auto* banner = new QFrame(this);
@@ -2386,26 +2407,6 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
         });
     }
     v->addLayout(middle, 1);
-    if(m_doc->kind()==DocKind::Drawing&&m_doc->readOnly()&&!m_doc->isNew()){
-        const auto path=fromPath(m_doc->originalPath());
-        if(path.endsWith(QLatin1String(".pdf"),Qt::CaseInsensitive)){
-            m_pdfReader=PdfToolsDialog::createEmbeddedReader(this,path);
-            if(m_pdfReader){
-                // Hide the import-based canvas; native PDF edits and rendering
-                // now share one persistent page workspace in this same tab.
-                for(int i=0;i<v->count();++i)if(auto* w=v->itemAt(i)->widget())w->hide();
-                for(int i=0;i<middle->count();++i)if(auto* w=middle->itemAt(i)->widget())w->hide();
-                v->removeItem(middle);
-                delete middle; // children remain owned by the document tab
-                v->addWidget(m_pdfReader,1);
-                m_pdfReader->setDestinationCheck([this](const QString& p){return checkSaveConflict(p);});
-                connect(m_pdfReader,&PdfToolsDialog::readerChanged,this,[this]{emit titleChanged();emit statusChanged();});
-                connect(m_pdfReader,&PdfToolsDialog::readerSaved,this,[this](const QString& p){
-                    m_savedPath=p;emit savedTo(p);emit titleChanged();emit statusChanged();
-                });
-            }
-        }
-    }
 
     // ---- Thanh sheet (Excel) ----
     if (m_doc->kind() == DocKind::Spreadsheet) {
@@ -2613,6 +2614,7 @@ void DocumentTab::autosaveTick() {
 bool DocumentTab::modifiedForUi() const {return m_pdfReader?m_pdfReader->readerDirty():m_doc->modified();}
 void DocumentTab::focusEditor(){if(m_pdfReader)m_pdfReader->focusReader();else if(m_view)m_view->setFocus();}
 void DocumentTab::findPdfText(){if(m_pdfReader)m_pdfReader->findReader();}
+void DocumentTab::editNativePdf(){if(m_pdfReader)m_pdfReader->editReader();}
 QString DocumentTab::activeFilePath() const {
     if (!m_savedPath.isEmpty()) return m_savedPath;
     if (m_pptWorkingCopy || m_doc->isNew()) return {};
@@ -3435,7 +3437,7 @@ void DocumentTab::stepPart(int delta) {
     const int r = qBound(0, m_slides->currentRow() + delta, m_slides->count() - 1);
     m_slides->setCurrentRow(r);
 }
-int DocumentTab::zoom() const { return m_view->zoom(); }
+int DocumentTab::zoom() const { return m_view?m_view->zoom():100; }
 
 // ---- Lưu an toàn ----
 static bool samePathUi(const QString& a, const QString& b) {
