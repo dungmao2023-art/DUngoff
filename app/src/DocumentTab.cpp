@@ -345,6 +345,24 @@ QStringList DocumentTab::documentFontFamilies(bool refresh) {
     return m_documentFonts;
 }
 
+DocumentTab::DocumentTab(QWidget* parent):QWidget(parent){}
+DocumentTab* DocumentTab::openNativePdf(const QString& path,QWidget* parent){
+    auto tab=std::unique_ptr<DocumentTab>(new DocumentTab(parent));
+    tab->m_pdfReader=PdfToolsDialog::createEmbeddedReader(tab.get(),path);
+    if(!tab->m_pdfReader)return nullptr;
+    auto* layout=new QVBoxLayout(tab.get());
+    layout->setContentsMargins(0,0,0,0);
+    layout->addWidget(tab->m_pdfReader,1);
+    tab->m_savedPath=path;
+    auto* owner=tab.get();
+    owner->m_pdfReader->setDestinationCheck([owner](const QString& p){return owner->checkSaveConflict(p);});
+    connect(owner->m_pdfReader,&PdfToolsDialog::readerChanged,owner,[owner]{emit owner->titleChanged();emit owner->statusChanged();});
+    connect(owner->m_pdfReader,&PdfToolsDialog::readerSaved,owner,[owner](const QString& p){
+        owner->m_savedPath=p;emit owner->savedTo(p);emit owner->titleChanged();emit owner->statusChanged();
+    });
+    return tab.release();
+}
+
 DocumentTab::DocumentTab(std::unique_ptr<dung::Document> doc, QWidget* parent)
     : QWidget(parent), m_doc(std::move(doc)) {
     auto* v = new QVBoxLayout(this);
@@ -2580,18 +2598,18 @@ void DocumentTab::autosaveTick() {
     }
 }
 
-bool DocumentTab::modifiedForUi() const {return m_pdfReader?m_pdfReader->readerDirty():m_doc->modified();}
+bool DocumentTab::modifiedForUi() const {return m_pdfReader?m_pdfReader->readerDirty():m_doc&&m_doc->modified();}
 void DocumentTab::focusEditor(){if(m_pdfReader)m_pdfReader->focusReader();else if(m_view)m_view->setFocus();}
 void DocumentTab::findPdfText(){if(m_pdfReader)m_pdfReader->findReader();}
 QString DocumentTab::activeFilePath() const {
     if (!m_savedPath.isEmpty()) return m_savedPath;
-    if (m_pptWorkingCopy || m_doc->isNew()) return {};
+    if (!m_doc || m_pptWorkingCopy || m_doc->isNew()) return {};
     return fromPath(m_doc->originalPath());
 }
 
 QString DocumentTab::title() const {
-    QString t = m_savedPath.isEmpty() ? qs(m_doc->displayName()) : QFileInfo(m_savedPath).fileName();
-    if (m_doc->readOnly()&&!m_pdfReader) t += tr(" (chỉ đọc)");
+    QString t = m_savedPath.isEmpty() ? (m_doc?qs(m_doc->displayName()):tr("PDF")) : QFileInfo(m_savedPath).fileName();
+    if (readOnly()&&!m_pdfReader) t += tr(" (chỉ đọc)");
     if (modifiedForUi()) t += QStringLiteral(" •");
     return t;
 }
@@ -3401,7 +3419,7 @@ void DocumentTab::stepPart(int delta) {
     const int r = qBound(0, m_slides->currentRow() + delta, m_slides->count() - 1);
     m_slides->setCurrentRow(r);
 }
-int DocumentTab::zoom() const { return m_view->zoom(); }
+int DocumentTab::zoom() const { return m_view?m_view->zoom():100; }
 
 // ---- Lưu an toàn ----
 static bool samePathUi(const QString& a, const QString& b) {
