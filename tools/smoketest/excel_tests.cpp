@@ -414,6 +414,49 @@ int runExcelTests(const fs::path& program, const fs::path& xlsx, const fs::path&
     }
     fill.reset();
 
+    // Ordinary range selection must preserve the same endpoint and contents
+    // as the synchronous path, even when queued moves exceed the backlog cap.
+    step("Excel — so sánh kéo chọn vùng đồng bộ và bất đồng bộ");
+    auto drag=engine->open(fillInput,&err);
+    check(bool(drag),"Mở fixture kéo chọn vùng: "+err);
+    if(drag){
+        drag->setClientView(512,512,7680,7680,0,0,7680,7680);
+        std::vector<unsigned char> tile(512*512*4);
+        drag->paintTile(tile.data(),512,512,0,0,7680,7680);
+        auto cursor=[&](const char* cell,int& x,int& y){
+            gotoCell(*drag,cell);drag->waitInputIdle();settle();
+            int w=0,h=0;
+            const auto payload=drag->lastPayload(LOK_CALLBACK_CELL_CURSOR);
+            if(std::sscanf(payload.c_str(),"%d , %d , %d , %d",&x,&y,&w,&h)!=4||w<=0||h<=0)return false;
+            x+=w/2;y+=h/2;return true;
+        };
+        int ax=0,ay=0,bx=0,by=0;
+        const bool bounds=cursor("A4",bx,by)&&cursor("A1",ax,ay)&&by>ay;
+        check(bounds,"Native cursor rectangles for A1:A4");
+        if(bounds){
+            auto select=[&](bool async){
+                gotoCell(*drag,"A1");drag->waitInputIdle();
+                drag->postMouse(LOK_MOUSEEVENT_MOUSEBUTTONDOWN,ax,ay,1,1,0);
+                drag->postMouse(LOK_MOUSEEVENT_MOUSEMOVE,ax,ay+(by-ay)/8,1,1,0);
+                for(int i=2;i<=16;++i){
+                    const int y=ay+(by-ay)*i/16;
+                    if(async)drag->postCoalescedDragMove(bx,y,1,0);
+                    else drag->postMouse(LOK_MOUSEEVENT_MOUSEMOVE,bx,y,1,1,0);
+                }
+                // Mouse release must follow all accepted moves on the owner thread.
+                drag->postMouse(LOK_MOUSEEVENT_MOUSEBUTTONUP,bx,by,1,1,0);
+                drag->waitInputIdle();settle();
+                return drag->selectionAs("text/plain;charset=utf-8");
+            };
+            const auto sync=select(false),async=select(true);
+            check(sync.find("10")!=std::string::npos&&sync.find("40")!=std::string::npos,
+                  "Synchronous drag selects first and final cell");
+            check(!sync.empty()&&async==sync,"Queued drag preserves exact selected cell contents");
+            check(drag->inputIdleFor(),"Queued drag reaches idle after mouse release");
+        }
+    }
+    drag.reset();
+
     step("Excel — tìm/thay chữ thuần, phân biệt hoa thường và sheet");
     auto search=engine->open(xlsx.parent_path()/"excel-search-input.xlsx",&err);
     check(bool(search),"Mở fixture tìm/thay: "+err);

@@ -1073,11 +1073,18 @@ void Document::postCoalescedDragMove(int x,int y,int buttons,int modifier) {
     {
         std::lock_guard<std::mutex> lock(thread->mutex);
         // Bound the backlog; never discard an already accepted endpoint.
-        if(state->pending.load()<2&&!state->closed.load()){
+        if(state->pending.load()<2&&!state->closed.load()&&!state->failed.load()){
             thread->queue.emplace_back([state,native,x,y,buttons,modifier]{
-                if(!state->closed.load()){
-                    native->postMouseEvent(LOK_MOUSEEVENT_MOUSEMOVE,x,y,1,buttons,modifier);
-                    state->lastDispatchMs=steadyMs();
+                // Never let an async move unwind the owner-thread event loop
+                // or leave the idle counter stuck after a native exception.
+                try {
+                    if(!state->closed.load()){
+                        native->postMouseEvent(LOK_MOUSEEVENT_MOUSEMOVE,x,y,1,buttons,modifier);
+                        state->lastDispatchMs=steadyMs();
+                    }
+                } catch (...) {
+                    state->failed=true;
+                    std::fputs("DungOffice: async drag dispatch failed; reverting to synchronous drag\n",stderr);
                 }
                 --state->pending;
             });

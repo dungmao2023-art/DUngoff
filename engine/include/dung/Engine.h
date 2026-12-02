@@ -251,6 +251,7 @@ private:
     struct DragDispatch {
         std::atomic<int> pending{0};
         std::atomic<bool> closed{false};
+        std::atomic<bool> failed{false}; // disable async drag after a dispatch exception
         std::atomic<long long> lastDispatchMs{0};
     };
     std::shared_ptr<DragDispatch> m_dragDispatch=std::make_shared<DragDispatch>();
