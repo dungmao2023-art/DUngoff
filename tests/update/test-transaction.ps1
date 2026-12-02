@@ -94,3 +94,7 @@ try {
   # Preserve logs as evidence for the runner artifact; runner is disposable.
   Write-Host "Transaction evidence: $root"
 }
+# The last child intentionally returned nonzero for the bad-checksum case.
+# All assertions above must pass before resetting the test process exit code.
+exit 0
+
