@@ -1612,7 +1612,8 @@ void MainWindow::refreshStatus() {
         QString saveText=t->readOnly()&&!t->hasNativePdfReader()?tr("Chỉ đọc"):
             t->modifiedForUi()?tr("<span style='color:#AF791D'>● Chưa lưu</span>"):
             tr("<span style='color:#21866E'>✓ Đã lưu</span>");
-        const auto fl=t->document()?t->document()->featureLoss():std::vector<dung::FeatureRisk>{};
+        static const std::vector<dung::FeatureLoss> noFeatureLoss;
+        const auto& fl=t->document()?t->document()->featureLoss():noFeatureLoss;
         if(!t->hasNativePdfReader()&&!fl.empty())saveText+=tr(" · <span style='color:#AF791D'>⚠ Lưu sẽ mất %1 loại thành phần</span>").arg(fl.size());
         const QString tip=t->hasNativePdfReader()||fl.empty()?QString():QString::fromStdString(dung::describeFeatureLoss(fl));
         if(m_saveLabel->textFormat()!=Qt::RichText)m_saveLabel->setTextFormat(Qt::RichText);
