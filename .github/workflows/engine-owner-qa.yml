@@ -1,0 +1,91 @@
+name: Engine owner input and tile QA (component only)
+on:
+  push:
+    branches: ["refactor/office-integrated"]
+    paths:
+      - ".github/workflows/engine-owner-qa.yml"
+      - "engine/**"
+      - "tools/probe/repaint.cpp"
+permissions:
+  contents: read
+concurrency:
+  group: engine-owner-qa-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  owner-qa:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [owner-direct, unipoll]
+    env:
+      DUNG_ENGINE_MODE: ${{ matrix.mode }}
+      DUNG_ENGINE_RUNLOOP: "1"
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+      ENGINE_TAG: engine-26.8.3.2-headless
+      ENGINE_SHA256: cb7664001dfb51a31467f2b1849e294e6564d607a91baea5c4efa215010ad492
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile only the engine component
+        run: |
+          New-Item -ItemType Directory -Force report | Out-Null
+          cmake -S . -B build/probe -G Ninja -DCMAKE_BUILD_TYPE=Release -DDUNG_BUILD_APP=OFF -DDUNG_BUILD_TESTS=ON -DDUNG_BUILD_PPT_NATIVE_PROBE=OFF -DDUNG_BUILD_NATIVE_XLSX_TESTS=OFF -DDUNG_BUILD_DESIGN_TESTS=OFF 2>&1 | Tee-Object report/configure.log
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build/probe --target dung-repaintprobe --parallel 2 2>&1 | Tee-Object report/build.log
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Fetch pinned V2 runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/fetch-engine.ps1 -Tag $env:ENGINE_TAG -Sha256 $env:ENGINE_SHA256 -OutDir build/lo
+      - name: Exercise input ordering and tile futures
+        run: |
+          $exe = Get-ChildItem build/probe -Recurse -Filter dung-repaintprobe.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Missing component executable' }
+          foreach ($kind in @('writer','calc')) {
+            $stdout = "$PWD/report/$kind.log"
+            $stderr = "$PWD/report/$kind.err.log"
+            $run = Start-Process $exe.FullName -PassThru -NoNewWindow -ArgumentList @("`"$PWD/build/lo/engine/program`"","`"$PWD/report/$kind`"","unused",$kind,"--owner-qa") -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+            if (-not $run.WaitForExit(120000)) { Stop-Process $run -Force; throw "$kind owner QA timeout" }
+            $run.Refresh()
+            Get-Content $stdout
+            Get-Content $stderr
+            if ($null -eq $run.ExitCode -or $run.ExitCode -ne 0) { throw "$kind owner QA failed" }
+          }
+      - name: Independently verify saved packages
+        run: |
+          python -m pip install --only-binary=:all: python-docx openpyxl
+          if ($LASTEXITCODE) { exit 1 }
+          @'
+          from docx import Document
+          from openpyxl import load_workbook
+          expected = "Dung Office 0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+          document = Document("report/writer/ordered.docx")
+          assert "\n".join(p.text for p in document.paragraphs) == expected, "Writer input order changed"
+          workbook = load_workbook("report/calc/ordered.xlsx", read_only=True)
+          try:
+              assert workbook.active["F2"].value == expected, "Calc input order changed"
+          finally:
+              workbook.close()
+          print("PASS saved DOCX and XLSX preserve all ordered input")
+          '@ | python -
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: owner-qa-${{ matrix.mode }}
+          path: |
+            report/*.log
+            report/writer/ordered.docx
+            report/calc/ordered.xlsx
+          if-no-files-found: warn
