@@ -784,6 +784,12 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         pptPaneHost=new QWidget(pptSplit);
         pptPaneHost->setObjectName(QStringLiteral("PptInspector"));
         pptPaneHost->setMinimumWidth(208);pptPaneHost->setMaximumWidth(360);
+        pptPaneHost->setProperty("preferredInspectorWidth",0);
+        connect(pptSplit,&QSplitter::splitterMoved,pptPaneHost,[pptPaneHost,pptSplit](int,int){
+            const auto sizes=pptSplit->sizes();
+            if(!pptPaneHost->isHidden()&&sizes.size()==2&&sizes[1]>=208)
+                pptPaneHost->setProperty("preferredInspectorWidth",qBound(208,sizes[1],360));
+        });
         pptPanes=new QVBoxLayout(pptPaneHost);
         pptPanes->setContentsMargins(0,0,0,0);pptPanes->setSpacing(0);
         pptSplit->addWidget(pptPaneHost);
@@ -1303,7 +1309,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 QObject::tr("%1 phương án · Chọn để thiết lập").arg(visible));
         };
         auto resetMore=[moreTasks]{QSignalBlocker block(moreTasks);moreTasks->setChecked(false);};
-        connect(search,&QLineEdit::textChanged,this,[this,category,follow,refill,resetMore](const QString& value){
+        connect(search,&QLineEdit::textChanged,this,[this,category,follow,refill,resetMore,library](const QString& value){
+            library->verticalScrollBar()->setValue(0);
             resetMore();
             // A search spans every category. Suppress the redundant refill from
             // currentIndexChanged; a cleared search resumes cached selection.
@@ -1324,7 +1331,10 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             refill();
             if(m_pptIntentRefresh)m_pptIntentRefresh->start();
         });
-        connect(category,&QComboBox::currentIndexChanged,this,[this,refill,resetMore](int){resetMore();refill();if(m_pptIntentRefresh)m_pptIntentRefresh->start();});
+        connect(category,&QComboBox::currentIndexChanged,this,[this,refill,resetMore,library](int){
+            resetMore();refill();library->verticalScrollBar()->setValue(0);
+            if(m_pptIntentRefresh)m_pptIntentRefresh->start();
+        });
         connect(category,qOverload<int>(&QComboBox::activated),this,[this,category,follow,search,refill,resetMore](int){
             category->setProperty("intentSearching",false);
             follow->setChecked(false);
@@ -2086,8 +2096,11 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             const bool wasHidden=pptPaneHost->isHidden();
             pptPaneHost->setVisible(any);
             if(any&&wasHidden){
-                const int width=qBound(208,pptSplit->width()/4,260);
-                pptSplit->setSizes({qMax(200,pptSplit->width()-width),width});
+                const int preferred=pptPaneHost->property("preferredInspectorWidth").toInt();
+                const int width=preferred>0?qBound(208,preferred,360):qBound(208,pptSplit->width()/4,260);
+                const int available=qMax(208,pptSplit->width()-200-pptSplit->handleWidth());
+                const int target=qMin(width,available);
+                pptSplit->setSizes({qMax(200,pptSplit->width()-target),target});
             }
         });
         pptRailActions->addStretch(1);
@@ -2905,7 +2918,11 @@ void DocumentTab::restorePptWorkspaceFrom(const DocumentTab* previous){
     auto* split=findChild<QSplitter*>(QStringLiteral("PptInspectorSplitter"));
     if(oldSplit&&split&&!active.isEmpty()){
         const auto sizes=oldSplit->sizes();
-        if(sizes.size()==2&&sizes[1]>0)split->setSizes({qMax(200,split->width()-sizes[1]),qBound(208,sizes[1],360)});
+        if(sizes.size()==2&&sizes[1]>0){
+            const int width=qBound(208,sizes[1],360);
+            if(auto* host=findChild<QWidget*>(QStringLiteral("PptInspector")))host->setProperty("preferredInspectorWidth",width);
+            split->setSizes({qMax(200,split->width()-width),width});
+        }
     }
     if(m_pptIntentRefresh&&active==QLatin1String("PptLibraryPanelHandle"))m_pptIntentRefresh->start();
     if(active==QLatin1String("PptAnimationPanelHandle")){
