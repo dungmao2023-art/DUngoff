@@ -69,6 +69,8 @@ $regFile = Join-Path $run 'uninstall-before.reg'
 $lock = $null
 $snapshotReady = $false
 $installationStarted = $false
+$restart = $false
+$failed = $false
 try {
   $lock = [IO.File]::Open((Join-Path $programs 'DungOffice-update.lock'), 'OpenOrCreate','ReadWrite','None')
   WriteState 'waiting-for-exit' ''
@@ -105,9 +107,10 @@ try {
   $newExe = OrdinaryFile (Join-Path $root 'DungOffice.exe')
   WaitChild $newExe @('--update-health-check', $ExpectedVersion) 120000 $root
   WriteState 'committed' 'New application and document engine started successfully.'
-  Start-Process -FilePath $newExe -WorkingDirectory $root
+  $restart = $true
 } catch {
   $reason = $_.Exception.Message
+  if (-not $lock) { throw 'Another update is already running; no files changed' }
   if ($snapshotReady -and $installationStarted) {
     try {
       WriteState 'rolling-back' $reason
@@ -127,7 +130,7 @@ try {
       & reg.exe import $regFile | Out-Null
       if ($LASTEXITCODE -ne 0) { throw 'Old binaries restored, but uninstall registration needs repair' }
       WriteState 'rolled-back' $reason
-      Start-Process -FilePath (OrdinaryFile (Join-Path $root 'DungOffice.exe')) -WorkingDirectory $root
+      $restart = $true
     } catch {
       WriteState 'rollback-needs-repair' ($reason + '; ' + $_.Exception.Message)
       throw
@@ -135,10 +138,15 @@ try {
   } else {
     WriteState 'not-installed' $reason
     if (Test-Path -LiteralPath (Join-Path $root 'DungOffice.exe')) {
-      Start-Process -FilePath (OrdinaryFile (Join-Path $root 'DungOffice.exe')) -WorkingDirectory $root
+      $restart = $true
     }
   }
-  exit 1
+  $failed = $true
 } finally {
   if ($lock) { $lock.Dispose() }
 }
+# Release the transaction lock BEFORE launching the application; ordinary
+# application startup must refuse to use a partially replaced runtime.
+if ($restart) { Start-Process -FilePath (OrdinaryFile (Join-Path $root 'DungOffice.exe')) -WorkingDirectory $root }
+if ($failed) { exit 1 }
+exit 0
