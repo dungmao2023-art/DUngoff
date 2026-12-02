@@ -1,10 +1,18 @@
 name: Office component QA
 on:
   push:
-    branches: [main]
+    branches: [main, refactor/office-integrated]
     paths:
       - '.github/workflows/office-component-qa.yml'
+      - 'app/src/ppt/native/**'
+      - 'app/src/ppt/model/**'
+      - 'app/src/pdf/**'
+      - 'tests/pdf/**'
+      - 'CMakeLists.txt'
   workflow_dispatch:
+concurrency:
+  group: office-component-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
   statuses: write
