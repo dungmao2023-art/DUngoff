@@ -11,6 +11,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <utility>
 
 namespace update {
 
@@ -144,6 +145,30 @@ Asset findChecksumAsset(const Release& r, const QString& installerName) {
         if (n == QLatin1String("sha256sums") || n == QLatin1String("sha256sums.txt")) return a;
     }
     return {};
+}
+
+Release selectAppRelease(const QByteArray& json) {
+    QJsonParseError pe;
+    const auto doc=QJsonDocument::fromJson(json,&pe);
+    Release best;
+    best.error=QObject::tr("Không tìm thấy bản phát hành Dũng Office chính thức có bộ cài và checksum.");
+    if(pe.error!=QJsonParseError::NoError||!doc.isArray())return best;
+    const auto list=doc.array();
+    if(list.size()>100)return best;
+    static const QRegularExpression appTag(QStringLiteral("^v[0-9]{1,9}[.][0-9]{1,9}[.][0-9]{1,9}$"));
+    for(const auto& item:list){
+        if(!item.isObject())continue;
+        const auto o=item.toObject();
+        if(!appTag.match(o.value(QStringLiteral("tag_name")).toString()).hasMatch())continue;
+        auto candidate=parseRelease(QJsonDocument(o).toJson(QJsonDocument::Compact));
+        if(!candidate.ok||candidate.draft||candidate.prerelease)continue;
+        const auto installer=findInstaller(candidate);
+        const auto expected=QStringLiteral("DungOffice-Setup-%1-x64.exe").arg(candidate.version);
+        if(installer.name!=expected||findChecksumAsset(candidate,expected).name.isEmpty())continue;
+        if(!best.ok||compare(parseVersion(candidate.version),parseVersion(best.version))>0)
+            best=std::move(candidate);
+    }
+    return best;
 }
 
 QMap<QString, QString> parseChecksums(const QString& text) {
