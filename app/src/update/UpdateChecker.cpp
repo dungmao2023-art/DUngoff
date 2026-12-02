@@ -22,7 +22,7 @@ constexpr qint64 kMaxInstallerBytes = 1024LL * 1024 * 1024;  // 1 GiB trần an 
 UpdateChecker::UpdateChecker(QObject* parent) : QObject(parent), m_nam(new QNetworkAccessManager(this)) {}
 
 QString UpdateChecker::latestApiUrl() {
-    return QStringLiteral("https://api.github.com/repos/dungmao2023-art/DUngoff/releases/latest");
+    return QStringLiteral("https://api.github.com/repos/dungmao2023-art/DUngoff/releases?per_page=100");
 }
 
 QNetworkReply* UpdateChecker::get(const QUrl& u) {
@@ -39,6 +39,7 @@ void UpdateChecker::cancel() {
 }
 
 void UpdateChecker::checkLatest() {
+    if(m_reply){emit checked({},false,tr("Đang có một lượt cập nhật."));return;}
     m_reply = get(QUrl(latestApiUrl()));
     QNetworkReply* r = m_reply;
     connect(r, &QNetworkReply::finished, this, [this, r] {
@@ -54,7 +55,7 @@ void UpdateChecker::checkLatest() {
         }
         const QByteArray body = r->read(kMaxApiBytes + 1);
         if (body.size() > kMaxApiBytes) { emit checked({}, false, tr("Phản hồi quá lớn, đã bỏ qua.")); return; }
-        const update::Release rel = update::parseRelease(body);
+        const update::Release rel = update::selectAppRelease(body);
         if (!rel.ok) { emit checked(rel, false, rel.error); return; }
         if (rel.draft) { emit checked(rel, false, tr("Bản phát hành chưa công bố, bỏ qua.")); return; }
         QString err;
