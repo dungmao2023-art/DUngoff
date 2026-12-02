@@ -13,6 +13,8 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QFileInfo>
+#include <QThread>
+#include <memory>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
@@ -69,6 +71,31 @@ UpdateDialog::UpdateDialog(QWidget* parent) : QDialog(parent), m_checker(new Upd
     templates->setEnabled(false);
     for(auto* b:{templates,clean,reset})maintenance->addWidget(b);
     v->addLayout(maintenance);
+    auto* recovery=new QPushButton(tr("Tìm bộ cài dự phòng"),this);
+    recovery->setToolTip(tr("Kiểm tra bộ cài phiên bản cũ đã tải, không tự chạy bộ cài."));
+    v->addWidget(recovery);
+    connect(recovery,&QPushButton::clicked,this,[this,recovery]{
+        const auto data=QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        if(data.isEmpty())return;
+        recovery->setEnabled(false);
+        m_status->setText(tr("Đang xác minh bộ cài dự phòng…"));
+        auto result=std::make_shared<update::CachedRollback>();
+        const auto root=data+QStringLiteral("/updates"),version=QCoreApplication::applicationVersion();
+        auto* worker=QThread::create([result,root,version]{*result=update::findCachedRollback(root,version);});
+        connect(worker,&QThread::finished,worker,&QObject::deleteLater);
+        connect(worker,&QThread::finished,this,[this,recovery,result]{
+            recovery->setEnabled(true);
+            if(result->path.isEmpty()){
+                m_status->setText(tr("Không có bộ cài cũ khớp phiên bản và SHA-256 đã lưu."));return;
+            }
+            m_status->setText(tr("Tìm thấy bộ cài dự phòng %1. SHA-256 cục bộ khớp; chưa xác thực lại từ máy chủ.")
+                .arg(result->version.toHtmlEscaped()));
+            if(QMessageBox::question(this,tr("Bộ cài dự phòng"),
+                tr("Tìm thấy bản %1. Mở thư mục chứa bộ cài? Không tự chạy hoặc hạ phiên bản.").arg(result->version))==QMessageBox::Yes)
+                QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(result->path).absolutePath()));
+        });
+        worker->start();
+    });
     m_auto = new QCheckBox(tr("Tự kiểm tra khi mở ứng dụng (mặc định TẮT, tối đa mỗi ngày một lần)"), this);
     m_auto->setChecked(autoCheckEnabled());
     v->addWidget(m_auto);

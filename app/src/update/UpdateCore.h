@@ -65,6 +65,10 @@ Asset findDesignPack(const Release& r);
 // It detects accidental corruption; it is not a signature or fresh network authorization.
 bool saveInstallerReceipt(const QString& path,const QString& expectedHex,QString* error=nullptr);
 bool verifyCachedInstaller(const QString& path,QString* expectedHex=nullptr);
+// Select the newest strictly older installer with a matching version and local SHA receipt.
+// A local receipt is not sufficient authorization for unattended execution.
+struct CachedRollback {QString version,path,sha256;};
+CachedRollback findCachedRollback(const QString& cacheRoot,const QString& currentVersion);
 // Delete only recognized download files in older version directories, never recurse.
 int cleanDownloadCache(const QString& cacheRoot, const QString& keepVersion, QStringList* failures = nullptr);
 

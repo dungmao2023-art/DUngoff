@@ -279,6 +279,17 @@ int main(int argc, char** argv) {
         check(update::verifyCachedInstaller(verified,&found)&&found==hash,"recheck cached installer SHA-256");
         check(write(corrupt,"changed")&&!update::verifyCachedInstaller(corrupt,&found)&&found.isEmpty(),
               "reject tampered installer with unchanged receipt");
+        root.mkpath("2.8.0");root.mkpath("4.0.0");
+        const auto mismatch=root.filePath("2.8.0/DungOffice-Setup-1.0.0-x64.exe"),
+            future=root.filePath("4.0.0/DungOffice-Setup-4.0.0-x64.exe");
+        check(write(mismatch,"fixture")&&write(future,"fixture")&&update::saveInstallerReceipt(mismatch,hash)&&
+              update::saveInstallerReceipt(future,hash),"create mismatched and future rollback fixtures");
+        const auto rollback=update::findCachedRollback(dir.path(),"3.0.0");
+        check(rollback.version=="2.0.0"&&rollback.path==verified&&rollback.sha256==hash,
+              "select verified older installer; skip corrupt, wrong version and future");
+        check(update::findCachedRollback(dir.path(),"unknown").path.isEmpty()&&
+              update::findCachedRollback(dir.path(),"1.0.0").path.isEmpty(),"no rollback for invalid version or no older installer");
+        check(QFile::remove(mismatch)&&QFile::remove(mismatch+".sha256"),"remove mismatched test fixture");
         check(update::cleanDownloadCache(dir.path(),"3.0.0")==1&&
               !QFileInfo::exists(old)&&!QFileInfo::exists(old+".sha256")&&
               update::verifyCachedInstaller(verified)&&QFileInfo::exists(corrupt),

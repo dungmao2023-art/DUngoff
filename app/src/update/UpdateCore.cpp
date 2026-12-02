@@ -249,6 +249,35 @@ bool verifyCachedInstaller(const QString& path,QString* expectedHex){
     if(expectedHex)*expectedHex=hash;
     return true;
 }
+CachedRollback findCachedRollback(const QString& cacheRoot,const QString& currentVersion){
+    CachedRollback best;
+    if(cacheRoot.isEmpty()||!safeReleaseSegment(currentVersion))return best;
+    const auto current=parseVersion(currentVersion);
+    const QFileInfo top(cacheRoot);
+    if(!top.isDir()||top.isSymLink()||top.isJunction()||
+       QDir::cleanPath(top.canonicalFilePath()).compare(QDir::cleanPath(top.absoluteFilePath()),Qt::CaseInsensitive)!=0)return best;
+    const auto dirs=QDir(top.absoluteFilePath()).entryInfoList(QDir::Dirs|QDir::NoDotAndDotDot|QDir::NoSymLinks);
+    for(const auto& dir:dirs){
+        const auto name=dir.fileName();
+        if(!safeReleaseSegment(name)||dir.isSymLink()||dir.isJunction()||
+           QDir::cleanPath(dir.canonicalFilePath()).compare(QDir::cleanPath(dir.absoluteFilePath()),Qt::CaseInsensitive)!=0)continue;
+        const auto version=parseVersion(name);
+        if(compare(version,current)>=0||(!best.path.isEmpty()&&compare(version,parseVersion(best.version))<=0))continue;
+        // A receipt for a different installer version in this directory
+        // must not authorize downgrading to the claimed version.
+        const auto normalized=name.startsWith(QLatin1Char('v'))||name.startsWith(QLatin1Char('V'))?name.mid(1):name;
+        const auto expectedName=QStringLiteral("DungOffice-Setup-%1-x64.exe").arg(normalized);
+        const auto files=QDir(dir.absoluteFilePath()).entryInfoList(QDir::Files|QDir::NoSymLinks);
+        for(const auto& file:files){
+            if(file.fileName().compare(expectedName,Qt::CaseInsensitive)!=0)continue;
+            QString hash;
+            if(verifyCachedInstaller(file.absoluteFilePath(),&hash)){
+                best={name,file.absoluteFilePath(),hash};break;
+            }
+        }
+    }
+    return best;
+}
 int cleanDownloadCache(const QString& cacheRoot,const QString& keepVersion,QStringList* failures) {
     if(cacheRoot.isEmpty())return 0;
     const QFileInfo top(cacheRoot);
