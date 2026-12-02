@@ -453,8 +453,17 @@ int runWordTests(const fs::path& program, const fs::path& out) {
             const auto [name,value]=parseState({LOK_CALLBACK_STATE_CHANGED,payload});
             if(name==command){current=value;break;}
         }
+        // LOK does not subscribe to every Writer command state. Absence is
+        // a capability limitation, not a fabricated false/disabled state.
+        // The independently gated verify_docx.py must still prove the actual
+        // anchor topology, wrap, undo, text and embedded image bytes.
         const auto observed=stateOf(command);
-        check(current==observed&&!current.empty(),"State snapshot agrees with engine callback: "+command,current);
+        if(observed=="(chưa báo)") {
+            check(current.empty(),"State snapshot must not invent missing callback: "+command,current);
+            std::cout<<"[CHƯA HỖ TRỢ] Missing native image layout state: "<<command<<std::endl;
+        } else {
+            check(current==observed,"State snapshot agrees with engine callback: "+command,current);
+        }
     };
     saveWrap("word-image-wrap-before.docx");
     run(d,".uno:SetAnchorToPara");
