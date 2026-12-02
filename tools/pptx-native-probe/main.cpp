@@ -689,6 +689,10 @@ public:
             row.insert("frames",frames);
             row.insert("animationGroups",int(m_groups.size()));
             row.insert("automaticEntrances",int(m_entrances.size()));
+            int scheduledEffects=0;
+            for(const auto& group:m_groups)scheduledEffects+=int(group.effects.size());
+            row.insert("scheduledEffects",scheduledEffects);
+            row.insert("playedEffects",m_groups.isEmpty()?int(m_entrances.size()):scheduledEffects);
             row.insert("totalMs",double(clock.elapsed()));
             results.append(row);
         }
