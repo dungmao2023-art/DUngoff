@@ -13,6 +13,9 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QFileInfo>
+#include <QFile>
+#include <QDir>
+#include <QTemporaryDir>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
@@ -23,6 +26,7 @@
 #include <QTextBrowser>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <memory>
 
 static const char* kReleasesPage = "https://github.com/dungmao2023-art/DUngoff/releases";
 
@@ -150,9 +154,30 @@ UpdateDialog::UpdateDialog(QWidget* parent) : QDialog(parent), m_checker(new Upd
     connect(m_run, &QPushButton::clicked, this, [this] {
         if (m_installer.isEmpty() || !QFileInfo::exists(m_installer)) return;
         if (QMessageBox::question(this, tr("Chạy bộ cài"),
-                tr("Bộ cài sẽ chạy riêng. Hãy lưu và đóng mọi tài liệu của Dũng Office trước.\nChạy bộ cài bây giờ?")) != QMessageBox::Yes) return;
+                tr("Bộ cập nhật sẽ sao lưu bản hiện tại, cài bản mới và kiểm tra engine. Nếu thất bại, tự khôi phục bản cũ. Hãy lưu và đóng tài liệu trước.\nCập nhật bây giờ?")) != QMessageBox::Yes) return;
 #ifdef Q_OS_WIN
         const QString path=m_installer, hash=m_installerHash;
+        const auto version=m_release.version;
+        const auto installRoot=QCoreApplication::applicationDirPath();
+        const auto script=QDir(installRoot).filePath("update-transaction.ps1");
+        const auto powershell=QDir(qEnvironmentVariable("SystemRoot","C:/Windows")).filePath("System32/WindowsPowerShell/v1.0/powershell.exe");
+        if(!QFileInfo(script).isFile()||!QFileInfo(powershell).isFile()||
+           QFileInfo(path).fileName()!=QStringLiteral("DungOffice-Setup-%1-x64.exe").arg(version)){
+            QMessageBox::warning(this,tr("Cập nhật"),tr("Thiếu bộ giám sát hoặc bộ cài không khớp phiên bản. Không thay đổi bản đang dùng."));return;
+        }
+        const auto standardRoot=QDir::cleanPath(QDir(qEnvironmentVariable("LOCALAPPDATA")).filePath("Programs/DungOffice"));
+        if(QDir::cleanPath(installRoot).compare(standardRoot,Qt::CaseInsensitive)!=0){
+            QMessageBox::warning(this,tr("Cập nhật"),tr("Rollback tự động hiện yêu cầu đường dẫn cài đặt tiêu chuẩn."));return;
+        }
+        const auto data=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+        if(data.isEmpty()||!QDir().mkpath(data+"/update-transactions")){
+            QMessageBox::warning(this,tr("Cập nhật"),tr("Không tạo được thư mục giao dịch."));return;
+        }
+        auto transaction=std::make_shared<QTemporaryDir>(data+"/update-transactions/run-XXXXXX");
+        const auto supervisor=transaction->filePath("update-transaction.ps1");
+        if(!transaction->isValid()||!QFile::copy(script,supervisor)){
+            QMessageBox::warning(this,tr("Cập nhật"),tr("Không chuẩn bị được bộ giám sát độc lập."));return;
+        }
         QString error;
         if(!update::verifyFile(path,hash,&error)){
             m_run->setEnabled(false);QMessageBox::warning(this,tr("Kiểm tra bộ cài"),error);return;
@@ -162,17 +187,23 @@ UpdateDialog::UpdateDialog(QWidget* parent) : QDialog(parent), m_checker(new Upd
         // Leave the modal dialog first, then invoke MainWindow::closeEvent:
         // the existing save/discard/cancel prompts and workspace flush remain authoritative.
         accept();
-        QTimer::singleShot(0,owner.data(),[owner,path,hash]{
+        QTimer::singleShot(0,owner.data(),[owner,path,hash,version,installRoot,powershell,transaction,supervisor]{
             if(!owner)return;
             QString error;
             if(!update::verifyFile(path,hash,&error)){
                 QMessageBox::warning(owner.data(),QObject::tr("Kiểm tra bộ cài"),error);return;
             }
             if(!owner->close())return;
-            if(!QProcess::startDetached(path,{})){
+            const QStringList args{"-NoProfile","-NonInteractive","-File",supervisor,
+                "-InstallRoot",installRoot,"-Installer",path,"-Sha256",hash,
+                "-ExpectedVersion",version,"-ParentPid",QString::number(QCoreApplication::applicationPid()),
+                "-RunDir",transaction->path()};
+            // Keep the supervisor outside the replacement directory. Respect
+            // the machine's PowerShell execution policy; never bypass it.
+            if(!QProcess::startDetached(powershell,args,transaction->path())){
                 owner->show();
-                QMessageBox::warning(owner.data(),QObject::tr("Cập nhật"),QObject::tr("Không khởi chạy được bộ cài. Hãy mở lại mục Update."));
-            }
+                QMessageBox::warning(owner.data(),QObject::tr("Cập nhật"),QObject::tr("Không khởi chạy được bộ giám sát. Bản đang dùng không bị thay đổi."));
+            }else transaction->setAutoRemove(false);
         });
 #else
         QMessageBox::information(this,tr("Cập nhật"),tr("Bộ cài này dành cho Windows."));
