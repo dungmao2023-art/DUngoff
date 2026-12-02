@@ -213,6 +213,22 @@ jobs:
           mkdir -p creative-report
           echo "$GITHUB_SHA" > creative-report/BUILD-COMMIT.txt
           sha256sum native-motion.pptx native-auto-advance.pptx native-group-cache.pptx > native-before.sha256
+          timeout 90s xvfb-run -a ./app-build/dung-pptnativeprobe native-motion.pptx --qa-editor-gesture creative-report/edited-native.pptx 2>&1 | tee creative-report/native-editor-gesture.log
+          grep -F "NATIVE_EDITOR_GESTURE_QA PASS" creative-report/native-editor-gesture.log
+          python - <<'PY'
+          from pptx import Presentation
+          from zipfile import ZipFile
+          src="native-motion.pptx"
+          dest="creative-report/edited-native.pptx"
+          a=Presentation(src).slides[0].shapes[0]
+          b=Presentation(dest).slides[0].shapes[0]
+          assert b.left>a.left and b.top>a.top and b.width>a.width and b.height>a.height
+          with ZipFile(src) as x, ZipFile(dest) as y:
+              assert set(x.namelist())==set(y.namelist())
+              changed=[n for n in x.namelist() if x.read(n)!=y.read(n)]
+              assert changed==["ppt/slides/slide1.xml"], changed
+          print("PASS Native editor saved geometry and preserved every untouched OOXML part")
+          PY
           timeout 90s xvfb-run -a ./app-build/dung-pptnativeprobe native-motion.pptx --qa-morph 2>&1 | tee creative-report/native-morph.log
           timeout 90s xvfb-run -a ./app-build/dung-pptnativeprobe native-auto-advance.pptx --qa-auto-advance 2>&1 | tee creative-report/native-advance.log
           timeout 90s xvfb-run -a ./app-build/dung-pptnativeprobe native-group-cache.pptx --qa-group-cache 2>&1 | tee creative-report/native-group-cache.log
