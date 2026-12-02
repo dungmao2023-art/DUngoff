@@ -1337,6 +1337,27 @@ int main(int argc, char** argv) {
               info(duplicateOut).pages==1&&readFile(duplicate)==duplicateBytes,
               "edit one repeated text object by page location");
 #ifdef DUNG_HAVE_PDFIUM_EDIT
+        const auto fallbackSource=P("native-fallback.pdf"),fallbackDest=P("native-fallback-edited.pdf");
+        const auto fallbackBytes=makeCustomPdf({{"BT /F1 24 Tf 72 720 Td (ORIGINAL) Tj ET BT /F1 24 Tf 72 600 Td (KEEP ME) Tj ET",nullptr}});
+        writeFile(fallbackSource,fallbackBytes);
+        const auto fallbackIdentity=fingerprint(fallbackSource);
+        const auto vietnamese=QStringLiteral("Tiếng Việt");
+        const auto beforeFallback=pdfedit::inspectTextObjects(fallbackSource,1,fallbackIdentity);
+        if(beforeFallback.objects.size()==2){
+            const QVector<pdfedit::TextChange> fallbackPlan{{1,"ORIGINAL",vietnamese,beforeFallback.objects[0].bounds.center()}};
+            const auto staged=pdfedit::previewTextChanges(fallbackSource,fallbackPlan,1,QSize(595,842),fallbackIdentity);
+            CHECK(staged.error.isEmpty()&&!staged.image.isNull()&&readFile(fallbackSource)==fallbackBytes,
+                  QStringLiteral("Preview Vietnamese replacement when original font lacks glyphs: ")+staged.error);
+            const auto saved=pdfedit::replaceObjects(fallbackSource,fallbackPlan,fallbackDest,fallbackIdentity);
+            CHECK(saved.ok&&readFile(fallbackSource)==fallbackBytes,QStringLiteral("Save Vietnamese font fallback: ")+saved.error);
+            if(saved.ok){
+                const auto after=pdfedit::inspectTextObjects(fallbackDest,1,fingerprint(fallbackDest));
+                CHECK(after.error.isEmpty()&&after.objects.size()==2&&after.objects[0].text==vietnamese&&after.objects[1].text=="KEEP ME",
+                      "Fallback text extracts exact Vietnamese and preserves native object order");
+                const auto qdf=qdfOf(fallbackDest);
+                CHECK(qdf.contains("/ToUnicode")&&qdf.contains("/FontFile2"),"Fallback embeds a real Unicode TrueType font");
+            }
+        }else CHECK(false,"Read original font fallback fixture");
         const auto vnSource=P("native-vietnamese.pdf"),vnDest=P("native-vietnamese-edited.pdf");
         const auto vn=unicodePdfFixture();
         CHECK(!vn.isEmpty(),"build Vietnamese CID font fixture");
