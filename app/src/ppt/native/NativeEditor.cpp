@@ -71,6 +71,13 @@ public:
         connect(m_runs,qOverload<int>(&QComboBox::currentIndexChanged),this,[this]{syncText();});
         connect(apply,&QPushButton::clicked,this,[this]{applyGeometry();});
         connect(textApply,&QPushButton::clicked,this,[this]{applyText();});
+        setEditorGestureCallback(m_canvas,[this](unsigned id,bool committed,const QString& error){
+            if(committed){m_dirty=true;reload(false);}
+            int selected=-1;
+            for(int i=0;i<m_shapes.size();++i)if(m_shapes[i].shapeId==id){selected=i;break;}
+            m_objects->setCurrentIndex(selected);
+            if(!error.isEmpty())fail(error);
+        });
         reload();
     }
     bool ready() const{return m_canvas!=nullptr;}
@@ -87,8 +94,8 @@ private:
         return choice==QMessageBox::Discard;
     }
     void fail(const QString& error){m_status->setText(error);}
-    void reload(){
-        if(!refreshWindow(m_canvas,slide())){fail(tr("Không đọc được trang chiếu; giữ bản chỉnh sửa trong bộ nhớ."));return;}
+    void reload(bool render=true){
+        if(render&&!refreshWindow(m_canvas,slide())){fail(tr("Không đọc được trang chiếu; giữ bản chỉnh sửa trong bộ nhớ."));return;}
         QString error;QByteArray xml;
         if(!m_model->geometry(slide(),&m_shapes,&error)){m_shapes.clear();fail(error);}
         if(!m_model->slideXml(slide(),&xml,&error)||!ppttransition::nativeTextRuns(xml,&m_textRuns).ok)m_textRuns.clear();
@@ -100,12 +107,13 @@ private:
         }
         syncGeometry();syncText();
         m_undo->setEnabled(m_model->canUndo());m_redo->setEnabled(m_model->canRedo());
-        m_status->setText(tr("OOXML trong bộ nhớ • %1 phần thay đổi • Bản gốc không bị ghi đè").arg(m_model->changedPartCount()));
+        m_status->setText(tr("OOXML trong bộ nhớ • %1 phần thay đổi • Kéo hình để di chuyển; kéo góc dưới phải để đổi kích thước theo tỷ lệ").arg(m_model->changedPartCount()));
     }
     void syncGeometry(){
         const int i=m_objects->currentIndex();
         const bool ok=i>=0&&i<m_shapes.size();
         for(auto* field:m_geometry)field->setEnabled(ok);
+        selectEditorShape(m_canvas,ok?m_shapes[i].shapeId:0);
         if(!ok)return;
         const auto& s=m_shapes[i];
         const qint64 values[]={s.x,s.y,s.w,s.h,s.rotation};
