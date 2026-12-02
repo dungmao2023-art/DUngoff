@@ -1,5 +1,6 @@
 """Synthetic 11-slide playback stress fixture; no user artwork or text."""
 from pathlib import Path
+from copy import deepcopy
 from io import BytesIO
 from PIL import Image, ImageDraw
 import sys
@@ -12,6 +13,8 @@ from pptx.dml.color import RGBColor
 from pptx.util import Inches, Pt
 
 P = "http://schemas.openxmlformats.org/presentationml/2006/main"
+A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+A16 = "http://schemas.microsoft.com/office/drawing/2014/main"
 MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 P14 = "http://schemas.microsoft.com/office/powerpoint/2010/main"
 P159 = "http://schemas.microsoft.com/office/powerpoint/2015/09/main"
@@ -132,6 +135,7 @@ def rich_assets(slide, i):
         line = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT,
             Inches(7.2), Inches(2.45+i*.07), Inches(8.0), Inches(2.45+i*.07))
         line.name = "!!Diagram line"
+        line.rotation = 90 if i % 2 else 270
         line.line.color.rgb = RGBColor(24,94,128)
 
 # Match the reference's top-level object counts without copying its
@@ -158,6 +162,39 @@ def fill_rich_objects(slide, i):
         p.font.name = "Arial"
         p.font.size = Pt(12)
     assert len(slide.shapes) >= target
+
+def representative_parts(root, part):
+    # Stable creationId, but deliberately different names on each slide:
+    # matching by explicit !! name alone must not pass this fixture.
+    for index, role in enumerate(("!!Moving card", "!!Title"), 1):
+        props = root.xpath("//*[local-name()='cNvPr'][@name=$name]", name=role)
+        assert len(props) == 1
+        prop = props[0]
+        prop.set("name", f"Representative {index} slide {part+1}")
+        ext_list = ET.SubElement(prop, "{"+A+"}extLst")
+        ext = ET.SubElement(ext_list, "{"+A+"}ext",
+                            uri="{FF2B5EF4-FFF2-40B4-BE49-F238E27FC236}")
+        ET.SubElement(ext, "{"+A16+"}creationId", nsmap={"a16":A16},
+                      id="{00B10100-0000-4000-8000-%012d}" % index)
+    # Reuse a generated image relationship already owned by this slide.
+    # A true picture background tests rendering separately from picture nodes.
+    bg = root.find(".//{"+P+"}bgPr")
+    picture_blip = root.find(".//{"+P+"}pic/{"+P+"}blipFill/{"+A+"}blip")
+    assert bg is not None and picture_blip is not None
+    for child in list(bg):
+        bg.remove(child)
+    fill = ET.SubElement(bg, "{"+A+"}blipFill")
+    blip = deepcopy(picture_blip)
+    fill.append(blip)
+    ET.SubElement(blip, "{"+A+"}grayscl")
+    duo = ET.SubElement(blip, "{"+A+"}duotone")
+    ET.SubElement(duo, "{"+A+"}srgbClr", val="B3C6CE")
+    ET.SubElement(duo, "{"+A+"}srgbClr", val="F8FAFC")
+    ET.SubElement(blip, "{"+A+"}alphaModFix", amt="85000")
+    ET.SubElement(fill, "{"+A+"}srcRect")
+    ET.SubElement(ET.SubElement(fill, "{"+A+"}stretch"), "{"+A+"}fillRect")
+    ET.SubElement(bg, "{"+A+"}effectLst")
+
 
 def make(out, rich=False):
     prs = Presentation()
@@ -186,7 +223,10 @@ def make(out, rich=False):
         second.text = "slide %02d"%(i+1)
         second.font.bold = True
         p.font.name = "Arial"
-        p.font.size = Pt(24)
+        p.font.size = Pt(([7, 96, 28, 84, 18, 88, 28, 84, 18, 88, 24][i]) if rich else 24)
+        if rich:
+            title.height = Inches(2.1)
+            title.top = Inches(-.5 if i == 0 else .15)
         ids = []
         for j, effect in enumerate(effects):
             box = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE,
@@ -211,6 +251,8 @@ def make(out, rich=False):
                 if entry.filename.startswith("ppt/slides/slide") and entry.filename.endswith(".xml"):
                     part = int(Path(entry.filename).stem[5:])-1
                     root = ET.fromstring(data)
+                    if rich:
+                        representative_parts(root, part)
                     if part==0:
                         sub(root,"transition",advTm="0",advClick="0")
                     else:
@@ -236,6 +278,12 @@ def make(out, rich=False):
                 "//*[local-name()='spTree']/*[not(local-name()='nvGrpSpPr' or local-name()='grpSpPr')]"))
                 for i in range(1,12)]
             assert all(a>=b for a,b in zip(actual,RICH_OBJECT_COUNTS)),actual
+            for i in range(1,12):
+                root = ET.fromstring(check.read("ppt/slides/slide%d.xml"%i))
+                assert len(root.findall(".//{"+A16+"}creationId")) == 2
+                assert len(root.findall(".//{"+P+"}bgPr/{"+A+"}blipFill/{"+A+"}blip/{"+A+"}duotone")) == 1
+                assert not root.xpath("//*[local-name()='cNvPr'][@name='!!Moving card' or @name='!!Title']")
+            print("Rich fixture: creationId pairs, changing font sizes, picture background effects and rotated connectors")
             print("Rich fixture top-level objects:", actual)
     print("Synthetic fixture: 11 slides, 10 Morph, 18 entrances:",out)
 
