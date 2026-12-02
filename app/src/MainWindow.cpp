@@ -841,7 +841,7 @@ void MainWindow::activateKind(const QString& kind) {
     else if (kind == QLatin1String("pdf")) want = DocKind::Drawing;
     for (int i = 0; i < m_tabs->count(); ++i) {
         auto* t = qobject_cast<DocumentTab*>(m_tabs->widget(i));
-        if (t && t->document()->kind() == want) {
+        if (t && t->kind() == want) {
             selectDocumentTab(i);
             showDocuments();
             return;
@@ -1043,8 +1043,8 @@ void MainWindow::showDrive() {
     };
     connect(currentFile,&QPushButton::clicked,&dlg,[&]{
         QPointer<DocumentTab> tab=current();if(!tab)return;
-        tab->document()->waitInputIdle();
-        if(!tab||tab->document()->modified()||tab->activeFilePath().isEmpty()){status->setText(tr("Hãy lưu tài liệu trước khi tải lên."));return;}
+        if(tab->document())tab->document()->waitInputIdle();
+        if(!tab||tab->modifiedForUi()||tab->activeFilePath().isEmpty()){status->setText(tr("Hãy lưu tài liệu trước khi tải lên."));return;}
         uploadFile(tab->activeFilePath());
     });
     connect(upload,&QPushButton::clicked,&dlg,[&]{
@@ -1283,6 +1283,15 @@ void MainWindow::openPath(const QString& path) {
             return;
         }
     }
+    if(path.endsWith(QLatin1String(".pdf"),Qt::CaseInsensitive)){
+        if(auto* native=DocumentTab::openNativePdf(path)){
+            addRecent(path);addTab(native);return;
+        }
+        // A native-open failure is not permission to silently import PDF
+        // through Draw. Keep unsupported PDF files intact.
+        QMessageBox::warning(this,tr("Không mở được PDF"),tr("Trình đọc PDF native không mở được tệp. Hãy kiểm tra mật khẩu, định dạng hoặc thành phần PDF của ứng dụng."));
+        return;
+    }
     QApplication::setOverrideCursor(Qt::WaitCursor);
     QString err;
     auto doc = EngineHost::instance().open(path, &err);
@@ -1357,11 +1366,11 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         }
         return savepath::conflictsWithOpenPaths(path,others);
     });
-    const int rank = kindRank(tab->document()->kind());
+    const int rank = kindRank(tab->kind());
     int pos = 0;
     for (int i = 0; i < m_tabs->count(); ++i) {
         auto* t = qobject_cast<DocumentTab*>(m_tabs->widget(i));
-        if (t && kindRank(t->document()->kind()) <= rank) pos = i + 1;
+        if (t && kindRank(t->kind()) <= rank) pos = i + 1;
     }
     const int idx=insertDocumentTab(tab,position<0?pos:position);
     connect(tab, &DocumentTab::titleChanged, this, [this, tab] {
@@ -1488,7 +1497,7 @@ void MainWindow::addTab(DocumentTab* tab,int position) {
         nt->setCopyOrigin(original);
         addTab(nt);
     });
-    connect(tab->view(), &TileView::zoomChanged, this, [this, tab](int z) {
+    if(tab->view())connect(tab->view(), &TileView::zoomChanged, this, [this, tab](int z) {
         if (tab == current()) { QSignalBlocker b(m_zoom); m_zoom->setValue(z); m_zoomLabel->setText(QStringLiteral("%1%").arg(z)); }
     });
     selectDocumentTab(idx);
@@ -1502,7 +1511,7 @@ int MainWindow::insertDocumentTab(DocumentTab* tab,int position){
     m_groupChanging=true;
     const int idx=m_tabs->insertTab(position,tab,tab->title());
     m_groupChanging=changing;
-    m_tabs->tabBar()->setTabTextColor(idx,kindColor(tab->document()->kind()));
+    m_tabs->tabBar()->setTabTextColor(idx,kindColor(tab->kind()));
     m_tabs->setTabToolTip(idx,tab->activeFilePath().isEmpty()?tab->title():QDir::toNativeSeparators(tab->activeFilePath()));
     return idx;
 }
@@ -1568,7 +1577,7 @@ void MainWindow::onCurrentTabChanged() {
     auto* t = current();
     if (!t) { refreshStatus(); return; }
     filterDocumentTabs(m_tabs,m_tabs->currentIndex());
-    t->document()->activateView();
+    if(t->document())t->document()->activateView();
     m_ribbon->setKind(t->kind(), t->readOnly());
     m_ribbon->setDocumentFonts(t->documentFontFamilies());
     m_ribbon->resetStates(t->states());
@@ -1584,7 +1593,7 @@ void MainWindow::refreshStatus() {
     {
         QString k = QStringLiteral("home");
         if (docs) {
-            switch (t->document()->kind()) {
+            switch (t->kind()) {
             case DocKind::Text: k = QStringLiteral("word"); break;
             case DocKind::Spreadsheet: k = QStringLiteral("excel"); break;
             case DocKind::Presentation: k = QStringLiteral("ppt"); break;
@@ -1599,11 +1608,11 @@ void MainWindow::refreshStatus() {
     m_toolLabel->setVisible(docs);
     m_saveLabel->setVisible(docs);
     if (docs) {
-        m_toolLabel->setText(QString::fromUtf8(dung::kindName(t->document()->kind())));
+        m_toolLabel->setText(QString::fromUtf8(dung::kindName(t->kind())));
         QString saveText=t->readOnly()&&!t->hasNativePdfReader()?tr("Chỉ đọc"):
             t->modifiedForUi()?tr("<span style='color:#AF791D'>● Chưa lưu</span>"):
             tr("<span style='color:#21866E'>✓ Đã lưu</span>");
-        const auto& fl=t->document()->featureLoss();
+        const auto fl=t->document()?t->document()->featureLoss():std::vector<dung::FeatureRisk>{};
         if(!t->hasNativePdfReader()&&!fl.empty())saveText+=tr(" · <span style='color:#AF791D'>⚠ Lưu sẽ mất %1 loại thành phần</span>").arg(fl.size());
         const QString tip=t->hasNativePdfReader()||fl.empty()?QString():QString::fromStdString(dung::describeFeatureLoss(fl));
         if(m_saveLabel->textFormat()!=Qt::RichText)m_saveLabel->setTextFormat(Qt::RichText);
