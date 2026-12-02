@@ -578,14 +578,24 @@ std::unique_ptr<Engine> Engine::create(const fs::path& programDir, const fs::pat
     const std::string profile = toFileUrl(profileDir);
 #ifdef _WIN32
     const char* modeEnv = std::getenv("DUNG_ENGINE_MODE");
-    const bool useEngineThread = modeEnv && std::string(modeEnv) == "unipoll";
-    // Engine tự build với --enable-headless (có tệp đánh dấu): backend svp không có cửa sổ Win32
-    // -> chạy chế độ đa luồng như trên Linux, gọi trực tiếp, không cần hook.
+    const std::string engineMode=modeEnv?modeEnv:"";
+    const bool useUnipoll=engineMode=="unipoll";
+    const bool ownerDirect=engineMode=="owner-direct";
+    // The headless SVP backend does not need the Windows VCL message hook.
     const bool headlessEngine = fs::exists(fs::absolute(programDir).parent_path() / "dung-engine-headless.txt");
+    if(ownerDirect&&!headlessEngine){
+        if(error)*error="Chế độ owner-direct yêu cầu engine Windows headless.";
+        return nullptr;
+    }
+    const bool useEngineThread=useUnipoll||ownerDirect;
     if (headlessEngine) _putenv_s("SAL_USE_VCLPLUGIN", "svp");
 #else
+    const char* modeEnv = std::getenv("DUNG_ENGINE_MODE");
     const char* up = std::getenv("DUNG_LOK_UNIPOLL");
-    const bool useEngineThread = up && std::string(up) == "1";
+    const std::string engineMode=modeEnv?modeEnv:"";
+    const bool ownerDirect=engineMode=="owner-direct";
+    const bool useUnipoll=!ownerDirect&&(engineMode=="unipoll"||(up&&std::string(up)=="1"));
+    const bool useEngineThread=useUnipoll||ownerDirect;
 #endif
     LibreOfficeKit* kit = nullptr;
     if (!useEngineThread) {
@@ -613,7 +623,7 @@ std::unique_ptr<Engine> Engine::create(const fs::path& programDir, const fs::pat
     } else {
         std::promise<LibreOfficeKit*> ready;
         auto readyFut = ready.get_future();
-        std::thread([prog, profile, &ready] {
+        std::thread([prog, profile, useUnipoll, &ready] {
             auto* et = new EngineThread();
 #ifdef _WIN32
             et->threadId = GetCurrentThreadId();
@@ -623,13 +633,23 @@ std::unique_ptr<Engine> Engine::create(const fs::path& programDir, const fs::pat
             wc.lpszClassName = L"DungOfficeEngineQueue";
             RegisterClassW(&wc);
             et->hwnd = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, nullptr);
-            _putenv_s("SAL_LOK_OPTIONS", "unipoll");
+            if(!et->hwnd){delete et;ready.set_value(nullptr);return;}
+            if(useUnipoll)_putenv_s("SAL_LOK_OPTIONS","unipoll");
+            else _putenv_s("SAL_LOK_OPTIONS","");
 #else
             et->threadId = std::this_thread::get_id();
-            setenv("SAL_LOK_OPTIONS", "unipoll", 1);
+            if(useUnipoll)setenv("SAL_LOK_OPTIONS","unipoll",1);
+            else unsetenv("SAL_LOK_OPTIONS");
 #endif
             LibreOfficeKit* k = lok_init_2(prog.c_str(), profile.c_str());
-            if (!k) { ready.set_value(nullptr); return; }
+            if (!k) {
+#ifdef _WIN32
+                DestroyWindow(et->hwnd);
+#endif
+                delete et;
+                ready.set_value(nullptr);
+                return;
+            }
             g_engineThread = et;
             ready.set_value(k);
             // Vòng lặp chính của LibreOffice chạy trên luồng này cho đến khi tiến trình kết thúc.
@@ -638,10 +658,14 @@ std::unique_ptr<Engine> Engine::create(const fs::path& programDir, const fs::pat
             // DUNG_ENGINE_RUNLOOP=0: bỏ qua runLoop (không chạy Desktop::Main), chỉ tự bơm thông điệp.
             const char* rl = std::getenv("DUNG_ENGINE_RUNLOOP");
 #ifdef _WIN32
-            const bool doRunLoop = rl && std::string(rl) == "1";   // Windows: mặc định KHÔNG (Desktop::Main thoát ngay)
+            const bool doRunLoop = useUnipoll && rl && std::string(rl) == "1";
 #else
-            const bool doRunLoop = !(rl && std::string(rl) == "0");
+            const bool doRunLoop = useUnipoll && !(rl && std::string(rl) == "0");
 #endif
+            // owner-direct uses the ordinary multithreaded LOK engine, but all
+            // application-side calls are dispatched from this dedicated owner.
+            // No Desktop::Main/runLoop or unipoll assumption in that mode.
+            std::fprintf(stderr,"[dung-engine] dedicated owner: %s\n",useUnipoll?"unipoll":"direct");
             if (doRunLoop) k->pClass->runLoop(k, &lokPoll, &lokWake, et);
             const long long ms = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
                                      std::chrono::steady_clock::now() - t0).count();
@@ -674,7 +698,10 @@ std::unique_ptr<Engine> Engine::create(const fs::path& programDir, const fs::pat
     return e;
 }
 
-Engine::~Engine() = default; // LibreOffice tự dọn khi tiến trình kết thúc (không thể khởi tạo lại).
+Engine::~Engine() {
+    // LOK is destroyed on its owning thread, not on the GUI thread.
+    if(m_office)onEngine([&]{m_office.reset();});
+}
 
 std::string Engine::versionInfo() const {
     char* v = onEngine([&] { return m_office->getVersionInfo(); });
