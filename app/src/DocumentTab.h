@@ -28,10 +28,12 @@ class DocumentTab : public QWidget {
 public:
     DocumentTab(std::unique_ptr<dung::Document> doc, QWidget* parent = nullptr);
     ~DocumentTab() override;
+    // Native PDF tabs own a reader directly, without importing through LOK.
+    static DocumentTab* openNativePdf(const QString& path,QWidget* parent=nullptr);
 
     dung::Document* document() const { return m_doc.get(); }
-    dung::DocKind kind() const { return m_doc->kind(); }
-    bool readOnly() const { return m_doc->readOnly(); }
+    dung::DocKind kind() const { return m_doc ? m_doc->kind() : dung::DocKind::Drawing; }
+    bool readOnly() const { return !m_doc || m_doc->readOnly(); }
     bool hasNativePdfReader() const { return m_pdfReader!=nullptr; }
     bool modifiedForUi() const;
     void focusEditor();
@@ -98,6 +100,7 @@ protected:
     void showEvent(QShowEvent* event) override;
 
 private:
+    explicit DocumentTab(QWidget* parent);
     void onEngineEvent(int type, const QString& payload);
     void tryFormulaPick(int part,const std::string& sheet,unsigned generation,int retries);
     void rebuildParts();
