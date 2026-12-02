@@ -23,6 +23,7 @@ $exe = Join-Path $BuildDir "app\DungOffice.exe"
 if (-not (Test-Path $exe)) { $exe = Join-Path $BuildDir "DungOffice.exe" }
 if (-not (Test-Path $exe)) { throw "Không tìm thấy DungOffice.exe trong $BuildDir" }
 Copy-Item $exe $app
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot "update-transaction.ps1") -Destination $app -ErrorAction Stop
 if ($PdfiumDir) {
   $sdk = (Resolve-Path $PdfiumDir).Path
   $verified = Get-Content (Join-Path $sdk "verified-source.json") -Raw | ConvertFrom-Json
