@@ -155,14 +155,17 @@ public:
     std::function<void()> inlineCancelled;
     std::function<void(bool)> inlineStateChanged;
     std::function<void()> inlineDraftChanged;
+    std::function<void()> inlineNativePreviewChanged;
+    QImage inlineNativeImage;
+    void setInlineNativeImage(QImage image){inlineNativeImage=std::move(image);update();}
     QColor inlineColor()const{return draftColor;}
     double inlineScale()const{return draftScale;}
-    void setInlineScale(double scale){if(inlineEditing()){draftScale=scale;positionInline();inlineField->setFocus();if(inlineDraftChanged)inlineDraftChanged();}}
+    void setInlineScale(double scale){if(inlineEditing()){draftScale=scale;positionInline();inlineField->setFocus();if(inlineDraftChanged)inlineDraftChanged();if(inlineNativePreviewChanged)inlineNativePreviewChanged();}}
     void setInlineColor(QColor color){
         if(!inlineEditing()||!color.isValid())return;
         draftColor=color;
         applyInlineStyle(color);
-        inlineField->setFocus();if(inlineDraftChanged)inlineDraftChanged();
+        inlineField->setFocus();if(inlineDraftChanged)inlineDraftChanged();if(inlineNativePreviewChanged)inlineNativePreviewChanged();
     }
     std::function<void(QPointF)> editObjectAt;
     bool directTextMode=false;
@@ -173,8 +176,9 @@ public:
     bool inlineDirty()const{return inlineEditing()&&(inlineField->text()!=initialText||draftColor!=initialColor||draftScale!=initialScale);}
     void closeInline(){
         if(inlineField)inlineField->hide();
+        inlineNativeImage={};update();
         inlineApply={};draftColor=initialColor={};initialText.clear();draftScale=initialScale=1.;if(inlineStateChanged)inlineStateChanged(false);
-        if(inlineDraftChanged)inlineDraftChanged();
+        if(inlineDraftChanged)inlineDraftChanged();if(inlineNativePreviewChanged)inlineNativePreviewChanged();
     }
     bool beginInline(const QString& value,const QRectF& bounds,QColor color,double scale,std::function<bool(QString,QColor,double)> apply){
         if(!hasPage()||bounds.isEmpty()||!apply)return false;
@@ -185,7 +189,7 @@ public:
             inlineField->setStyleSheet(QStringLiteral("QLineEdit{background:white;color:#17294D;border:2px solid #2563EB;padding:2px;}"));
             inlineField->installEventFilter(this);
             QObject::connect(inlineField,&QLineEdit::returnPressed,this,[this]{commitInline();});
-            QObject::connect(inlineField,&QLineEdit::textChanged,this,[this]{if(inlineDraftChanged)inlineDraftChanged();});
+            QObject::connect(inlineField,&QLineEdit::textChanged,this,[this]{if(inlineDraftChanged)inlineDraftChanged();if(inlineNativePreviewChanged)inlineNativePreviewChanged();});
         }
         inlineBounds=bounds;inlineApply=std::move(apply);draftColor=initialColor=color;initialText=value;draftScale=initialScale=scale;
         applyInlineStyle(color);
@@ -194,7 +198,7 @@ public:
         inlineField->setText(value);positionInline();
         inlineField->show();inlineField->raise();inlineField->setFocus();inlineField->selectAll();
         if(inlineStateChanged)inlineStateChanged(true);
-        if(inlineDraftChanged)inlineDraftChanged();
+        if(inlineDraftChanged)inlineDraftChanged();if(inlineNativePreviewChanged)inlineNativePreviewChanged();
         return true;
     }
     bool commitInline(){
@@ -247,7 +251,7 @@ protected:
     void paintEvent(QPaintEvent*)override{
         QPainter p(this);p.fillRect(rect(),QColor(235,238,243));
         const auto r=imageRect();if(r.isEmpty())return;
-        p.drawImage(r,!liveImage.isNull()?liveImage:stagedImage.isNull()?page.image:stagedImage);
+        p.drawImage(r,!inlineNativeImage.isNull()?inlineNativeImage:!liveImage.isNull()?liveImage:stagedImage.isNull()?page.image:stagedImage);
         p.save();p.translate(r.topLeft());p.scale(r.width(),r.height());p.setPen(Qt::NoPen);
         p.setBrush(QColor(255,195,0,100));if(stagedImage.isNull())for(const auto& polygon:page.matches)p.drawPolygon(polygon);
         p.setBrush(QColor(35,115,235,110));for(const auto& polygon:selection)p.drawPolygon(polygon);
@@ -2634,6 +2638,64 @@ QWidget* PdfToolsDialog::buildSearch() {
         if(w->isVisible()&&!*exporting&&!canvas->applyingInline()&&snapshot->has_value()&&!snapshot->value().unchanged())rejectStale();
     });
     freshness->start();
+    // Native live text preview: one worker and one latest pending draft.
+    // The committed RAM journal is not modified until Enter.
+    struct TextLiveRequest {
+        quint64 generation=0;
+        QString path;
+        QByteArray identity;
+        int page=0;
+        QSize pixels;
+        pdfedit::ObjectChanges changes;
+        pdfedit::PreviewSource source;
+    };
+    struct TextLiveState {
+        quint64 generation=0;
+        bool busy=false;
+        std::optional<TextLiveRequest> pending;
+    };
+    auto textLive=std::make_shared<TextLiveState>();
+    auto* textLiveTimer=new QTimer(w);
+    textLiveTimer->setSingleShot(true);textLiveTimer->setInterval(140);
+    auto textLiveTarget=std::make_shared<std::optional<pdfedit::TextChange>>();
+    connect(textLiveTimer,&QTimer::timeout,w,[=]{
+        if(textLive->busy||!textLive->pending)return;
+        auto request=std::move(*textLive->pending);textLive->pending.reset();textLive->busy=true;
+        auto result=std::make_shared<pdfedit::TextPreview>();
+        auto* worker=QThread::create([request,result]{*result=request.source.render(request.changes,request.page,request.pixels);});
+        connect(worker,&QThread::finished,worker,&QObject::deleteLater);
+        connect(worker,&QThread::finished,w,[=]{
+            textLive->busy=false;
+            if(request.generation==textLive->generation&&canvas->inlineEditing()&&!canvas->applyingInline()&&
+               session->active()&&session->current==request.path&&session->identity==request.identity&&
+               snapshot->has_value()&&snapshot->value().unchanged()&&list->currentItem()&&
+               list->currentItem()->data(Qt::UserRole).toInt()==request.page&&result->error.isEmpty()&&!result->image.isNull())
+                canvas->setInlineNativeImage(result->image);
+            if(textLive->pending)textLiveTimer->start();
+        });
+        worker->start();
+    });
+    canvas->inlineNativePreviewChanged=[=]{
+        ++textLive->generation;textLive->pending.reset();textLiveTimer->stop();
+        canvas->setInlineNativeImage({});
+        if(!canvas->inlineEditing()){textLiveTarget->reset();return;}
+        if(!canvas->inlineDirty()||canvas->applyingInline()||!textLiveTarget->has_value()||
+           !session->active()||!*browsing||!snapshot->has_value()||!snapshot->value().unchanged()||
+           snapshot->value().path!=session->current||!list->currentItem()||
+           !previewSource->matches(session->current,session->identity)||!pdfedit::editableText(canvas->inlineDraft()))return;
+        auto target=textLiveTarget->value();
+        if(list->currentItem()->data(Qt::UserRole).toInt()!=target.page)return;
+        target.newText=canvas->inlineDraft();target.fillColor=canvas->inlineColor();target.scale=canvas->inlineScale();
+        auto local=changesForPage(ram->history[ram->cursor],target.page);
+        bool replaced=false;
+        for(auto& change:local.text)if(change.oldText==target.oldText&&change.selected==target.selected){change=target;replaced=true;break;}
+        if(!replaced)local.text.append(target);
+        if(local.size()>256)return;
+        const auto pixels=canvas->naturalSize().scaled(QSize(1000,1400),Qt::KeepAspectRatio);
+        if(pixels.isEmpty())return;
+        textLive->pending=TextLiveRequest{textLive->generation,session->current,session->identity,target.page,pixels,std::move(local),*previewSource};
+        if(!textLive->busy)textLiveTimer->start();
+    };
     canvas->inlineCancelled=[=]{status->setText(tr("Đã hủy bản nháp chữ; PDF không thay đổi."));};
     connect(edit,&QPushButton::clicked,w,[=]{
         if(!snapshot->has_value()||!snapshot->value().unchanged()){rejectStale();return;}
@@ -2715,8 +2777,12 @@ QWidget* PdfToolsDialog::buildSearch() {
             for(int i=0;i<cached->changes.text.size()&&i<cached->textBounds.size();++i)
                 if(sameTarget(cached->changes.text[i])&&cached->changes.text[i].newText==currentText&&!cached->textBounds[i].isEmpty())inlineRect=cached->textBounds[i];
         }
-        if(canvas->beginInline(currentText,inlineRect,currentColor,currentScale,apply))
+        if(canvas->beginInline(currentText,inlineRect,currentColor,currentScale,apply)){
+            if(session->active()&&session->current==source.path&&session->identity==identity&&*browsing&&ensureNativeSource(source.path,identity))
+                *textLiveTarget=pdfedit::TextChange{page,old,currentText,selected,currentColor,currentScale};
+            else textLiveTarget->reset();
             status->setText(tr("Nhập trực tiếp trên trang · Enter áp dụng · Esc hủy. Áp dụng hoặc hủy trước khi chuyển trang hoặc đổi công cụ."));
+        }
     });
 
     struct ObjectCache {QString path;int page=0;QByteArray identity;pdfedit::TextInventory inventory;};
