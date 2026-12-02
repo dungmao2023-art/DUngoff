@@ -34,6 +34,7 @@
 #include <QCache>
 #include <QtMath>
 #include <memory>
+#include <utility>
 #include <cmath>
 
 using namespace dung::pptmodel;
@@ -464,6 +465,42 @@ public:
         const int first=visibleFrom(requested,1);
         const int start=first>=0?first:visibleFrom(requested,-1);
         return start>=0&&showSlide(start);
+    }
+    bool runEditorGestureQa(const QString& output){
+        QList<ppttransition::NativeGeometry> before,after;
+        QByteArray untouched;
+        if(!m_editorMode||!m_model->geometry(0,&before)||before.size()!=1||
+           !m_model->slideXml(1,&untouched)||!m_visuals.contains(before[0].shapeId))return false;
+        const auto source=before.first();
+        auto point=[&](QPointF local){return m_visuals.value(source.shapeId).root->mapToScene(local);};
+        const auto center=point(QPointF(m_visuals.value(source.shapeId).size.width()/2,m_visuals.value(source.shapeId).size.height()/2));
+        const auto end=center+QPointF(45,24);
+        auto mouse=[&](QEvent::Type type,QPointF pos,Qt::MouseButton button,Qt::MouseButtons buttons){
+            QMouseEvent event(type,pos,pos,button,buttons,Qt::NoModifier);
+            QCoreApplication::sendEvent(this,&event);
+        };
+        mouse(QEvent::MouseButtonPress,center,Qt::LeftButton,Qt::LeftButton);
+        mouse(QEvent::MouseMove,end,Qt::NoButton,Qt::LeftButton);
+        if(!m_dragging||m_model->canUndo())return false;
+        mouse(QEvent::MouseButtonRelease,end,Qt::LeftButton,Qt::NoButton);
+        if(!m_model->geometry(0,&after)||after.size()!=1||
+           after[0].x<=source.x||after[0].y<=source.y||after[0].w!=source.w||!m_model->canUndo())return false;
+        const auto moved=after.first();
+        const auto v=m_visuals.value(source.shapeId);
+        const auto corner=point(QPointF(v.size.width()-4,v.size.height()-4));
+        mouse(QEvent::MouseButtonPress,corner,Qt::LeftButton,Qt::LeftButton);
+        mouse(QEvent::MouseMove,corner+QPointF(35,35),Qt::NoButton,Qt::LeftButton);
+        if(!m_dragging||!m_dragResize)return false;
+        mouse(QEvent::MouseButtonRelease,corner+QPointF(35,35),Qt::LeftButton,Qt::NoButton);
+        if(!m_model->geometry(0,&after)||after.size()!=1||after[0].w<=moved.w||after[0].h<=moved.h||
+           after[0].x!=moved.x||after[0].y!=moved.y)return false;
+        if(!m_model->undo()||!m_model->geometry(0,&after)||after[0].w!=moved.w||
+           !m_model->undo()||!m_model->geometry(0,&after)||after[0].x!=source.x||m_model->canUndo())return false;
+        if(!m_model->redo()||!m_model->redo()||!m_model->geometry(0,&after)||after[0].w<=source.w)return false;
+        QByteArray check;
+        if(!m_model->slideXml(1,&check)||check!=untouched||!m_model->saveCopy(output))return false;
+        qInfo()<<"NATIVE_EDITOR_GESTURE_QA PASS";
+        return true;
     }
     void configureAutomaticPlayback(int intervalMs,bool nativeTiming){
         m_intervalMs=intervalMs;m_useNativeTiming=nativeTiming;
@@ -1576,6 +1613,17 @@ int dung::pptnative::runCli(int argc,char** argv){
         const auto json=QJsonDocument(report).toJson(QJsonDocument::Indented);
         if(std::fwrite(json.constData(),1,size_t(json.size()),stdout)!=size_t(json.size()))return 1;
         return report.value("failedSlides").toInt()>0?1:0;
+    }
+    if(args.contains("--qa-editor-gesture")){
+        const int at=args.indexOf("--qa-editor-gesture");
+        const auto output=args.value(at+1);
+        auto model=std::make_shared<PresentationModel>();
+        if(output.isEmpty()||!model->open(args[1]))return 2;
+        Preview window;
+        if(!window.attachModel(model,0,true))return 1;
+        window.show();
+        QTimer::singleShot(400,&window,[&]{app.exit(window.runEditorGestureQa(output)?0:1);});
+        return app.exec();
     }
     bool ok=false;const int index=args.value(2).toInt(&ok);
     const bool cropQa=args.contains("--qa-crop");
