@@ -2,6 +2,7 @@
 #define LOK_USE_UNSTABLE_API
 #include <algorithm>
 #include "DocumentTab.h"
+#include "shell/PanelMotion.h"
 #include <QJsonDocument>
 #include <QJsonObject>
 #include "SavePathPolicy.h"
@@ -290,18 +291,10 @@ void slidePanel(QWidget* panel, bool open, int fullWidth, QPushButton* handle,
         handle->setText(clean);
         handle->setToolTip(open ? QObject::tr("Thu gọn bảng %1").arg(clean) : QObject::tr("Mở bảng %1").arg(clean));
     }
-    Q_UNUSED(left);
-    // Changing width on every animation frame forces the tiled engine canvas
-    // to relayout and repaint repeatedly. One atomic geometry change is cheaper.
-    if (open) {
-        if (!panel->isHidden() && panel->width()==fullWidth) return;
-        panel->setFixedWidth(fullWidth);
-        panel->show();
-    } else {
-        if (panel->isHidden()) return;
-        panel->hide();
-        panel->setFixedWidth(0);
-    }
+    shell::revealPanel(panel,open,left,[=]{
+        if(open){panel->setFixedWidth(fullWidth);panel->show();}
+        else{panel->hide();panel->setFixedWidth(0);}
+    });
 }
 QPushButton* panelHandle(QWidget* rail, bool left, const QString& label, const QString& name) {
     auto* button = new QPushButton(rail);
@@ -2107,6 +2100,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         for(auto* tab:tabs)if(tab)connect(tab,&QPushButton::toggled,this,[tabs,pptPaneHost,pptSplit](bool){
             bool any=false;for(auto* b:tabs)if(b&&b->isChecked())any=true;
             const bool wasHidden=pptPaneHost->isHidden();
+            shell::revealPanel(pptPaneHost,any,false,[&]{
             pptPaneHost->setVisible(any);
             if(any&&wasHidden){
                 const int preferred=pptPaneHost->property("preferredInspectorWidth").toInt();
@@ -2115,6 +2109,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 const int target=qMin(width,available);
                 pptSplit->setSizes({qMax(200,pptSplit->width()-target),target});
             }
+            });
         });
         pptRailActions->addStretch(1);
         auto* fit=new QPushButton(pptRail);

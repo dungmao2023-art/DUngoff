@@ -554,7 +554,7 @@ QWidget* Ribbon::buildPage(const Tab& t) {
                 for(const auto& format:g.buttons){
                     if(format.id.contains(QLatin1String("Decimals")))continue;
                     auto* action=menu->addAction(dung::ui::icon(dung::ui::iconNameForCommand(format.id),iconColor),format.label);
-                    connect(action,&QAction::triggered,this,[this,id=format.id]{auto b=m_buttons.value(id);if(b&&b->isEnabled())emit unoCommand(id);});
+                    connect(action,&QAction::triggered,this,[this,id=format.id]{for(const auto& b:m_buttons.values(id))if(b&&b->isEnabled()){emit unoCommand(id);break;}});
                 }
                 tb->setMenu(menu);tb->setPopupMode(QToolButton::MenuButtonPopup);
                 tb->ensurePolished();tb->setFixedSize(qMax(160,tb->fontMetrics().horizontalAdvance(tb->text())+62),30);
@@ -694,19 +694,23 @@ void Ribbon::setCommandState(const QString& cmd, const QString& value) {
             }
         }
     }
-    auto it = m_buttons.find(cmd);
-    if (it == m_buttons.end() || !it.value()) return;
-    QToolButton* b = it.value();
-    if (value == QLatin1String("disabled")) b->setEnabled(false);
-    else if (value == QLatin1String("enabled")) b->setEnabled(true);
-    else if (b->isCheckable()) { b->setEnabled(true); b->setChecked(value == QLatin1String("true")); }
+    for(const auto& button:m_buttons.values(cmd)){
+        if(!button)continue;
+        QToolButton* b=button.data();
+        if (value == QLatin1String("disabled")) b->setEnabled(false);
+        else if (value == QLatin1String("enabled")) b->setEnabled(true);
+        else if (b->isCheckable()) { b->setEnabled(true); b->setChecked(value == QLatin1String("true")); }
+    }
 }
 
 void Ribbon::resetStates(const QHash<QString, QString>& states) {
     m_lastReportedFont.clear();
     for(auto* box:{m_fontBox.data(),m_sizeBox.data()})if(box){QSignalBlocker block(box);box->setCurrentIndex(-1);box->setEnabled(true);}
-    for (auto it = m_buttons.begin(); it != m_buttons.end(); ++it)
-        if (it.value() && it.value()->isCheckable()) it.value()->setChecked(false);
+    for (auto it = m_buttons.begin(); it != m_buttons.end(); ++it){
+        if(!it.value())continue;
+        it.value()->setEnabled(true);
+        if(it.value()->isCheckable())it.value()->setChecked(false);
+    }
     for (auto it = states.begin(); it != states.end(); ++it) setCommandState(it.key(), it.value());
 }
 

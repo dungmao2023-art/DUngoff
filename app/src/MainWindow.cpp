@@ -5,6 +5,7 @@
 #include "graphics/ImagePage.h"
 #include "data/DataPage.h"
 #include "shell/IdleWarmup.h"
+#include "shell/PanelMotion.h"
 #include <LibreOfficeKit/LibreOfficeKitEnums.h>
 #include <functional>
 #include "ppt/PptActions.h"
@@ -641,7 +642,21 @@ void MainWindow::applyCompact(bool compact) {
     if(!m_sideBar)return;
     if (compact == m_compact) {positionSidebar();return;}
     m_compact = compact;
-    m_sideBar->setFixedWidth(compact ? 72 : 241);
+    const int target=compact?72:241;
+    if(auto* old=m_sideBar->findChild<QVariantAnimation*>(QStringLiteral("SidebarWidthMotion"),Qt::FindDirectChildrenOnly)){
+        old->stop();delete old;
+    }
+    if(shell::panelMotionEnabled(m_sideBar)&&m_sideBar->width()!=target){
+        auto* motion=new QVariantAnimation(m_sideBar);
+        motion->setObjectName(QStringLiteral("SidebarWidthMotion"));
+        motion->setDuration(220);motion->setEasingCurve(QEasingCurve::OutCubic);
+        motion->setStartValue(m_sideBar->width());motion->setEndValue(target);
+        connect(motion,&QVariantAnimation::valueChanged,this,[this](const QVariant& v){
+            m_sideBar->setFixedWidth(v.toInt());positionSidebar();
+        });
+        connect(motion,&QVariantAnimation::finished,motion,&QObject::deleteLater);
+        motion->start();
+    }else m_sideBar->setFixedWidth(target);
     m_sideBar->setProperty("compact", compact);
     if(auto* layout=m_sideBar->layout())layout->setContentsMargins(compact?6:12,compact?10:16,compact?6:12,12);
     for (QWidget* w : m_navFullOnly) w->setVisible(!compact);
@@ -657,7 +672,7 @@ void MainWindow::applyCompact(bool compact) {
 
 void MainWindow::positionSidebar(){
     if(!m_sideBar||!m_sidebarSlot||!centralWidget())return;
-    m_sideBar->setGeometry(0,0,m_compact?72:241,centralWidget()->height());
+    m_sideBar->setGeometry(0,0,m_sideBar->width(),centralWidget()->height());
     m_sideBar->raise();
 }
 

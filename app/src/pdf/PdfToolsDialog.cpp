@@ -2,6 +2,7 @@
 #include <QLineF>
 // SPDX-License-Identifier: MPL-2.0
 #include "PdfToolsDialog.h"
+#include "../shell/PanelMotion.h"
 #include "PdfOcr.h"
 #include "PdfTextEdit.h"
 #include "PdfEditSession.h"
@@ -1630,10 +1631,10 @@ QWidget* PdfToolsDialog::buildSearch() {
     browse->setEnabled(printrender::available());go->setEnabled(printrender::available());
     auto* status=new QLabel(w);status->setWordWrap(true);status->setTextFormat(Qt::PlainText);root->addWidget(status);
     auto* list=new QListWidget(w);list->setObjectName("pdfReaderPageList");list->setAccessibleName(tr("Trang PDF hoặc kết quả tìm"));
-    list->setMaximumHeight(116);root->addWidget(list);list->hide();
+    list->setMinimumWidth(120);list->setMaximumWidth(240);list->hide();
     auto* pageListToggle=new QPushButton(tr("Danh sách trang"),w);pageListToggle->setObjectName("pdfPageListToggle");pageListToggle->setCheckable(true);
     pageListToggle->setToolTip(tr("Hiện hoặc ẩn danh sách trang và kết quả tìm kiếm để dành chỗ đọc PDF."));
-    connect(pageListToggle,&QPushButton::toggled,w,[=](bool on){list->setVisible(on);pageListToggle->setText(on?tr("Ẩn danh sách"):tr("Danh sách trang"));});
+    connect(pageListToggle,&QPushButton::toggled,w,[=](bool on){shell::revealPanel(list,on,true,[=]{list->setVisible(on);});pageListToggle->setText(on?tr("Ẩn danh sách"):tr("Danh sách trang"));});
     auto* nav=new QHBoxLayout;
     auto* previous=new QPushButton(tr("← Trước"),w);auto* next=new QPushButton(tr("Sau →"),w);next->setObjectName("pdfNextPage");
     previous->setToolTip(tr("Trang trước (Ctrl+Page Up trên trang PDF)"));next->setToolTip(tr("Trang sau (Ctrl+Page Down trên trang PDF)"));
@@ -1682,9 +1683,9 @@ QWidget* PdfToolsDialog::buildSearch() {
     connect(zoomOut,&QPushButton::clicked,w,[=]{stepZoom(-1);});
     connect(zoomIn,&QPushButton::clicked,w,[=]{stepZoom(1);});
     refreshZoom();
-    auto* split=new QSplitter(Qt::Horizontal,w);split->addWidget(scroll);split->addWidget(text);split->setStretchFactor(0,2);split->setStretchFactor(1,1);root->addWidget(split,3);
+    auto* split=new QSplitter(Qt::Horizontal,w);split->addWidget(list);split->addWidget(scroll);split->addWidget(text);split->setStretchFactor(0,0);split->setStretchFactor(1,3);split->setStretchFactor(2,1);root->addWidget(split,3);list->hide();
     text->hide();
-    connect(showText,&QPushButton::toggled,w,[=](bool on){text->setVisible(on);showText->setText(on?tr("Ẩn chữ trích xuất"):tr("Xem chữ trích xuất"));fitPage();});
+    connect(showText,&QPushButton::toggled,w,[=](bool on){shell::revealPanel(text,on,false,[=]{text->setVisible(on);});showText->setText(on?tr("Ẩn chữ trích xuất"):tr("Xem chữ trích xuất"));fitPage();});
     auto* bottom=new QHBoxLayout;root->addLayout(bottom);
     auto* copy=new QPushButton(tr("Sao chép"),w);copy->setToolTip(tr("Sao chép chữ đã chọn (Ctrl+C)"));copy->setEnabled(false);bottom->addWidget(copy);
     auto snapshot=std::make_shared<std::optional<PdfSourceSnapshot>>();
