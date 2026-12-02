@@ -62,6 +62,20 @@ int main(int argc, char** argv) {
         check(!solidBackground(reference(1002),theme).color.isValid()&&!solidBackground(reference(1004),theme).warning.isEmpty(),"Unsupported gradient and transformed theme styles remain explicit warnings");
         const QByteArray imageBg=R"XML(<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:cSld><p:bg><p:bgPr><a:blipFill><a:blip r:embed="rId7"/><a:stretch><a:fillRect/></a:stretch></a:blipFill><a:effectLst/></p:bgPr></p:bg></p:cSld></p:sld>)XML";
         check(simpleBackgroundImageId(imageBg)=="rId7","Native reader recognizes embedded stretched page background");
+        auto effected=imageBg;
+        effected.replace("<a:blip r:embed=\"rId7\"/>",
+            "<a:blip r:embed=\"rId7\"><a:grayscl/><a:duotone><a:srgbClr val=\"000000\"/><a:srgbClr val=\"FFFFFF\"/></a:duotone><a:alphaModFix amt=\"50000\"/></a:blip>");
+        QVector<PictureEffect> bgEffects;
+        const auto effectId=simpleBackgroundImageId(effected,&theme,&bgEffects);
+        check(effectId=="rId7"&&bgEffects.size()==3,"Native background retains ordered grayscale, duotone and alpha effects");
+        QImage bgPixel(1,1,QImage::Format_ARGB32);bgPixel.fill(qRgba(255,0,0,255));
+        const auto rendered=applyPictureEffects(bgPixel,bgEffects).convertToFormat(QImage::Format_ARGB32);
+        const auto pixel=rendered.pixel(0,0);
+        check(qAlpha(pixel)==128&&qRed(pixel)==qGreen(pixel)&&qGreen(pixel)==qBlue(pixel),
+              "Background effects produce grayscale pixels with authored opacity");
+        auto unsupportedBg=effected;unsupportedBg.replace("<a:grayscl/>","<a:blur rad=\"10000\"/>");
+        check(simpleBackgroundImageId(unsupportedBg,&theme,&bgEffects).isEmpty(),"Unsupported background effect remains explicit");
+        check(simpleBackgroundImageId(imageBg,&theme,&bgEffects)=="rId7"&&bgEffects.isEmpty(),"Plain background clears prior effects");
         auto tiled=imageBg;tiled.replace("<a:stretch><a:fillRect/></a:stretch>","<a:tile/>");
         check(simpleBackgroundImageId(tiled).isEmpty(),"Unsupported tiled background remains unresolved");
         auto external=imageBg;external.replace("r:embed","r:link");
