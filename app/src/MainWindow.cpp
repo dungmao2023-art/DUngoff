@@ -8,6 +8,9 @@
 #include <LibreOfficeKit/LibreOfficeKitEnums.h>
 #include <functional>
 #include "ppt/PptActions.h"
+#ifdef DUNG_NATIVE_PPT_EDITOR
+#include "ppt/native/NativeEditor.h"
+#endif
 
 #include "DocumentTab.h"
 #include "ppt/PptEffectVerification.h"
@@ -767,6 +770,9 @@ void MainWindow::showPalette() {
     add("openPdf", tr("Mở tệp PDF"));
 #ifdef Q_OS_WIN
     add("openPptNative", tr("Trình chiếu PPTX trực tiếp (OOXML, chỉ xem)"));
+#ifdef DUNG_NATIVE_PPT_EDITOR
+    add("editPptNative", tr("Chỉnh sửa PPTX trực tiếp (OOXML)"));
+#endif
 #endif
     add("open", tr("Mở tệp…"), QStringLiteral("Ctrl+O"));
     add("save", tr("Lưu"), QStringLiteral("Ctrl+S"));
@@ -811,6 +817,12 @@ void MainWindow::runCommand(const QString& id) {
     else if (id == QLatin1String("newPpt")) newDoc(DocKind::Presentation);
     else if (id == QLatin1String("openPdf")) openDialog(QStringLiteral("PDF (*.pdf)"));
 #ifdef Q_OS_WIN
+#ifdef DUNG_NATIVE_PPT_EDITOR
+    else if (id == QLatin1String("editPptNative")) {
+        const auto path=QFileDialog::getOpenFileName(this,tr("Chỉnh sửa PPTX trực tiếp"),QString(),QStringLiteral("PowerPoint (*.pptx)"));
+        if(!path.isEmpty())dung::pptnative::openEditor(this,path);
+    }
+#endif
     else if (id == QLatin1String("openPptNative")) {
         const auto path=QFileDialog::getOpenFileName(this,tr("Trình chiếu PPTX trực tiếp"),QString(),QStringLiteral("PowerPoint (*.pptx)"));
         if(!path.isEmpty())openNativePptxReadOnly(this,path);
