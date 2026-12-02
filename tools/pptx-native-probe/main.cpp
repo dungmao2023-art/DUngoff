@@ -507,7 +507,7 @@ public:
         m_page->setSize(QSizeF(kWidth,scene.pageEmu.height()*s));
         QImage backgroundImage;
         if(!scene.backgroundMediaPart.isEmpty()){
-            backgroundImage=decodeSceneImage(m_model,scene.backgroundMediaPart,m_page->size().toSize());
+            backgroundImage=applyPictureEffects(decodeSceneImage(m_model,scene.backgroundMediaPart,m_page->size().toSize()),scene.backgroundPictureEffects);
             if(backgroundImage.isNull())warn("Embedded background image could not be decoded");
         }
         auto* background=new Surface(scene.background,m_page,std::move(backgroundImage));
