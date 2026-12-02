@@ -15,6 +15,11 @@
 #include <QStatusBar>
 #include <QSettings>
 #include <QTimer>
+#include <QDir>
+#include <QFileInfo>
+#include <QTemporaryDir>
+#include <cstdlib>
+#include <vector>
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif
@@ -33,6 +38,32 @@ int main(int argc, char* argv[]) {
     f.setPointSizeF(9.5);
     QApplication::setFont(f);
     app.setStyleSheet(theme::styleSheet());
+
+    // Isolated post-update health check: never load real user documents,
+    // profile, recovery or preferences. A supervisor handles the deadline.
+    if(app.arguments().value(1)==QStringLiteral("--update-health-check")){
+        if(app.arguments().size()!=3||app.arguments().at(2)!=app.applicationVersion())return 11;
+        QTemporaryDir scratch;
+        if(!scratch.isValid())return 12;
+#ifdef Q_OS_WIN
+        const auto program=QDir(app.applicationDirPath()).filePath("engine/program");
+        if(!QFileInfo::exists(QDir(program).filePath("mergedlo.dll")))return 13;
+#else
+        const auto program=EngineHost::findRuntime();
+#endif
+        std::string error;
+        auto engine=dung::Engine::create(toPath(program),toPath(scratch.filePath("profile")),toPath(scratch.filePath("work")),&error);
+        if(!engine)return 14;
+        for(const auto kind:{dung::DocKind::Text,dung::DocKind::Spreadsheet,dung::DocKind::Presentation}){
+            auto doc=engine->createNew(kind,&error);
+            if(!doc||doc->kind()!=kind)std::_Exit(15);
+            std::vector<uint8_t> pixels(256*256*4,255);
+            doc->paintTile(pixels.data(),256,256,0,0,3840,3840);
+        }
+        // Same process-exit policy as production Windows; LOK shutdown can
+        // wedge. All synthetic documents have already been destroyed.
+        std::_Exit(0);
+    }
 
     // Integrated creative workspace QA uses synthetic files and never starts the engine.
     if(qEnvironmentVariableIsSet("DUNG_CREATIVE_TEST_DIR")){
