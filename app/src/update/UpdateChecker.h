@@ -15,6 +15,9 @@ public:
 
     static QString latestApiUrl();
     void checkLatest();
+    // Fetch the exact installed stable release, then verify/cache its installer.
+    // Use a separate checker instance so its result cannot replace a pending update.
+    void prepareRecovery();
     // Tải bộ cài + tệp checksum, kiểm SHA-256. Không tự cài.
     void downloadAndVerify(const update::Release& r, bool templatesOnly = false);
     void cancel();

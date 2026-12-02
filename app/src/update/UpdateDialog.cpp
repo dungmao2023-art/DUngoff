@@ -127,6 +127,32 @@ UpdateDialog::UpdateDialog(QWidget* parent) : QDialog(parent), m_checker(new Upd
         });
         worker->start();
     });
+    auto* prepare=new QPushButton(tr("Chuẩn bị bộ cài phục hồi bản đang dùng"),this);
+    prepare->setToolTip(tr("Tải đúng bản chính thức hiện tại, xác minh SHA-256 từ máy chủ; không tự cài."));
+    v->addWidget(prepare);
+    connect(prepare,&QPushButton::clicked,this,[this]{
+        // Separate modal operation: recovery results cannot replace m_installer
+        // or change the target of a previously downloaded update.
+        QDialog dlg(this);dlg.setWindowTitle(tr("Chuẩn bị phục hồi"));dlg.resize(460,160);
+        auto* layout=new QVBoxLayout(&dlg);
+        auto* status=new QLabel(tr("Đang tìm release đúng phiên bản đang dùng…"),&dlg);
+        status->setWordWrap(true);status->setTextFormat(Qt::PlainText);layout->addWidget(status);
+        auto* bar=new QProgressBar(&dlg);bar->setRange(0,0);layout->addWidget(bar);
+        auto* close=new QPushButton(tr("Đóng"),&dlg);layout->addWidget(close);
+        auto* checker=new UpdateChecker(&dlg);
+        connect(close,&QPushButton::clicked,&dlg,&QDialog::reject);
+        connect(checker,&UpdateChecker::progress,&dlg,[bar](qint64 done,qint64 total){
+            bar->setRange(0,total>0?int(total/1024):0);bar->setValue(int(done/1024));
+        });
+        connect(checker,&UpdateChecker::failed,&dlg,[status,bar](const QString& message){
+            bar->hide();status->setText(message);
+        });
+        connect(checker,&UpdateChecker::verified,&dlg,[status,bar](const QString& path,const QString&){
+            bar->hide();status->setText(QObject::tr("Đã xác minh bộ cài đúng phiên bản hiện tại. Gói được giữ trong cache để phục hồi khi cần.\n%1").arg(path));
+        });
+        QTimer::singleShot(0,checker,&UpdateChecker::prepareRecovery);
+        dlg.exec();
+    });
     m_auto = new QCheckBox(tr("Tự kiểm tra khi mở ứng dụng (mặc định TẮT, tối đa mỗi ngày một lần)"), this);
     m_auto->setChecked(autoCheckEnabled());
     v->addWidget(m_auto);

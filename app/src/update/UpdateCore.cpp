@@ -161,6 +161,20 @@ Asset findChecksumAsset(const Release& r, const QString& installerName) {
     return {};
 }
 
+bool matchesRecoveryRelease(const Release& r,const QString& installedVersion){
+    if(!safeReleaseSegment(installedVersion)||!parseVersion(installedVersion).pre.isEmpty()||
+       !r.ok||r.draft||r.prerelease||r.version!=installedVersion||
+       r.tag!=QStringLiteral("v")+installedVersion)return false;
+    const auto inst=findInstaller(r),sum=findChecksumAsset(r,inst.name);
+    if(inst.name.isEmpty()||sum.name.isEmpty())return false;
+    const QString root=QStringLiteral("https://github.com/dungmao2023-art/DUngoff/releases/download/")+r.tag+QLatin1Char('/');
+    auto exact=[&](const Asset& asset){
+        const QUrl actual(asset.url),expected(root+asset.name);
+        return actual==expected&&actual.query().isEmpty()&&actual.fragment().isEmpty();
+    };
+    return exact(inst)&&exact(sum);
+}
+
 QMap<QString, QString> parseChecksums(const QString& text) {
     QMap<QString, QString> m;
     QStringList conflict;

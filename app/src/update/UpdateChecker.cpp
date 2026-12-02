@@ -63,6 +63,31 @@ void UpdateChecker::checkLatest() {
     });
 }
 
+void UpdateChecker::prepareRecovery(){
+    if(m_reply){emit failed(tr("Đang có một lượt tải."));return;}
+    const auto version=QCoreApplication::applicationVersion();
+    if(!update::safeReleaseSegment(version)||!update::parseVersion(version).pre.isEmpty()){
+        emit failed(tr("Không có phiên bản chính thức hợp lệ để chuẩn bị phục hồi."));return;
+    }
+    const QUrl api(QStringLiteral("https://api.github.com/repos/dungmao2023-art/DUngoff/releases/tags/v")+version);
+    m_reply=get(api);
+    auto* reply=m_reply;
+    connect(reply,&QNetworkReply::finished,this,[this,reply,api,version]{
+        reply->deleteLater();
+        if(m_reply==reply)m_reply=nullptr;
+        if(reply->error()!=QNetworkReply::NoError||reply->url()!=api){
+            emit failed(tr("Không tìm được release chính thức đúng phiên bản %1.").arg(version));return;
+        }
+        const auto body=reply->read(kMaxApiBytes+1);
+        if(body.size()>kMaxApiBytes){emit failed(tr("Phản hồi release quá lớn."));return;}
+        const auto release=update::parseRelease(body);
+        if(!update::matchesRecoveryRelease(release,version)){
+            emit failed(tr("Release không có bộ cài và SHA-256 đúng phiên bản đang dùng."));return;
+        }
+        downloadAndVerify(release);
+    });
+}
+
 void UpdateChecker::downloadAndVerify(const update::Release& rel,bool templatesOnly) {
     if(m_reply){emit failed(tr("Đang có một lượt tải."));return;}
     if(!rel.ok||rel.draft||rel.prerelease||!update::safeReleaseSegment(rel.version)){emit failed(tr("Bản phát hành không hợp lệ."));return;}

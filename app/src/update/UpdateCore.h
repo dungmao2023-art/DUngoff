@@ -51,6 +51,8 @@ bool isTrustedUrl(const QUrl& u);
 Asset findInstaller(const Release& r);
 // Tệp checksum: "<tên bộ cài>.sha256" hoặc SHA256SUMS(.txt)
 Asset findChecksumAsset(const Release& r, const QString& installerName);
+// Only the exact installed stable release and official repository assets.
+bool matchesRecoveryRelease(const Release& r,const QString& installedVersion);
 
 // Đọc nội dung dạng sha256sum ("<hex>  <tên>" hoặc "<hex> *<tên>"), tên chữ thường -> hex chữ thường.
 // Dòng sai định dạng bị bỏ qua. Một tên có hai mã khác nhau -> loại bỏ tên đó (xung đột = không tin).

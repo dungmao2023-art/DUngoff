@@ -74,6 +74,15 @@ static void testRelease() {
     Release r = parseRelease(sampleRelease(good));
     check(r.ok && r.version == QLatin1String("0.2.0") && r.assets.size() == 2, "phân tích release hợp lệ");
     check(findInstaller(r).name == QLatin1String("DungOffice-Setup-0.2.0-x64.exe"), "tìm đúng bộ cài x64");
+    check(matchesRecoveryRelease(r,"0.2.0"),"accept exact stable recovery release and repository assets");
+    check(!matchesRecoveryRelease(r,"0.1.0")&&!matchesRecoveryRelease(r,"0.2"),"reject different version and numeric alias");
+    auto foreign=r;
+    foreign.assets[0].url=QStringLiteral("https://github.com/other/project/releases/download/v0.2.0/DungOffice-Setup-0.2.0-x64.exe");
+    check(!matchesRecoveryRelease(foreign,"0.2.0"),"reject recovery asset from another repository");
+    foreign=r;foreign.prerelease=true;
+    check(!matchesRecoveryRelease(foreign,"0.2.0"),"reject prerelease as stable recovery package");
+    foreign=r;foreign.assets.removeLast();
+    check(!matchesRecoveryRelease(foreign,"0.2.0"),"reject missing recovery checksum");
     auto wrong=r;
     wrong.assets[0].name=QStringLiteral("DungOffice-Setup-0.1.0-x64.exe");
     check(findInstaller(wrong).name.isEmpty(),"reject installer with version different from release tag");
