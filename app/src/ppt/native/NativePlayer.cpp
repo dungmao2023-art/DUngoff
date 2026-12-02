@@ -469,6 +469,17 @@ public:
         m_intervalMs=intervalMs;m_useNativeTiming=nativeTiming;
     }
     void setSignatureStyle(slideshow::SignatureStyle style){m_signature=style;}
+    void setEditCallback(dung::pptnative::EditGestureCallback callback){m_editCallback=std::move(callback);}
+    void selectShape(unsigned id){
+        if(!m_editorMode)return;
+        if(m_outline){delete m_outline;m_outline=nullptr;}
+        m_selectedShape=m_visuals.contains(id)?id:0;
+        if(m_selectedShape){
+            const auto v=m_visuals.value(m_selectedShape);
+            m_outline=new EditOutline(v.root);
+            m_outline->setSize(v.size);
+        }
+    }
     bool showSlide(int index){
         SlideScene scene;QString error;
         if(!readScene(*m_model,index,&scene,&error)){qWarning().noquote()<<error;return false;}
@@ -502,6 +513,8 @@ public:
             if(m_dissolveFrame.isNull()){transitionReady=false;warn("Geometric transition capture failed; cut");}
         }
         if(forward&&morphMs<=0&&incoming.present&&!incoming.supported)warn("Unsupported transition, cut: "+incoming.name);
+        const unsigned selected=m_editorMode&&index==m_index?m_selectedShape:0;
+        m_outline=nullptr;m_dragging=false;m_selectedShape=0;
         const auto children=m_page->childItems();
         if((morphMs>0||transitionReady)&&!children.isEmpty()){
             m_oldChildren=children;m_oldVisuals=m_visuals;m_oldScene=m_currentScene;
@@ -604,7 +617,7 @@ public:
         finishMorph(false);
         // The editor always shows the authored geometry, not animation poses.
         // Every redraw reads the same staged XML and retains the existing media cache.
-        if(m_editorMode){for(const auto& visual:m_visuals)resetVisual(visual);}
+        if(m_editorMode){for(const auto& visual:m_visuals)resetVisual(visual);selectShape(selected);}
         else if(isVisible())playAnimations();else if(!m_groups.isEmpty())applyGroupFrame(-1,0);else applyAnimationFrame(0);
         return true;
     }
@@ -931,7 +944,10 @@ public:
 protected:
     void resizeEvent(QResizeEvent* event) override{QQuickWindow::resizeEvent(event);fitPage();}
     void mousePressEvent(QMouseEvent* event) override{
-        if(m_editorMode){QQuickWindow::mousePressEvent(event);return;}
+        if(m_editorMode){
+            if(event->button()==Qt::LeftButton){beginEditGesture(event->position());event->accept();return;}
+            QQuickWindow::mousePressEvent(event);return;
+        }
         if(event->button()==Qt::LeftButton){
             if(m_previewGroup>=0){
                 const auto pos=event->position();
@@ -947,6 +963,11 @@ protected:
         QQuickWindow::mousePressEvent(event);
     }
     void mouseMoveEvent(QMouseEvent* event)override{
+        if(m_editorMode&&m_dragging){
+            if(event->buttons()&Qt::LeftButton)updateEditGesture(event->position());
+            else cancelEditGesture();
+            event->accept();return;
+        }
         if(m_scrubbing&&m_scrubber&&(event->buttons()&Qt::LeftButton)){
             seekPreview(m_scrubber->timeAt(event->position().x()));event->accept();return;
         }
@@ -954,13 +975,19 @@ protected:
         QQuickWindow::mouseMoveEvent(event);
     }
     void mouseReleaseEvent(QMouseEvent* event)override{
+        if(m_editorMode&&m_dragging&&event->button()==Qt::LeftButton){
+            finishEditGesture(event->position());event->accept();return;
+        }
         if(m_scrubbing&&event->button()==Qt::LeftButton){
             m_scrubbing=false;seekPreview(m_scrubber->timeAt(event->position().x()));event->accept();return;
         }
         QQuickWindow::mouseReleaseEvent(event);
     }
     void keyPressEvent(QKeyEvent* event) override{
-        if(m_editorMode){QQuickWindow::keyPressEvent(event);return;}
+        if(m_editorMode){
+            if(event->key()==Qt::Key_Escape&&m_dragging){cancelEditGesture();event->accept();return;}
+            QQuickWindow::keyPressEvent(event);return;
+        }
         if(m_previewGroup>=0){
             const int step=event->modifiers().testFlag(Qt::ControlModifier)?16:
                            event->modifiers().testFlag(Qt::ShiftModifier)?1000:100;
@@ -1000,6 +1027,80 @@ protected:
     }
 private:
     struct Visual {QQuickItem* root=nullptr;QQuickItem* clip=nullptr;Surface* surface=nullptr;PoseScale* scale=nullptr;QSizeF size;QPointF position;qreal rotation=0;};
+    class EditOutline final:public QQuickPaintedItem {
+    public:
+        explicit EditOutline(QQuickItem* parent):QQuickPaintedItem(parent){setZ(10000);setAcceptedMouseButtons(Qt::NoButton);}
+        void paint(QPainter* p)override{
+            p->setPen(QPen(QColor("#1676d2"),2));p->setBrush(Qt::NoBrush);
+            p->drawRect(QRectF(1,1,qMax(qreal(0),width()-2),qMax(qreal(0),height()-2)));
+            p->setBrush(Qt::white);
+            p->drawRect(QRectF(qMax(qreal(0),width()-9),qMax(qreal(0),height()-9),8,8));
+        }
+    };
+    QPointF pagePoint(const QPointF& pos)const{return m_page->mapFromScene(pos);}
+    void beginEditGesture(const QPointF& position){
+        if(m_dragging)cancelEditGesture();
+        QList<ppttransition::NativeGeometry> shapes;
+        if(!m_model->geometry(m_index,&shapes))return;
+        unsigned hit=0;bool resize=false;
+        qreal highest=-1e9;
+        if(m_selectedShape&&m_visuals.contains(m_selectedShape)){
+            const auto v=m_visuals.value(m_selectedShape);
+            const auto point=v.root->mapFromScene(position);
+            if(std::abs(v.rotation)<.0001&&QRectF(v.size.width()-12,v.size.height()-12,18,18).contains(point)){
+                hit=m_selectedShape;resize=true;
+            }
+        }
+        if(!hit)for(const auto& shape:shapes){
+            if(!m_visuals.contains(shape.shapeId))continue;
+            const auto v=m_visuals.value(shape.shapeId);
+            if(v.root->z()>highest&&QRectF(QPointF(),v.size).contains(v.root->mapFromScene(position))){
+                highest=v.root->z();hit=shape.shapeId;
+            }
+        }
+        selectShape(hit);
+        if(m_editCallback)m_editCallback(hit,false,{});
+        if(!hit)return;
+        for(const auto& shape:shapes)if(shape.shapeId==hit){
+            m_dragOriginal=shape;m_dragValue=shape;m_dragStart=pagePoint(position);
+            m_dragResize=resize;m_dragging=true;return;
+        }
+    }
+    void updateEditGesture(const QPointF& position){
+        if(!m_dragging||!m_visuals.contains(m_selectedShape))return;
+        const auto v=m_visuals.value(m_selectedShape);
+        const auto delta=pagePoint(position)-m_dragStart;
+        const qreal emu=m_currentScene.pageEmu.width()/kWidth;
+        m_dragValue=m_dragOriginal;
+        if(m_dragResize){
+            const qreal scale=qBound(qreal(.1),1+delta.x()/qMax(qreal(1),v.size.width()),qreal(5));
+            m_dragValue.w=qRound64(m_dragOriginal.w*scale);m_dragValue.h=qRound64(m_dragOriginal.h*scale);
+            v.root->setTransformOrigin(QQuickItem::TopLeft);v.root->setScale(scale);
+        }else{
+            m_dragValue.x=m_dragOriginal.x+qRound64(delta.x()*emu);
+            m_dragValue.y=m_dragOriginal.y+qRound64(delta.y()*emu);
+            v.root->setPosition(v.position+delta);
+        }
+    }
+    void cancelEditGesture(){
+        if(m_visuals.contains(m_selectedShape)){
+            const auto v=m_visuals.value(m_selectedShape);
+            v.root->setScale(1);v.root->setTransformOrigin(QQuickItem::Center);resetVisual(v);
+        }
+        m_dragging=false;
+    }
+    void finishEditGesture(const QPointF& position){
+        updateEditGesture(position);
+        const auto id=m_selectedShape;
+        const bool changed=m_dragValue.x!=m_dragOriginal.x||m_dragValue.y!=m_dragOriginal.y||
+                           m_dragValue.w!=m_dragOriginal.w||m_dragValue.h!=m_dragOriginal.h;
+        cancelEditGesture();
+        if(!changed)return;
+        QString error;
+        const bool committed=m_model->moveOrResize(m_index,m_dragOriginal,m_dragValue,&error);
+        if(committed&&!showSlide(m_index))error=QStringLiteral("Saved in model; canvas refresh failed.");
+        if(m_editCallback)m_editCallback(id,committed,error);
+    }
     struct MovingPair {slideshow::MorphObject from,to;bool identical=false;};
     bool startMorph(int duration,QQuickItem* background){
         const auto from=morphSceneObjects(m_oldScene),to=morphSceneObjects(m_currentScene);
@@ -1426,6 +1527,12 @@ private:
     int m_span=0;
     std::shared_ptr<PresentationModel> m_model;
     bool m_editorMode=false;
+    dung::pptnative::EditGestureCallback m_editCallback;
+    EditOutline* m_outline=nullptr;
+    unsigned m_selectedShape=0;
+    bool m_dragging=false,m_dragResize=false;
+    QPointF m_dragStart;
+    ppttransition::NativeGeometry m_dragOriginal,m_dragValue;
     QCache<QString,QImage> m_media{32*1024};
     QQuickItem* m_page=nullptr;
     int m_index=0,m_omitted=0;
@@ -1451,6 +1558,12 @@ bool dung::pptnative::refreshWindow(QQuickWindow* window,int slide){
 }
 void dung::pptnative::startWindowPlayback(QQuickWindow* window){
     if(auto* native=dynamic_cast<Preview*>(window))native->playAnimations();
+}
+void dung::pptnative::setEditorGestureCallback(QQuickWindow* window,EditGestureCallback callback){
+    if(auto* native=dynamic_cast<Preview*>(window))native->setEditCallback(std::move(callback));
+}
+void dung::pptnative::selectEditorShape(QQuickWindow* window,unsigned shapeId){
+    if(auto* native=dynamic_cast<Preview*>(window))native->selectShape(shapeId);
 }
 int dung::pptnative::runCli(int argc,char** argv){
     QGuiApplication app(argc,argv);
