@@ -99,6 +99,19 @@ static void testRelease() {
     check(parseRelease(sampleRelease("[]")).assets.isEmpty(), "release không có tệp đính kèm vẫn phân tích được");
     r = parseRelease("{\"tag_name\":\"v1.0.0\",\"draft\":true,\"prerelease\":true,\"assets\":[]}");
     check(r.ok && r.draft && r.prerelease, "nhận biết bản nháp và bản thử nghiệm");
+    const QByteArray mixed="["+sampleRelease("[]","engine-26.8.3.2-headless")+","+
+        sampleRelease(good,"v0.3.0")+","+sampleRelease(good)+","+
+        sampleRelease("[]","v99.0.0")+"]";
+    const auto app=selectAppRelease(mixed);
+    check(app.ok&&app.version=="0.2.0","Select full matching stable application; ignore engine and mismatched installer");
+    check(!selectAppRelease("[]").ok&&!selectAppRelease(sampleRelease(good)).ok,
+          "Reject empty or malformed release list");
+    const auto newerAssets=QString(good).replace("0.2.0","0.4.0");
+    const auto newest=selectAppRelease("["+sampleRelease(good)+","+sampleRelease(newerAssets,"v0.4.0")+"]");
+    check(newest.ok&&newest.version=="0.4.0","Choose maximum stable version independent of API ordering");
+    const auto prerelease=sampleRelease(newerAssets,"v0.4.0");
+    auto flagged=prerelease;flagged.replace("\"prerelease\":false","\"prerelease\":true");
+    check(selectAppRelease("["+flagged+","+sampleRelease(good)+"]").version=="0.2.0","Ignore prerelease even with numeric tag");
 }
 
 static void testChecksums() {
