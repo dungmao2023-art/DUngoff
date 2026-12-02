@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -138,6 +139,11 @@ public:
 
     // Vẽ một vùng tài liệu vào bộ đệm BGRA 32-bit (premultiplied), pxW x pxH điểm ảnh.
     void paintTile(uint8_t* buffer, int pxW, int pxH, int twipX, int twipY, int twipW, int twipH);
+    // Only available when an existing engine owner thread can serialize work.
+    // A default/invalid future means the caller must use the synchronous path.
+    // Owned result buffer; no UI pointer or caller-owned memory crosses threads.
+    bool hasAsyncOwner() const;
+    std::future<std::vector<uint8_t>> paintTileAsync(int pxW, int pxH, int twipX, int twipY, int twipW, int twipH);
     // Vẽ MỘT TRANG/SLIDE bất kỳ (không đổi trang hiện tại) vào bộ đệm BGRA premultiplied.
     // Dùng cho hình thu nhỏ và trình chiếu. mode: 0 = bình thường.
     // False: invalid input or optional LOK ABI unavailable; buffer untouched.
