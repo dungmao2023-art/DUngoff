@@ -251,6 +251,36 @@ jobs:
           QT_SCALE_FACTOR=1.25 timeout 90s xvfb-run -a -s "-screen 0 1920x1080x24" ./app-build/dung-pptnativeprobe native-shadow.pptx --render-deck creative-report/native-shadow-dpi125 2>&1 | tee creative-report/native-shadow-dpi125.log
           python tests/ppt/check_native_shadow.py --verify creative-report/native-shadow-dpi125
           sha256sum -c native-before.sha256
+      - name: Verify normal PDF tab opens without LOK
+        env:
+          QT_QPA_PLATFORM: offscreen
+          DUNG_NATIVE_PDF_OPEN_QA: ${{ github.workspace }}/native-open.pdf
+          XDG_CONFIG_HOME: ${{ runner.temp }}/pdf-open-config
+          XDG_DATA_HOME: ${{ runner.temp }}/pdf-open-data
+        run: |
+          set -o pipefail
+          python - <<'PY'
+          from pathlib import Path
+          data = bytearray(b"%PDF-1.4\n")
+          offsets = [0]
+          stream = b"BT /F1 24 Tf 72 720 Td (Native PDF opening QA) Tj ET"
+          objects = [b"<< /Type /Catalog /Pages 2 0 R >>",
+                     b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                     b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+                     b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+                     b"<< /Length "+str(len(stream)).encode()+b" >>\nstream\n"+stream+b"\nendstream"]
+          for i, obj in enumerate(objects, 1):
+              offsets.append(len(data))
+              data += f"{i} 0 obj\n".encode() + obj + b"\nendobj\n"
+          xref = len(data)
+          data += b"xref\n0 6\n0000000000 65535 f \n"
+          for offset in offsets[1:]:
+              data += f"{offset:010d} 00000 n \n".encode()
+          data += f"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+          Path("native-open.pdf").write_bytes(data)
+          PY
+          timeout 90s ./app-build/app/DungOffice 2>&1 | tee creative-report/native-pdf-open.log
+          grep -F 'PASS Native PDF tab opens, navigates, deduplicates and closes without LOK' creative-report/native-pdf-open.log
       - name: Verify integrated navigation, retained state and capture actual screenshots
         env:
           QT_QPA_PLATFORM: offscreen
