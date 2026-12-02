@@ -1449,6 +1449,9 @@ bool dung::pptnative::refreshWindow(QQuickWindow* window,int slide){
     auto* native=dynamic_cast<Preview*>(window);
     return native&&native->showSlide(slide);
 }
+void dung::pptnative::startWindowPlayback(QQuickWindow* window){
+    if(auto* native=dynamic_cast<Preview*>(window))native->playAnimations();
+}
 int dung::pptnative::runCli(int argc,char** argv){
     QGuiApplication app(argc,argv);
     const auto args=app.arguments();
