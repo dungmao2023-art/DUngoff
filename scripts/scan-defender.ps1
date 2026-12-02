@@ -16,7 +16,23 @@ try {
     if (-not $status.AntivirusEnabled -or -not $status.AMServiceEnabled -or $status.AMRunningMode -ne 'Normal') {
         throw 'Microsoft Defender Antivirus is not in active normal mode; no clean result can be issued.'
     }
-    Update-MpSignature -ErrorAction Stop
+    # Windows hosted runners can fail a signature refresh transiently.
+    # Retry only the official Defender refresh; never skip it or relax
+    # the existing scanner-health/freshness checks after a failed attempt.
+    $updated = $false
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        try {
+            Log "Defender signature refresh attempt $attempt/3"
+            Update-MpSignature -ErrorAction Stop
+            $updated = $true
+            break
+        } catch {
+            Log "Signature refresh attempt ${attempt} failed: $_"
+            if ($attempt -eq 3) { throw }
+            Start-Sleep -Seconds (10 * $attempt)
+        }
+    }
+    if (-not $updated) { throw 'Defender signature refresh did not complete successfully.' }
     $status = Get-MpComputerStatus -ErrorAction Stop
     if (-not $status.AntivirusEnabled -or -not $status.AMServiceEnabled -or $status.AMRunningMode -ne 'Normal' -or $null -eq $status.AntivirusSignatureAge -or $status.AntivirusSignatureAge -gt 2 -or -not $status.AntivirusSignatureVersion) {
         throw 'Defender or current antivirus definitions could not be verified.'
