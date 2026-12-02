@@ -88,6 +88,7 @@
 #include <QCryptographicHash>
 #include <QDebug>
 #include <vector>
+#include <exception>
 #include "tableutil/TableToolsDialog.h"
 #include <QTabWidget>
 #include <QTimer>
@@ -942,15 +943,34 @@ void MainWindow::insertCreativeImage(const QImage& image){
     }
     tab->focusEditor();refreshStatus();
 }
+void MainWindow::noteOfficeToolUsed(DocKind kind){
+    // PDF opening alone may not initialize the separate PDFium editor;
+    // leave its explicit warmup eligible.
+    switch(kind){
+    case DocKind::Text:m_officeUsedMask|=1u<<0;break;
+    case DocKind::Spreadsheet:m_officeUsedMask|=1u<<1;break;
+    case DocKind::Presentation:m_officeUsedMask|=1u<<2;break;
+    default:break;
+    }
+}
+
 bool MainWindow::warmNextOfficeTool(){
     // Only run when there is no user document, so initializing a disposable
     // LOK view cannot steal the active view of a real document.
-    if(m_officeWarmStep>=4||m_tabs->count()!=0)return false;
+    if(m_tabs->count()!=0)return false;
+    while(m_officeWarmStep<4&&(m_officeUsedMask&(1u<<m_officeWarmStep)))++m_officeWarmStep;
+    if(m_officeWarmStep>=4)return false;
     auto& host=EngineHost::instance();
     if(!host.isReady())return false;
     const int step=m_officeWarmStep++;
-    warmOfficeTool(step);
-    return true; // one attempted tool, not an assertion of success
+    try{
+        warmOfficeTool(step);
+    }catch(const std::exception&){
+        qWarning()<<"OFFICE_WARMUP_FAILED step="<<step;
+    }catch(...){
+        qWarning()<<"OFFICE_WARMUP_FAILED step="<<step;
+    }
+    return true; // optional warmup failure must not prevent normal opening
 }
 
 bool MainWindow::warmOfficeTool(int step){
@@ -1371,9 +1391,11 @@ void MainWindow::openPath(const QString& path) {
             return;
         }
     }
+    QElapsedTimer openElapsed;openElapsed.start();
     QApplication::setOverrideCursor(Qt::WaitCursor);
     QString err;
     auto doc = EngineHost::instance().open(path, &err);
+    const auto engineMs=openElapsed.elapsed();
     QApplication::restoreOverrideCursor();
     if (!doc) {
 #ifdef Q_OS_WIN
@@ -1388,20 +1410,29 @@ void MainWindow::openPath(const QString& path) {
         QMessageBox::warning(this, tr("Không mở được tệp"), err);
         return;
     }
+    const auto kind=doc->kind();
     addRecent(path);
     addTab(new DocumentTab(std::move(doc)));
+    noteOfficeToolUsed(kind);
+    qInfo().noquote()<<"OFFICE_OPEN"<<dung::kindName(kind)<<"engine_ms="<<engineMs
+        <<"total_ms="<<openElapsed.elapsed(); // never log document names or contents
 }
 
 void MainWindow::newDoc(DocKind kind) {
+    QElapsedTimer openElapsed;openElapsed.start();
     QApplication::setOverrideCursor(Qt::WaitCursor);
     QString err;
     auto doc = EngineHost::instance().createNew(kind, &err);
+    const auto engineMs=openElapsed.elapsed();
     QApplication::restoreOverrideCursor();
     if (!doc) {
         QMessageBox::warning(this, tr("Không tạo được tài liệu"), err);
         return;
     }
     addTab(new DocumentTab(std::move(doc)));
+    noteOfficeToolUsed(kind);
+    qInfo().noquote()<<"OFFICE_NEW"<<dung::kindName(kind)<<"engine_ms="<<engineMs
+        <<"total_ms="<<openElapsed.elapsed();
 }
 
 namespace {

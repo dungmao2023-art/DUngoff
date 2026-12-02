@@ -39,8 +39,12 @@ private:
     void tick(){
         if(done_)return;
         if(lastInput_.elapsed()<idleMs_||!ready_()){timer_.start(sliceMs_);return;}
+        QElapsedTimer cost;cost.start();
         if(step_()){stop();return;}
-        timer_.start(sliceMs_);
+        // Long native initialization cannot be interrupted mid-call. Give
+        // the UI additional idle time before starting another expensive step.
+        const auto duration=cost.elapsed();
+        timer_.start(duration>250?qMax(sliceMs_,1500):sliceMs_);
     }
     Ready ready_;Step step_;int idleMs_,sliceMs_;bool done_=false;QTimer timer_;QElapsedTimer lastInput_;
 };
