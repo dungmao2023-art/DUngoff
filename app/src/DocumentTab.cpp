@@ -830,15 +830,23 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             "QToolButton:hover,QToolButton:focus{background:#FCEDE6;border-color:#C45530;}"
             "QLineEdit{background:white;border:1px solid #DCE2EB;border-radius:5px;padding:7px;}"));
         auto* libLayout=new QVBoxLayout(body);libLayout->setContentsMargins(8,8,8,8);libLayout->setSpacing(5);
-        auto* title=new QLabel(tr("Công cụ theo đối tượng"),body);title->setMinimumHeight(24);
-        title->setStyleSheet(QStringLiteral("font-size:14px;font-weight:700;color:#263449;"));libLayout->addWidget(title);
+        auto* title=new QLabel(tr("Tôi muốn"),body);title->setMinimumHeight(24);
+        title->setStyleSheet(QStringLiteral("font-size:14px;font-weight:700;color:#263449;"));
+        auto* titleRow=new QHBoxLayout;titleRow->setContentsMargins(0,0,0,0);titleRow->addWidget(title,1);
+        auto* closeIntent=new QToolButton(body);closeIntent->setText(QStringLiteral("×"));
+        closeIntent->setFixedSize(26,26);closeIntent->setToolTip(tr("Thu gọn bảng Tôi muốn"));
+        closeIntent->setAccessibleName(closeIntent->toolTip());
+        connect(closeIntent,&QToolButton::clicked,pptLibraryToggle,[pptLibraryToggle]{pptLibraryToggle->setChecked(false);});
+        titleRow->addWidget(closeIntent);libLayout->addLayout(titleRow);
         auto* search=new QLineEdit(body);search->setObjectName(QStringLiteral("PptIntentSearch"));
         search->setPlaceholderText(tr("Tôi muốn… (vd: chữ bay vào)"));
         search->setClearButtonEnabled(true);libLayout->addWidget(search);
         auto* category=new QComboBox(body);category->setObjectName(QStringLiteral("PptIntentCategory"));
-        category->addItems({tr("Tất cả mục tiêu"),tr("Animation"),tr("Transition"),tr("Text · Văn bản"),
-            tr("Image · Hình ảnh"),tr("Shape · Hình khối"),tr("Diagram · Sơ đồ"),tr("Slide · Thiết kế"),
-            tr("Trình chiếu"),tr("Table · Bảng")});
+        category->addItems({tr("Tất cả công cụ"),tr("Animation"),tr("Chuyển cảnh"),tr("Văn bản"),
+            tr("Hình ảnh"),tr("Hình khối"),tr("Sơ đồ"),tr("Slide và bố cục"),
+            tr("Trình chiếu"),tr("Bảng")});
+        category->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        category->setMinimumContentsLength(12);
         libLayout->addWidget(category);
         auto* follow=new QCheckBox(tr("Tự chọn nhóm phù hợp"),body);
         follow->setToolTip(tr("Tự hiện nhóm phù hợp khi chọn đối tượng. Chọn nhóm thủ công để tạm tắt."));
@@ -1257,7 +1265,16 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                     }
                 }
             }
-            for(auto* card:matched)if(!ordered.contains(card))ordered<<card;
+            // One command per global search result, even if it belongs to
+            // several object categories. Keep group-specific labels when browsing.
+            QSet<QString> seenCommands;
+            for(auto* card:ordered)seenCommands.insert(card->property("intentId").toString());
+            for(auto* card:matched){
+                if(ordered.contains(card))continue;
+                const auto id=card->property("intentId").toString();
+                if(!words.isEmpty()&&seenCommands.contains(id))continue;
+                ordered<<card;seenCommands.insert(id);
+            }
             const bool compact=ordered.size()>4;
             const int visible=compact&&!moreTasks->isChecked()?4:int(ordered.size());
             const auto next=ordered.mid(0,visible);
@@ -1354,8 +1371,12 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         layout->setContentsMargins(10,10,10,10);layout->setSpacing(7);
         auto* heading=new QLabel(tr("Định dạng đối tượng"),pptFormatPanel);
         heading->setStyleSheet(QStringLiteral("font-size:15px;font-weight:700;color:#A94728;"));
-        layout->addWidget(heading);
-        auto* hint=new QLabel(tr("Chọn hình hoặc ảnh trên slide. Giữ Shift để chọn nhiều đối tượng."),pptFormatPanel);
+        auto* formatTitleRow=new QHBoxLayout;formatTitleRow->addWidget(heading,1);
+        auto* closeFormat=new QToolButton(pptFormatPanel);closeFormat->setText(QStringLiteral("×"));
+        closeFormat->setToolTip(tr("Thu gọn bảng định dạng"));closeFormat->setAccessibleName(closeFormat->toolTip());
+        connect(closeFormat,&QToolButton::clicked,pptFormatToggle,[pptFormatToggle]{pptFormatToggle->setChecked(false);});
+        formatTitleRow->addWidget(closeFormat);layout->addLayout(formatTitleRow);
+        auto* hint=new QLabel(tr("Chọn hình hoặc ảnh. Shift: chọn nhiều."),pptFormatPanel);
         hint->setWordWrap(true);layout->addWidget(hint);
         auto section=[&](const QString& name){
             auto* label=new QLabel(name,pptFormatPanel);
@@ -1544,6 +1565,10 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         layout->addStretch(1);
         panel->setWidget(body);
         auto* toggle=rightTab(tr("Thiết kế"),QStringLiteral("PptDesignPanelHandle"),QStringLiteral("template"));
+        auto* designClose=new QToolButton(body);designClose->setText(QStringLiteral("×"));
+        designClose->setToolTip(tr("Thu gọn bảng thiết kế"));designClose->setAccessibleName(designClose->toolTip());
+        auto* designTitleRow=new QHBoxLayout;layout->removeWidget(heading);designTitleRow->addWidget(heading,1);designTitleRow->addWidget(designClose);layout->insertLayout(0,designTitleRow);
+        connect(designClose,&QToolButton::clicked,toggle,[toggle]{toggle->setChecked(false);});
         toggle->setAccessibleName(tr("Mở hoặc ẩn bảng thiết kế nhanh"));
         toggle->setToolTip(toggle->accessibleName());
         pptPanes->addWidget(panel);
@@ -2105,8 +2130,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                     tr("Chưa xác định đối tượng · công cụ Slide hoặc chọn nhóm thủ công");
                 const auto graphic=QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_GRAPHIC_SELECTION));
                 const auto bounds=(group==4||group==5)?pptintent::graphicBounds(graphic):QRect();
-                const bool showGeometry=(category->currentIndex()==0||category->currentIndex()==4||
-                    category->currentIndex()==5||follow->isChecked())&&search->text().trimmed().isEmpty();
+                const int visibleGroup=follow->isChecked()?(group<0?7:group):category->currentIndex();
+                const bool showGeometry=(visibleGroup==0||visibleGroup==4||visibleGroup==5)&&search->text().trimmed().isEmpty();
                 geometry->setVisible(showGeometry&&bounds.isValid()&&!host->isHidden()&&handle->isChecked());
                 if(bounds.isValid()){
                     const double cm=2.54/1440.0;
