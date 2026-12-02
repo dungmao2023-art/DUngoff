@@ -976,7 +976,9 @@ void TileView::flushDragMove() {
     if(sameDragMove(pos,buttons,modifiers))return;
     const UiTiming timing("drag");
     ++m_dragDispatches;
-    m_doc->postMouse(LOK_MOUSEEVENT_MOUSEMOVE,pos.x(),pos.y(),1,buttons,modifiers);
+    // Mouse-up/final move remain synchronous FIFO barriers. Ordinary coalesced
+    // moves can return without waiting for a slow owner render.
+    m_doc->postMouseMoveDeferred(pos.x(),pos.y(),1,buttons,modifiers);
     rememberDragMove(pos,buttons,modifiers);
 }
 
@@ -1106,7 +1108,7 @@ void TileView::keyPressEvent(QKeyEvent* e) {
     const LokKey k = toLokKey(e);
     if (!k.valid) { QAbstractScrollArea::keyPressEvent(e); return; }
     restartBlink();   // đang gõ: con trỏ hiện liên tục
-    m_doc->postKey(LOK_KEYEVENT_KEYINPUT, k.charCode, k.keyCode);
+    m_doc->postKeyDeferred(LOK_KEYEVENT_KEYINPUT, k.charCode, k.keyCode);
     e->accept();
 }
 
@@ -1117,7 +1119,7 @@ void TileView::keyReleaseEvent(QKeyEvent* e) {
     }
     const LokKey k = toLokKey(e);
     if (!k.valid) return;
-    m_doc->postKey(LOK_KEYEVENT_KEYUP, k.charCode, k.keyCode);
+    m_doc->postKeyDeferred(LOK_KEYEVENT_KEYUP, k.charCode, k.keyCode);
     e->accept();
 }
 
@@ -1145,13 +1147,13 @@ void TileView::inputMethodEvent(QInputMethodEvent* e) {
     }
     for (const ImeStep& st : steps) {
         switch (st.kind) {
-        case ImeStep::Preedit:    m_doc->postExtTextInput(0, st.text.toUtf8().toStdString()); break;
-        case ImeStep::EndPreedit: m_doc->postExtTextInput(2, std::string()); break;
+        case ImeStep::Preedit:    m_doc->postExtTextInputDeferred(0, st.text.toUtf8().toStdString()); break;
+        case ImeStep::EndPreedit: m_doc->postExtTextInputDeferred(2, std::string()); break;
         default: {
             const int keyCode = st.kind == ImeStep::Backspace ? 1283 : st.kind == ImeStep::Delete ? 1286 : 0;
             const int ch = st.kind == ImeStep::Char ? st.charCode : 0;
-            m_doc->postKey(LOK_KEYEVENT_KEYINPUT, ch, keyCode);
-            m_doc->postKey(LOK_KEYEVENT_KEYUP, ch, keyCode);
+            m_doc->postKeyDeferred(LOK_KEYEVENT_KEYINPUT, ch, keyCode);
+            m_doc->postKeyDeferred(LOK_KEYEVENT_KEYUP, ch, keyCode);
         }
         }
     }
@@ -1161,8 +1163,8 @@ void TileView::inputMethodEvent(QInputMethodEvent* e) {
 
 void TileView::cancelComposition() {
     if (!m_composing) return;
-    m_doc->postExtTextInput(0, std::string());   // xoá chữ đang soạn, trả về như trước khi soạn
-    m_doc->postExtTextInput(2, std::string());
+    m_doc->postExtTextInputDeferred(0, std::string());   // xoá chữ đang soạn, trả về như trước khi soạn
+    m_doc->postExtTextInputDeferred(2, std::string());
     m_composing = false;
     if (QGuiApplication::inputMethod()) QGuiApplication::inputMethod()->reset();
 }
