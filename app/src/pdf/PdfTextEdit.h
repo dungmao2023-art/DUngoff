@@ -76,6 +76,11 @@ struct TextChange {
     QColor fillColor; // invalid: preserve original PDF fill color
     double scale=1.0; // uniform size relative to original text transform, baseline retained
 };
+// Conservative multiline block: one independent native text object per line.
+// Fragmented lines, overlapping columns and ambiguous neighbours are not merged.
+QVector<int> textBlockAt(const QVector<TextObject>& objects,int anchor);
+bool planTextBlock(int page,const QVector<TextObject>& objects,const QVector<int>& lines,
+                   const QString& replacement,QVector<TextChange>* changes,QString* error=nullptr);
 struct ImageChange {int page=0;QPointF selected;QRectF bounds;};
 struct ObjectChanges {
     QVector<TextChange> text;
