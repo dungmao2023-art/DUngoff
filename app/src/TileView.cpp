@@ -926,7 +926,7 @@ void TileView::flushDragMove() {
     if(sameDragMove(pos,buttons,modifiers))return;
     const UiTiming timing("drag");
     ++m_dragDispatches;
-    m_doc->postMouse(LOK_MOUSEEVENT_MOUSEMOVE,pos.x(),pos.y(),1,buttons,modifiers);
+    m_doc->postCoalescedDragMove(pos.x(),pos.y(),buttons,modifiers);
     rememberDragMove(pos,buttons,modifiers);
 }
 

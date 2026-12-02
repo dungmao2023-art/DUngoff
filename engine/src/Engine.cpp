@@ -816,6 +816,7 @@ Document::~Document() {
     --g_liveDocs;
     if (m_doc) {
         onEngine([&] {
+            m_dragDispatch->closed=true;
             m_doc->registerCallback(nullptr, nullptr);
             m_doc.reset(); // gọi destroy() của LOK
         });
@@ -1062,6 +1063,36 @@ void Document::postMouse(int type, int x, int y, int count, int buttons, int mod
     if (type != LOK_MOUSEEVENT_MOUSEMOVE) emitSynthetic();
 }
 
+void Document::postCoalescedDragMove(int x,int y,int buttons,int modifier) {
+    auto* thread=g_engineThread;
+    if(!thread||thread->onThisThread()||
+       (m_kind!=DocKind::Text&&m_kind!=DocKind::Spreadsheet)){
+        postMouse(LOK_MOUSEEVENT_MOUSEMOVE,x,y,1,buttons,modifier);
+        return;
+    }
+    auto state=m_dragDispatch;
+    auto* native=m_doc.get();
+    bool queued=false;
+    {
+        std::lock_guard<std::mutex> lock(thread->mutex);
+        // Bound the backlog; never discard an already accepted endpoint.
+        if(state->pending.load()<2&&!state->closed.load()){
+            thread->queue.emplace_back([state,native,x,y,buttons,modifier]{
+                if(!state->closed.load()){
+                    native->postMouseEvent(LOK_MOUSEEVENT_MOUSEMOVE,x,y,1,buttons,modifier);
+                    state->lastDispatchMs=steadyMs();
+                }
+                --state->pending;
+            });
+            ++state->pending;
+            m_lastInputMs=steadyMs();
+            queued=true;
+        }
+    }
+    if(queued)thread->post();
+    else postMouse(LOK_MOUSEEVENT_MOUSEMOVE,x,y,1,buttons,modifier);
+}
+
 void Document::setGraphicSelection(int type,int x,int y) {
     if(m_readOnly)return;
     m_lastInputMs=steadyMs();
@@ -1157,7 +1188,8 @@ bool Document::paste(const std::string& mime, const std::string& data) {
 }
 
 bool Document::inputIdleFor(int quietMs) const {
-    const auto last=std::max(m_lastInputMs.load(),m_lastEventMs.load());
+    if(m_dragDispatch->pending.load()!=0)return false;
+    const auto last=std::max({m_lastInputMs.load(),m_lastEventMs.load(),m_dragDispatch->lastDispatchMs.load()});
     return last==0 || steadyMs()-last>=quietMs;
 }
 
@@ -1165,8 +1197,8 @@ void Document::waitInputIdle(int quietMs, int maxMs) {
     const long long start = steadyMs();
     for (;;) {
         const long long now = steadyMs();
-        const long long last = std::max(m_lastInputMs.load(), m_lastEventMs.load());
-        if (last == 0 || now - last >= quietMs || now - start >= maxMs) return;
+        const long long last = std::max({m_lastInputMs.load(),m_lastEventMs.load(),m_dragDispatch->lastDispatchMs.load()});
+        if (now-start>=maxMs || (m_dragDispatch->pending.load()==0&&(last==0||now-last>=quietMs))) return;
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
 }
