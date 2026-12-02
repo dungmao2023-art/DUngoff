@@ -74,6 +74,15 @@ static void testRelease() {
     Release r = parseRelease(sampleRelease(good));
     check(r.ok && r.version == QLatin1String("0.2.0") && r.assets.size() == 2, "phân tích release hợp lệ");
     check(findInstaller(r).name == QLatin1String("DungOffice-Setup-0.2.0-x64.exe"), "tìm đúng bộ cài x64");
+    auto wrong=r;
+    wrong.assets[0].name=QStringLiteral("DungOffice-Setup-0.1.0-x64.exe");
+    check(findInstaller(wrong).name.isEmpty(),"reject installer with version different from release tag");
+    auto mixed=r;
+    mixed.assets.prepend(wrong.assets.first());
+    check(findInstaller(mixed).name==findInstaller(r).name,"choose exact release installer rather than first executable");
+    mixed.assets.append(r.assets.first());
+    check(findInstaller(mixed).name.isEmpty(),"reject ambiguous duplicate installer assets");
+
     check(findChecksumAsset(r, findInstaller(r).name).name == QLatin1String("SHA256SUMS.txt"), "tìm đúng tệp checksum");
     check(r.notes.contains(QLatin1String("<b>")), "ghi chú giữ nguyên chữ (hiển thị dạng văn bản thuần ở giao diện)");
 
@@ -289,11 +298,10 @@ int main(int argc, char** argv) {
               "select verified older installer; skip corrupt, wrong version and future");
         check(update::findCachedRollback(dir.path(),"unknown").path.isEmpty()&&
               update::findCachedRollback(dir.path(),"1.0.0").path.isEmpty(),"no rollback for invalid version or no older installer");
-        check(QFile::remove(mismatch)&&QFile::remove(mismatch+".sha256"),"remove mismatched test fixture");
-        check(update::cleanDownloadCache(dir.path(),"3.0.0")==1&&
-              !QFileInfo::exists(old)&&!QFileInfo::exists(old+".sha256")&&
-              update::verifyCachedInstaller(verified)&&QFileInfo::exists(corrupt),
-              "retain newest verified fallback even when newest older installer is corrupt; remove stale receipt");
+        check(update::cleanDownloadCache(dir.path(),"3.0.0")==2&&
+              update::verifyCachedInstaller(verified)&&QFileInfo::exists(mismatch)&&!QFileInfo::exists(corrupt)&&!QFileInfo::exists(old),
+              "cleanup preserves actual verified rollback even when newer directory contains wrong installer");
+
     }
     testParseMessage();
     testSingleInstance(QCoreApplication::applicationFilePath());

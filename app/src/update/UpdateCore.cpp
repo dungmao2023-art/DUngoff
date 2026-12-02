@@ -131,9 +131,15 @@ Release parseRelease(const QByteArray& json) {
 }
 
 Asset findInstaller(const Release& r) {
-    static const QRegularExpression re(QStringLiteral("^DungOffice-Setup-.*x64\\.exe$"), QRegularExpression::CaseInsensitiveOption);
-    for (const Asset& a : r.assets) if (re.match(a.name).hasMatch()) return a;
-    return {};
+    if(!r.ok||!safeReleaseSegment(r.version))return {};
+    const auto expected=QStringLiteral("DungOffice-Setup-%1-x64.exe").arg(r.version);
+    Asset found;
+    for(const auto& a:r.assets){
+        if(a.name.compare(expected,Qt::CaseInsensitive)!=0)continue;
+        if(!found.name.isEmpty())return {}; // ambiguous asset identity
+        found=a;
+    }
+    return found;
 }
 
 Asset findChecksumAsset(const Release& r, const QString& installerName) {
@@ -305,7 +311,10 @@ int cleanDownloadCache(const QString& cacheRoot,const QString& keepVersion,QStri
         for(const auto& file:d.entryInfoList(QDir::Files|QDir::NoSymLinks)){
             if(safeLocalFile(file)&&file.size()>0&&installerName(file.fileName())){
                 hasInstaller=true;
-                if(verifyCachedInstaller(file.absoluteFilePath())){verified=true;break;}
+                const auto dirName=dir.fileName();
+                const auto normalized=dirName.startsWith(QLatin1Char('v'))||dirName.startsWith(QLatin1Char('V'))?dirName.mid(1):dirName;
+                if(file.fileName().compare(QStringLiteral("DungOffice-Setup-%1-x64.exe").arg(normalized),Qt::CaseInsensitive)==0&&
+                   verifyCachedInstaller(file.absoluteFilePath())){verified=true;break;}
             }
         }
         if(verified&&(verifiedPrevious.isEmpty()||compare(version,parseVersion(verifiedPrevious))>0))verifiedPrevious=dir.fileName();
