@@ -35,6 +35,7 @@ public:
     int captureCreativeWorkspace(const QString& dir);
     int capturePptWorkspace(const QString& file, const QString& dir);
     int checkFloatLifecycle(const QString& dir);
+    int checkNativePdfOpen(const QString& path);
 
 protected:
     void closeEvent(QCloseEvent* e) override;
