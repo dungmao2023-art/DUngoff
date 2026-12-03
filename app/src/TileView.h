@@ -43,6 +43,13 @@ public:
     unsigned mouseUpDispatches() const { return m_mouseUpDispatches; }
     unsigned finalDragDispatches() const { return m_finalDragDispatches; }
     bool hasCellCursor() const { return m_hasCell; }
+    // Geometry-only check for the formula bar's first keystroke.
+    // The caller must still validate address and sheet at commit.
+    bool hasSingleCalcCellTarget() const {
+        return m_isCalc&&m_hasCell&&m_cellCursor.isValid()&&
+            !m_calcGraphicBounds.isValid()&&!m_calcChartContext&&
+            (m_cellArea.isEmpty()||m_cellArea==m_cellCursor);
+    }
     QRect caretViewRect() const;        // con trỏ chữ trong toạ độ viewport (rỗng nếu chưa có)
     QString selectedCellRange(bool verifyGesture = false); // chỉ trả về địa chỉ khi khớp hình học vùng engine và header
     QRect cellCursorViewRect() const;   // khung ô hiện hành trong toạ độ viewport
