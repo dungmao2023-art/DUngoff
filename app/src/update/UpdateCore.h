@@ -25,6 +25,23 @@ bool isNewer(const QString& current, const QString& candidate, QString* err = nu
 // proof of installer success or of the health of every installed component.
 enum class AttemptObservation { Invalid, OlderThanTarget, TargetReached, NewerThanTarget, RepairUnconfirmed };
 AttemptObservation observeUpdateAttempt(const QString& previous,const QString& target,const QString& running);
+// Decision policy for an independent update supervisor. These facts must come
+// from the actual installer/process and authenticated package verification,
+// never merely from the cached receipt or a user-controlled status file.
+enum class InstallOutcome { Pending, Cancelled, Failed, Completed };
+enum class StartupOutcome { NotStarted, Pending, Healthy, Failed, Indeterminate };
+enum class RecoveryDecision { Wait, Finished, NoAutomaticRecovery, RestorePrevious };
+struct RecoveryFacts {
+    QString previous, target, recoveryVersion;
+    InstallOutcome install=InstallOutcome::Pending;
+    StartupOutcome startup=StartupOutcome::NotStarted;
+    bool consent=false;
+    bool recoveryVerified=false;
+    bool rollbackAlreadyAttempted=false;
+    bool allProcessesStopped=false;
+};
+RecoveryDecision decideRecovery(const RecoveryFacts& facts);
+
 
 struct Asset {
     QString name;
