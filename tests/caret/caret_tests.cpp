@@ -264,9 +264,9 @@ void runDoc(dung::Engine& eng, const QString& label, const QString& path, bool w
         check(view.selectedCellRange().isEmpty(),label+": drawing selection cannot reuse the old cell range");
         view.handleEvent(LOK_CALLBACK_GRAPHIC_SELECTION,QStringLiteral("EMPTY"));
         view.handleEvent(LOK_CALLBACK_CONTEXT_CHANGED,QStringLiteral("com.sun.star.chart2.ChartDocument Chart"));
-        check(view.selectedCellRange().isEmpty(),label+": embedded chart without geometry cannot reuse cell range");
+        check(view.selectedCellRange().isEmpty()&&view.calcObjectSelected(),label+": embedded chart without geometry cannot reuse cell range");
         view.handleEvent(LOK_CALLBACK_CONTEXT_CHANGED,QStringLiteral("com.sun.star.sheet.SpreadsheetDocument Cell"));
-        check(view.selectedCellRange()==stableRange,label+": return to cell context restores verified range");
+        check(view.selectedCellRange()==stableRange&&!view.calcObjectSelected(),label+": return to cell context restores verified range");
         const QRect selection = view.cellSelectionViewRect();
         const QRect cell = view.cellCursorViewRect();
         const bool covers = selection.width() > cell.width() && selection.height() > cell.height() &&
