@@ -153,6 +153,17 @@ python (Join-Path $PSScriptRoot "build-ppt-animations.py") (Join-Path $app "temp
 if ($LASTEXITCODE) { throw "Mẫu PowerPoint có hoạt ảnh không qua kiểm tra" }
 python (Join-Path $PSScriptRoot "build-word-layouts.py") (Join-Path $app "templates\WORD_LAYOUTS")
 if ($LASTEXITCODE) { throw "Không tạo được mẫu bố cục Word" }
+# Keep layout primitives and verified vendor originals (if supplied) in the
+# app; move the large general and optional PPT libraries outside the installer.
+$packs = Join-Path $OutDir "content-packs"
+New-Item -ItemType Directory -Force $packs | Out-Null
+$general = Join-Path $app "templates\DUNG_OFFICE_THU_VIEN_BIEU_MAU_2026"
+python (Join-Path $PSScriptRoot "package-library.py") $general (Join-Path $packs "DungOffice-KhoMau.zip") --id thu-vien-bieu-mau
+if ($LASTEXITCODE) { throw "Không đóng gói được kho mẫu riêng" }
+$design = Join-Path $app "templates\ppt-offline-design"
+python (Join-Path $PSScriptRoot "package-design-update.py") $design (Join-Path $packs "DungOffice-Templates-ppt-offline-design.zip")
+if ($LASTEXITCODE) { throw "Không đóng gói được kho thiết kế PPT riêng" }
+Remove-Item -LiteralPath $general,$design -Recurse -Force
 Copy-Item (Join-Path $root "LICENSE") $app
 Copy-Item (Join-Path $root "THIRD_PARTY_NOTICES.md") $app
 Copy-Item (Join-Path $root "third_party\miniz\LICENSE") (Join-Path $app "LICENSE-miniz.txt")

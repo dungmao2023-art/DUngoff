@@ -163,6 +163,22 @@ int main(int argc, char** argv) {
               "valid ZIP with UTF-8 BOM and Vietnamese template path installs");
         CHECK(QFile::exists(dst),"ZIP updates do not affect user's working copy");
     }
+    {
+        const QByteArray cat="00_HUONG_DAN_VA_DANH_MUC/DANH_MUC_TAP_TIN.csv";
+        const QList<QPair<QByteArray,QByteArray>> law={
+            {"manifest.json","{\"id\":\"kho-luat\",\"name\":\"Law test\",\"version\":\"2026.1\"}"},
+            {cat,"Duong_dan,Tinh_trang,Nguon_goc,URL,Dinh_dang\nLuat/45.pdf,Original,Government,,PDF\n"},
+            {"Luat/45.pdf","%PDF-1.4\n%%EOF\n"}};
+        const auto path=tmp.filePath("law.zip");write(path,storedZip(law));
+        CHECK(!tpl::installFromZip(path,false,"thu-vien-bieu-mau").ok,"reject law zip at template import");
+        CHECK(tpl::installFromZip(path,false,"kho-luat").ok&&tpl::entries(tpl::installed("kho-luat")).size()==1,
+              "install law zip independently of templates");
+        auto bad=law;bad[2].second="not a PDF";write(path,storedZip(bad));
+        CHECK(!tpl::installFromZip(path,false,"kho-luat").ok&&tpl::installed("kho-luat").valid,"reject non-PDF and keep law pack");
+        bad=law;bad.append(QPair<QByteArray,QByteArray>{"extra.exe","x"});write(path,storedZip(bad));
+        CHECK(!tpl::installFromZip(path,false,"kho-luat").ok&&tpl::installed("kho-luat").valid,"reject unlisted executable in law pack");
+        CHECK(tpl::installed().valid&&QFile::exists(dst),"law pack never replaces templates or working documents");
+    }
     // Gói thật (tệp .zip do CI tạo từ thư mục templates/): kiểm tra bộ đọc ZIP tích hợp.
     const QString zip = qEnvironmentVariable("DUNG_TEST_ZIP");
     if (!zip.isEmpty()) {
