@@ -18,3 +18,7 @@ Word line-spacing selector uses the existing three Ribbon commands. Excel adds a
 ## Adaptive inspector layout and utility access
 
 Long contextual action labels span both columns instead of clipping; full tooltips and accessible names remain. Reflow only when labels/visible tools change. Word font dropdown updates the cached inventory only on actual inventory change, retaining at most one original unverified font. FloatMenu gets Ctrl+Shift+J and a valid search icon. Regression covers mixed short/long placements. Real rendered screenshots still required.
+
+## Windows ribbon number-format rendering fix (staged)
+
+The initial Windows screenshot exposed a dark native split-button strip. Excel number format now uses an ordinary labelled button and a small custom arrow, both opening the same menu without changing the cell. General remains an explicit menu command. Existing confirmed/disabled-state synchronization and all number-format commands remain. Regression covers opening either control without a write, explicit General, percentage state, and absence of a native split menu. Requires Windows screenshot validation; the change is staged on a follow-up ref until the currently running #261 CI completes.

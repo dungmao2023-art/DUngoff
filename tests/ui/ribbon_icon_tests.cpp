@@ -229,12 +229,28 @@ int main(int argc, char** argv) {
                     menu->actions().last()->trigger();if(emitted!=QLatin1String("pasteText"))++fail;QObject::disconnect(c);}
             }
             if(id==QLatin1String(".uno:NumberFormatStandard")){
-                numberDrop=b->menu()&&b->menu()->actions().size()>=4;
+                auto* menu=b->findChild<QMenu*>(QStringLiteral("RibbonNumberFormatMenu"),Qt::FindDirectChildrenOnly);
+                auto* drop=b->findChild<QToolButton*>(QStringLiteral("NumberFormatOptions"));
+                numberDrop=menu&&menu->actions().size()>=4&&drop&&!b->menu()&&drop->width()<=24&&
+                    b->rect().contains(drop->geometry())&&!drop->accessibleName().isEmpty();
                 if(numberDrop){
                     const QString percent=QStringLiteral(".uno:NumberFormatPercent");
-                    QAction* item=nullptr;
-                    for(auto* action:b->menu()->actions())
+                    QAction* item=nullptr;QAction* standard=nullptr;
+                    for(auto* action:menu->actions()){
                         if(action->property("ribbonNumberCommand").toString()==percent)item=action;
+                        if(action->property("ribbonNumberCommand").toString()==QLatin1String(".uno:NumberFormatStandard"))standard=action;
+                    }
+                    if(!standard){printf("[LOI] explicit General format missing\n");++fail;}
+                    else{
+                        QString sent;const auto connection=QObject::connect(&r,&Ribbon::unoCommand,&r,[&](const QString& cmd){sent=cmd;});
+                        b->click();app.processEvents();
+                        if(!menu->isVisible()||!sent.isEmpty()){printf("[LOI] number format label must open menu without applying General\n");++fail;}
+                        menu->hide();drop->click();app.processEvents();
+                        if(!menu->isVisible()||!sent.isEmpty()){printf("[LOI] number format arrow must open menu without applying General\n");++fail;}
+                        menu->hide();standard->trigger();
+                        if(sent!=QLatin1String(".uno:NumberFormatStandard")){printf("[LOI] explicit General action not routed\n");++fail;}
+                        QObject::disconnect(connection);
+                    }
                     if(!item||!item->isCheckable()){printf("[LOI] Excel percent menu missing state binding\n");++fail;}
                     else{
                         QString emitted;
