@@ -1781,12 +1781,13 @@ QWidget* PdfToolsDialog::buildSearch() {
             const bool images=canvas->hasSelectedImage()||imageToggle->isChecked();
             contextLabel->setText(!canvas->hasPage()?tr("Chưa mở trang PDF"):
                 editing?tr("Đang chỉnh sửa khối chữ"):
-                images?tr("Công cụ hình ảnh"):
+                canvas->hasSelectedImage()?tr("Đang chọn hình ảnh"):
+                images?tr("Chọn ảnh trên trang"):
                 hasText?tr("Đang chọn văn bản"):
                 !canvas->pageHasText()?tr("Trang không có lớp chữ · có thể cần OCR từ thanh công cụ"):
                 tr("Chọn chữ hoặc hình ảnh trên trang."));
             const QList<QPushButton*> recommended=editing?QList<QPushButton*>{applyText,textSize,textColor}:
-                images?QList<QPushButton*>{imageToggle}:
+                images?QList<QPushButton*>{directText,imageToggle}:
                 hasText?QList<QPushButton*>{edit,copy,highlight,underline}:
                 QList<QPushButton*>{directText,imageToggle,addText,annotate};
             for(auto* button:tools)
@@ -1815,8 +1816,9 @@ QWidget* PdfToolsDialog::buildSearch() {
         canvas->setNoteMode(false);status->setText(tr("Đã hủy thao tác. Kéo chọn chữ hoặc chọn công cụ khác."));
     };
     connect(directText,&QPushButton::toggled,w,[=](bool active){
-        if(active){annotate->setChecked(false);addText->setChecked(false);insertImage->setChecked(false);moveImage->setChecked(false);replaceImage->setChecked(false);deleteImage->setChecked(false);canvas->clearSelection();canvas->setFocus(Qt::OtherFocusReason);}
+        if(active){annotate->setChecked(false);addText->setChecked(false);insertImage->setChecked(false);moveImage->setChecked(false);replaceImage->setChecked(false);deleteImage->setChecked(false);imageToggle->setChecked(false);canvas->clearSelection();canvas->setFocus(Qt::OtherFocusReason);}
         canvas->setDirectTextMode(active);
+        canvas->notifyContext();
         if(active)status->setText(tr("Chế độ sửa PDF: nhấp vào chữ cần sửa. Enter áp dụng, Esc hủy."));
     });
     connect(annotate,&QPushButton::toggled,w,[=](bool active){
