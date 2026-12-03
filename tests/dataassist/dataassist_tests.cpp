@@ -209,6 +209,7 @@ int main(int argc, char **argv)
     const QByteArray tplHash = sha(tpl);
     const TemplateInfo ti = loadTemplate(tpl);
     CHECK(ti.ok, "Nạp mẫu: " + ti.error);
+    CHECK(ti.sourceSha256.toHex() == tplHash, "Mẫu được xác nhận bằng SHA-256 toàn tệp");
     CHECK(ti.headerRow == 2 && ti.headers.size() == 5 && ti.headers[0] == QStringLiteral("Mã hàng"), "Tìm dòng tiêu đề = 2 (bỏ dòng ghi chú), 5 cột");
     CHECK(ti.sheetNames == QStringList{QStringLiteral("Mẫu nhập")}, "Tên sheet tiếng Việt");
     CHECK(ti.existingDataRows == 1 && !ti.warnings.isEmpty(), "Cảnh báo dòng mẫu sẵn sẽ bị thay");
@@ -267,6 +268,20 @@ int main(int argc, char **argv)
         }
     }
 
+    // Same path and same headers/row count, but a different workbook package.
+    {
+        const QString changedPath = out + "/changed-template.xlsx";
+        mkTemplate(changedPath, true);
+        const auto before = loadTemplate(changedPath);
+        mkTemplate(changedPath, false);
+        const auto after = loadTemplate(changedPath);
+        CHECK(before.ok && after.ok && before.headers == after.headers && before.existingDataRows == after.existingDataRows && before.sourceSha256 != after.sourceSha256, "Fixture đổi nội dung gói nhưng giữ nguyên tiêu đề và số dòng");
+        const QString rejected = out + "/rejected-changed-template.xlsx";
+        const auto changedExport = exportToTemplate(changedPath, rejected, before, srcH, src, o);
+        CHECK(!changedExport.ok && !QFile::exists(rejected), "Từ chối xuất bằng mẫu đã thay đổi sau khi xác nhận");
+        const QString confirmed = out + "/confirmed-changed-template.xlsx";
+        CHECK(exportToTemplate(changedPath, confirmed, after, srcH, src, o).ok, "Cho phép xuất sau khi xác nhận lại mẫu mới");
+    }
     const QString outX = out + "/ket-qua-xuat.xlsx";
     const ExportResult er = exportToTemplate(tpl, outX, ti, srcH, src, o);
     CHECK(er.ok, "Xuất: " + er.error);

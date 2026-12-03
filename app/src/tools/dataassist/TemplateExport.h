@@ -22,6 +22,7 @@ struct TemplateInfo {
     QStringList headers;          // tiêu đề các cột mẫu (giữ ô trống ở giữa)
     int existingDataRows = 0;     // số dòng dữ liệu mẫu có sẵn dưới tiêu đề (sẽ bị thay)
     QStringList warnings;
+    QByteArray sourceSha256; // exact XLSX bytes confirmed when this template was loaded
 };
 TemplateInfo loadTemplate(const QString &xlsxPath, int sheetIndex = 0, int headerRowOverride = 0);
 
