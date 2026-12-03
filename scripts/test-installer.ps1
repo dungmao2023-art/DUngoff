@@ -366,7 +366,7 @@ if ($RecoveryTest -and $env:GITHUB_ACTIONS -eq "true" -and $script:fails -eq 0) 
     $fixtureExe = Join-Path $fixtureRoot "DungOffice.exe"
     Copy-Item -LiteralPath $RecoveryTest -Destination $fixtureExe -ErrorAction Stop
     $fixtureHash = (Get-FileHash -LiteralPath $fixtureExe -Algorithm SHA256).Hash.ToLowerInvariant()
-    @{schema=1;application_version=$target;application_sha256=$fixtureHash} |
+    @{schema=1;recovery_probe_protocol=1;application_version=$target;application_sha256=$fixtureHash} |
       ConvertTo-Json | Set-Content -LiteralPath (Join-Path $fixtureRoot "BUILD-INFO.json") -Encoding UTF8
     $iss = Join-Path $fixtureRoot "broken-upgrade.iss"
     @"
