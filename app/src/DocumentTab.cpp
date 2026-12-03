@@ -2241,7 +2241,8 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
             auto* b=new QPushButton(suggestions);b->setFocusPolicy(Qt::NoFocus);
             suggestedLayout->addWidget(b);suggestedButtons<<b;
             connect(b,&QPushButton::clicked,this,[this,b]{
-                if(readOnly()||!m_view||m_view->interactionActive())return;
+                if(readOnly()||!m_view||m_view->interactionActive()||
+                   b->property("contextPayload")!=property("excelSelectionContext"))return;
                 const auto id=b->property("suggestedCommand").toString();
                 if(id==QLatin1String("formula"))showExcelTools(0);
                 else if(id==QLatin1String("range"))showExcelTools(1);
@@ -2257,6 +2258,22 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
         auto refreshContext=[this,suggestions,suggestedTitle,suggestedHint,suggestedButtons,contextRefresh]{
             if(!suggestions->isVisible()||!m_view)return;
             if(m_view->interactionActive()){contextRefresh->start();return;}
+            const auto context=property("excelSelectionContext");
+            const auto parts=context.toString().simplified().split(QLatin1Char(' '));
+            const bool chart=parts.size()==2&&parts.first()==QLatin1String("com.sun.star.chart2.ChartDocument");
+            const bool chartObject=parts.size()==2&&parts.first()==QLatin1String("com.sun.star.sheet.SpreadsheetDocument")&&
+                parts.last()==QLatin1String("Chart");
+            const bool graphic=m_view->graphicSelectionViewRect().isValid();
+            // Chart/object contexts must not offer commands which edit cells.
+            // Chart property editing has not yet passed native end-to-end tests.
+            if(chart||chartObject||graphic){
+                suggestedTitle->setText(chart||chartObject?tr("Đang chọn biểu đồ"):tr("Đang chọn đối tượng trên sheet"));
+                suggestedHint->setText(chart||chartObject?
+                    tr("Nhấp đúp biểu đồ để vào chế độ chỉnh biểu đồ của engine nếu được hỗ trợ. Chọn lại ô để hiện công cụ dữ liệu."):
+                    tr("Chọn lại ô hoặc vùng dữ liệu để sử dụng công thức và định dạng ô."));
+                for(auto* b:suggestedButtons){b->setProperty("suggestedCommand",QString());b->hide();}
+                return;
+            }
             // Visual geometry chooses suggestions only, never a write target.
             const QRect cell=m_view->cellCursorViewRect(),range=m_view->cellSelectionViewRect();
             const bool multiple=cell.isValid()&&range.isValid()&&
@@ -2270,6 +2287,7 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
                                              QStringList{"formula",".uno:NumberFormatPercent",".uno:NumberFormatDate",".uno:WrapText"};
             for(int i=0;i<suggestedButtons.size();++i){
                 auto* b=suggestedButtons[i];b->setText(labels[i]);b->setProperty("suggestedCommand",ids[i]);
+                b->setProperty("contextPayload",context);b->show();
                 b->setEnabled(m_states.value(ids[i])!=QLatin1String("disabled"));
             }
         };
@@ -3254,7 +3272,10 @@ void DocumentTab::onEngineEvent(int type, const QString& payload) {
             if(auto* timer=findChild<QTimer*>(QStringLiteral("WordContextRefresh")))timer->start();
         }
     }
-    if(m_excelTools&&(type==LOK_CALLBACK_CELL_ADDRESS||type==LOK_CALLBACK_CELL_SELECTION_AREA||type==LOK_CALLBACK_SET_PART)){
+    if(m_excelTools&&(type==LOK_CALLBACK_CELL_ADDRESS||type==LOK_CALLBACK_CELL_SELECTION_AREA||
+                      type==LOK_CALLBACK_GRAPHIC_SELECTION||type==LOK_CALLBACK_CONTEXT_CHANGED||type==LOK_CALLBACK_SET_PART)){
+        if(type==LOK_CALLBACK_CONTEXT_CHANGED)setProperty("excelSelectionContext",payload);
+        else if(type==LOK_CALLBACK_SET_PART)setProperty("excelSelectionContext",QString());
         if(auto* timer=m_excelTools->findChild<QTimer*>(QStringLiteral("ExcelContextRefresh")))timer->start();
     }
     if((type==LOK_CALLBACK_GRAPHIC_SELECTION||type==LOK_CALLBACK_SET_PART)&&m_pptIntentRefresh){
