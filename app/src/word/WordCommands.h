@@ -73,7 +73,7 @@ const std::vector<double>& commonFontSizes();
 // Danh sách phông từ kết quả getCommandValues(".uno:CharFontName") (JSON của engine).
 std::vector<std::string> parseFontList(const std::string& json);
 
-// Đếm từ trong văn bản thường (tách theo khoảng trắng Unicode cơ bản).
+// Đếm từ theo Unicode White_Space (không phân tích từ ghép/ngôn ngữ).
 int countWords(const std::string& utf8);
 
 }  // namespace dung::word

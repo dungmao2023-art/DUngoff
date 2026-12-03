@@ -360,12 +360,28 @@ int main(int argc, char** argv) {
     CHECK(!planRemovePages(QStringLiteral("1-3"),3).ok,"reject deleting all pages");
     CHECK(!planRemovePages(QStringLiteral("4"),3).ok,"reject out of range deletion");
     const auto removed=P(QStringLiteral("removed.pdf"));
-    CHECK(removePages({a,{}},QStringLiteral("2"),3,removed).ok&&info(removed).pages==2,"delete page 2 from real PDF");
+    CHECK(removePages({a,{}},QStringLiteral("2"),3,removed,identity).ok&&info(removed).pages==2,"delete page 2 from real PDF");
     const auto after=P(QStringLiteral("removed-last.pdf"));
     CHECK(extract({removed,{}},QStringLiteral("2"),after).ok&&qdfOf(after).contains("(A 3)"),"retained pages in original order");
-    CHECK(!removePages({a,{}},QStringLiteral("2"),4,P(QStringLiteral("changed.pdf"))).ok&&!QFile::exists(P(QStringLiteral("changed.pdf"))),"reject changed source page count");
-    CHECK(!removePages({a,{}},QStringLiteral("2"),3,removed).ok,"refuse existing output");
-    CHECK(!removePages({a,{}},QStringLiteral("2"),3,a).ok&&readFile(a)==aBytes,"source unchanged");
+    CHECK(!removePages({a,{}},QStringLiteral("2"),4,P(QStringLiteral("changed.pdf")),identity).ok&&!QFile::exists(P(QStringLiteral("changed.pdf"))),"reject changed source page count");
+    CHECK(!removePages({a,{}},QStringLiteral("2"),3,removed,identity).ok,"refuse existing output");
+    CHECK(!removePages({a,{}},QStringLiteral("2"),3,a,identity).ok&&readFile(a)==aBytes,"source unchanged");
+    // The confirmation must bind to bytes, not merely a page count.
+    const auto replacedPages=P(QStringLiteral("replaced-pages.pdf"));
+    const auto stalePagesOut=P(QStringLiteral("stale-pages-output.pdf"));
+    CHECK(writeFile(replacedPages,aBytes),"create confirmed page source");
+    const auto confirmedIdentity=fingerprint(replacedPages);
+    const QByteArray replacementPages=makePdf(3,QStringLiteral("Z"));
+    CHECK(replacementPages!=aBytes&&writeFile(replacedPages,replacementPages)&&info(replacedPages).pages==3,
+          "replace confirmed source with different PDF of same page count");
+    CHECK(!removePages({replacedPages,{}},QStringLiteral("2"),3,stalePagesOut,confirmedIdentity).ok&&
+          !reorder({replacedPages,{}},QStringLiteral("3,1,2"),stalePagesOut,false,confirmedIdentity).ok&&
+          !removePages({replacedPages,{}},QStringLiteral("2"),3,stalePagesOut,{}).ok&&
+          !QFile::exists(stalePagesOut)&&readFile(replacedPages)==replacementPages,
+          "reject stale or missing confirmation before publishing PDF");
+    CHECK(removePages({replacedPages,{}},QStringLiteral("2"),3,stalePagesOut,fingerprint(replacedPages)).ok&&
+          info(stalePagesOut).pages==2&&readFile(replacedPages)==replacementPages,
+          "fresh confirmation permits removal while preserving source");
     // --- merge
     Result r = merge({{a, {}}, {b, {}}}, P(QStringLiteral("gop.pdf")));
     CHECK(r.ok && info(P(QStringLiteral("gop.pdf"))).pages == 5, "gộp 3+2 thành 5 trang");
@@ -859,7 +875,7 @@ int main(int argc, char** argv) {
         CHECK(!addTextMarkup({a,{}},1,{QRectF(.9,.9,.2,.2)},MarkupKind::Highlight,fingerprint(a),badMark).ok&&
               !addTextMarkup({a,{}},1,marks,MarkupKind::Underline,QByteArray(32,'x'),badMark).ok&&
               !QFileInfo::exists(badMark),"reject out-of-page and stale markup");
-        CHECK(!fillTextField({a,{}},"Name","Test",P("no-form.pdf")).ok&&!QFileInfo::exists(P("no-form.pdf")),"no form does not publish result");
+        CHECK(!fillTextField({a,{}},"Name","Test",P("no-form.pdf"),fingerprint(a)).ok&&!QFileInfo::exists(P("no-form.pdf")),"no form does not publish result");
         // Real single-widget text form with standard Helvetica resources.
         QByteArray bytes="%PDF-1.4\n";QList<int> offsets;
         auto obj=[&](const QByteArray& body){offsets<<bytes.size();bytes+=QByteArray::number(offsets.size())+" 0 obj\n"+body+"\nendobj\n";};
@@ -873,13 +889,28 @@ int main(int argc, char** argv) {
         bytes+="trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n"+QByteArray::number(xref)+"\n%%EOF\n";
         const auto source=P("simple-form.pdf"),filled=P("filled-form.pdf");writeFile(source,bytes);
         const auto fields=textFormFields({source,{}});
-        CHECK(fields.ok&&fields.names==QStringList{"Name"}&&fields.values==QStringList{"Old"},"read actual AcroForm field");
-        const auto result=fillTextField({source,{}},"Name","New value",filled);
+        CHECK(fields.ok&&fields.names==QStringList{"Name"}&&fields.values==QStringList{"Old"}&&fields.sourceSha256==fingerprint(source),"read actual AcroForm field");
+        const auto staleSource=P("form-replaced.pdf"),staleOutput=P("form-stale-output.pdf");
+        CHECK(writeFile(staleSource,bytes),"create stale form source fixture");
+        const auto oldForm=textFormFields({staleSource,{}});
+        QByteArray changed=bytes;changed.replace("/V (Old)","/V (New)");
+        CHECK(changed.size()==bytes.size()&&changed!=bytes&&writeFile(staleSource,changed),
+              "replace form with different same-size PDF and same field name");
+        CHECK(oldForm.ok&&!fillTextField({staleSource,{}},"Name","Stale",staleOutput,oldForm.sourceSha256).ok&&
+              !QFile::exists(staleOutput)&&readFile(staleSource)==changed,"reject stale form identity without publishing");
+        CHECK(!fillTextField({staleSource,{}},"Name","No identity",staleOutput,{}).ok&&
+              !QFile::exists(staleOutput),"reject save without a scanned identity");
+        const auto freshForm=textFormFields({staleSource,{}});
+        CHECK(freshForm.ok&&freshForm.values==QStringList{"New"}&&
+              fillTextField({staleSource,{}},"Name","Fresh",staleOutput,freshForm.sourceSha256).ok&&
+              textFormFields({staleOutput,{}}).values==QStringList{"Fresh"}&&readFile(staleSource)==changed,
+              "fresh scan permits editing and preserves replaced source");
+        const auto result=fillTextField({source,{}},"Name","New value",filled,fields.sourceSha256);
         CHECK(result.ok&&readFile(source)==bytes,"fill form without changing original");
         if(result.ok){const auto re=textFormFields({filled,{}});CHECK(re.ok&&re.values==QStringList{"New value"},"read filled value after reopening");CHECK(qdfOf(filled).contains("/AP"),"filled form has widget appearance");}
         const auto vn=P("filled-form-vietnamese.pdf");
         const auto vnValue=QStringLiteral("Nguyễn Thị Hồng");
-        const auto vnResult=fillTextField({source,{}},"Name",vnValue,vn);
+        const auto vnResult=fillTextField({source,{}},"Name",vnValue,vn,fields.sourceSha256);
         if(!vnResult.ok)std::cerr<<vnResult.error.toStdString()<<'\n';
         CHECK(vnResult.ok&&readFile(source)==bytes,"fill Vietnamese value in real form");
         if(vnResult.ok){
@@ -888,11 +919,11 @@ int main(int argc, char** argv) {
             CHECK(reopened.ok&&reopened.values==QStringList{vnValue}&&qdf.contains("/AP")&&qdf.contains("/Subtype /Form")&&
                   qdf.contains(" c\n"),"Unicode value and vector glyph appearance persist");
             const auto vnNext=P("filled-form-vietnamese-next.pdf");
-            CHECK(fillTextField({vn,{}},"Name",QStringLiteral("Trần Văn An"),vnNext).ok&&
+            CHECK(fillTextField({vn,{}},"Name",QStringLiteral("Trần Văn An"),vnNext,reopened.sourceSha256).ok&&
                   textFormFields({vnNext,{}}).values==QStringList{QStringLiteral("Trần Văn An")},
                   "re-edit a saved Unicode form");
         }
-        CHECK(!fillTextField({source,{}},"Name",QStringLiteral("Dòng\nkhác"),P("form-multiline.pdf")).ok,"reject multiline value");
+        CHECK(!fillTextField({source,{}},"Name",QStringLiteral("Dòng\nkhác"),P("form-multiline.pdf"),fields.sourceSha256).ok,"reject multiline value");
     }
     if(pdfedit::available()){
         const auto source=P("native-edit-source.pdf"),dest=P("native-edited.pdf");

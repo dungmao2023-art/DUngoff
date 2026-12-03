@@ -62,12 +62,14 @@ QByteArray fingerprint(const QString& path);
 Result organizePages(const Input& in,const QList<int>& pages,int expectedPages,
                      const QByteArray& expectedSource,const QString& dest);
 // Sắp xếp: mọi trang phải xuất hiện đúng một lần; không xóa hoặc nhân bản trang.
-Result reorder(const Input& in, const QString& pagesSpec, const QString& dest, bool allowReplace = false);
+Result reorder(const Input& in, const QString& pagesSpec, const QString& dest, bool allowReplace = false,
+               const QByteArray& expectedSource = {});
 // Plan a deletion without modifying the source; duplicates count only once.
 struct RemovePlan { bool ok=false; QString error; int removed=0, retained=0; QString keepSpec; };
 RemovePlan planRemovePages(const QString& pagesSpec,int total);
-// expectedPages is the confirmed page count; refuse if it changed before export.
-Result removePages(const Input& in,const QString& pagesSpec,int expectedPages,const QString& dest);
+// Require both the confirmed page count and source identity before export.
+Result removePages(const Input& in,const QString& pagesSpec,int expectedPages,const QString& dest,
+                   const QByteArray& expectedSource);
 // Mỗi trang một tệp: <outDir>/<tên>-trangNNN.pdf. Từ chối trùng tên trước khi tách;
 // nếu lỗi xuất giữa chừng, giữ các trang đã công bố và trả chúng trong Result.files.
 Result splitEach(const Input& in, const QString& outDir);
@@ -137,9 +139,11 @@ enum class MarkupKind { Highlight, Underline };
 // unrotated page geometry is supported. Preserve the source.
 Result addTextMarkup(const Input& in,int page,const QList<QRectF>& bounds,MarkupKind kind,
                      const QByteArray& expectedSource,const QString& dest);
-struct TextForm { bool ok=false; QString error; QStringList names; QStringList values; };
+struct TextForm { bool ok=false; QString error; QStringList names; QStringList values; QByteArray sourceSha256; };
 TextForm textFormFields(const Input& in);
-Result fillTextField(const Input& in,const QString& name,const QString& value,const QString& dest);
+// Require the identity captured when the editable fields were read.
+Result fillTextField(const Input& in,const QString& name,const QString& value,const QString& dest,
+                     const QByteArray& expectedSource);
 // Chuỗi chỉ gồm ký tự ASCII in được (32..126)? Dùng để báo trước cho người dùng khi nhập chữ đánh số/đóng dấu.
 bool isAsciiText(const QString& s);
 
