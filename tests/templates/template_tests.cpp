@@ -178,6 +178,25 @@ int main(int argc, char** argv) {
             QDir(vendor.root).removeRecursively();
         }
     }
+    // Isolated law package: PDF-only, explicit source, never replaces normal templates.
+    {
+        const auto path=tmp.filePath("law.zip");
+        const QByteArray cat="00_HUONG_DAN_VA_DANH_MUC/DANH_MUC_TAP_TIN.csv";
+        const QList<QPair<QByteArray,QByteArray>> law={
+            {"manifest.json","{\"id\":\"kho-luat-offline\",\"version\":\"1.0\"}"},
+            {cat,"Duong_dan,Tinh_trang,Nguon_goc,URL,Dinh_dang\n30-2020.pdf,Ban goc; chua xac minh hieu luc,Van thu,https://vanban.chinhphu.vn/?docid=199378,PDF\n"},
+            {"30-2020.pdf","%PDF-1.4\nsynthetic header fixture only\n"}};
+        write(path,storedZip(law));
+        CHECK(!tpl::installFromZip(path,false,"thu-vien-bieu-mau").ok,"Law ZIP cannot replace office templates");
+        CHECK(tpl::installFromZip(path,false,"kho-luat-offline").ok,"Install separate offline law ZIP");
+        const auto old=tpl::installed("kho-luat-offline");
+        CHECK(old.valid&&tpl::entries(old).size()==1&&tpl::installed().version=="2027.1","Law pack isolated from general templates");
+        auto wrong=law;wrong[2].second="not a PDF";write(path,storedZip(wrong));
+        CHECK(!tpl::installFromZip(path,false,"kho-luat-offline").ok&&tpl::installed("kho-luat-offline").valid,"Reject non-PDF and preserve previous package");
+        wrong=law;wrong[1].second.replace("https://vanban.chinhphu.vn","https://example.org");write(path,storedZip(wrong));
+        CHECK(!tpl::installFromZip(path,false,"kho-luat-offline").ok,"Reject non-government source");
+        if(old.valid&&!old.root.isEmpty())QDir(old.root).removeRecursively();
+    }
     // Gói thật (tệp .zip do CI tạo từ thư mục templates/): kiểm tra bộ đọc ZIP tích hợp.
     const QString zip = qEnvironmentVariable("DUNG_TEST_ZIP");
     if (!zip.isEmpty()) {

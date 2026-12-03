@@ -8,6 +8,7 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QUrl>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
@@ -190,8 +191,19 @@ LibInfo readInfo(const QString& root) {
     for(int i=1;i<rows.size();++i){
         const auto rel=rows[i].value(0);const auto key=rel.toCaseFolded();
         const auto ext=QFileInfo(rel).suffix().toUpper();
+        const bool lawPack=li.id==QLatin1String("kho-luat-offline");
         if(!safeFile(root,rel)||seen.contains(key)||
-           (ext!="DOCX"&&ext!="XLSX"&&ext!="PPTX")||rows[i].value(4).trimmed().toUpper()!=ext)return li;
+           (lawPack ? ext!="PDF" : (ext!="DOCX"&&ext!="XLSX"&&ext!="PPTX"))||
+           rows[i].value(4).trimmed().toUpper()!=ext)return li;
+        if(lawPack){
+            const QUrl url(rows[i].value(3),QUrl::StrictMode);
+            if(!url.isValid()||url.scheme()!=QLatin1String("https")||!url.userInfo().isEmpty()||
+               !(url.host()==QLatin1String("chinhphu.vn")||url.host().endsWith(QLatin1String(".chinhphu.vn"))||
+                 url.host()==QLatin1String("vbpl.vn")||url.host().endsWith(QLatin1String(".vbpl.vn")))||
+               rows[i].value(1).trimmed().isEmpty()||rows[i].value(2).trimmed().isEmpty())return li;
+            QFile pdf(QDir(root).filePath(rel));
+            if(!pdf.open(QIODevice::ReadOnly)||pdf.size()<8||pdf.size()>kEntryBytes||!pdf.peek(5).startsWith("%PDF-"))return li;
+        }
         seen.insert(key);
     }
     li.valid=true;li.count=seen.size();

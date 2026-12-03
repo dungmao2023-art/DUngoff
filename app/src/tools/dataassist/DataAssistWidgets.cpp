@@ -804,42 +804,85 @@ class LawLinks : public QWidget {
 public:
     explicit LawLinks(QWidget *p) : QWidget(p) {
         auto* lay = new QVBoxLayout(this);
-        auto* notice = new QLabel(QStringLiteral("<b>Kho luật và nguồn chính thức</b><br>Danh mục liên kết, không phải toàn văn. Chưa xác minh hiệu lực từng điều khoản; kiểm tra văn bản sửa đổi, lịch sử và phạm vi áp dụng tại nguồn."));
+        auto* notice = new QLabel(QStringLiteral("<b>Kho luật và nguồn chính thức</b><br>PDF lưu offline là bản văn đã công bố tại thời điểm ban hành, không tự động phản ánh sửa đổi hoặc hết hiệu lực. Luôn đối chiếu văn bản hiện hành tại nguồn."));
         notice->setWordWrap(true); lay->addWidget(notice);
         auto* search = new QLineEdit; search->setPlaceholderText(QStringLiteral("Tìm số hiệu, tên luật, chủ đề…")); lay->addWidget(search);
-        auto* group = new QComboBox; group->addItem(QStringLiteral("Tất cả lĩnh vực")); lay->addWidget(group);
-        auto* tree = new QTreeWidget; tree->setColumnCount(3); tree->setHeaderLabels({QStringLiteral("Lĩnh vực"), QStringLiteral("Văn bản / nguồn"), QStringLiteral("Hướng dẫn")});
+        auto* group = new QComboBox; lay->addWidget(group);
+        auto* tree = new QTreeWidget; tree->setColumnCount(4); tree->setHeaderLabels({QStringLiteral("Lĩnh vực"), QStringLiteral("Văn bản / nguồn"), QStringLiteral("Hướng dẫn"), QStringLiteral("Offline")});
         tree->header()->setSectionResizeMode(1, QHeaderView::Stretch); tree->setRootIsDecorated(false); lay->addWidget(tree, 1);
         auto* status = new QLabel; status->setWordWrap(true); lay->addWidget(status);
-        auto* open = new QPushButton(QStringLiteral("Mở nguồn chính thức")); lay->addWidget(open);
-        QList<tpl::Source> items = tpl::sources(tpl::installed());
-        if (items.isEmpty()) {
-            items << tpl::Source{QStringLiteral("Tra cứu chung"), QStringLiteral("Cơ sở dữ liệu quốc gia về văn bản pháp luật"), QStringLiteral("https://vbpl.vn/"), QStringLiteral("Tra cứu hiệu lực")}
-                  << tpl::Source{QStringLiteral("Tra cứu chung"), QStringLiteral("Cổng văn bản Chính phủ"), QStringLiteral("https://vanban.chinhphu.vn/"), QStringLiteral("Tải văn bản gốc")};
-        }
-        for (const auto& item : items) if (group->findText(item.group) < 0) group->addItem(item.group);
+        auto* buttons = new QHBoxLayout;
+        auto* open = new QPushButton(QStringLiteral("Mở nguồn chính thức"));
+        auto* local = new QPushButton(QStringLiteral("Đọc PDF offline"));
+        auto* install = new QPushButton(QStringLiteral("Nhập gói luật ZIP…"));
+        buttons->addWidget(open); buttons->addWidget(local); buttons->addWidget(install); lay->addLayout(buttons);
+        local->setEnabled(false);
+        const auto id=QStringLiteral("kho-luat-offline");
         auto fill = [=] {
-            tree->clear();
+            tree->clear(); local->setEnabled(false);
             const QString q = foldVietnamese(search->text().trimmed());
-            for (const auto& item : items) {
-                if (group->currentIndex() > 0 && item.group != group->currentText()) continue;
-                if (!foldVietnamese(item.group + QLatin1Char(' ') + item.document + QLatin1Char(' ') + item.guide).contains(q)) continue;
-                auto* row = new QTreeWidgetItem(tree, {item.group, item.document, item.guide});
-                row->setData(0, Qt::UserRole, item.url); row->setToolTip(1, item.url);
+            auto add = [&](const QString& area,const QString& name,const QString& guide,const QString& url,const QString& rel){
+                if(group->currentIndex()>0&&area!=group->currentText())return;
+                if(!foldVietnamese(area+QLatin1Char(' ')+name+QLatin1Char(' ')+guide).contains(q))return;
+                auto* row=new QTreeWidgetItem(tree,{area,name,guide,rel.isEmpty()?QStringLiteral("Chưa có PDF"):QStringLiteral("Có PDF")});
+                row->setData(0,Qt::UserRole,url);row->setData(0,Qt::UserRole+1,rel);row->setToolTip(1,url);
+            };
+            auto items=tpl::sources(tpl::installed());
+            if(items.isEmpty()){
+                items<<tpl::Source{QStringLiteral("Tra cứu chung"),QStringLiteral("Cơ sở dữ liệu quốc gia về văn bản pháp luật"),QStringLiteral("https://vbpl.vn/"),QStringLiteral("Tra cứu hiệu lực")}
+                     <<tpl::Source{QStringLiteral("Tra cứu chung"),QStringLiteral("Cổng văn bản Chính phủ"),QStringLiteral("https://vanban.chinhphu.vn/"),QStringLiteral("Tải văn bản gốc")};
             }
-            status->setText(QStringLiteral("%1 nguồn phù hợp. Kiểm tra hiệu lực trước khi áp dụng.").arg(tree->topLevelItemCount()));
+            const auto lib=tpl::installed(id);
+            const auto offline=tpl::entries(lib);
+            for(const auto& e:offline)add(e.origin,QFileInfo(e.relPath).completeBaseName(),e.status,e.url,e.relPath);
+            for(const auto& item:items)add(item.group,item.document,item.guide,item.url,{});
+            status->setText(QStringLiteral("%1 mục phù hợp · %2 PDF trong gói offline. Chưa xác minh hiệu lực hiện hành.").arg(tree->topLevelItemCount()).arg(offline.size()));
+        };
+        auto refreshGroups=[=]{
+            const QString previous=group->currentText();
+            { QSignalBlocker block(group);
+              group->clear();group->addItem(QStringLiteral("Tất cả lĩnh vực"));
+              auto add=[&](const QString& name){if(!name.isEmpty()&&group->findText(name)<0)group->addItem(name);};
+              add(QStringLiteral("Tra cứu chung"));
+              for(const auto& item:tpl::sources(tpl::installed()))add(item.group);
+              for(const auto& e:tpl::entries(tpl::installed(id)))add(e.origin);
+              const int index=group->findText(previous);group->setCurrentIndex(index<0?0:index);
+            }
+            fill();
         };
         auto launch = [=] {
             const auto* row = tree->currentItem(); if (!row) return;
-            const QUrl url(row->data(0, Qt::UserRole).toString());
-            if (url.scheme() != QStringLiteral("https")) { status->setText(QStringLiteral("Chỉ mở liên kết HTTPS.")); return; }
+            const QUrl url(row->data(0, Qt::UserRole).toString(),QUrl::StrictMode);
+            if (!url.isValid()||url.host().isEmpty()||!url.userInfo().isEmpty()||url.scheme()!=QLatin1String("https")) { status->setText(QStringLiteral("Chỉ mở liên kết HTTPS hợp lệ.")); return; }
             if (!QDesktopServices::openUrl(url)) status->setText(QStringLiteral("Không mở được trình duyệt. ") + url.toString());
+        };
+        auto launchLocal=[=]{
+            const auto* row=tree->currentItem();if(!row)return;
+            const QString rel=row->data(0,Qt::UserRole+1).toString();
+            if(rel.isEmpty())return;
+            const auto lib=tpl::installed(id);
+            bool found=false;for(const auto& e:tpl::entries(lib))if(e.relPath==rel&&e.url==row->data(0,Qt::UserRole).toString()){found=true;break;}
+            if(!found){refreshGroups();status->setText(QStringLiteral("Gói luật đã thay đổi. Hãy chọn lại văn bản."));return;}
+            if(!QDesktopServices::openUrl(QUrl::fromLocalFile(QDir(lib.root).filePath(rel))))status->setText(QStringLiteral("Không mở được PDF bằng ứng dụng mặc định."));
         };
         connect(search, &QLineEdit::textChanged, this, fill);
         connect(group, &QComboBox::currentIndexChanged, this, fill);
+        connect(tree,&QTreeWidget::currentItemChanged,this,[=](QTreeWidgetItem* row,QTreeWidgetItem*){local->setEnabled(row&&!row->data(0,Qt::UserRole+1).toString().isEmpty());});
         connect(open, &QPushButton::clicked, this, launch);
-        connect(tree, &QTreeWidget::itemDoubleClicked, this, launch);
-        fill();
+        connect(local,&QPushButton::clicked,this,launchLocal);
+        connect(tree,&QTreeWidget::itemDoubleClicked,this,[=](QTreeWidgetItem* row,int){if(row&&!row->data(0,Qt::UserRole+1).toString().isEmpty())launchLocal();else launch();});
+        connect(install,&QPushButton::clicked,this,[=]{
+            const auto f=QFileDialog::getOpenFileName(this,QStringLiteral("Chọn gói luật offline"),{},QStringLiteral("Gói luật (*.zip)"));
+            if(f.isEmpty())return;
+            auto r=tpl::installFromZip(f,false,id);
+            if(r.needConfirm){
+                if(QMessageBox::question(this,QStringLiteral("Gói luật cũ hơn"),r.message+QStringLiteral("\nVẫn thay gói đang cài?"))!=QMessageBox::Yes)return;
+                r=tpl::installFromZip(f,true,id);
+            }
+            if(r.ok)refreshGroups();
+            QMessageBox::information(this,QStringLiteral("Kho luật offline"),r.message);
+        });
+        refreshGroups();
     }
 };
 }  // namespace
