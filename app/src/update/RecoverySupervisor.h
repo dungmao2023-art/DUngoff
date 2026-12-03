@@ -109,7 +109,7 @@ inline SupervisorResult superviseRecovery(const SupervisorRequest& r){
     RecoveryAdmission admission(r.transactionRoot,true);
     if(!admission.acquired())return SupervisorResult::Refused;
     if(!recoveryOfficeStopped()||!recoveryRequestValid(r)||
-       !recoveryInstalledIdentity(r.installRoot,r.previous,nullptr)||
+       inspectRecoveryInstalledIdentity(r.installRoot,r.previous,nullptr,true)!=InstalledIdentity::Verified||
        !writeRecoveryMarker(r.transactionDir,QStringLiteral("install.claim")))
         return SupervisorResult::Refused;
     if(!publishRecoveryResult(r,QStringLiteral("installing"),{}))
@@ -146,9 +146,9 @@ inline SupervisorResult superviseRecovery(const SupervisorRequest& r){
         publishRecoveryResult(r,QStringLiteral("restore-unconfirmed"),restored.detail);
         return SupervisorResult::RecoveryUnconfirmed;
     }
-    // Legacy version may not emit APP_VERSION. Independently check its
-    // installed identity and require all four health results.
-    const auto oldHealth=probeRecoveryHealth(r.installRoot,r.transactionDir,r.previous,false);
+    // A rollback-capable previous version must advertise the isolated probe
+    // and report its exact version as well as all four tool results.
+    const auto oldHealth=probeRecoveryHealth(r.installRoot,r.transactionDir,r.previous,true);
     if(oldHealth.outcome!=StartupOutcome::Healthy){
         publishRecoveryResult(r,QStringLiteral("restore-unconfirmed"),oldHealth.detail);
         return SupervisorResult::RecoveryUnconfirmed;
