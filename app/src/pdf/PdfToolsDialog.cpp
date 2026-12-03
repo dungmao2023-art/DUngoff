@@ -120,6 +120,10 @@ public:
     std::function<void()> undoEdit,redoEdit,saveEdit,findText,cancelMode;
     std::function<void(int)> turnPage;
     std::function<void()> clearSelection;
+    std::function<void()> contextChanged;
+    void notifyContext(){if(contextChanged)contextChanged();}
+    bool hasSelectedImage()const{return imageMode&&!imageBounds.isEmpty();}
+    bool pageHasText()const{return !page.text.trimmed().isEmpty();}
     std::function<void(QPointF)> placeNote;
     std::function<QRectF(QPointF)> pickImage;
     std::function<void(QPointF,QRectF)> applyImage;
@@ -127,7 +131,7 @@ public:
     std::function<void()> cancelImagePreview;
     void setLiveImage(QImage image){if(imageDragging){liveImage=std::move(image);setProperty("pdfLivePreviewFrames",property("pdfLivePreviewFrames").toInt()+1);update();}}
     void resetLiveImage(){liveImage={};if(cancelImagePreview)cancelImagePreview();}
-    void setImageMode(bool on){resetLiveImage();imageMode=on;imageDragging=false;imageBounds={};update();}
+    void setImageMode(bool on){resetLiveImage();imageMode=on;imageDragging=false;imageBounds={};update();notifyContext();}
     QRectF imageFrame()const{
         const auto r=imageRect();
         return QRectF(r.left()+imageBounds.x()*r.width(),r.top()+imageBounds.y()*r.height(),
@@ -224,8 +228,8 @@ public:
         if(inlineEditing())inlineField->setFocus();
         return false;
     }
-    void setPage(printrender::PagePreview p){closeInline();resetLiveImage();imageDragging=false;imageBounds={};stagedImage={};page=std::move(p);selectedText.clear();selection.clear();drag=false;update();}
-    void setSelection(const printrender::PageSelection& s){selection=s.bounds;selectedText=s.text;update();}
+    void setPage(printrender::PagePreview p){closeInline();resetLiveImage();imageDragging=false;imageBounds={};stagedImage={};page=std::move(p);selectedText.clear();selection.clear();drag=false;update();notifyContext();}
+    void setSelection(const printrender::PageSelection& s){selection=s.bounds;selectedText=s.text;update();notifyContext();}
 protected:
     bool eventFilter(QObject* object,QEvent* event)override{
         if(object==inlineField&&event->type()==QEvent::KeyPress){
@@ -277,6 +281,7 @@ protected:
             if(!resize&&!imageBounds.contains(hit)){
                 imageBounds=pickImage?pickImage(hit):QRectF();
                 imageOriginal=imageBounds;
+                notifyContext();
             }
             if(imageBounds.isEmpty()){update();return;}
             resetLiveImage();imageGestureStart=hit;imageGestureBase=imageBounds;imageResizing=resize;imageDragging=true;update();return;
@@ -1732,6 +1737,71 @@ QWidget* PdfToolsDialog::buildSearch() {
     auto imageIdentity=std::make_shared<QByteArray>();
     auto* highlight=new QPushButton(tr("Tô sáng"),w);auto* underline=new QPushButton(tr("Gạch chân"),w);
     highlight->setEnabled(false);underline->setEnabled(false);bottom->addWidget(highlight);bottom->addWidget(underline);bottom->addStretch();
+    // Embedded reader: use the existing action widgets, not duplicate commands.
+    // A fixed-width pane updates from cached canvas state; no PDF queries on mouse move.
+    if(m_embedded){
+        auto* contextPane=new QWidget(split);
+        contextPane->setObjectName(QStringLiteral("PdfContextSidebar"));
+        contextPane->setMinimumWidth(180);contextPane->setMaximumWidth(240);
+        auto* contextLayout=new QVBoxLayout(contextPane);
+        contextLayout->setContentsMargins(8,8,8,8);contextLayout->setSpacing(5);
+        auto* title=new QLabel(tr("Gợi ý theo đối tượng"),contextPane);
+        title->setStyleSheet(QStringLiteral("font-weight:700;color:#9B3744;"));
+        title->setWordWrap(true);contextLayout->addWidget(title);
+        auto* contextLabel=new QLabel(contextPane);
+        contextLabel->setObjectName(QStringLiteral("PdfContextTitle"));contextLabel->setWordWrap(true);
+        contextLayout->addWidget(contextLabel);
+        auto* applyText=new QPushButton(tr("Áp dụng chữ (Enter)"),contextPane);
+        applyText->setObjectName(QStringLiteral("PdfContextApplyText"));
+        connect(applyText,&QPushButton::clicked,w,[canvas]{canvas->commitInline();});
+        const QList<QPushButton*> tools{applyText,textSize,textColor,edit,copy,highlight,underline,directText,addText,annotate,imageToggle};
+        for(auto* button:tools){
+            contextLayout->addWidget(button);
+            button->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
+        }
+        // Reuse the original image mode group, with a vertical layout.
+        imageTools->setDirection(QBoxLayout::TopToBottom);
+        contextLayout->addWidget(imagePanel);
+        auto* more=new QPushButton(tr("Tất cả công cụ"),contextPane);
+        more->setCheckable(true);contextLayout->addWidget(more);contextLayout->addStretch(1);
+        auto* contextToggle=new QPushButton(tr("Gợi ý"),w);
+        contextToggle->setObjectName(QStringLiteral("PdfContextToggle"));
+        contextToggle->setCheckable(true);nav->addWidget(contextToggle);
+        split->addWidget(contextPane);split->setStretchFactor(split->indexOf(contextPane),0);
+        auto* timer=new QTimer(contextPane);timer->setSingleShot(true);timer->setInterval(0);
+        const auto refresh=[=]{
+            if(contextPane->isHidden())return;
+            const bool editing=canvas->inlineEditing();
+            const bool hasText=!canvas->selectedText.isEmpty();
+            const bool images=canvas->hasSelectedImage()||imageToggle->isChecked();
+            contextLabel->setText(!canvas->hasPage()?tr("Chưa mở trang PDF"):
+                editing?tr("Đang chỉnh sửa khối chữ"):
+                images?tr("Công cụ hình ảnh"):
+                hasText?tr("Đang chọn văn bản"):
+                !canvas->pageHasText()?tr("Trang không có lớp chữ · có thể cần OCR từ thanh công cụ"):
+                tr("Chọn chữ hoặc hình ảnh trên trang."));
+            const QList<QPushButton*> recommended=editing?QList<QPushButton*>{applyText,textSize,textColor}:
+                images?QList<QPushButton*>{imageToggle}:
+                hasText?QList<QPushButton*>{edit,copy,highlight,underline}:
+                QList<QPushButton*>{directText,imageToggle,addText,annotate};
+            for(auto* button:tools)
+                button->setVisible((recommended.contains(button)||more->isChecked())&&
+                    (button!=applyText||editing));
+            // Keep the active image mode accessible until explicitly closed.
+            if(imageToggle->isChecked())imageToggle->show();
+        };
+        connect(timer,&QTimer::timeout,w,refresh);
+        canvas->contextChanged=[timer]{timer->start();};
+        canvas->inlineStateChanged=[=](bool active){textColor->setEnabled(active);textSize->setEnabled(active);timer->start();};
+        connect(more,&QPushButton::toggled,w,[timer](bool){timer->start();});
+        connect(imageToggle,&QPushButton::toggled,w,[timer](bool){timer->start();});
+        connect(contextToggle,&QPushButton::toggled,w,[=](bool on){
+            shell::revealPanel(contextPane,on,false,[=]{contextPane->setVisible(on);});
+            if(on)timer->start();
+            fitPage();
+        });
+        contextToggle->setChecked(true);timer->start();
+    }
     auto selectionIdentity=std::make_shared<QByteArray>();
     canvas->clearSelection=[=]{canvas->closeInline();selectionIdentity->clear();copy->setEnabled(false);edit->setEnabled(false);highlight->setEnabled(false);underline->setEnabled(false);};
     auto enterMode=[=]{directText->setChecked(false);canvas->setSelection({});canvas->clearSelection();canvas->setFocus(Qt::OtherFocusReason);};
