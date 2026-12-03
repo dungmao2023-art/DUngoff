@@ -96,6 +96,32 @@ AttemptObservation observeUpdateAttempt(const QString& previous,const QString& t
     return compare(t,p)==0?AttemptObservation::RepairUnconfirmed:AttemptObservation::TargetReached;
 }
 
+RecoveryDecision decideRecovery(const RecoveryFacts& f){
+    using D=RecoveryDecision;
+    // Never silently downgrade a same-version repair, a prerelease, or a
+    // numerically equivalent but differently named recovery release.
+    const auto previous=parseVersion(f.previous), target=parseVersion(f.target);
+    if(!safeReleaseSegment(f.previous)||!safeReleaseSegment(f.target)||
+       !previous.valid||!target.valid||!previous.pre.isEmpty()||!target.pre.isEmpty()||
+       compare(previous,target)>=0)
+        return D::NoAutomaticRecovery;
+    if(f.install==InstallOutcome::Cancelled)return D::NoAutomaticRecovery;
+    if(f.install==InstallOutcome::Pending)return D::Wait;
+    if(f.install==InstallOutcome::Completed&&f.startup==StartupOutcome::Healthy)return D::Finished;
+    if(f.install==InstallOutcome::Completed&&
+       (f.startup==StartupOutcome::NotStarted||f.startup==StartupOutcome::Pending))
+        return D::Wait;
+    // A timeout or missing status is not proof of failure. Only an actual
+    // failed installer or a definitively failed startup can trigger recovery.
+    if(f.install!=InstallOutcome::Failed&&
+       !(f.install==InstallOutcome::Completed&&f.startup==StartupOutcome::Failed))
+        return D::NoAutomaticRecovery;
+    if(!f.consent||!f.recoveryVerified||f.rollbackAlreadyAttempted||
+       f.recoveryVersion!=f.previous||!f.allProcessesStopped)
+        return D::NoAutomaticRecovery;
+    return D::RestorePrevious;
+}
+
 bool isTrustedUrl(const QUrl& u) {
     if (!u.isValid() || u.scheme() != QLatin1String("https")) return false;
     if (!u.userInfo().isEmpty()) return false;
