@@ -83,8 +83,8 @@ inline RecoverySetupResult runRecoverySetup(const QString& installer,
        !verifyFile(installer,expectedHash,nullptr)||
        !recoveryOfficeStopped())
         return {InstallOutcome::Pending,false,-1,QStringLiteral("Installer verification or process guard failed")};
-    const auto root=QDir::toNativeSeparators(installRoot).toStdWString();
-    const auto work=QDir::toNativeSeparators(transactionDir).toStdWString();
+    const auto root=QDir::toNativeSeparators(QDir::cleanPath(installRoot)).toStdWString();
+    const auto work=QDir::toNativeSeparators(QDir::cleanPath(transactionDir)).toStdWString();
     // No shell, no caller-provided flags, no automatic restart or forced
     // application closure. Preserve existing tasks via Inno's defaults.
     const auto log=QDir::toNativeSeparators(QDir(transactionDir).filePath(
