@@ -2242,6 +2242,8 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
             suggestedLayout->addWidget(b);suggestedButtons<<b;
             connect(b,&QPushButton::clicked,this,[this,b]{
                 if(readOnly()||!m_view||m_view->interactionActive()||
+                   m_view->graphicSelectionViewRect().isValid()||
+                   b->property("selectionRevision").toULongLong()!=property("excelSelectionRevision").toULongLong()||
                    b->property("contextPayload")!=property("excelSelectionContext"))return;
                 const auto id=b->property("suggestedCommand").toString();
                 if(id==QLatin1String("formula"))showExcelTools(0);
@@ -2287,7 +2289,9 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
                                              QStringList{"formula",".uno:NumberFormatPercent",".uno:NumberFormatDate",".uno:WrapText"};
             for(int i=0;i<suggestedButtons.size();++i){
                 auto* b=suggestedButtons[i];b->setText(labels[i]);b->setProperty("suggestedCommand",ids[i]);
-                b->setProperty("contextPayload",context);b->show();
+                b->setProperty("contextPayload",context);
+                b->setProperty("selectionRevision",property("excelSelectionRevision"));
+                b->show();
                 b->setEnabled(m_states.value(ids[i])!=QLatin1String("disabled"));
             }
         };
@@ -2772,11 +2776,15 @@ void DocumentTab::hideEvent(QHideEvent* event) {
     if(m_pptIntentRefresh)m_pptIntentRefresh->stop();
     if(m_slideRefresh)m_slideRefresh->stop();
     if(m_rangeRefresh)m_rangeRefresh->stop();
+    if(auto* timer=findChild<QTimer*>(QStringLiteral("WordContextRefresh")))timer->stop();
+    if(auto* timer=findChild<QTimer*>(QStringLiteral("ExcelContextRefresh")))timer->stop();
     QWidget::hideEvent(event);
 }
 
 void DocumentTab::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
+    if(auto* timer=findChild<QTimer*>(QStringLiteral("WordContextRefresh")))timer->start();
+    if(auto* timer=findChild<QTimer*>(QStringLiteral("ExcelContextRefresh")))timer->start();
     if(m_pptIntentRefresh)m_pptIntentRefresh->start();
     scheduleAnimationPaneRefresh();
     // Let the first slide paint before reading optional inspector metadata.
@@ -3274,6 +3282,10 @@ void DocumentTab::onEngineEvent(int type, const QString& payload) {
     }
     if(m_excelTools&&(type==LOK_CALLBACK_CELL_ADDRESS||type==LOK_CALLBACK_CELL_SELECTION_AREA||
                       type==LOK_CALLBACK_GRAPHIC_SELECTION||type==LOK_CALLBACK_CONTEXT_CHANGED||type==LOK_CALLBACK_SET_PART)){
+        // Invalidate old recommendations immediately, even when moving to
+        // another cell in the same engine context during the refresh debounce.
+        setProperty("excelSelectionRevision",QVariant::fromValue<qulonglong>(
+            property("excelSelectionRevision").toULongLong()+1));
         if(type==LOK_CALLBACK_CONTEXT_CHANGED)setProperty("excelSelectionContext",payload);
         else if(type==LOK_CALLBACK_SET_PART)setProperty("excelSelectionContext",QString());
         if(auto* timer=m_excelTools->findChild<QTimer*>(QStringLiteral("ExcelContextRefresh")))timer->start();
