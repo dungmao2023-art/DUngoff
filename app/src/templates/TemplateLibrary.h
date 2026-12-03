@@ -48,7 +48,7 @@ LibInfo installed(const QString& id = QStringLiteral("thu-vien-bieu-mau"));
 int compareVersion(const QString& a, const QString& b);
 
 // Cài từ thư mục. Gói cũ cùng mã bị xoá sau khi gói mới đã chép xong (đổi tên nguyên tử, hoàn lại nếu lỗi).
-InstallResult installFromDir(const QString& dir, bool allowOlder = false);
+InstallResult installFromDir(const QString& dir, bool allowOlder = false, const QString& expectedId = {});
 // Cài từ tệp .zip (giải nén vào thư mục tạm bằng tar/unzip của hệ điều hành).
 InstallResult installFromZip(const QString& zipPath, bool allowOlder = false, const QString& expectedId = {});
 // Gói đi kèm bộ cài (<thư mục app>/templates/*): chỉ cài khi chưa có hoặc cũ hơn. Trả true nếu có thay đổi.

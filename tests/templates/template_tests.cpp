@@ -93,6 +93,7 @@ int main(int argc, char** argv) {
     QDir top(tpl::installedRoot());
     CHECK(top.entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden).size() == 1, "không còn thư mục tạm/bản cũ");
 
+    CHECK(!tpl::installFromDir(v2,false,"kho-luat-offline").ok && tpl::installed().version=="2026.1","Directory import rejects wrong library ID");
     auto r3 = tpl::installFromDir(v1);
     CHECK(!r3.ok && r3.needConfirm, "cài gói cũ hơn bị chặn, hỏi xác nhận");
     CHECK(tpl::installed().version == QStringLiteral("2026.1"), "gói đang cài vẫn là v2026.1 sau khi từ chối bản cũ");

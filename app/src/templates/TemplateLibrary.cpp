@@ -222,7 +222,7 @@ int compareVersion(const QString& a, const QString& b) {
     return QVersionNumber::compare(QVersionNumber::fromString(a), QVersionNumber::fromString(b));
 }
 
-InstallResult installFromDir(const QString& dir, bool allowOlder) {
+InstallResult installFromDir(const QString& dir, bool allowOlder, const QString& expectedId) {
     InstallResult r;
     QString root;
     if (!findLibraryRoot(dir, &root)) {
@@ -231,6 +231,7 @@ InstallResult installFromDir(const QString& dir, bool allowOlder) {
     }
     const LibInfo incoming=readInfo(root);
     if(!incoming.valid){r.message=QObject::tr("Gói mẫu không hợp lệ: mã gói, danh mục, đường dẫn hoặc tệp mẫu sai.");return r;}
+    if(!expectedId.isEmpty() && incoming.id!=expectedId){r.message=QObject::tr("Mã gói không đúng kho đã chọn.");return r;}
     const QString top=installedRoot();
     const auto sourceRoot=QFileInfo(root).canonicalFilePath(),installTop=QFileInfo(top).canonicalFilePath();
     if(sourceRoot.isEmpty()||installTop.isEmpty()||sourceRoot==installTop||inside(sourceRoot,installTop)||inside(installTop,sourceRoot)){
@@ -317,7 +318,7 @@ InstallResult installFromZip(const QString& zipPath, bool allowOlder,const QStri
             r.message=QObject::tr("Mã gói mẫu không đúng thành phần đã chọn.");return r;
         }
     }
-    return installFromDir(tmp.path(), allowOlder);
+    return installFromDir(tmp.path(), allowOlder, expectedId);
 }
 
 bool seedFromBundled(const QString& appDir) {
