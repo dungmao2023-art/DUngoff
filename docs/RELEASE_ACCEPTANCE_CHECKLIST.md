@@ -1,6 +1,6 @@
 # Dũng Office — checklist nghiệm thu duy nhất
 
-Cập nhật 02/12/2026. Đây là nguồn yêu cầu chính, cùng [RELEASE_PROGRESS.csv](RELEASE_PROGRESS.csv) là bảng trạng thái 48 nhóm. Không dùng ghi chú cũ làm backlog mới. [Lịch sử đầy đủ trước khi tinh gọn](https://github.com/dungmao2023-art/DUngoff/blob/6432704bbf7371df34a10adb6d99b30633c8c2fc/docs/RELEASE_ACCEPTANCE_CHECKLIST.md) vẫn nằm trong Git. Các ca chưa có bằng chứng nghiệm thu giữ nguyên [ ].
+Cập nhật 03/12/2026. Đây là nguồn yêu cầu chính, cùng [RELEASE_PROGRESS.csv](RELEASE_PROGRESS.csv) là bảng trạng thái 48 nhóm. Không dùng ghi chú cũ làm backlog mới. [Lịch sử đầy đủ trước khi tinh gọn](https://github.com/dungmao2023-art/DUngoff/blob/6432704bbf7371df34a10adb6d99b30633c8c2fc/docs/RELEASE_ACCEPTANCE_CHECKLIST.md) vẫn nằm trong Git. Các ca chưa có bằng chứng nghiệm thu giữ nguyên [ ].
 
 ## Trạng thái và ưu tiên hiện hành
 
@@ -11,6 +11,27 @@ Cập nhật 02/12/2026. Đây là nguồn yêu cầu chính, cùng [RELEASE_PRO
 | X01–X05: Excel | Chức năng nền và trợ lý Tôi muốn đã tích hợp từng phần | Tái hiện lag khi bôi vùng, kiểm dữ liệu/Undo và thao tác thực tế; không viết lại hàm đã có. |
 | W02: Word | Native wrap/anchor/resize đã có bằng chứng CI lịch sử | Kiểm kéo ảnh và wrap trong bộ cài Windows mới; chỉ sửa lỗi tái hiện được. |
 | A08: Bộ cài/update | Kiểm tra bản mới, hash, replace/repair đã được báo cáo | Xác minh installer đầy đủ, version, dọn file lỗi thời an toàn, cache có chọn lọc, rollback; không xóa dữ liệu. |
+
+## Cổng Stable tích hợp — 03/12/2026
+
+Phần này là thứ tự nghiệm thu của các ID hiện có, không tạo backlog/điểm thứ hai. Baseline đã quan sát: [CI #1251](https://github.com/dungmao2023-art/DUngoff/actions/runs/47003435730), SHA 0a2891de4036205138323da9feb7c2df48d18e64, Windows/Linux PASS; full installer và kiểm cài/gỡ PASS, artifact DungOffice-Setup-x64. [CI #1253](https://github.com/dungmao2023-art/DUngoff/actions/runs/47004734317), SHA d8eca2479b3860810acd663947e4ec5171a2a518, đang chạy tại thời điểm rà soát. Không chuyển PASS baseline sang SHA mới hoặc coi fixture là nghiệm thu máy thật.
+
+| Thứ tự / ID | Cổng bắt buộc và ca kiểm thử cụ thể | Bằng chứng còn thiếu |
+|---|---|---|
+| 0 / A08 | Một full installer Windows x64 từ main, version app/registry/installer khớp, SHA256, Defender, cài sạch và mở 4 công cụ, nâng cấp giữ dữ liệu, gỡ an toàn | #1251 PASS tự động; phải chạy lại đúng SHA ứng viên cuối |
+| 1 / A10, A02, W01, X01 | Đo Word gõ tiếng Việt và chọn đoạn, Excel kéo vùng trên 5.000 dòng, cuộn/zoom, đổi tab khi engine bận; đo callback thật INVALIDATE_TILES/UNO_COMMAND_RESULT, độ trễ input-to-paint p50/p95/p99, RAM đỉnh, lỗi/treo, không mất sự kiện cuối; không thêm wait/sleep trên UI | Có smoke/render/UNO tests; chưa đủ benchmark engine Windows và máy thật |
+| 2 / D04, D06 | Mở PDF văn bản Việt, click khối chữ, gõ thay trực tiếp, Undo/Redo, kéo ảnh, lưu bản sao và mở lại; kiểm chữ trích xuất, tọa độ, vector, font, link/form không đổi ngoài vùng sửa; file scan chuyển OCR, file ký số cảnh báo, không giả overlay thành sửa gốc | #1251 PDF realtime/native và OCR vi/en PASS fixture; khối chữ đa dạng, latency, fidelity và GUI còn thiếu |
+| 3 / P01–P06 | Mở PPTX Trần Quốc Tuấn gốc từ bộ cài, sửa text/hình, lưu bản sao giữ timing/relationships/parts chưa sửa; F5/Shift+F5, click/With Previous/After Previous, Morph và non-Fade, ESC về đúng slide; so nền, master, font, vị trí, ảnh; xác minh editor/player dùng cùng model OOXML, không chỉ cùng fixture | #1251 native 11-slide Morph/entrance và UI timeline PASS; deck gốc và kiến trúc thống nhất chưa được chứng minh |
+| 4 / A08, A04 | Updater chuẩn bị bản phục hồi đúng version đã cài, đối chiếu release chính thức/hash trước chạy; journal nguyên tử, khóa cập nhật; giả lập mất mạng/hash sai/installer lỗi/kill giữa chừng/health-check fail; khôi phục đúng bản trước, giữ tài liệu/cấu hình, không lặp rollback; log rõ nguyên nhân | UpdateCore tìm cache và UpdateDialog ghi nhận attempt, chưa có rollback tự động end-to-end |
+| 5 / A06, A03, A07, X02 | Rà lệnh top/left/right trên cả bốn công cụ; nút đúng ngữ cảnh, không hiện thao tác không hỗ trợ, không giữ trạng thái tab cũ; panel đảo chiều nhanh, DPI 100/125/150/200%, 800×600 tới 1920×1080; không làm dịch canvas mỗi frame | #1251 ảnh GUI/FloatMenu PASS; #1253 menu Excel đang kiểm; GUI thực tế còn thiếu |
+| 6 / A10 | Preload theo idle có giới hạn: cold/warm start, mở lần đầu từng công cụ, chuyển 4 tab, thử khi người dùng đang nhập và máy thiếu RAM; hủy warmup lúc cần, không chặn tương tác; ghi thời gian và RAM từng công cụ | Chưa có bảng đo so sánh đầy đủ |
+| 7 / toàn bộ B0/B1 và P0 | Chạy regression các ca còn mở ở dưới; lưu/mở lại, dữ liệu không mất, kiểm license/notice; chặn phát hành nếu có lỗi P0, không đánh dấu accepted khi chỉ CI PASS | Chỉ phát hành sau bằng chứng đúng SHA và chủ dự án đồng ý |
+
+### Bằng chứng nghiệm thu bắt buộc cho mỗi ca
+- Ghi ID/ca, SHA ứng viên, run URL, OS/cấu hình/RAM/DPI, tệp fixture hoặc hash (không upload tài liệu riêng tư), thao tác, kết quả mong đợi/thực tế, log/ảnh hoặc số đo.
+- Trạng thái: TODO → code → CI PASS → runtime PASS → accepted. FAIL/BLOCKED phải ghi nguyên nhân và ca tái hiện; không tăng stage CSV chỉ vì thêm checklist.
+- Mốc hiệu năng đề xuất để đo và xác nhận với chủ dự án: input-to-paint p95 ≤ 100 ms khi gõ/chọn, không treo UI ≥ 500 ms trong chuỗi thao tác thường, preload không làm xấu p95; ghi cả cold/warm và peak RAM, không loại mẫu chậm. Đây là mục tiêu mới, chưa phải kết quả đo.
+- Không mua thêm SDK/API/VPS chỉ để nghiệm thu. File PPTX gốc và test tương tác Windows thực hiện cục bộ; dùng runner hiện có. Không tự phát hành tag, không bỏ qua kiểm thử hay dùng patch thay full installer.
 
 ### Quy tắc bắt buộc mỗi lượt
 1. Đọc main mới nhất, bảng trạng thái, mã nguồn liên quan và PR đang mở trước khi sửa. Yêu cầu "đẩy nhanh" nghĩa là xử lý blocker thực tế, không làm lại chức năng cũ hay tạo báo cáo thay cho sửa lỗi.
