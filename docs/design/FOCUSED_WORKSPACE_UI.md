@@ -26,3 +26,5 @@ The initial Windows screenshot exposed a dark native split-button strip. Excel n
 ## Real editor visual acceptance (staged)
 
 New isolated QA entry point opens the four existing CI fixtures in actual editor tabs, requires the native PDF reader, opens/closes/reopens each right inspector, captures editor and real context-specific four-action FloatMenu at 1366×768 and 1100×700, checks expected action IDs and dismissal, and verifies original fixture SHA-256 remains unchanged. Windows full CI must pass this test before packaging. These screenshots are not the standalone Ribbon mocks. This is a test implementation, not a recorded PASS; visual comparison and mutation/round-trip checks remain separate.
+
+The visual acceptance also invokes the actual Excel formula-assistant and native PDF search FloatMenu buttons and checks the visible target tool, without changing source content. It restores the contextual inspector and switches back through all open document tabs. Word/PPT command mutation or playback fidelity still use separate engine acceptance tests.

@@ -2423,11 +2423,53 @@ int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QStrin
             check(captured&&correct,prefix+" real four-action utility popup screenshot");
             check(current()==tab&&!QApplication::activePopupWidget(),prefix+" popup dismissal preserves document");
         }
+        // Exercise a real non-mutating command, not just popup decoration.
+        // Excel's formula assistant and PDF's native find panel have
+        // deterministic visible postconditions and need no modal dialogs.
+        if(i==1||i==3){
+            const QString command=i==1?QStringLiteral("xl:formulaAssistant"):QStringLiteral("pdfTools:search");
+            bool clicked=false;
+            QTimer invoke;invoke.setSingleShot(true);
+            connect(&invoke,&QTimer::timeout,this,[&]{
+                auto* popup=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                if(!popup||popup->objectName()!=QLatin1String("WorkspaceUtilityPopup"))return;
+                for(auto* button:popup->findChildren<QToolButton*>()){
+                    if(button->property("utilityCommand").toString()==command&&button->isVisible()&&button->isEnabled()){
+                        clicked=true;button->click();return;
+                    }
+                }
+                popup->close();
+            });
+            QTimer watchdog;watchdog.setSingleShot(true);
+            connect(&watchdog,&QTimer::timeout,this,[]{if(auto* popup=QApplication::activePopupWidget())popup->close();});
+            invoke.start(200);watchdog.start(1500);utility->click();invoke.stop();watchdog.stop();pump(450);
+            bool routed=false;
+            if(i==1){
+                auto* tools=tab->findChild<QTabWidget*>(QStringLiteral("ExcelTools"));
+                routed=tools&&tools->isVisible()&&tools->currentIndex()==0;
+                if(routed){tools->setCurrentIndex(2);pump(250);}
+            }else{
+                auto* find=tab->findChild<QWidget*>(QStringLiteral("pdfSearchPanel"));
+                routed=find&&find->isVisible();
+                auto* toggle=tab->findChild<QPushButton*>(QStringLiteral("pdfSearchToggle"));
+                if(routed&&toggle&&toggle->isChecked()){toggle->click();pump(150);}
+            }
+            check(clicked&&routed&&current()==tab&&!QApplication::activePopupWidget(),names[i]+" utility command opens actual tool");
+        }
         handle->click();pump(450);
         check(!panel->isVisible(),names[i]+" right panel closes");
         handle->click();pump(450);
         check(panel->isVisible(),names[i]+" right panel reopens");
         check(digest(fixtures[i])==before,names[i]+" fixture unchanged");
+    }
+    // Verify switching back to earlier tabs keeps the original document
+    // grouping and restores the actual Ribbon/utility context.
+    for(int i=m_tabs->count()-1;i>=0;--i){
+        auto* tab=qobject_cast<DocumentTab*>(m_tabs->widget(i));
+        if(!tab)continue;
+        selectDocumentTab(i);pump(200);
+        check(current()==tab&&m_stack->currentWidget()==m_docArea,
+              QStringLiteral("Switch back to ")+QString::fromUtf8(dung::kindName(tab->kind())));
     }
     log<<"Failures: "<<failures<<'\n';log.flush();
     return failures?7:0;
