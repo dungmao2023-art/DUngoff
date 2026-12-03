@@ -172,6 +172,7 @@ void TileView::resetForPartChange() {
     m_tiles.clear(); m_dirtyTiles.clear(); m_deferredPaint=QRegion(); m_tilePaintTimer.stop();
     m_selection.clear();
     m_graphicBounds=QRect();m_graphicPayload.clear();m_graphicDrag=0;
+    m_calcGraphicBounds=QRect();
     viewport()->unsetCursor();
     m_cellArea = QRect();
     m_autoFillArea = QRect(); m_nativeFillDrag = false;
@@ -621,6 +622,23 @@ void TileView::handleEvent(int type, const QString& payload) {
         break;
     }
     case LOK_CALLBACK_GRAPHIC_SELECTION: {
+        if(m_isCalc){
+            // Calc also emits graphic selections for drawings and charts.
+            // Keep the rectangle only for contextual UI, not PPT rendering
+            // or transform gestures. EMPTY/invalid payload clears the cache.
+            m_calcGraphicBounds=QRect();
+            static const QRegularExpression calcRect(QStringLiteral(R"(^\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,|\s*$))"));
+            const auto match=calcRect.match(payload);
+            if(match.hasMatch()){
+                bool xok=false,yok=false,wok=false,hok=false;
+                const int x=match.captured(1).toInt(&xok),y=match.captured(2).toInt(&yok),
+                    w=match.captured(3).toInt(&wok),h=match.captured(4).toInt(&hok);
+                if(xok&&yok&&wok&&hok&&qAbs(qint64(x))<=10000000&&qAbs(qint64(y))<=10000000&&
+                   w>0&&h>0&&w<=10000000&&h<=10000000)
+                    m_calcGraphicBounds=QRect(x,y,w,h);
+            }
+            break;
+        }
         if(m_doc->kind()!=dung::DocKind::Presentation)break;
         const auto old=selectionPaintRegion();
         m_graphicBounds=QRect();m_graphicPayload.clear();m_graphicResizable=false;m_graphicRotatable=false;
