@@ -451,12 +451,19 @@ DocumentTab::DocumentTab(std::unique_ptr<dung::Document> doc, QWidget* parent)
         auto edit = std::make_shared<FormulaEdit>();
         connect(m_formula, &QLineEdit::textEdited, this, [this, edit](const QString&) {
             if (edit->active || !m_doc || !m_view || m_doc->readOnly()) return;
-            m_doc->waitInputIdle();
-            edit->active = true;
-            edit->part = m_doc->currentPart();
-            edit->sheet = m_doc->partName(edit->part);
-            edit->cell = dataassist::bridgeConfirmedCell(ss(m_view->selectedCellRange()),
+            // Keep the first keystroke entirely on cached UI/callback data.
+            // An uncertain target must never be bound later to another cell.
+            edit->active=true;
+            edit->part=-1;edit->sheet.clear();edit->cell.clear();
+            if(!m_sheets||m_sheets->currentIndex()<0||m_view->interactionActive()||
+               !m_view->hasSingleCalcCellTarget()||!m_doc->inputIdleFor(100))return;
+            const auto cell=dataassist::bridgeConfirmedCell(ss(m_cellAddress),
                 m_doc->lastPayload(LOK_CALLBACK_CELL_ADDRESS));
+            if(cell.empty())return;
+            edit->part=m_sheets->currentIndex();
+            edit->sheet=ss(m_sheets->tabText(edit->part));
+            edit->cell=cell;
+            // Commit still performs the existing full engine/geometry check.
         });
         auto commitFormula = [this, edit](bool focusView) {
             if (!m_doc || !m_view || m_doc->readOnly())return;
@@ -464,9 +471,12 @@ DocumentTab::DocumentTab(std::unique_ptr<dung::Document> doc, QWidget* parent)
             const QString draft=m_formula->text();
             // Clear before invoking a modal dialog or changing focus to avoid double commits.
             edit->active=false;
-            m_doc->waitInputIdle();
-            const auto cell=dataassist::bridgeConfirmedCell(ss(m_view->selectedCellRange()),
-                m_doc->lastPayload(LOK_CALLBACK_CELL_ADDRESS));
+            std::string cell;
+            if(!edit->cell.empty()){
+                m_doc->waitInputIdle();
+                cell=dataassist::bridgeConfirmedCell(ss(m_view->selectedCellRange()),
+                    m_doc->lastPayload(LOK_CALLBACK_CELL_ADDRESS));
+            }
             if (edit->cell.empty() || cell!=edit->cell || m_doc->currentPart()!=edit->part ||
                 m_doc->partName(edit->part)!=edit->sheet) {
                 m_formula->setText(qs(m_doc->lastPayload(LOK_CALLBACK_CELL_FORMULA)));
