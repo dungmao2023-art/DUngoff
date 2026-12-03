@@ -348,6 +348,206 @@ Install "repair-invalid-inventory" "main,dict_vi" $tasksAll $dir1
 Ok ((Test-Path -LiteralPath $invalidFixture) -and ((Get-FileHash -LiteralPath $invalidFixture).Hash.ToLowerInvariant() -eq $invalidHash)) "[repair] malformed old inventory prevents deletion"
 Ok ((Select-String -LiteralPath (Join-Path $Report "setup-repair-invalid-inventory.log") -SimpleMatch "Program cleanup skipped: previous inventory missing or invalid" -Quiet)) "[repair] invalid inventory refusal logged"
 Remove-Item -LiteralPath $invalidFixture -ErrorAction SilentlyContinue
+
+# Deliberately unhealthy next-version fixture. It is a tiny QA-only Inno
+# package, NOT a distributable Dũng Office release. The recovery package is
+# this run's actual complete installer. No fixture goes into installer/Output.
+if ($RecoveryTest -and $env:GITHUB_ACTIONS -eq "true" -and $script:fails -eq 0) {
+  $rollbackReport = Join-Path $Report "recovery-rollback"
+  $fixtureRoot = Join-Path $env:RUNNER_TEMP ("rollback-fixture-" + [guid]::NewGuid().ToString("N"))
+  try {
+    New-Item -ItemType Directory -Force -Path $rollbackReport,$fixtureRoot -ErrorAction Stop | Out-Null
+    $previous = [string]$buildInfo.application_version
+    $parts = $previous.Split('.')
+    if ($parts.Count -ne 3 -or $previous -notmatch '^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}
+
+# Gỡ
+Uninstall "full" $dir1
+Ok (-not (Test-Path $uninstKey)) "[full] mục gỡ cài đặt đã xoá"
+$left = FileSet $dir1
+Ok ($left.Count -eq 0) "[full] thư mục cài sạch sau khi gỡ (còn $($left.Count) tệp)"
+$left | Select-Object -First 20 | ForEach-Object { Say "    còn lại: $_" }
+Ok (-not (Test-Path -LiteralPath $startMenu)) "[full] lối tắt Start Menu đã xoá"
+Ok (-not (Test-Path -LiteralPath $desktopLnk)) "[full] lối tắt màn hình nền đã xoá"
+Ok (-not (Test-Path "HKCU:\Software\Classes\Applications\DungOffice.exe")) "[full] khoá Applications\DungOffice.exe đã xoá"
+foreach ($e in $exts) {
+  Ok (-not (Test-Path "HKCU:\Software\Classes\DungOffice.$e")) "[full] ProgID DungOffice.$e đã xoá"
+  Ok (-not (Test-Path "HKCU:\Software\Classes\.$e\OpenWithList\DungOffice.exe")) "[full] .$e\OpenWithList đã xoá"
+  $ow = (Get-Item "HKCU:\Software\Classes\.$e\OpenWithProgids" -ErrorAction SilentlyContinue)
+  Ok (-not ($ow -and ($ow.GetValueNames() -contains "DungOffice.$e"))) "[full] .$e\OpenWithProgids sạch"
+}
+foreach ($e in "docx", "xlsx", "pptx") { Ok ((RegDefault "HKCU:\Software\Classes\.$e") -ne "DungOffice.$e") "[full] giá trị mặc định .$e đã gỡ" }
+Ok ((RegDefault "HKCU:\Software\Classes\.pdf") -eq "OtherApp.pdf") "[full] .pdf vẫn là OtherApp.pdf sau khi gỡ"
+Remove-Item -Recurse -Force "HKCU:\Software\Classes\.pdf" -ErrorAction SilentlyContinue
+$afterRemove = Snapshot
+$diff = @(Compare-Object $before $afterRemove | Where-Object { $_.SideIndicator -eq "=>" } | ForEach-Object { $_.InputObject })
+Ok ($diff.Count -eq 0) "[full] không còn khoá registry nào do bộ cài tạo (thừa $($diff.Count))"
+$diff | Select-Object -First 20 | ForEach-Object { Say "    thừa: $_" }
+
+# ============ Kịch bản 2: tối thiểu (không từ điển), đường dẫn có dấu cách + tiếng Việt, chỉ liên kết .docx ============
+$dir2 = Join-Path $env:RUNNER_TEMP "Thư mục có dấu cách\Dũng Office Cài đặt"
+$before2 = Snapshot
+Install "compact" "main" "startmenu,assoc_docx" $dir2
+Ok (Test-Path -LiteralPath "$dir2\DungOffice.exe") "[compact] có DungOffice.exe trong đường dẫn có dấu cách và tiếng Việt: $dir2"
+$inst2 = FileSet $dir2
+$missing2 = @($srcFiles | Where-Object { $inst2 -notcontains $_ })
+Ok ($missing2.Count -eq 0) "[compact] đủ mọi tệp ứng dụng (thiếu $($missing2.Count))"
+Ok (-not (Test-Path -LiteralPath "$dir2\dictionaries\vi")) "[compact] KHÔNG có thư mục dictionaries\vi khi không chọn từ điển"
+Ok ((@($inst2 | Where-Object { $_ -match '(^|\\)vi[_-][^\\]*\.(dic|aff)$|(^|\\)vi\.(dic|aff)$' })).Count -eq 0) "[compact] không có tệp từ điển vi nào"
+$cmd2 = RegDefault "HKCU:\Software\Classes\DungOffice.docx\shell\open\command"
+Ok ($cmd2 -eq "`"$dir2\DungOffice.exe`" `"%1`"") "[compact] lệnh mở .docx đúng và có ngoặc kép quanh đường dẫn: $cmd2"
+Ok (-not (Test-Path "HKCU:\Software\Classes\DungOffice.xlsx")) "[compact] không tạo liên kết .xlsx khi không chọn"
+Ok (-not (Test-Path -LiteralPath $desktopLnk)) "[compact] không có lối tắt màn hình nền khi không chọn"
+Ok ((LnkTarget $startMenu) -eq "$dir2\DungOffice.exe") "[compact] lối tắt Start Menu trỏ đúng đường dẫn có dấu: $(LnkTarget $startMenu)"
+# Mô phỏng Explorer: chạy đúng lệnh trong registry với tệp .docx
+if ($cmd2) {
+  $exe2 = "$dir2\DungOffice.exe"
+  RunInstalledApp "compact" $exe2
+}
+Uninstall "compact" $dir2
+Ok (-not (Test-Path $uninstKey)) "[compact] mục gỡ cài đặt đã xoá"
+$left2 = FileSet $dir2
+Ok ($left2.Count -eq 0) "[compact] thư mục cài sạch sau khi gỡ (còn $($left2.Count) tệp)"
+$left2 | Select-Object -First 20 | ForEach-Object { Say "    còn lại: $_" }
+Ok (-not (Test-Path -LiteralPath $startMenu)) "[compact] lối tắt Start Menu đã xoá"
+$diff2 = @(Compare-Object $before2 (Snapshot) | Where-Object { $_.SideIndicator -eq "=>" } | ForEach-Object { $_.InputObject })
+Ok ($diff2.Count -eq 0) "[compact] không còn khoá registry thừa ($($diff2.Count))"
+$diff2 | Select-Object -First 20 | ForEach-Object { Say "    thừa: $_" }
+
+# Dữ liệu người dùng cố ý để lại (cài đặt, bản phục hồi...)
+foreach ($d in (Join-Path $env:APPDATA "DungOffice"), (Join-Path $env:LOCALAPPDATA "DungOffice"), (Join-Path $env:APPDATA "Dung Office")) {
+  if (Test-Path -LiteralPath $d) { Note "dữ liệu người dùng còn lại sau khi gỡ (bộ cài không xoá, có chủ ý?): $d ($(@(Get-ChildItem -LiteralPath $d -Recurse -File -ErrorAction SilentlyContinue).Count) tệp)" }
+}
+Get-ChildItem "HKCU:\Software" -ErrorAction SilentlyContinue | Where-Object { $_.Name -match "Dung|Dũng" } | ForEach-Object { Note "khoá cài đặt của app còn lại: $($_.Name)" }
+
+Say ""
+Say "TỔNG KẾT: $script:fails lỗi"
+exit ([int]($script:fails -gt 0))
+ -or [long]$parts[2] -ge 999999999) {
+      throw "Rollback QA requires a stable numeric previous version"
+    }
+    $target = "$($parts[0]).$($parts[1]).$([long]$parts[2]+1)"
+    $fixtureExe = Join-Path $fixtureRoot "DungOffice.exe"
+    Copy-Item -LiteralPath $RecoveryTest -Destination $fixtureExe -ErrorAction Stop
+    $fixtureHash = (Get-FileHash -LiteralPath $fixtureExe -Algorithm SHA256).Hash.ToLowerInvariant()
+    @{schema=1;application_version=$target;application_sha256=$fixtureHash} |
+      ConvertTo-Json | Set-Content -LiteralPath (Join-Path $fixtureRoot "BUILD-INFO.json") -Encoding UTF8
+    $iss = Join-Path $fixtureRoot "broken-upgrade.iss"
+    @"
+[Setup]
+AppId=DungOffice-Rollback-QA-Fixture
+AppName=DungOffice QA broken upgrade
+AppVersion=$target
+DefaultDirName={localappdata}\Programs\DungOffice
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+Uninstallable=no
+CreateUninstallRegKey=no
+DisableDirPage=yes
+DisableReadyPage=yes
+UsePreviousAppDir=no
+CloseApplications=no
+RestartApplications=no
+OutputDir=$fixtureRoot
+OutputBaseFilename=DungOffice-Setup-$target-x64
+Compression=lzma2
+[Files]
+Source: "$fixtureExe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "$fixtureRoot\BUILD-INFO.json"; DestDir: "{app}"; Flags: ignoreversion
+"@ | Set-Content -LiteralPath $iss -Encoding UTF8
+    $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+    & $iscc $iss *>&1 | Tee-Object -FilePath (Join-Path $rollbackReport "fixture-build.log")
+    if ($LASTEXITCODE -ne 0) { throw "Broken-upgrade fixture compilation failed" }
+    $badSetup = Join-Path $fixtureRoot "DungOffice-Setup-$target-x64.exe"
+    $badHash = (Get-FileHash -LiteralPath $badSetup -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+    $goodHash = (Get-FileHash -LiteralPath $Setup -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+    $runnerArgs = @("--installed-rollback-smoke",$dir1,$previous,$target,$goodHash,$badHash,(Resolve-Path -LiteralPath $Setup).Path,$badSetup)
+    $runnerLog = Join-Path $rollbackReport "supervisor.log"
+    & $RecoveryTest @runnerArgs *>&1 | Tee-Object -FilePath $runnerLog
+    $rollbackCode = $LASTEXITCODE
+    Ok ($rollbackCode -eq 0) "[rollback] failed target health triggers actual full previous installer (exit $rollbackCode)"
+    Ok ((Test-Path -LiteralPath $keepFile) -and ((Get-FileHash -LiteralPath $keepFile).Hash -eq $keepHash)) "[rollback] user document unchanged"
+    Ok ((Get-FileHash -LiteralPath (Join-Path $dir1 "DungOffice.exe") -Algorithm SHA256).Hash.ToLowerInvariant() -eq $buildInfo.application_sha256) "[rollback] actual previous executable restored"
+    $txnLine = Select-String -LiteralPath $runnerLog -Pattern '^RECOVERY_QA_TRANSACTION (.+)
+
+# Gỡ
+Uninstall "full" $dir1
+Ok (-not (Test-Path $uninstKey)) "[full] mục gỡ cài đặt đã xoá"
+$left = FileSet $dir1
+Ok ($left.Count -eq 0) "[full] thư mục cài sạch sau khi gỡ (còn $($left.Count) tệp)"
+$left | Select-Object -First 20 | ForEach-Object { Say "    còn lại: $_" }
+Ok (-not (Test-Path -LiteralPath $startMenu)) "[full] lối tắt Start Menu đã xoá"
+Ok (-not (Test-Path -LiteralPath $desktopLnk)) "[full] lối tắt màn hình nền đã xoá"
+Ok (-not (Test-Path "HKCU:\Software\Classes\Applications\DungOffice.exe")) "[full] khoá Applications\DungOffice.exe đã xoá"
+foreach ($e in $exts) {
+  Ok (-not (Test-Path "HKCU:\Software\Classes\DungOffice.$e")) "[full] ProgID DungOffice.$e đã xoá"
+  Ok (-not (Test-Path "HKCU:\Software\Classes\.$e\OpenWithList\DungOffice.exe")) "[full] .$e\OpenWithList đã xoá"
+  $ow = (Get-Item "HKCU:\Software\Classes\.$e\OpenWithProgids" -ErrorAction SilentlyContinue)
+  Ok (-not ($ow -and ($ow.GetValueNames() -contains "DungOffice.$e"))) "[full] .$e\OpenWithProgids sạch"
+}
+foreach ($e in "docx", "xlsx", "pptx") { Ok ((RegDefault "HKCU:\Software\Classes\.$e") -ne "DungOffice.$e") "[full] giá trị mặc định .$e đã gỡ" }
+Ok ((RegDefault "HKCU:\Software\Classes\.pdf") -eq "OtherApp.pdf") "[full] .pdf vẫn là OtherApp.pdf sau khi gỡ"
+Remove-Item -Recurse -Force "HKCU:\Software\Classes\.pdf" -ErrorAction SilentlyContinue
+$afterRemove = Snapshot
+$diff = @(Compare-Object $before $afterRemove | Where-Object { $_.SideIndicator -eq "=>" } | ForEach-Object { $_.InputObject })
+Ok ($diff.Count -eq 0) "[full] không còn khoá registry nào do bộ cài tạo (thừa $($diff.Count))"
+$diff | Select-Object -First 20 | ForEach-Object { Say "    thừa: $_" }
+
+# ============ Kịch bản 2: tối thiểu (không từ điển), đường dẫn có dấu cách + tiếng Việt, chỉ liên kết .docx ============
+$dir2 = Join-Path $env:RUNNER_TEMP "Thư mục có dấu cách\Dũng Office Cài đặt"
+$before2 = Snapshot
+Install "compact" "main" "startmenu,assoc_docx" $dir2
+Ok (Test-Path -LiteralPath "$dir2\DungOffice.exe") "[compact] có DungOffice.exe trong đường dẫn có dấu cách và tiếng Việt: $dir2"
+$inst2 = FileSet $dir2
+$missing2 = @($srcFiles | Where-Object { $inst2 -notcontains $_ })
+Ok ($missing2.Count -eq 0) "[compact] đủ mọi tệp ứng dụng (thiếu $($missing2.Count))"
+Ok (-not (Test-Path -LiteralPath "$dir2\dictionaries\vi")) "[compact] KHÔNG có thư mục dictionaries\vi khi không chọn từ điển"
+Ok ((@($inst2 | Where-Object { $_ -match '(^|\\)vi[_-][^\\]*\.(dic|aff)$|(^|\\)vi\.(dic|aff)$' })).Count -eq 0) "[compact] không có tệp từ điển vi nào"
+$cmd2 = RegDefault "HKCU:\Software\Classes\DungOffice.docx\shell\open\command"
+Ok ($cmd2 -eq "`"$dir2\DungOffice.exe`" `"%1`"") "[compact] lệnh mở .docx đúng và có ngoặc kép quanh đường dẫn: $cmd2"
+Ok (-not (Test-Path "HKCU:\Software\Classes\DungOffice.xlsx")) "[compact] không tạo liên kết .xlsx khi không chọn"
+Ok (-not (Test-Path -LiteralPath $desktopLnk)) "[compact] không có lối tắt màn hình nền khi không chọn"
+Ok ((LnkTarget $startMenu) -eq "$dir2\DungOffice.exe") "[compact] lối tắt Start Menu trỏ đúng đường dẫn có dấu: $(LnkTarget $startMenu)"
+# Mô phỏng Explorer: chạy đúng lệnh trong registry với tệp .docx
+if ($cmd2) {
+  $exe2 = "$dir2\DungOffice.exe"
+  RunInstalledApp "compact" $exe2
+}
+Uninstall "compact" $dir2
+Ok (-not (Test-Path $uninstKey)) "[compact] mục gỡ cài đặt đã xoá"
+$left2 = FileSet $dir2
+Ok ($left2.Count -eq 0) "[compact] thư mục cài sạch sau khi gỡ (còn $($left2.Count) tệp)"
+$left2 | Select-Object -First 20 | ForEach-Object { Say "    còn lại: $_" }
+Ok (-not (Test-Path -LiteralPath $startMenu)) "[compact] lối tắt Start Menu đã xoá"
+$diff2 = @(Compare-Object $before2 (Snapshot) | Where-Object { $_.SideIndicator -eq "=>" } | ForEach-Object { $_.InputObject })
+Ok ($diff2.Count -eq 0) "[compact] không còn khoá registry thừa ($($diff2.Count))"
+$diff2 | Select-Object -First 20 | ForEach-Object { Say "    thừa: $_" }
+
+# Dữ liệu người dùng cố ý để lại (cài đặt, bản phục hồi...)
+foreach ($d in (Join-Path $env:APPDATA "DungOffice"), (Join-Path $env:LOCALAPPDATA "DungOffice"), (Join-Path $env:APPDATA "Dung Office")) {
+  if (Test-Path -LiteralPath $d) { Note "dữ liệu người dùng còn lại sau khi gỡ (bộ cài không xoá, có chủ ý?): $d ($(@(Get-ChildItem -LiteralPath $d -Recurse -File -ErrorAction SilentlyContinue).Count) tệp)" }
+}
+Get-ChildItem "HKCU:\Software" -ErrorAction SilentlyContinue | Where-Object { $_.Name -match "Dung|Dũng" } | ForEach-Object { Note "khoá cài đặt của app còn lại: $($_.Name)" }
+
+Say ""
+Say "TỔNG KẾT: $script:fails lỗi"
+exit ([int]($script:fails -gt 0))
+ | Select-Object -Last 1
+    if ($txnLine) {
+      $txnPath = $txnLine.Matches[0].Groups[1].Value
+      foreach ($name in @("result.json","install.claim","rollback.claim","setup-$previous.log","setup-$target.log")) {
+        $source = Join-Path $txnPath $name
+        if (Test-Path -LiteralPath $source -PathType Leaf) { Copy-Item -LiteralPath $source -Destination $rollbackReport -Force }
+      }
+    }
+  } catch {
+    Ok $false "[rollback] $($_.Exception.Message)"
+  } finally {
+    # Only remove the random CI-only fixture directory, never the installation.
+    if (Test-Path -LiteralPath $fixtureRoot) { Remove-Item -LiteralPath $fixtureRoot -Recurse -Force -ErrorAction SilentlyContinue }
+  }
+}
 Remove-Item -LiteralPath $keepFile -ErrorAction SilentlyContinue
 
 # Gỡ
