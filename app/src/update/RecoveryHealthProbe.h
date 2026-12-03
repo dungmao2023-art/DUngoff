@@ -38,7 +38,8 @@ enum class InstalledIdentity { Verified, Broken, Unconfirmed };
 // Access failures, unsafe paths and unknown metadata remain inconclusive.
 // Never launch a binary which fails identity verification.
 inline InstalledIdentity inspectRecoveryInstalledIdentity(
-    const QString& root,const QString& expected,QString* executableHash=nullptr){
+    const QString& root,const QString& expected,QString* executableHash=nullptr,
+    bool requireProbeProtocol=false){
     using I=InstalledIdentity;
     if(!ordinaryRecoveryPath(root,true)||!safeReleaseSegment(expected))
         return I::Unconfirmed;
@@ -71,6 +72,8 @@ inline InstalledIdentity inspectRecoveryInstalledIdentity(
         return I::Unconfirmed;
     if(QString::fromLatin1(actual.result().toHex())!=hash||version!=expected)
         return I::Broken;
+    if(requireProbeProtocol&&obj.value(QStringLiteral("recovery_probe_protocol")).toInt()!=1)
+        return I::Unconfirmed;
     if(executableHash)*executableHash=hash;
     return I::Verified;
 }
@@ -93,7 +96,7 @@ inline RecoveryHealthResult probeRecoveryHealth(const QString& installRoot,
     QString beforeHash;
     if(!ordinaryRecoveryPath(transactionDir,true))
         return {StartupOutcome::Indeterminate,QStringLiteral("Unsafe transaction directory")};
-    const auto identity=inspectRecoveryInstalledIdentity(installRoot,expectedVersion,&beforeHash);
+    const auto identity=inspectRecoveryInstalledIdentity(installRoot,expectedVersion,&beforeHash,true);
     if(identity==InstalledIdentity::Broken)
         return {StartupOutcome::Failed,QStringLiteral("Installed version or executable hash does not match")};
     if(identity!=InstalledIdentity::Verified)
