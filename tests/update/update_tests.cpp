@@ -259,6 +259,53 @@ int main(int argc, char** argv) {
         return s.sendToRunning(args.mid(3), 5000) ? 0 : 3;
     }
 #ifdef Q_OS_WIN
+    // Only used by the synthetic broken-upgrade fixture. The test executable
+    // is never distributed as an application.
+    if(qEnvironmentVariableIsSet("DUNG_OFFICE_WARMUP_TEST_DIR")&&
+       QFileInfo(app.applicationFilePath()).fileName().compare(
+         QStringLiteral("DungOffice.exe"),Qt::CaseInsensitive)==0)return 42;
+    // Actual Windows rollback with a CI-built failing upgrade fixture and
+    // the current run's full installer as the known-good previous version.
+    // Never exposed by the production updater or included in its payload.
+    if(args.size()==9&&args.at(1)==QStringLiteral("--installed-rollback-smoke")){
+        if(qEnvironmentVariable("GITHUB_ACTIONS")!=QStringLiteral("true"))return 2;
+        QCoreApplication::setOrganizationName(QStringLiteral("DungOffice"));
+        QCoreApplication::setApplicationName(QStringLiteral("DungOffice"));
+        update::SupervisorRequest r;
+        r.installRoot=args.at(2);r.previous=args.at(3);r.target=args.at(4);
+        r.previousHash=args.at(5);r.targetHash=args.at(6);
+        const auto previousSource=args.at(7),targetSource=args.at(8);
+        if(!update::recoveryInstalledIdentity(r.installRoot,r.previous,nullptr)||
+           !update::isNewer(r.previous,r.target)||
+           !update::verifyFile(previousSource,r.previousHash,nullptr)||
+           !update::verifyFile(targetSource,r.targetHash,nullptr))return 11;
+        r.transactionRoot=update::recoveryTransactionRoot();
+        if(r.transactionRoot.isEmpty()||!QDir().mkpath(r.transactionRoot)||
+           !update::safeRecoveryGateRoot(r.transactionRoot))return 12;
+        QTemporaryDir txn(QDir(r.transactionRoot).filePath(QStringLiteral("rollback-qa-XXXXXX")));
+        if(!txn.isValid())return 13;
+        r.transactionDir=txn.path();txn.setAutoRemove(false);
+        const QDir dir(r.transactionDir);
+        r.previousInstaller=dir.filePath(QStringLiteral("DungOffice-Setup-")+r.previous+QStringLiteral("-x64.exe"));
+        r.targetInstaller=dir.filePath(QStringLiteral("DungOffice-Setup-")+r.target+QStringLiteral("-x64.exe"));
+        if(!QFile::copy(previousSource,r.previousInstaller)||!QFile::copy(targetSource,r.targetInstaller))return 14;
+        r.authorized=true;
+        std::printf("RECOVERY_QA_TRANSACTION %s\n",qPrintable(r.transactionDir));
+        std::fflush(stdout);
+        const auto result=update::superviseRecovery(r);
+        if(result!=update::SupervisorResult::Restored){
+            std::printf("FAIL rollback result %d\n",static_cast<int>(result));return 15;
+        }
+        if(!update::recoveryInstalledIdentity(r.installRoot,r.previous,nullptr)||
+           !QFileInfo::exists(dir.filePath("install.claim"))||
+           !QFileInfo::exists(dir.filePath("rollback.claim")))return 16;
+        QFile report(dir.filePath("result.json"));
+        if(!report.open(QIODevice::ReadOnly)||
+           QJsonDocument::fromJson(report.readAll()).object().value("result").toString()!="restored")return 17;
+        if(update::superviseRecovery(r)!=update::SupervisorResult::Refused)return 18;
+        std::puts("PASS failed target health restored actual full previous installer; second attempt refused");
+        return 0;
+    }
     // CI-only installed-app test. This test executable is never shipped.
     // Exercise the real setup adapter using this CI run's full installer,
     // not an arbitrary release or a synthetic executable.
