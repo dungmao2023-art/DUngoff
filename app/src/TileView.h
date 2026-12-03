@@ -45,9 +45,12 @@ public:
     bool hasCellCursor() const { return m_hasCell; }
     // Geometry-only check for the formula bar's first keystroke.
     // The caller must still validate address and sheet at commit.
+    bool calcObjectSelected() const {
+        return m_isCalc&&(m_calcGraphicBounds.isValid()||m_calcChartContext);
+    }
     bool hasSingleCalcCellTarget() const {
         return m_isCalc&&m_hasCell&&m_cellCursor.isValid()&&
-            !m_calcGraphicBounds.isValid()&&!m_calcChartContext&&
+            !calcObjectSelected()&&
             (m_cellArea.isEmpty()||m_cellArea==m_cellCursor);
     }
     QRect caretViewRect() const;        // con trỏ chữ trong toạ độ viewport (rỗng nếu chưa có)
