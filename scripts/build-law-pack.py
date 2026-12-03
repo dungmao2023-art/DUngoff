@@ -15,9 +15,14 @@ import os
 import re
 
 SOURCES = [
-    ("Van-thu/30-2020-ND-CP - Cong tac van thu.pdf", "Văn thư", "https://vanban.chinhphu.vn/?docid=199378&pageid=27160", "https://datafiles.chinhphu.vn/cpp/files/vbpq/2020/03/30.signed.pdf"),
-    ("Lao-dong/45-2019-QH14 - Bo luat Lao dong.pdf", "Lao động", "https://vanban.chinhphu.vn/?classid=1&docid=198540&pageid=27160", "https://datafiles.chinhphu.vn/cpp/files/vbpq/2019/12/45.signed.pdf"),
-    ("Lao-dong/145-2020-ND-CP - Dieu kien lao dong.pdf", "Lao động", "https://vanban.chinhphu.vn/default.aspx?docid=201967&pageid=27160", "https://datafiles.chinhphu.vn/cpp/files/vbpq/2020/12/145.signed.pdf"),
+    ("Van-thu/30-2020-ND-CP - Công tác văn thư.pdf", "Văn thư", "https://vanban.chinhphu.vn/?docid=199378&pageid=27160", "https://datafiles.chinhphu.vn/cpp/files/vbpq/2020/03/30.signed.pdf"),
+    ("Lao-dong/45-2019-QH14 - Bộ luật Lao động.pdf", "Lao động", "https://vanban.chinhphu.vn/?classid=1&docid=198540&pageid=27160", "https://datafiles.chinhphu.vn/cpp/files/vbpq/2019/12/45.signed.pdf"),
+    ("Lao-dong/145-2020-ND-CP - Điều kiện lao động.pdf", "Lao động", "https://vanban.chinhphu.vn/default.aspx?docid=201967&pageid=27160", "https://datafiles.chinhphu.vn/cpp/files/vbpq/2020/12/145.signed.pdf"),
+    ("Ke-toan/88-2015-QH13 - Luật Kế toán.pdf", "Kế toán", "https://vanban.chinhphu.vn/?docid=183198&pageid=27160", "https://datafiles.chinhphu.vn/cpp/files/vbpq/2016/01/88.signed.pdf"),
+    ("Bao-hiem/41-2024-QH15 - Luật Bảo hiểm xã hội.pdf", "Bảo hiểm xã hội", "https://vanban.chinhphu.vn/?classid=1&docid=211199&pageid=27160&typegroupid=3", "https://datafiles.chinhphu.vn/cpp/files/vbpq/2024/9/41-2024-qh15.pdf"),
+    ("Hoa-don/123-2020-ND-CP - Hóa đơn chứng từ.pdf", "Hóa đơn và chứng từ", "https://vanban.chinhphu.vn/?classid=1&docid=201365&pageid=27160", "https://datafiles.chinhphu.vn/cpp/files/vbpq/2020/10/123.signed_01.pdf"),
+    ("Hoa-don/70-2025-ND-CP - Sửa đổi Nghị định 123.pdf", "Hóa đơn và chứng từ", "https://vanban.chinhphu.vn/?classid=1&docid=213179&pageid=27160&typegroupid=4", "https://datafiles.chinhphu.vn/cpp/files/vbpq/2025/3/70-nd-cp.signed.pdf"),
+    ("Hoa-don/32-2025-TT-BTC - Hướng dẫn hóa đơn chứng từ.pdf", "Hóa đơn và chứng từ", "https://vanban.chinhphu.vn/?classid=1&docid=213855&pageid=27160&typegroupid=6", "https://datafiles.chinhphu.vn/cpp/files/vbpq/2025/6/32-btc.pdf"),
 ]
 LIMIT = 32 * 1024 * 1024
 PACK_LIMIT = 100 * 1024 * 1024
@@ -35,7 +40,7 @@ def fetch(url):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path)
-    parser.add_argument("--version", default="2026.12.4")
+    parser.add_argument("--version", default="2026.12.4.1")
     args = parser.parse_args()
     if not re.fullmatch(r'[0-9]+(?:\.[0-9]+){1,3}', args.version):
         parser.error('Use a numeric pack version, e.g. 2026.12.4.')
