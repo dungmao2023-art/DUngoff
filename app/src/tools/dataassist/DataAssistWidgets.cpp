@@ -393,6 +393,12 @@ private:
         const auto reader = readSelection_ ? readSelection_ : hooks().selectedRangeText;
         if (!reader) { out_->setPlainText(QStringLiteral("Chưa nối với bảng tính.")); return; }
         const QString text = reader();
+        if(readSelection_&&text.isNull()){
+            // Preserve manually pasted or imported data, but never claim
+            // that old input is the currently selected range.
+            out_->setPlainText(QStringLiteral("Không có vùng ô hợp lệ đang chọn. Chọn lại ô hoặc vùng dữ liệu; nội dung đã nhập trước đó vẫn được giữ."));
+            return;
+        }
         if (text.size() > 200000) {
             input_->clear();
             out_->setPlainText(QStringLiteral("Vùng quá lớn để thống kê nhanh. Hãy chọn vùng nhỏ hơn."));
