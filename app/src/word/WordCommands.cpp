@@ -175,16 +175,33 @@ std::vector<std::string> parseFontList(const std::string& json) {
     return fonts;
 }
 
+// Unicode White_Space characters, expressed as UTF-8 byte sequences.
+// This remains a whitespace-delimited count, not linguistic segmentation.
 int countWords(const std::string& s) {
     int n = 0;
     bool in = false;
-    for (size_t i = 0; i < s.size(); ++i) {
-        const unsigned char c = (unsigned char)s[i];
-        bool space = c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
-        // U+00A0 (C2 A0) coi là khoảng trắng
-        if (c == 0xC2 && i + 1 < s.size() && (unsigned char)s[i + 1] == 0xA0) { space = true; ++i; }
+    for (size_t i = 0; i < s.size();) {
+        const auto c = static_cast<unsigned char>(s[i]);
+        size_t width = 1;
+        bool space = c == 0x20 || (c >= 0x09 && c <= 0x0D);
+        if (i + 1 < s.size()) {
+            const auto b = static_cast<unsigned char>(s[i+1]);
+            if (c == 0xC2 && (b == 0x85 || b == 0xA0)) {
+                space = true; width = 2; // NEL, NBSP
+            } else if (i + 2 < s.size()) {
+                const auto d = static_cast<unsigned char>(s[i+2]);
+                space = space ||
+                    (c == 0xE1 && b == 0x9A && d == 0x80) || // U+1680
+                    (c == 0xE2 && b == 0x80 &&
+                     ((d >= 0x80 && d <= 0x8A) || d == 0xA8 || d == 0xA9 || d == 0xAF)) ||
+                    (c == 0xE2 && b == 0x81 && d == 0x9F) || // U+205F
+                    (c == 0xE3 && b == 0x80 && d == 0x80);   // U+3000
+                if (space && c >= 0xE0) width = 3;
+            }
+        }
         if (space) in = false;
         else if (!in) { in = true; ++n; }
+        i += width;
     }
     return n;
 }

@@ -186,6 +186,17 @@ int runWordTests(const fs::path& program, const fs::path& out) {
     check(has(selText(d), "Xin chao"), "Gõ văn bản và chọn tất cả", snippet(selText(d)));
     check(w::countWords(selText(d)) == 4, "Đếm từ (countWords) = 4 trên văn bản vừa gõ", std::to_string(w::countWords(selText(d))));
 
+    // Text copied from PDF/web may use non-ASCII whitespace.
+    check(w::countWords("Tiếng\xE2\x80\xAF" "Việt\xE2\x80\x83" "Dũng\xE3\x80\x80" "Office")==4,
+          "Unicode narrow NBSP, em and ideographic spaces separate words");
+    check(w::countWords("\xC2\x85\xE1\x9A\x80\xE2\x81\x9F\xE2\x80\xA8\xE2\x80\xA9")==0,
+          "Unicode-only whitespace contains no words");
+    check(w::countWords("a\xC2\xA0" "b\xE2\x80\x89" "c\xE2\x80\xA9" "d\r\n\t" "e")==5,
+          "Mixed Unicode separators and ASCII line breaks");
+    check(w::countWords("a\xE2\x80\x8B" "b")==1 &&
+          w::countWords("a\xE2\x80")==1 && w::countWords("")==0,
+          "Zero-width space is not Unicode White_Space; truncated bytes are safe");
+
     // ---------------- bật/tắt: đậm, nghiêng, gạch chân, gạch ngang ----------------
     struct Toggle { const char* uno; const char* html; };
     const Toggle toggles[] = {{".uno:Bold", "<b>"}, {".uno:Italic", "<i>"}, {".uno:Underline", "<u>"}, {".uno:Strikeout", "<s>"}};
