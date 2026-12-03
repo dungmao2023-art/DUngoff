@@ -239,6 +239,23 @@ Ok ((LnkTarget $desktopLnk) -eq "$dir1\DungOffice.exe") "[full] lối tắt màn
 RunInstalledApp "full" "$dir1\DungOffice.exe"
 RunInstalledApp "fulldiag" "$dir1\DungOffice.exe" -CleanDiag
 
+# Exercise the packaged helper outside the application installation.
+# No network, user data or installer execution is involved.
+$helperSmoke = Join-Path $Report "update-helper-smoke"
+try {
+  New-Item -ItemType Directory -Force -Path $helperSmoke | Out-Null
+  Copy-Item -Path (Join-Path $dir1 "update-helper\*") -Destination $helperSmoke -Recurse -Force -ErrorAction Stop
+  $helper = Start-Process -FilePath (Join-Path $helperSmoke "DungOfficeUpdateHelper.exe") -WorkingDirectory $helperSmoke -ArgumentList "--self-test" -PassThru
+  if (-not $helper.WaitForExit(30000)) {
+    $helper.Kill()
+    $helper.WaitForExit()
+    Ok $false "[update-helper] isolated runtime timed out"
+  } else {
+    Ok ($helper.ExitCode -eq 0) "[update-helper] isolated installed helper and TLS backend start"
+  }
+} catch {
+  Ok $false "[update-helper] $($_.Exception.Message)"
+}
 # Measure the actual installed executable, not an isolated build-tree binary.
 $warmReport = Join-Path $Report "office-warmup"
 New-Item -ItemType Directory -Force -Path $warmReport | Out-Null
