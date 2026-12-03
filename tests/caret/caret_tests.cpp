@@ -333,6 +333,12 @@ void runDoc(dung::Engine& eng, const QString& label, const QString& path, bool w
         pump(400);
         click(vp,QPoint(120,60));pump(500);
         check(view.cellSelectionViewRect()==view.cellCursorViewRect(),label + ": click một ô xóa viền vùng cũ");
+        check(view.hasSingleCalcCellTarget(),label+": cached single cell target available without header queries");
+        const auto headerCount=view.headerQueries();
+        view.handleEvent(LOK_CALLBACK_CONTEXT_CHANGED,QStringLiteral("com.sun.star.chart2.ChartDocument Chart"));
+        check(!view.hasSingleCalcCellTarget(),label+": cached formula target blocked in chart context");
+        view.handleEvent(LOK_CALLBACK_CONTEXT_CHANGED,QStringLiteral("com.sun.star.sheet.SpreadsheetDocument Cell"));
+        check(view.hasSingleCalcCellTarget()&&view.headerQueries()==headerCount,label+": cached formula target restored without engine header query");
         const auto releases=view.mouseUpDispatches();
         auto gesture=[&](QEvent::Type type,QPoint pos,Qt::MouseButton button,Qt::MouseButtons buttons){
             QMouseEvent event(type,pos,vp->mapToGlobal(pos),button,buttons,Qt::NoModifier);
