@@ -2,6 +2,7 @@
 #include "SingleInstance.h"
 #include "UpdateCore.h"
 #include "RecoveryHealthProbe.h"
+#include "RecoverySetupExecution.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -255,6 +256,22 @@ int main(int argc, char** argv) {
         return s.sendToRunning(args.mid(3), 5000) ? 0 : 3;
     }
     testVersions();
+    {
+        using update::classifyRecoverySetupExit;
+        using I=update::InstallOutcome;
+        check(classifyRecoverySetupExit(0).outcome==I::Completed,"Setup exit 0 completed");
+        check(classifyRecoverySetupExit(4).outcome==I::Failed,"Only fatal installation error authorizes recovery consideration");
+        check(classifyRecoverySetupExit(2).outcome==I::Cancelled&&classifyRecoverySetupExit(5).outcome==I::Cancelled,"Setup cancellations are not fatal failures");
+        check(classifyRecoverySetupExit(8).restartRequired&&classifyRecoverySetupExit(3010).restartRequired,"Setup restart required blocks automatic recovery");
+        bool safe=true;
+        for(int code:{-1,1,3,6,7,9,12345})
+            safe=safe&&classifyRecoverySetupExit(code).outcome==I::Pending;
+        check(safe,"Unknown or pre-installation failures never authorize recovery");
+        QTemporaryDir temp;
+        check(update::runRecoverySetup(temp.filePath("invalid.exe"),"1.2.3","",temp.path(),temp.path()).outcome==I::Pending,
+              "Reject unknown installer without starting a process");
+    }
+
     {
         using update::validRecoveryHealthReport;
         const std::string version="APP_VERSION 1.2.3\n";
