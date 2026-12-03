@@ -2227,6 +2227,55 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
             [this] { return qs(m_doc->selectionAs("text/plain;charset=utf-8")); },
             [this] { return m_doc&&m_doc->inputIdleFor(250); });
         addTool(m_rangeTools, tr("Vùng dữ liệu"));
+        // Preserve indices 0/1 used by existing ribbon actions.
+        auto* suggestions=new QWidget(m_excelTools);
+        suggestions->setObjectName(QStringLiteral("ExcelContextSuggestions"));
+        auto* suggestedLayout=new QVBoxLayout(suggestions);
+        suggestedLayout->setContentsMargins(10,10,10,10);suggestedLayout->setSpacing(6);
+        auto* suggestedTitle=new QLabel(tr("Gợi ý theo vùng chọn"),suggestions);
+        suggestedTitle->setObjectName(QStringLiteral("ExcelContextTitle"));
+        suggestedTitle->setWordWrap(true);suggestedLayout->addWidget(suggestedTitle);
+        auto* suggestedHint=new QLabel(suggestions);suggestedHint->setWordWrap(true);suggestedLayout->addWidget(suggestedHint);
+        QList<QPushButton*> suggestedButtons;
+        for(int i=0;i<4;++i){
+            auto* b=new QPushButton(suggestions);b->setFocusPolicy(Qt::NoFocus);
+            suggestedLayout->addWidget(b);suggestedButtons<<b;
+            connect(b,&QPushButton::clicked,this,[this,b]{
+                if(readOnly()||!m_view||m_view->interactionActive())return;
+                const auto id=b->property("suggestedCommand").toString();
+                if(id==QLatin1String("formula"))showExcelTools(0);
+                else if(id==QLatin1String("range"))showExcelTools(1);
+                else if(id.startsWith(QLatin1String("xl:")))excelAction(id);
+                else if(id.startsWith(QLatin1String(".uno:"))&&m_states.value(id)!=QLatin1String("disabled"))runCommand(id);
+            });
+        }
+        suggestedLayout->addStretch(1);addTool(suggestions,tr("Gợi ý"));
+        m_excelTools->setCurrentIndex(2);
+        auto* contextRefresh=new QTimer(suggestions);
+        contextRefresh->setObjectName(QStringLiteral("ExcelContextRefresh"));
+        contextRefresh->setSingleShot(true);contextRefresh->setInterval(120);
+        auto refreshContext=[this,suggestions,suggestedTitle,suggestedHint,suggestedButtons,contextRefresh]{
+            if(!suggestions->isVisible()||!m_view)return;
+            if(m_view->interactionActive()){contextRefresh->start();return;}
+            // Visual geometry chooses suggestions only, never a write target.
+            const QRect cell=m_view->cellCursorViewRect(),range=m_view->cellSelectionViewRect();
+            const bool multiple=cell.isValid()&&range.isValid()&&
+                (range.width()>cell.width()+2||range.height()>cell.height()+2);
+            suggestedTitle->setText(multiple?tr("Đang chọn vùng dữ liệu"):tr("Đang chọn ô / nhập dữ liệu"));
+            suggestedHint->setText(multiple?tr("Tính toán, phân tích và trình bày vùng đang chọn."):
+                                            tr("Nhập công thức hoặc định dạng ô hiện tại."));
+            const QStringList labels=multiple?QStringList{tr("Phân tích vùng dữ liệu"),tr("Tính toán bằng công thức"),tr("Tạo biểu đồ"),tr("Tạo PivotTable")}:
+                                                QStringList{tr("Tạo công thức"),tr("Định dạng phần trăm"),tr("Định dạng ngày"),tr("Xuống dòng trong ô")};
+            const QStringList ids=multiple?QStringList{"range","formula","xl:insertChart","xl:createPivot"}:
+                                             QStringList{"formula",".uno:NumberFormatPercent",".uno:NumberFormatDate",".uno:WrapText"};
+            for(int i=0;i<suggestedButtons.size();++i){
+                auto* b=suggestedButtons[i];b->setText(labels[i]);b->setProperty("suggestedCommand",ids[i]);
+                b->setEnabled(m_states.value(ids[i])!=QLatin1String("disabled"));
+            }
+        };
+        connect(contextRefresh,&QTimer::timeout,this,refreshContext);
+        connect(m_view,&TileView::cellSelectionFinished,this,[contextRefresh]{contextRefresh->start();});
+        connect(m_excelTools,&QTabWidget::currentChanged,this,[contextRefresh](int){contextRefresh->start();});
         m_rangeRefresh=new QTimer(this);m_rangeRefresh->setSingleShot(true);m_rangeRefresh->setInterval(75);
         connect(m_rangeRefresh,&QTimer::timeout,this,[this]{
             if(!m_rangeTools||!m_rangeTools->isVisible())return;
@@ -2242,6 +2291,7 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
         connect(toggle, &QPushButton::clicked, this, [this, toggle] {
             slidePanel(m_excelTools, !panelExpanded(m_excelTools), 340, toggle, false, tr("Tôi muốn"));
             if(panelExpanded(m_excelTools)){
+                if(auto* timer=m_excelTools->findChild<QTimer*>(QStringLiteral("ExcelContextRefresh")))timer->start();
                 if(m_rangeRefresh)m_rangeRefresh->start();
                 const int part=m_doc->currentPart();
                 const auto sheet=m_doc->partName(part);
@@ -3203,6 +3253,9 @@ void DocumentTab::onEngineEvent(int type, const QString& payload) {
             setProperty("wordSelectionContext",payload);
             if(auto* timer=findChild<QTimer*>(QStringLiteral("WordContextRefresh")))timer->start();
         }
+    }
+    if(m_excelTools&&(type==LOK_CALLBACK_CELL_ADDRESS||type==LOK_CALLBACK_CELL_SELECTION_AREA||type==LOK_CALLBACK_SET_PART)){
+        if(auto* timer=m_excelTools->findChild<QTimer*>(QStringLiteral("ExcelContextRefresh")))timer->start();
     }
     if((type==LOK_CALLBACK_GRAPHIC_SELECTION||type==LOK_CALLBACK_SET_PART)&&m_pptIntentRefresh){
         // Invalidate the previous edit target immediately, before the
