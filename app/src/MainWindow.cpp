@@ -584,16 +584,16 @@ QWidget* MainWindow::buildSidebar() {
     auto* ppt = make(tr("PowerPoint"), app(QStringLiteral("P"), theme::kPowerPoint), false);
     auto* pdf = make(tr("Công cụ PDF"), app(QStringLiteral("PDF"), theme::kPdf), false);
     section(tr("THIẾT KẾ & SÁNG TẠO"));
-    auto* design=make(tr("Dũng Design"),app(QStringLiteral("D"),QColor("#7656B4")),true);
-    auto* diagram=make(tr("Dũng Diagram"),app(QStringLiteral("↔"),QColor("#267B69")),true);
+    auto* design=make(tr("Basic Design"),app(QStringLiteral("D"),QColor("#7656B4")),true);
+    auto* diagram=make(tr("Basic Diagram"),app(QStringLiteral("↔"),QColor("#267B69")),true);
     side->setProperty("designBtn",QVariant::fromValue<QObject*>(design));
     side->setProperty("diagramBtn",QVariant::fromValue<QObject*>(diagram));
     connect(design,&QPushButton::clicked,this,[this]{showDesign(false);});
     connect(diagram,&QPushButton::clicked,this,[this]{showDesign(true);});
-    auto* image=make(tr("Dũng Image"),app(QStringLiteral("I"),QColor("#25856E")),true);
+    auto* image=make(tr("Basic Image"),app(QStringLiteral("I"),QColor("#25856E")),true);
     side->setProperty("imageBtn",QVariant::fromValue<QObject*>(image));
     connect(image,&QPushButton::clicked,this,&MainWindow::showImage);
-    auto* data=make(tr("Dũng Data"),app(QStringLiteral("D"),QColor("#287C92")),true);
+    auto* data=make(tr("Basic Data"),app(QStringLiteral("D"),QColor("#287C92")),true);
     side->setProperty("dataBtn",QVariant::fromValue<QObject*>(data));
     connect(data,&QPushButton::clicked,this,&MainWindow::showData);
     section(tr("TẬP TIN & CÔNG CỤ"));
@@ -830,8 +830,8 @@ void MainWindow::showPalette() {
     add("close", tr("Đóng tài liệu"), QStringLiteral("Ctrl+W"));
     add("templates", tr("Kho mẫu"));
     add("tools", tr("Công cụ"));
-    add("design",tr("Dũng Design · Thiết kế đồ họa"));add("diagram",tr("Dũng Diagram · Sơ đồ"));
-    add("image",tr("Dũng Image · Chỉnh sửa ảnh"));add("data",tr("Dũng Data · Phân tích dữ liệu"));
+    add("design",tr("Basic Design · Thiết kế đồ họa"));add("diagram",tr("Basic Diagram · Sơ đồ"));
+    add("image",tr("Basic Image · Chỉnh sửa ảnh"));add("data",tr("Basic Data · Phân tích dữ liệu"));
     add("donate",tr("Ủng hộ tự nguyện · VietQR"));
     add("work",tr("Ghi chú"));add("calendar",tr("Quản lý công việc"));add("contacts",tr("Danh bạ liên hệ"));
     add("drive",tr("Google Drive · thư mục đồng bộ"));
@@ -1768,7 +1768,7 @@ void MainWindow::refreshStatus() {
         } else if (m_stack->currentWidget() != m_home) k.clear();
         m_top->setActive(k);
     }
-    const QString status=docs ? t->statusText() : (m_stack->currentWidget() == m_donate ? tr("Ủng hộ tự nguyện") : m_stack->currentWidget() == m_templates ? tr("Thư viện mẫu") : m_stack->currentWidget() == m_toolbox ? tr("Công cụ") : m_stack->currentWidget() == m_feedback ? tr("Góp ý") : m_stack->currentWidget()==m_design ? tr("Dũng Design") : m_stack->currentWidget()==m_diagram ? tr("Dũng Diagram") : m_stack->currentWidget()==m_image ? tr("Dũng Image") : m_stack->currentWidget()==m_data ? tr("Dũng Data") : tr("Trang chủ"));
+    const QString status=docs ? t->statusText() : (m_stack->currentWidget() == m_donate ? tr("Ủng hộ tự nguyện") : m_stack->currentWidget() == m_templates ? tr("Thư viện mẫu") : m_stack->currentWidget() == m_toolbox ? tr("Công cụ") : m_stack->currentWidget() == m_feedback ? tr("Góp ý") : m_stack->currentWidget()==m_design ? tr("Basic Design") : m_stack->currentWidget()==m_diagram ? tr("Basic Diagram") : m_stack->currentWidget()==m_image ? tr("Basic Image") : m_stack->currentWidget()==m_data ? tr("Basic Data") : tr("Trang chủ"));
     if(m_status->text()!=status)m_status->setText(status);
     m_toolLabel->setVisible(docs);
     m_saveLabel->setVisible(docs);

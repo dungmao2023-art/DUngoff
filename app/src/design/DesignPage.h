@@ -369,7 +369,7 @@ public:
         };
         button(bar,tr("Mới"),[this]{newDocument(history.document().diagram);});
         button(bar,tr("Mẫu"),[this]{chooseTemplate();});
-        button(bar,tr("Mở"),[this]{const auto p=QFileDialog::getOpenFileName(this,tr("Mở thiết kế"),{},tr("Dũng Design (*.dungdesign)"));if(!p.isEmpty())openFile(p);});
+        button(bar,tr("Mở"),[this]{const auto p=QFileDialog::getOpenFileName(this,tr("Mở thiết kế"),{},tr("Basic Design (*.dungdesign)"));if(!p.isEmpty())openFile(p);});
         button(bar,tr("Lưu"),[this]{saveFile();});
         button(bar,tr("Xuất PNG"),[this]{exportPng();});
         auto* send=button(bar,tr("Sang Office"),[this]{if(officeImageTarget)officeImageTarget(renderForOffice());});send->setObjectName("DesignSendOffice");send->setToolTip(tr("Chèn thiết kế hiện tại dưới dạng ảnh vào tài liệu Office đang mở"));send->setEnabled(false);
@@ -508,7 +508,7 @@ public:
     bool saveFile(bool saveAs=false){
         commitMovement();
         auto path=saveAs?QString():filePath;
-        if(path.isEmpty())path=QFileDialog::getSaveFileName(this,tr("Lưu thiết kế"),{},tr("Dũng Design (*.dungdesign)"));
+        if(path.isEmpty())path=QFileDialog::getSaveFileName(this,tr("Lưu thiết kế"),{},tr("Basic Design (*.dungdesign)"));
         if(path.isEmpty())return false;
         if(!path.endsWith(".dungdesign",Qt::CaseInsensitive))path+=".dungdesign";
         if(!save(history.document(),path)){QMessageBox::warning(this,tr("Lưu thiết kế"),tr("Không ghi được tệp. Bản cũ vẫn được giữ."));return false;}
@@ -547,7 +547,7 @@ private:
     int selectedId()const{const auto ids=selectedIds();return ids.size()==1?ids.first():0;}
     static Node* find(Document& d,int id){for(auto& n:d.nodes)if(n.id==id)return &n;return nullptr;}
     void updateStatus(){
-        const auto& d=history.document();title->setText(d.diagram?tr("Dũng Diagram"):tr("Dũng Design"));
+        const auto& d=history.document();title->setText(d.diagram?tr("Basic Diagram"):tr("Basic Design"));
         status->setText(tr("%1 × %2 px · %3 đối tượng · %4").arg(d.page.width()).arg(d.page.height()).arg(d.nodes.size()).arg(history.dirty()?tr("Chưa lưu"):tr("Đã lưu")));
         undoButton->setEnabled(history.canUndo());redoButton->setEnabled(history.canRedo());
     }

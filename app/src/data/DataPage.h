@@ -175,7 +175,7 @@ public:
     explicit DataPage(QWidget* parent=nullptr):QWidget(parent){
         setObjectName("DungDataPage");
         auto* root=new QVBoxLayout(this);root->setContentsMargins(14,12,14,12);root->setSpacing(8);
-        auto* heading=new QLabel(QStringLiteral("Dũng Data · Phân tích dữ liệu"),this);heading->setStyleSheet("font-size:21px;font-weight:700;");root->addWidget(heading);
+        auto* heading=new QLabel(QStringLiteral("Basic Data · Phân tích dữ liệu"),this);heading->setStyleSheet("font-size:21px;font-weight:700;");root->addWidget(heading);
         auto* top=new QHBoxLayout;
         auto* open=new QPushButton(QStringLiteral("Mở XLSX / CSV"),this);top->addWidget(open);
         delimiter=new QComboBox(this);delimiter->addItem(QStringLiteral("Dấu phẩy (,)"),",");delimiter->addItem(QStringLiteral("Chấm phẩy (;)"),";");delimiter->addItem("Tab","\t");top->addWidget(delimiter);
@@ -209,12 +209,12 @@ public:
         auto* loadConfig=new QPushButton(QStringLiteral("Mở cấu hình"),this);dashboardTools->addWidget(loadConfig);
         root->addLayout(dashboardTools);
         connect(saveConfig,&QPushButton::clicked,this,[this]{
-            auto path=QFileDialog::getSaveFileName(this,QStringLiteral("Lưu cấu hình phân tích"),{},QStringLiteral("Dũng Data (*.dungdata)"));
+            auto path=QFileDialog::getSaveFileName(this,QStringLiteral("Lưu cấu hình phân tích"),{},QStringLiteral("Basic Data (*.dungdata)"));
             if(path.isEmpty())return;if(!path.endsWith(".dungdata",Qt::CaseInsensitive))path+=".dungdata";
             if(!saveConfiguration(path))QMessageBox::warning(this,QStringLiteral("Cấu hình"),QStringLiteral("Hãy mở dữ liệu trước và chọn tệp khác nguồn."));
         });
         connect(loadConfig,&QPushButton::clicked,this,[this]{
-            auto path=QFileDialog::getOpenFileName(this,QStringLiteral("Mở cấu hình phân tích"),{},QStringLiteral("Dũng Data (*.dungdata)"));
+            auto path=QFileDialog::getOpenFileName(this,QStringLiteral("Mở cấu hình phân tích"),{},QStringLiteral("Basic Data (*.dungdata)"));
             if(path.isEmpty())return;
             if(!loadConfiguration(path))QMessageBox::warning(this,QStringLiteral("Cấu hình"),QStringLiteral("Cấu hình không hợp lệ hoặc tiêu đề cột không khớp. Hãy mở bảng dữ liệu tương ứng trước."));
         });
@@ -382,7 +382,7 @@ public:
            (!input.canonicalFilePath().isEmpty()&&input.canonicalFilePath()==dest.canonicalFilePath())))return false;
         QSaveFile file(path);file.setDirectWriteFallback(false);if(!file.open(QIODevice::WriteOnly))return false;
         {
-            QPdfWriter pdf(&file);pdf.setTitle(QStringLiteral("Dũng Data — Báo cáo phân tích"));pdf.setCreator(QStringLiteral("Dũng Office"));pdf.setResolution(96);
+            QPdfWriter pdf(&file);pdf.setTitle(QStringLiteral("Basic Data — Báo cáo phân tích"));pdf.setCreator(QStringLiteral("Dũng Office"));pdf.setResolution(96);
             if(!pdf.setPageLayout(QPageLayout(QPageSize(QPageSize::A4),QPageLayout::Landscape,QMarginsF(10,10,10,10))))return false;
             QPainter p(&pdf);if(!p.isActive())return false;
             const int w=pdf.width(),h=pdf.height();int pageNo=1,y=0;
@@ -394,7 +394,7 @@ public:
             };
             auto footer=[&]{
                 QFont f=font();f.setPixelSize(11);p.setFont(f);p.setPen(QColor("#64748B"));
-                p.drawLine(0,h-24,w,h-24);p.drawText(QRect(0,h-22,w,20),Qt::AlignVCenter|Qt::AlignRight,QStringLiteral("Dũng Data · Trang %1").arg(pageNo));
+                p.drawLine(0,h-24,w,h-24);p.drawText(QRect(0,h-22,w,20),Qt::AlignVCenter|Qt::AlignRight,QStringLiteral("Basic Data · Trang %1").arg(pageNo));
             };
             auto header=[&](bool first){
                 y=0;line(first?QStringLiteral("BÁO CÁO PHÂN TÍCH DỮ LIỆU"):QStringLiteral("BẢNG TỔNG HỢP · TIẾP THEO"),22,32,true);

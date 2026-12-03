@@ -225,7 +225,7 @@ public:
     explicit ImagePage(QWidget* parent=nullptr):QWidget(parent){
         setObjectName("DungImagePage");
         auto* root=new QVBoxLayout(this);root->setContentsMargins(14,12,14,12);root->setSpacing(8);
-        auto* header=new QHBoxLayout;auto* title=new QLabel(tr("Dũng Image"),this);title->setStyleSheet("font-size:21px;font-weight:700;");
+        auto* header=new QHBoxLayout;auto* title=new QLabel(tr("Basic Image"),this);title->setStyleSheet("font-size:21px;font-weight:700;");
         header->addWidget(title);header->addStretch();status=new QLabel(this);status->setTextFormat(Qt::PlainText);header->addWidget(status);root->addLayout(header);
         auto button=[this](QBoxLayout* layout,const QString& label,std::function<void()> action){
             auto* b=new QPushButton(label,this);b->setMinimumHeight(32);layout->addWidget(b);
