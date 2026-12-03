@@ -15,6 +15,10 @@ SOURCES=[
  ("Ke_toan","88-2015-QH13_Luat_Ke_toan","https://vanban.chinhphu.vn/default.aspx?docid=183198&lang=vi&pageid=27160",["88.signed.pdf"]),
  ("Van_thu","30-2020-ND-CP_Cong_tac_van_thu","https://vanban.chinhphu.vn/?docid=199378&pageid=27160",["30.signed.pdf"]),
  ("Doanh_nghiep","59-2020-QH14_Luat_Doanh_nghiep","https://vanban.chinhphu.vn/?docid=200447&pageid=27160",["59.signed.pdf","59tiep.pdf"]),
+ ("Thue","108-2025-QH15_Luat_Quan_ly_thue","https://vanban.chinhphu.vn/?docid=216541&orggroupid=1&pageid=27160",["108-qh15.signed.pdf"]),
+ ("Thue","109-2025-QH15_Luat_Thue_thu_nhap_ca_nhan","https://vanban.chinhphu.vn/?docid=216495&pageid=27160",["luat109-2025.pdf"]),
+ ("Hoa_don_chung_tu","254-2026-ND-CP_Hoa_don_dien_tu","https://vanban.chinhphu.vn/?docid=218689&pageid=27160&typegroupid=4",["254-ndcp.signed.pdf"]),
+ ("Hoa_don_chung_tu","91-2026-TT-BTC_Hoa_don_chung_tu_dien_tu","https://vanban.chinhphu.vn/?docid=219006&pageid=27160",["91-btc.signed.pdf"]),
 ]
 HOSTS={"vanban.chinhphu.vn","datafiles.chinhphu.vn"}
 def allowed(url):
@@ -55,7 +59,7 @@ def build(root):
             rows.append([rel,"Bản ban hành gốc; kiểm tra sửa đổi và hiệu lực","Cổng TTĐT Chính phủ",page,"PDF"])
             provenance.append({"path":rel,"page":page,"download":url,"sha256":hashlib.sha256(data).hexdigest(),"bytes":len(data)})
             print("Downloaded",rel,len(data),flush=True);time.sleep(1)
-    (root/"manifest.json").write_text(json.dumps({"id":"kho-luat","name":"Kho luật – bản ban hành gốc","version":"2026.12.4"},ensure_ascii=False),encoding="utf-8")
+    (root/"manifest.json").write_text(json.dumps({"id":"kho-luat","name":"Kho luật – bản ban hành gốc","version":"2026.12.4.1"},ensure_ascii=False),encoding="utf-8")
     (root/"provenance.json").write_text(json.dumps(provenance,ensure_ascii=False,indent=2),encoding="utf-8")
     with (cat/"DANH_MUC_TAP_TIN.csv").open("w",encoding="utf-8-sig",newline="") as f:
         w=csv.writer(f);w.writerow(["Duong_dan","Tinh_trang","Nguon_goc","URL","Dinh_dang"]);w.writerows(rows)
