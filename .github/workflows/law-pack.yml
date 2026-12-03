@@ -1,0 +1,37 @@
+name: Optional offline law pack
+on:
+  push:
+    branches: [feat/e02-offline-law-pack-20261204]
+    paths:
+      - 'scripts/build-law-pack.py'
+      - 'scripts/test-build-law-pack.py'
+      - '.github/workflows/law-pack.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check generator syntax and offline regressions
+        run: |
+          python3 -m py_compile scripts/build-law-pack.py scripts/test-build-law-pack.py
+          python3 scripts/test-build-law-pack.py
+      - name: Download original government PDFs and build optional ZIP
+        run: python3 scripts/build-law-pack.py dist/kho-luat-offline.zip
+      - name: Verify PDF files and pack inventory
+        run: |
+          python3 -m zipfile -t dist/kho-luat-offline.zip
+          cd dist
+          sha256sum kho-luat-offline.zip > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DungOffice-kho-luat-offline
+          path: |
+            dist/kho-luat-offline.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
