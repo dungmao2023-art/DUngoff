@@ -3,6 +3,7 @@
 #include "Icons.h"
 #include "../../app/src/Ribbon.h"
 #include "../../app/src/ppt/PptIntentContext.h"
+#include "../../app/src/shell/SelectionContext.h"
 
 #include <QApplication>
 #include <QToolButton>
@@ -48,6 +49,29 @@ int main(int argc, char** argv) {
        !pptintent::recommendedCommands(-1).isEmpty()){
         printf("[LOI] PPT contextual recommended tasks\n");++fail;
     }
+    // Exercise the same selectors used by the actual Word and Excel panels.
+    using WS=sidebar::WordSelection;
+    using XS=sidebar::ExcelSelection;
+    auto checkContext=[&](bool ok,const char* label){
+        if(!ok){printf("[LOI] sidebar context: %s\n",label);++fail;}
+    };
+    const QString writer=QStringLiteral("com.sun.star.text.TextDocument ");
+    checkContext(sidebar::wordSelection(writer+"Text")==WS::Text,"Word text");
+    checkContext(sidebar::wordSelection(writer+"Graphic")==WS::Image,"Word image");
+    checkContext(sidebar::wordSelection(writer+"Table")==WS::Table,"Word table");
+    checkContext(sidebar::wordSelection(writer+"unknown")==WS::General,"Word unknown");
+    checkContext(sidebar::wordSelection(QStringLiteral("com.sun.star.presentation.PresentationDocument Graphic"))==WS::General,"Ignore another app");
+    const QRect cell(10,20,80,25), range(10,20,160,50), graphic(5,5,90,100);
+    const QString calc=QStringLiteral("com.sun.star.sheet.SpreadsheetDocument ");
+    checkContext(sidebar::excelSelection(calc+"Cell",{},cell,cell)==XS::Cell,"Excel single cell");
+    checkContext(sidebar::excelSelection(calc+"Cell",{},cell,range)==XS::Range,"Excel range");
+    checkContext(sidebar::excelSelection(calc+"Cell",graphic,cell,range)==XS::Object,"Excel graphic takes priority over stale range");
+    checkContext(sidebar::excelSelection(calc+"Chart",graphic,cell,range)==XS::Chart,"Excel chart takes priority");
+    checkContext(sidebar::excelSelection(QStringLiteral("com.sun.star.chart2.ChartDocument Chart"),{},cell,range)==XS::Chart,"Embedded chart");
+    checkContext(sidebar::excelSelection(calc+"Cell",{},{},range)==XS::Cell,"Unverified range geometry");
+    checkContext(sidebar::currentSelection(4,4,writer+"Table",writer+"Table"),"Current target");
+    checkContext(!sidebar::currentSelection(4,5,writer+"Table",writer+"Table"),"Reject old target of same type");
+    checkContext(!sidebar::currentSelection(4,4,writer+"Graphic",writer+"Text"),"Reject changed target type");
     QStringList unmapped, missing;
     for (const QString& id : ids) {
         const QString n = dung::ui::iconNameForCommand(id);
