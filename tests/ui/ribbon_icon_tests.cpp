@@ -196,7 +196,30 @@ int main(int argc, char** argv) {
                     b->click();if(emitted!=QLatin1String("paste"))++fail;
                     menu->actions().last()->trigger();if(emitted!=QLatin1String("pasteText"))++fail;QObject::disconnect(c);}
             }
-            if(id==QLatin1String(".uno:NumberFormatStandard"))numberDrop=b->menu()&&b->menu()->actions().size()>=4;
+            if(id==QLatin1String(".uno:NumberFormatStandard")){
+                numberDrop=b->menu()&&b->menu()->actions().size()>=4;
+                if(numberDrop){
+                    const QString percent=QStringLiteral(".uno:NumberFormatPercent");
+                    QAction* item=nullptr;
+                    for(auto* action:b->menu()->actions())
+                        if(action->property("ribbonNumberCommand").toString()==percent)item=action;
+                    if(!item||!item->isCheckable()){printf("[LOI] Excel percent menu missing state binding\n");++fail;}
+                    else{
+                        QString emitted;
+                        const auto c=QObject::connect(&r,&Ribbon::unoCommand,&r,[&](const QString& cmd){emitted=cmd;});
+                        r.setCommandState(percent,QStringLiteral("true"));
+                        if(!item->isChecked()||!item->isEnabled()||!emitted.isEmpty()){printf("[LOI] Excel number menu did not reflect engine state\n");++fail;}
+                        item->trigger();
+                        if(emitted!=percent||!item->isChecked()){printf("[LOI] Excel number menu did not wait for engine confirmation\n");++fail;}
+                        emitted.clear();
+                        r.setCommandState(percent,QStringLiteral("disabled"));
+                        if(item->isEnabled()){printf("[LOI] Excel disabled command remained selectable in menu\n");++fail;}
+                        r.resetStates({});
+                        if(!item->isEnabled()||item->isChecked()||!emitted.isEmpty()){printf("[LOI] Excel menu retained stale document state\n");++fail;}
+                        QObject::disconnect(c);
+                    }
+                }
+            }
             if(id==QLatin1String("word:style1"))styleGallery=b->toolButtonStyle()==Qt::ToolButtonTextOnly&&b->width()>=112&&b->text().contains(QLatin1String("AaBbCc"));
             if(id==QLatin1String("ppt.intent"))intent=true;
             if(id==QLatin1String("ppt.transitionPane"))transitionPane=true;
