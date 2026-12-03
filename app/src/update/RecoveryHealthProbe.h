@@ -3,6 +3,8 @@
 #include "UpdateCore.h"
 #include "RecoveryHealthReport.h"
 #include <QDir>
+#include <QCryptographicHash>
+#include <QRegularExpression>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -31,28 +33,50 @@ inline bool ordinaryRecoveryPath(const QString& path,bool directory){
 // The build manifest is evidence of the installed version, not an
 // authenticity signature. The supervisor must separately authenticate the
 // installer against the official release before executing it.
-inline bool recoveryInstalledIdentity(const QString& root,const QString& expected,
-                                      QString* executableHash){
-    if(!ordinaryRecoveryPath(root,true)||!safeReleaseSegment(expected))return false;
+enum class InstalledIdentity { Verified, Broken, Unconfirmed };
+// A readable manifest and executable can establish a definite mismatch.
+// Access failures, unsafe paths and unknown metadata remain inconclusive.
+// Never launch a binary which fails identity verification.
+inline InstalledIdentity inspectRecoveryInstalledIdentity(
+    const QString& root,const QString& expected,QString* executableHash=nullptr){
+    using I=InstalledIdentity;
+    if(!ordinaryRecoveryPath(root,true)||!safeReleaseSegment(expected))
+        return I::Unconfirmed;
     const QDir dir(root);
     const auto path=dir.filePath(QStringLiteral("BUILD-INFO.json"));
     const auto exe=dir.filePath(QStringLiteral("DungOffice.exe"));
-    if(!ordinaryRecoveryPath(path,false)||!ordinaryRecoveryPath(exe,false))return false;
+    if(!ordinaryRecoveryPath(path,false)||!ordinaryRecoveryPath(exe,false))
+        return I::Unconfirmed;
     QFile f(path);
-    if(!f.open(QIODevice::ReadOnly))return false;
+    if(!f.open(QIODevice::ReadOnly))return I::Unconfirmed;
     auto bytes=f.read(65537);
-    if(bytes.size()>65536||!f.atEnd())return false;
+    if(bytes.size()>65536||!f.atEnd()||f.error()!=QFileDevice::NoError)
+        return I::Unconfirmed;
     if(bytes.startsWith(QByteArray::fromHex("efbbbf")))bytes.remove(0,3);
     QJsonParseError error{};
     const auto json=QJsonDocument::fromJson(bytes,&error);
-    if(error.error!=QJsonParseError::NoError||!json.isObject())return false;
+    if(error.error!=QJsonParseError::NoError||!json.isObject())
+        return I::Unconfirmed;
     const auto obj=json.object();
-    const auto hash=obj.value(QStringLiteral("application_sha256")).toString();
+    const auto version=obj.value(QStringLiteral("application_version")).toString();
+    const auto hash=obj.value(QStringLiteral("application_sha256")).toString().toLower();
+    static const QRegularExpression digest(QStringLiteral("^[a-f0-9]{64}$"));
     if(obj.value(QStringLiteral("schema")).toInt()!=1||
-       obj.value(QStringLiteral("application_version")).toString()!=expected||
-       !verifyFile(exe,hash,nullptr))return false;
+       !safeReleaseSegment(version)||!digest.match(hash).hasMatch())
+        return I::Unconfirmed;
+    QFile binary(exe);
+    if(!binary.open(QIODevice::ReadOnly))return I::Unconfirmed;
+    QCryptographicHash actual(QCryptographicHash::Sha256);
+    if(!actual.addData(&binary)||binary.error()!=QFileDevice::NoError)
+        return I::Unconfirmed;
+    if(QString::fromLatin1(actual.result().toHex())!=hash||version!=expected)
+        return I::Broken;
     if(executableHash)*executableHash=hash;
-    return true;
+    return I::Verified;
+}
+inline bool recoveryInstalledIdentity(const QString& root,const QString& expected,
+                                      QString* executableHash){
+    return inspectRecoveryInstalledIdentity(root,expected,executableHash)==InstalledIdentity::Verified;
 }
 // BLOCKING: only an independent update supervisor may invoke this function.
 // Requires a private stable transaction directory, an exclusive update lock,
@@ -67,8 +91,12 @@ inline RecoveryHealthResult probeRecoveryHealth(const QString& installRoot,
     return {StartupOutcome::Indeterminate,QStringLiteral("Windows probe required")};
 #else
     QString beforeHash;
-    if(!ordinaryRecoveryPath(transactionDir,true)||
-       !recoveryInstalledIdentity(installRoot,expectedVersion,&beforeHash))
+    if(!ordinaryRecoveryPath(transactionDir,true))
+        return {StartupOutcome::Indeterminate,QStringLiteral("Unsafe transaction directory")};
+    const auto identity=inspectRecoveryInstalledIdentity(installRoot,expectedVersion,&beforeHash);
+    if(identity==InstalledIdentity::Broken)
+        return {StartupOutcome::Failed,QStringLiteral("Installed version or executable hash does not match")};
+    if(identity!=InstalledIdentity::Verified)
         return {StartupOutcome::Indeterminate,QStringLiteral("Installed identity not verified")};
     QTemporaryDir report(QDir(transactionDir).filePath(QStringLiteral("health-XXXXXX")));
     if(!report.isValid()||!ordinaryRecoveryPath(report.path(),true))
