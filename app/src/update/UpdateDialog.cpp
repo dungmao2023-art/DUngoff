@@ -2,6 +2,7 @@
 #include "UpdateDialog.h"
 
 #include "UpdateChecker.h"
+#include "RecoveryHelperStage.h"
 #include "../templates/TemplateLibrary.h"
 #include <QStandardPaths>
 
@@ -19,6 +20,7 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSettings>
@@ -240,6 +242,71 @@ UpdateDialog::UpdateDialog(QWidget* parent) : QDialog(parent), m_checker(new Upd
         const QString previous=QCoreApplication::applicationVersion();
         if(update::observeUpdateAttempt(previous,target,previous)==update::AttemptObservation::Invalid){
             QMessageBox::warning(this,tr("Cập nhật"),tr("Không xác minh được phiên bản bộ cài."));return;
+        }
+        // A version upgrade must go through the independent supervisor.
+        // Never silently fall back to the old direct installer path if staging
+        // fails. Same-version repair retains the existing explicit workflow.
+        if(update::isNewer(previous,target)){
+            if(!update::matchesRecoveryRelease(m_release,target)){
+                QMessageBox::warning(this,tr("Cập nhật"),tr("Release không có đúng bộ cài chính thức và SHA-256."));return;
+            }
+            QPointer<QWidget> owner=parentWidget()?parentWidget()->window():nullptr;
+            if(!owner){QMessageBox::warning(this,tr("Cập nhật"),tr("Không tìm được cửa sổ chính."));return;}
+            m_run->setEnabled(false);
+            m_status->setText(tr("Đang chuẩn bị bộ giám sát cập nhật độc lập…"));
+            const auto installed=QCoreApplication::applicationDirPath();
+            const auto root=update::recoveryTransactionRoot();
+            auto staged=std::make_shared<update::StagedRecoveryHelper>();
+            auto* worker=QThread::create([staged,installed,previous,root]{
+                *staged=update::stageRecoveryHelper(installed,previous,root);
+            });
+            connect(worker,&QThread::finished,worker,&QObject::deleteLater);
+            connect(worker,&QThread::finished,this,[this,staged,owner,path,hash,target,previous]{
+                if(m_release.version!=target||m_installer!=path||m_installerHash!=hash)return;
+                m_run->setEnabled(true);
+                if(!staged->error.isEmpty()||staged->executable.isEmpty()){
+                    m_status->setText(staged->error.toHtmlEscaped());return;
+                }
+                if(!owner)return;
+                accept();
+                QTimer::singleShot(0,owner.data(),[owner,staged,target,previous]{
+                    if(!owner||!owner->close())return;
+                    QSettings settings;
+                    QVariantMap record{{QStringLiteral("previous"),previous},
+                        {QStringLiteral("target"),target},
+                        {QStringLiteral("started"),QDateTime::currentSecsSinceEpoch()},
+                        {QStringLiteral("transaction"),QFileInfo(staged->transaction).fileName()}};
+                    settings.setValue(kAttempt,record);settings.sync();
+                    bool launched=false;
+                    if(settings.status()==QSettings::NoError){
+                        QProcess helper;
+                        helper.setProgram(staged->executable);
+                        helper.setArguments({previous,target});
+                        helper.setWorkingDirectory(QFileInfo(staged->executable).absolutePath());
+                        auto env=QProcessEnvironment::systemEnvironment();
+                        for(const auto& key:env.keys()){
+                            const auto name=key.toUpper();
+                            if(name.startsWith(QStringLiteral("DUNG_"))||
+                               name.startsWith(QStringLiteral("QT_"))||
+                               name.startsWith(QStringLiteral("QML")))env.remove(key);
+                        }
+                        helper.setProcessEnvironment(env);
+                        launched=helper.startDetached();
+                    }
+                    if(!launched){
+                        record.insert(QStringLiteral("launchFailed"),true);
+                        settings.setValue(kAttempt,record);settings.sync();
+                        owner->show();
+                        QMessageBox::warning(owner.data(),QObject::tr("Cập nhật"),
+                            QObject::tr("Không khởi chạy được bộ giám sát. Chưa chạy bộ cài."));
+                    }
+                });
+            });
+            worker->start();
+            return;
+        }
+        if(update::compare(update::parseVersion(previous),update::parseVersion(target))!=0){
+            QMessageBox::warning(this,tr("Cập nhật"),tr("Không tự hạ phiên bản."));return;
         }
         QString error;
         if(!update::verifyFile(path,hash,&error)){
