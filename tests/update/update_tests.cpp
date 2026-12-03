@@ -6,6 +6,7 @@
 #include "RecoverySupervisor.h"
 #include "RecoveryStartupGate.h"
 #include "RecoveryHelperStage.h"
+#include "RecoveryResultReport.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -350,6 +351,27 @@ int main(int argc, char** argv) {
     }
 #endif
     testVersions();
+    {
+        using R=update::RecordedRecovery;
+        auto journal=[](const QString& result,const QString& target=QStringLiteral("1.2.4")){
+            return QJsonDocument(QJsonObject{{"previous","1.2.3"},{"target",target},{"result",result}}).toJson();
+        };
+        auto read=[&](const QByteArray& data,const QString& running){
+            return update::parseRecordedRecovery(data,"1.2.3","1.2.4",running);
+        };
+        check(read(journal("updated"),"1.2.4")==R::Updated,"Journal recognizes completed target");
+        check(read(journal("restored"),"1.2.3")==R::Restored,"Journal recognizes restored previous version");
+        check(read(journal("updated"),"1.2.3")==R::Inconsistent,"Journal cannot claim target success on old version");
+        check(read(journal("restored"),"1.2.4")==R::Inconsistent,"Journal cannot claim restoration on target version");
+        check(read(journal("updated","1.2.5"),"1.2.4")==R::Inconsistent,"Journal must match exact transaction versions");
+        check(read(journal("installing"),"1.2.3")==R::InProgress&&read(journal("restoring"),"1.2.3")==R::InProgress,"Do not report an in-progress transaction as complete");
+        check(read(journal("manual-review"),"1.2.3")==R::ManualReview&&read(journal("restore-unconfirmed"),"1.2.3")==R::ManualReview,"Report unresolved recovery explicitly");
+        check(read("broken json","1.2.3")==R::Unavailable&&read(QByteArray(65537,'a'),"1.2.3")==R::Unavailable,"Reject malformed or oversized journal");
+        QTemporaryDir temp;
+        check(update::recordedRecovery(temp.path(),"../result","1.2.3","1.2.4","1.2.3")==R::Unavailable,
+              "Reject traversal in recorded transaction ID");
+    }
+
     {
         QTemporaryDir fixture;
         QDir root(fixture.path());
