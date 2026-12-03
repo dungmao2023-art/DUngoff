@@ -162,6 +162,21 @@ int main(int argc, char** argv) {
         CHECK(tpl::installFromZip(zipPath).ok&&tpl::installed().version=="2027.1"&&tpl::entries(tpl::installed()).size()==1,
               "valid ZIP with UTF-8 BOM and Vietnamese template path installs");
         CHECK(QFile::exists(dst),"ZIP updates do not affect user's working copy");
+        const QByteArray vendorName = "Nhap_hang.xlsx";
+        const QList<QPair<QByteArray,QByteArray>> vendorZip = {
+            {"manifest.json","{\"id\":\"mau-nhap-kiotviet\",\"name\":\"Synthetic vendor fixture\",\"version\":\"1.0\"}"},
+            {cat,QByteArray("Duong_dan,Tinh_trang,Nguon_goc,URL,Dinh_dang\n")+vendorName+",Fixture,,,XLSX\n"},
+            {vendorName,"synthetic bytes for library test only"}};
+        write(zipPath,storedZip(vendorZip));
+        CHECK(!tpl::installFromZip(zipPath,false,"mau-nhap-misa-amis").ok && !tpl::installed("mau-nhap-kiotviet").valid,"Reject vendor ZIP in wrong target");
+        CHECK(tpl::installFromZip(zipPath,false,"mau-nhap-kiotviet").ok,"Install vendor ZIP into separate library");
+        const auto vendor=tpl::installed("mau-nhap-kiotviet");
+        CHECK(vendor.valid && tpl::entries(vendor).size()==1 && tpl::entries(vendor).first().format=="XLSX" && tpl::installed().version=="2027.1","Vendor package does not replace general templates");
+        if (vendor.valid && !vendor.root.isEmpty()) {
+            write(vendor.root+"/manifest.json","{\"id\":\"mau-nhap-misa-amis\",\"version\":\"1.0\"}");
+            CHECK(!tpl::installed("mau-nhap-kiotviet").valid,"Reject installed package with mismatched manifest identity");
+            QDir(vendor.root).removeRecursively();
+        }
     }
     // Gói thật (tệp .zip do CI tạo từ thư mục templates/): kiểm tra bộ đọc ZIP tích hợp.
     const QString zip = qEnvironmentVariable("DUNG_TEST_ZIP");

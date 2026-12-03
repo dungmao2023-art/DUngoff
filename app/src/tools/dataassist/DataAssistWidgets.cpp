@@ -11,6 +11,8 @@
 #include <QDesktopServices>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QDir>
+#include <QStandardPaths>
 #include <QSignalBlocker>
 #include <QSaveFile>
 #include <QFile>
@@ -526,6 +528,18 @@ public:
                                                  "Ứng dụng ghép cột, ghi ra <b>tệp mới</b>; mẫu và dữ liệu gốc không đổi. Dữ liệu phải khớp cột bắt buộc của đúng phiên bản bạn dùng — ứng dụng không bảo đảm phần mềm đích chấp nhận tệp.")));
         target_ = new QComboBox; target_->addItems({QStringLiteral("MISA AMIS"), QStringLiteral("MISA SME"), QStringLiteral("FAST Accounting"), QStringLiteral("KiotViet"), QStringLiteral("Sapo"), QStringLiteral("Mẫu XLSX khác")});
         lay->addWidget(target_);
+        auto* packRow = new QHBoxLayout;
+        auto* fromPack = new QPushButton(QStringLiteral("Chọn mẫu đã cài…"));
+        auto* installPack = new QPushButton(QStringLiteral("Nhập gói mẫu ZIP…"));
+        packRow->addWidget(fromPack); packRow->addWidget(installPack); lay->addLayout(packRow);
+        auto refreshPackActions = [this,fromPack,installPack] {
+            const bool supported = !vendorPackId().isEmpty();
+            fromPack->setEnabled(supported); installPack->setEnabled(supported);
+        };
+        refreshPackActions();
+        connect(target_, &QComboBox::currentIndexChanged, this, refreshPackActions);
+        connect(fromPack, &QPushButton::clicked, this, [this] { pickInstalledTemplate(); });
+        connect(installPack, &QPushButton::clicked, this, [this] { installVendorPack(); });
         auto* headerForm = new QFormLayout;
         headerRow_ = new QSpinBox; headerRow_->setRange(0, 1048576); headerRow_->setSpecialValueText(QStringLiteral("Tự nhận diện")); headerRow_->setKeyboardTracking(false);
         headerForm->addRow(QStringLiteral("Dòng tiêu đề mẫu đích"), headerRow_);
@@ -586,10 +600,64 @@ private:
         log_->setPlainText(ti_.warnings.join(QLatin1Char('\n')));
         rebuildMap();
     }
+    QString vendorPackId() const
+    {
+        switch (target_->currentIndex()) {
+        case 0: return QStringLiteral("mau-nhap-misa-amis");
+        case 1: return QStringLiteral("mau-nhap-misa-sme");
+        case 3: return QStringLiteral("mau-nhap-kiotviet");
+        default: return {};
+        }
+    }
+    void installVendorPack()
+    {
+        const QString id = vendorPackId();
+        if (id.isEmpty()) return;
+        const QString f = QFileDialog::getOpenFileName(this, QStringLiteral("Chọn gói mẫu nhập liệu ZIP"), {}, QStringLiteral("Gói mẫu (*.zip)"));
+        if (f.isEmpty()) return;
+        auto result = tpl::installFromZip(f, false, id);
+        if (result.needConfirm) {
+            if (QMessageBox::question(this, QStringLiteral("Gói cũ hơn"), result.message + QStringLiteral("\nVẫn thay gói đang cài?")) != QMessageBox::Yes) return;
+            result = tpl::installFromZip(f, true, id);
+        }
+        if (result.ok) {
+            tplPath_.clear(); ti_ = {}; rebuildMap();
+            info_->setText(QStringLiteral("Đã cài gói riêng. Bấm Chọn mẫu đã cài để chọn nghiệp vụ."));
+        }
+        log_->setPlainText(result.message);
+    }
+    void pickInstalledTemplate()
+    {
+        const QString id = vendorPackId();
+        if (id.isEmpty()) return;
+        const auto lib = tpl::installed(id);
+        QStringList choices;
+        for (const auto& e : tpl::entries(lib))
+            if (e.format.trimmed().compare(QLatin1String("XLSX"), Qt::CaseInsensitive)==0)
+                choices << e.relPath;
+        if (choices.isEmpty()) {
+            log_->setPlainText(QStringLiteral("Chưa có mẫu XLSX cho phần mềm này. Nhập gói ZIP đúng mã %1 hoặc chọn tệp mẫu gốc.").arg(id));
+            return;
+        }
+        bool ok = false;
+        const QString rel = QInputDialog::getItem(this, QStringLiteral("Mẫu nhập liệu đã cài"),
+            QStringLiteral("Chọn mẫu theo nghiệp vụ; kiểm tra đúng phiên bản phần mềm đích:"), choices, 0, false, &ok);
+        if (!ok) return;
+        const auto current = tpl::installed(id);
+        bool listed = false;
+        if (current.valid && current.root == lib.root && current.version == lib.version)
+            for (const auto& e : tpl::entries(current))
+                if (e.relPath == rel && e.format.trimmed().compare(QLatin1String("XLSX"), Qt::CaseInsensitive)==0) { listed = true; break; }
+        if (!listed) { log_->setPlainText(QStringLiteral("Gói mẫu đã thay đổi. Hãy chọn lại.")); return; }
+        loadSelectedTemplate(QDir(current.root).filePath(rel));
+    }
     void pickTemplate()
     {
         const QString f = QFileDialog::getOpenFileName(this, QStringLiteral("Tệp mẫu"), QString(), QStringLiteral("Excel (*.xlsx)"));
-        if (f.isEmpty()) return;
+        if (!f.isEmpty()) loadSelectedTemplate(f);
+    }
+    void loadSelectedTemplate(const QString& f)
+    {
         tplPath_.clear(); ti_ = {}; rebuildMap();
         info_->setText(QStringLiteral("Chưa nạp mẫu mới."));
         const int sheet = chooseSheet(f);
@@ -706,7 +774,8 @@ private:
                 QStringLiteral("Có %1 cảnh báo (xem nhật ký phía dưới). Bạn đã kiểm tra và muốn xuất bản mới?").arg(warnings.size()),
                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) return;
         }
-        const QString def = QFileInfo(tplPath_).absolutePath() + QStringLiteral("/") + QFileInfo(tplPath_).completeBaseName() + QStringLiteral("-xuat.xlsx");
+        const QString documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+        const QString def = QDir(QFileInfo(documents).isDir() ? documents : QDir::homePath()).filePath(QFileInfo(tplPath_).completeBaseName() + QStringLiteral("-xuat.xlsx"));
         const QString out = QFileDialog::getSaveFileName(this, QStringLiteral("Lưu bản xuất mới"), def, QStringLiteral("Excel (*.xlsx)"), nullptr, QFileDialog::DontConfirmOverwrite);
         if (out.isEmpty()) return;
         const auto r = exportToTemplate(tplPath_, out, ti_, srcHeader_, srcRows_, opts);

@@ -202,7 +202,8 @@ LibInfo installed(const QString& id) {
     if(!safeId(id))return {};
     const QString dir = installedRoot() + QLatin1Char('/') + libFolderName(id);
     if (!QDir(dir).exists()||QFileInfo(dir).isSymLink()) return {};
-    return readInfo(dir);
+    const auto info = readInfo(dir);
+    return info.id == id ? info : LibInfo{};
 }
 
 int compareVersion(const QString& a, const QString& b) {
