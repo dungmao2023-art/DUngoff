@@ -180,6 +180,7 @@ if ($version -notmatch '^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[A-Za-z0-9]+(\.[A-Z
 }
 $manifest = [ordered]@{
   schema = 1
+  recovery_probe_protocol = 1
   application_version = $version
   checkout_sha = $builtSha
   run_id = [string]$env:GITHUB_RUN_ID
