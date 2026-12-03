@@ -4,6 +4,7 @@
 #include "RecoveryHealthProbe.h"
 #include "RecoverySetupExecution.h"
 #include "RecoverySupervisor.h"
+#include "RecoveryStartupGate.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -257,6 +258,33 @@ int main(int argc, char** argv) {
         return s.sendToRunning(args.mid(3), 5000) ? 0 : 3;
     }
     testVersions();
+    {
+        using update::StartupGate;
+        QTemporaryDir dir;
+        const QDir root(dir.path());
+        const auto missing=root.filePath("transactions");
+        check(dir.isValid()&&update::checkRecoveryStartupGate(missing)==StartupGate::Allowed,
+              "Legacy install without transaction directory may start");
+        check(root.mkpath("transactions")&&update::checkRecoveryStartupGate(missing)==StartupGate::Allowed,
+              "No active transaction permits startup");
+        {
+            QLockFile active(update::recoveryLockPath(missing));
+            active.setStaleLockTime(0);
+            check(active.tryLock(0),"Acquire shared update transaction lock");
+            check(update::checkRecoveryStartupGate(missing)==StartupGate::Updating,
+                  "Active supervisor blocks normal startup");
+        }
+        check(update::checkRecoveryStartupGate(missing)==StartupGate::Allowed,
+              "Release lock permits startup");
+        QFile notDirectory(root.filePath("ordinary-file"));
+        check(notDirectory.open(QIODevice::WriteOnly),"Create invalid gate root fixture");
+        notDirectory.close();
+        check(update::checkRecoveryStartupGate(notDirectory.fileName())==StartupGate::Unavailable,
+              "Reject non-directory gate root");
+        check(update::checkRecoveryStartupGate(QString())==StartupGate::Unavailable,
+              "Reject unknown gate root");
+    }
+
     {
         QTemporaryDir fixture;
         QDir root(fixture.path());
