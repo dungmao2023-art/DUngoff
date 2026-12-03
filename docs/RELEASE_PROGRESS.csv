@@ -12,7 +12,7 @@ id,priority,group,weight,stage,remaining_low_hours,remaining_high_hours,evidence
 "W01","P0","Word","5","integrated","3","8","#27 DOCX CI; #186 both OS FAIL isolated demote; restart extracted #194 CI pending; Windows GUI pending"
 "W02","P0","Word","5","partial","5","15","Historical Windows/Linux PASS #172/#173/#174/#182/#192 native table and wrap/anchor/resize; unified image layout guards and image SHA verification e258af2; current Windows GUI/drag and CI pending"
 "W03","P0","Word","8","partial","8","24","#16/#51 merged; TOC refresh native; #57 dialog probe FAIL; GUI"
-"W04","P0","Word","5","partial","6","16","Single literal selection replacement and Undo tests 4cc5ab5 pending CI; case-sensitive search and Hunspell/Vietnamese dictionary verification pending"
+"W04","P0","Word","5","partial","6","16","Existing single literal selection replacement and Unicode dictionary; current candidate corrects Unicode White_Space word count and adds mixed Vietnamese/PDF-copy separator regressions; new CI pending; physical search/replace and spelling acceptance pending"
 "W05","P0","Word","5","integrated","4","12","#30; mẫu hành chính và mail merge"
 "W06","P0","Word","5","integrated","8","24","#46/#56/#79 merged; review/Unicode comment roundtrip; GUI selection verification remaining"
 "X01","P0","Excel","8","partial","8","24","Bounded async Word/Calc drag on engine owner thread 611463d9/46fef86d; contextual selection guards 7f269bef/f1afdf16; CI 47037477323 native XLSX and caret PASS; actual invalidate latency and physical selection/Undo pending"
