@@ -2226,7 +2226,8 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
         addTool(m_formulaAssistant, tr("ƒx · Tôi muốn"));
         connect(m_view, &TileView::cellSelectionFinished, this, [this] {
             const unsigned generation = ++m_pickGeneration;
-            if(!m_formulaAssistant || !m_formulaAssistant->isVisible())return;
+            if(!m_formulaAssistant || !m_formulaAssistant->isVisible()||
+               !m_view||m_view->calcObjectSelected())return;
             const int part = m_doc->currentPart();
             const auto sheet = m_doc->partName(part);
             QTimer::singleShot(180, this, [this, part, sheet, generation] {
@@ -2234,8 +2235,14 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
             });
         });
         m_rangeTools = createDocumentRangeToolsWidget(this,
-            [this] { return qs(m_doc->selectionAs("text/plain;charset=utf-8")); },
-            [this] { return m_doc&&m_doc->inputIdleFor(250); });
+            [this] {
+                // Null means the current selection cannot be read as cells.
+                if(!m_doc||!m_view||m_view->calcObjectSelected()||m_view->interactionActive())
+                    return QString();
+                auto text=qs(m_doc->selectionAs("text/plain;charset=utf-8"));
+                return text.isNull()?QStringLiteral(""):text;
+            },
+            [this] { return m_doc&&m_view&&!m_view->interactionActive()&&m_doc->inputIdleFor(250); });
         addTool(m_rangeTools, tr("Vùng dữ liệu"));
         // Preserve indices 0/1 used by existing ribbon actions.
         auto* suggestions=new QWidget(m_excelTools);
@@ -2876,7 +2883,7 @@ void DocumentTab::tryFormulaPick(int part,const std::string& sheet,unsigned gene
             m_doc->currentPart()==part && m_doc->partName(part)==sheet;
     };
     if(generation!=m_pickGeneration || !isVisible() || !m_doc || !m_view ||
-       !m_formulaAssistant || !m_formulaAssistant->isVisible())return;
+       !m_formulaAssistant || !m_formulaAssistant->isVisible()||m_view->calcObjectSelected())return;
     // Never sleep on the GUI thread waiting for selection callbacks.
     if(m_view->interactionActive()||!m_doc->inputIdleFor(100)) {
         if(retries>0) QTimer::singleShot(40,this,[this,part,sheet,generation,retries]{
@@ -3332,7 +3339,8 @@ void DocumentTab::onEngineEvent(int type, const QString& payload) {
     if(type==LOK_CALLBACK_SET_PART||type==LOK_CALLBACK_INVALIDATE_TILES||type==LOK_CALLBACK_DOCUMENT_SIZE_CHANGED)scheduleAnimationPaneRefresh();
     if (m_rangeRefresh && m_rangeTools && m_rangeTools->isVisible() &&
         (type == LOK_CALLBACK_CELL_ADDRESS || type == LOK_CALLBACK_CELL_SELECTION_AREA ||
-         type == LOK_CALLBACK_CELL_FORMULA || type == LOK_CALLBACK_SET_PART))
+         type == LOK_CALLBACK_CELL_FORMULA || type == LOK_CALLBACK_SET_PART ||
+         type == LOK_CALLBACK_GRAPHIC_SELECTION || type == LOK_CALLBACK_CONTEXT_CHANGED))
         m_rangeRefresh->start();
     const bool modified = m_doc->modified();
     // Viewport invalidation is not necessarily a document edit. Preserve
