@@ -544,8 +544,22 @@ int main(int argc, char** argv) {
         check(update::recoveryInstalledIdentity(dir.path(),"1.2.3",&actual)&&actual==hash,"Installed identity matches version and executable SHA");
         check(!update::recoveryInstalledIdentity(dir.path(),"1.2.4",nullptr),"Installed identity rejects incorrect version");
         check(write(exe,"changed")&&!update::recoveryInstalledIdentity(dir.path(),"1.2.3",nullptr),"Installed identity rejects changed executable");
+        using Identity=update::InstalledIdentity;
+        check(update::inspectRecoveryInstalledIdentity(dir.path(),"1.2.3")==Identity::Broken,
+              "Readable executable hash mismatch is definite broken identity");
+#ifdef Q_OS_WIN
+        check(update::probeRecoveryHealth(dir.path(),dir.path(),"1.2.3").outcome==update::StartupOutcome::Failed,
+              "Broken installed identity is failed health; invalid executable never launched");
+#else
         check(update::probeRecoveryHealth(dir.path(),dir.path(),"1.2.3").outcome==update::StartupOutcome::Indeterminate,
-              "Unverified executable never launched by health probe");
+              "Non-Windows health probe cannot authorize recovery");
+#endif
+        check(write(exe,"synthetic exe, never executed")&&
+              update::inspectRecoveryInstalledIdentity(dir.path(),"1.2.4")==Identity::Broken,
+              "Readable wrong installed version is definite mismatch");
+        check(write(manifest,"malformed")&&
+              update::inspectRecoveryInstalledIdentity(dir.path(),"1.2.3")==Identity::Unconfirmed,
+              "Malformed metadata is inconclusive, not rollback authorization");
     }
     // Recovery policy tests: this code makes a decision only; no executable
     // is launched. The future external supervisor must supply verified facts.
