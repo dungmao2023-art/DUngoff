@@ -16,6 +16,14 @@ add_executable(dung-updatetest
 target_include_directories(dung-updatetest PRIVATE ${DUNG_UPD_DIR} ${DUNG_UPD_DIR}/..)
 target_link_libraries(dung-updatetest PRIVATE Qt6::Core Qt6::Network)
 if(WIN32)
+  add_executable(DungOfficeUpdateHelper
+    ${DUNG_UPD_DIR}/RecoveryHelperMain.cpp
+    ${DUNG_UPD_DIR}/UpdateCore.h ${DUNG_UPD_DIR}/UpdateCore.cpp
+    ${DUNG_UPD_DIR}/UpdateChecker.h ${DUNG_UPD_DIR}/UpdateChecker.cpp)
+  target_include_directories(DungOfficeUpdateHelper PRIVATE ${DUNG_UPD_DIR})
+  target_link_libraries(DungOfficeUpdateHelper PRIVATE Qt6::Core Qt6::Network user32)
+  set_target_properties(DungOfficeUpdateHelper PROPERTIES AUTOMOC ON)
+  add_dependencies(DungOffice DungOfficeUpdateHelper)
   target_link_libraries(DungOffice PRIVATE user32)
   target_link_libraries(dung-updatetest PRIVATE user32)
 endif()
