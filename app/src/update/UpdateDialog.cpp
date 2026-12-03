@@ -3,6 +3,7 @@
 
 #include "UpdateChecker.h"
 #include "RecoveryHelperStage.h"
+#include "RecoveryResultReport.h"
 #include "../templates/TemplateLibrary.h"
 #include <QStandardPaths>
 
@@ -48,6 +49,24 @@ QString attemptMessage(const QVariantMap& record){
     if(!update::safeReleaseSegment(target))return {};
     if(record.value(QStringLiteral("launchFailed")).toBool())
         return QObject::tr("Lần cập nhật %1: không khởi chạy được bộ cài. Có thể thử Repair.").arg(target);
+    const auto transaction=record.value(QStringLiteral("transaction")).toString();
+    if(!transaction.isEmpty()){
+        const auto previous=record.value(QStringLiteral("previous")).toString();
+        using R=update::RecordedRecovery;
+        const auto result=update::recordedRecovery(update::recoveryTransactionRoot(),
+            transaction,previous,target,QCoreApplication::applicationVersion());
+        switch(result){
+            case R::Updated:
+                return QObject::tr("Nhật ký cập nhật: đã cài bản %1 và kiểm tra khởi động bốn công cụ.").arg(target);
+            case R::Restored:
+                return QObject::tr("Nhật ký cập nhật: đã tự phục hồi bản %1 sau lỗi ở bản %2.").arg(previous,target);
+            case R::InProgress:
+            case R::ManualReview:
+            case R::Inconsistent:
+                return QObject::tr("Chưa xác nhận hoàn tất lần cập nhật %1. Xem báo cáo phục hồi; không tự thử lại.").arg(target);
+            default: break;
+        }
+    }
     if(!record.contains(QStringLiteral("observed")))return QObject::tr("Chưa xác nhận kết quả lần cài %1.").arg(target);
     const auto observed=record.value(QStringLiteral("observed")).toString();
     using O=update::AttemptObservation;
