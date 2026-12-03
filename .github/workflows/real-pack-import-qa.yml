@@ -1,0 +1,50 @@
+name: Real optional pack import QA
+on:
+  push:
+    branches: [feat/general-template-pack-20261204]
+    paths:
+      - 'tests/templates/template_tests.cpp'
+      - '.github/workflows/real-pack-import-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  import:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download verified real packs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 47227732136 --name DungOffice-kho-luat-offline --dir qa-law
+          gh run download 47230123648 --name DungOffice-thu-vien-bieu-mau --dir qa-templates
+          (cd qa-law && sha256sum -c SHA256SUMS.txt)
+          (cd qa-templates && sha256sum -c SHA256SUMS.txt)
+      - name: Install QtCore build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qt6-base-dev g++ pkg-config
+      - name: Compile actual Dũng Office library reader and acceptance test
+        run: |
+          mkdir -p qa-build
+          defs="-DMINIZ_NO_ZLIB_APIS -DMINIZ_NO_ARCHIVE_APIS -DMINIZ_NO_DEFLATE_APIS -DMINIZ_NO_STDIO"
+          gcc -O2 $defs -Ithird_party/miniz -c third_party/miniz/miniz_tinfl.c -o qa-build/miniz.o
+          g++ -std=c++17 -O2 -fPIC $defs -Iapp/src -Ithird_party/miniz $(pkg-config --cflags Qt6Core) \
+            tests/templates/template_tests.cpp app/src/templates/TemplateLibrary.cpp \
+            app/src/extras/WorkspaceStore.cpp app/src/tools/filetools/ZipLite.cpp qa-build/miniz.o \
+            $(pkg-config --libs Qt6Core) -o qa-build/dung-templatetest
+      - name: Import real packs and verify installed PDF SHA-256
+        env:
+          DUNG_TEST_ZIP: ${{ github.workspace }}/qa-templates/thu-vien-bieu-mau.zip
+          DUNG_TEST_LAW_ZIP: ${{ github.workspace }}/qa-law/kho-luat-offline.zip
+        run: |
+          set -o pipefail
+          qa-build/dung-templatetest | tee qa-build/pack-acceptance.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-pack-acceptance-report
+          path: qa-build/pack-acceptance.log

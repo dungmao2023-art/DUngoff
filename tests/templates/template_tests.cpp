@@ -8,6 +8,10 @@
 #include <QSet>
 #include <QFileInfo>
 #include <QFile>
+#include <QCryptographicHash>
+#include <QJsonDocument>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <cstdio>
@@ -216,6 +220,36 @@ int main(int argc, char** argv) {
         for (const auto& e : tpl::entries(tpl::installed())) if (e.format == QStringLiteral("XLSX")) ++excelCount;
         CHECK(excelCount >= 12, "có ít nhất 12 mẫu Excel");
         CHECK(tpl::entries(tpl::installed()).size() >= 150, "gói thật liệt kê từ 150 mẫu trở lên (đủ tệp, tên tiếng Việt)");
+    }
+    // Real optional law package, not the synthetic regression fixture above.
+    const QString lawZip=qEnvironmentVariable("DUNG_TEST_LAW_ZIP");
+    if(!lawZip.isEmpty()){
+        const auto generalBefore=tpl::installed();
+        const auto result=tpl::installFromZip(lawZip,false,"kho-luat-offline");
+        CHECK(result.ok,"Install actual downloaded government PDF package");
+        const auto law=tpl::installed("kho-luat-offline");
+        const auto entries=tpl::entries(law);
+        CHECK(law.valid&&entries.size()>=8,"Real law catalogue includes at least eight documents");
+        CHECK(tpl::installed().version==generalBefore.version&&tpl::installed().count==generalBefore.count,"Real law install preserves general library");
+        if(law.valid){
+            QFile metadata(QDir(law.root).filePath("sources.json"));
+            const bool opened=metadata.open(QIODevice::ReadOnly);
+            CHECK(opened,"Read downloaded PDF provenance");
+            const auto provenance=QJsonDocument::fromJson(metadata.readAll()).array();
+            CHECK(provenance.size()==entries.size(),"Every actual PDF has a provenance record");
+            QHash<QString,QString> hashes;
+            for(const auto& v:provenance){
+                const auto o=v.toObject();
+                hashes.insert(o.value("path").toString(),o.value("sha256").toString());
+            }
+            for(const auto& e:entries){
+                QFile pdf(QDir(law.root).filePath(e.relPath));
+                QCryptographicHash digest(QCryptographicHash::Sha256);
+                const bool valid=pdf.open(QIODevice::ReadOnly)&&digest.addData(&pdf)
+                    && !hashes.value(e.relPath).isEmpty() && digest.result().toHex()==hashes.value(e.relPath).toLatin1();
+                CHECK(valid,"Installed PDF bytes match download SHA-256");
+            }
+        }
     }
     std::printf("\nĐã chạy xong, %d lỗi\n", g_fail);
     return g_fail ? 1 : 0;
