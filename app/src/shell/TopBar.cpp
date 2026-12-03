@@ -30,6 +30,9 @@ TopBar::TopBar(QWidget* parent) : QWidget(parent) {
     auto* h = new QHBoxLayout(row1);
     h->setContentsMargins(10, 0, 10, 0);
     h->setSpacing(3);
+    auto* brand=new QLabel(tr("Dũng Office"),row1);brand->setObjectName(QStringLiteral("WorkspaceBrand"));h->addWidget(brand);
+    m_version=new QLabel(QStringLiteral("v")+QApplication::applicationVersion(),row1);m_version->setObjectName(QStringLiteral("WorkspaceVersion"));h->addWidget(m_version);
+    m_free=new QLabel(tr("Miễn phí"),row1);m_free->setObjectName(QStringLiteral("WorkspaceFree"));h->addWidget(m_free);
     h->addStretch(1);
     const QString names[5] = {tr("Trang chủ"), QStringLiteral("Word"), QStringLiteral("Excel"),
                               QStringLiteral("PowerPoint"), QStringLiteral("PDF")};
@@ -46,11 +49,12 @@ TopBar::TopBar(QWidget* parent) : QWidget(parent) {
         h->addWidget(b);
     }
     h->addStretch(1);
-    auto* search = new QPushButton(row1);
-    search->setObjectName(QStringLiteral("RoundBtn"));
+    auto* search = m_search = new QPushButton(tr("Tìm kiếm (Ctrl+K)"),row1);
+    search->setObjectName(QStringLiteral("WorkspaceSearch"));
     search->setIcon(icon(symbol(QStringLiteral("search"), theme::kBlue, QColor(0, 0, 0, 0), 20, devicePixelRatioF())));
     search->setIconSize(QSize(20, 20));
-    search->setFixedSize(36, 36);
+    search->setFixedSize(214,32);
+    search->setAccessibleName(tr("Tìm chức năng"));
     search->setToolTip(tr("Tìm lệnh nhanh (Ctrl+K)"));
     search->setCursor(Qt::PointingHandCursor);
     search->setFocusPolicy(Qt::NoFocus);
@@ -68,7 +72,10 @@ TopBar::TopBar(QWidget* parent) : QWidget(parent) {
 }
 
 void TopBar::setActive(const QString& kind) {
+    const bool editing=kind==QLatin1String("word")||kind==QLatin1String("excel")||kind==QLatin1String("ppt")||kind==QLatin1String("pdf");
     for (int i = 0; i < 5; ++i) {
+        // Navigation is in the left rail while editing; avoid duplicate tabs above the ribbon.
+        m_tabs[i]->setVisible(!editing);
         const bool on = kind == QLatin1String(kKinds[i]);
         const auto previous=m_tabs[i]->property("active");
         if(previous.isValid()&&previous.toBool()==on)continue;
@@ -83,6 +90,9 @@ void TopBar::setReadyText(const QString& text) { if(m_ready->text()!=text)m_read
 
 void TopBar::setCompact(bool compact) {
     m_save->setVisible(!compact);
+    m_version->setVisible(!compact);m_free->setVisible(!compact);
+    m_search->setText(compact?QString():tr("Tìm kiếm (Ctrl+K)"));
+    m_search->setFixedSize(compact?36:214,32);
     m_ready->hide();
 }
 

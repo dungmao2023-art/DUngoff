@@ -28,6 +28,9 @@ private:
     QPushButton* m_tabs[5] = {};
     QLabel* m_save;
     QLabel* m_ready;
+    QLabel* m_version=nullptr;
+    QLabel* m_free=nullptr;
+    QPushButton* m_search=nullptr;
 };
 
 } // namespace shell

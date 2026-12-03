@@ -2338,12 +2338,34 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
         auto* av = new QVBoxLayout(body);
         av->setContentsMargins(10, 10, 10, 10);
         av->setSpacing(5);
-        auto* title = new QLabel(tr("Gợi ý theo đối tượng"), body);
+        auto* title = new QLabel(tr("Định dạng"), body);
         title->setObjectName(QStringLiteral("SectionTitle"));
         av->addWidget(title);
         auto* contextLabel=new QLabel(body);
         contextLabel->setObjectName(QStringLiteral("WordContextTitle"));
         contextLabel->setWordWrap(true);av->addWidget(contextLabel);
+        // Live formatting tools reuse the guarded Word action paths. No decorative
+        // placeholders or hard-coded font/size values from the mockup.
+        auto* textFormat=new QWidget(body);textFormat->setObjectName(QStringLiteral("WordTextFormat"));
+        auto* formatLayout=new QGridLayout(textFormat);formatLayout->setContentsMargins(0,0,0,0);formatLayout->setSpacing(4);
+        auto* fontAction=new QPushButton(tr("Phông chữ…"),textFormat);
+        auto* sizeAction=new QPushButton(tr("Cỡ chữ…"),textFormat);
+        formatLayout->addWidget(fontAction,0,0,1,2);formatLayout->addWidget(sizeAction,0,2,1,2);
+        connect(fontAction,&QPushButton::clicked,this,[this]{dung::word::handleAction(QStringLiteral("word:font"),this,this);});
+        connect(sizeAction,&QPushButton::clicked,this,[this]{dung::word::handleAction(QStringLiteral("word:size"),this,this);});
+        const QStringList formatLabels{tr("Đậm"),tr("Nghiêng"),tr("Gạch chân"),tr("Căn đều"),tr("Màu chữ"),tr("Tô nền")};
+        const QStringList formatIds{".uno:Bold",".uno:Italic",".uno:Underline",".uno:JustifyPara","word:color","word:back"};
+        QList<QPushButton*> formatButtons;
+        for(int i=0;i<formatIds.size();++i){auto* button=new QPushButton(formatLabels[i],textFormat);button->setFocusPolicy(Qt::NoFocus);formatButtons<<button;
+            formatLayout->addWidget(button,1+i/2,2*(i%2),1,2);
+            connect(button,&QPushButton::clicked,this,[this,id=formatIds[i]]{
+                if(readOnly()||!m_view||m_view->interactionActive()||sidebar::wordSelection(property("wordSelectionContext").toString())!=sidebar::WordSelection::Text)return;
+                if(id.startsWith(QLatin1String(".uno:"))){if(m_states.value(id)!=QLatin1String("disabled"))runCommand(id);}
+                else dung::word::handleAction(id,this,this);
+            });
+        }
+        fontAction->setFocusPolicy(Qt::NoFocus);sizeAction->setFocusPolicy(Qt::NoFocus);
+        av->addWidget(textFormat);textFormat->hide();
         QList<QPushButton*> quick;
         for(int i=0;i<4;++i){
             auto* b=new QPushButton(body);b->setFocusPolicy(Qt::NoFocus);
@@ -2362,11 +2384,19 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
         auto* contextRefresh=new QTimer(body);
         contextRefresh->setObjectName(QStringLiteral("WordContextRefresh"));
         contextRefresh->setSingleShot(true);contextRefresh->setInterval(100);
-        auto refreshContext=[this,body,quick,contextLabel,contextRefresh]{
+        auto refreshContext=[this,body,quick,contextLabel,contextRefresh,textFormat,fontAction,sizeAction,formatButtons,formatIds]{
             if(!body->isVisible())return;
             if(m_view&&m_view->interactionActive()){contextRefresh->start();return;}
             const auto raw=property("wordSelectionContext");
             const auto context=sidebar::wordSelection(raw.toString());
+            const bool textContext=context==sidebar::WordSelection::Text;
+            textFormat->setVisible(textContext);
+            const auto family=m_states.value(QStringLiteral(".uno:CharFontName"));
+            const auto size=m_states.value(QStringLiteral(".uno:FontHeight"));
+            fontAction->setText(family.isEmpty()||family=="enabled"||family=="disabled"?tr("Phông chữ…"):family);
+            sizeAction->setText(size.isEmpty()||size=="enabled"||size=="disabled"?tr("Cỡ chữ…"):size+tr(" pt"));
+            fontAction->setEnabled(family!="disabled");sizeAction->setEnabled(size!="disabled");
+            for(int i=0;i<formatButtons.size();++i){const auto state=m_states.value(formatIds[i]);formatButtons[i]->setEnabled(state!="disabled");}
             QStringList labels,ids;
             if(context==sidebar::WordSelection::Image){
                 contextLabel->setText(tr("Đang chọn hình ảnh"));
