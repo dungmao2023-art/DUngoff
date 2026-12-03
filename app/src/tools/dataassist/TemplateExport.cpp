@@ -7,6 +7,7 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QFile>
+#include <QCryptographicHash>
 #include <QFileInfo>
 #include <QDir>
 #include <QTemporaryDir>
@@ -117,12 +118,25 @@ static QMap<int, QMap<int, QString>> readSheetCells(QZipReader &z, const QString
     return cells;
 }
 
+// Hash the same open file used by QZipReader; never confirm only its headers.
+static QByteArray templateDigest(QFile& file)
+{
+    if (!file.seek(0)) return {};
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!hash.addData(&file) || !file.seek(0)) return {};
+    return hash.result();
+}
+
 TemplateInfo loadTemplate(const QString &path, int sheetIndex, int headerOverride)
 {
     TemplateInfo ti;
     if (!QFileInfo::exists(path)) { ti.error = QStringLiteral("Không thấy tệp mẫu: %1").arg(path); return ti; }
     if (!path.endsWith(QLatin1String(".xlsx"), Qt::CaseInsensitive)) { ti.error = QStringLiteral("Chỉ hỗ trợ mẫu .xlsx (tệp .xls/.csv cần mở và lưu thành .xlsx trước)."); return ti; }
-    QZipReader z(path);
+    QFile source(path);
+    if (!source.open(QIODevice::ReadOnly)) { ti.error = QStringLiteral("Không mở được tệp mẫu."); return ti; }
+    ti.sourceSha256 = templateDigest(source);
+    if (ti.sourceSha256.isEmpty()) { ti.error = QStringLiteral("Không xác minh được tệp mẫu."); return ti; }
+    QZipReader z(&source);
     if (!z.isReadable()) { ti.error = QStringLiteral("Không mở được tệp mẫu (không phải .xlsx hợp lệ?)."); return ti; }
     const QStringList parts = sheetParts(z, &ti.sheetNames);
     if (parts.isEmpty()) { ti.error = QStringLiteral("Không đọc được danh sách sheet của mẫu."); return ti; }
@@ -149,6 +163,7 @@ TemplateInfo loadTemplate(const QString &path, int sheetIndex, int headerOverrid
         ti.warnings << QStringLiteral("Mẫu đang có %1 dòng dữ liệu/ghi chú bên dưới tiêu đề — bản xuất sẽ THAY các dòng này bằng dữ liệu của bạn (mẫu gốc không đổi).").arg(ti.existingDataRows);
     for (const auto &fi : z.fileInfoList())
         if (fi.filePath.startsWith(QLatin1String("xl/tables/"))) { ti.warnings << QStringLiteral("Mẫu có bảng định dạng (Table): vùng của bảng không tự mở rộng; phần mềm đích thường chỉ đọc theo ô nên thường không ảnh hưởng, nhưng chưa kiểm chứng."); break; }
+    if (templateDigest(source) != ti.sourceSha256) { ti.error = QStringLiteral("Tệp mẫu thay đổi khi đang đọc; hãy chọn lại."); return ti; }
     ti.ok = true;
     return ti;
 }
@@ -315,7 +330,11 @@ ExportResult exportToTemplate(const QString &tpl, const QString &out, const Temp
     if (!v.errors.isEmpty()) { res.error = v.errors.join(QStringLiteral("; ")); return res; }
     res.warnings = v.warnings;
 
-    QZipReader zr(tpl);
+    QFile source(tpl);
+    if (!source.open(QIODevice::ReadOnly) || t.sourceSha256.size() != 32 || templateDigest(source) != t.sourceSha256) {
+        res.error = QStringLiteral("Tệp mẫu đã thay đổi hoặc chưa được xác minh; hãy chọn lại mẫu."); return res;
+    }
+    QZipReader zr(&source);
     if (!zr.isReadable()) { res.error = QStringLiteral("Không đọc được tệp mẫu (không phải .xlsx hợp lệ?)."); return res; }
     QStringList names;
     const QStringList parts = sheetParts(zr, &names);
@@ -425,6 +444,9 @@ ExportResult exportToTemplate(const QString &tpl, const QString &out, const Temp
                 res.error=QStringLiteral("Mục khác dữ liệu bị thay đổi: ")+fi.filePath;return res;
             }
         }
+    }
+    if (templateDigest(source) != t.sourceSha256) {
+        res.error = QStringLiteral("Tệp mẫu thay đổi trong lúc xuất; không tạo bản xuất."); return res;
     }
     if (!QFile::rename(staged,out)) {res.error=QStringLiteral("Không lưu được tệp đích mới; không ghi đè.");return res;}
     res.ok = true;

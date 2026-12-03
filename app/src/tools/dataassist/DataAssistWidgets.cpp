@@ -694,7 +694,7 @@ private:
         const auto verified = validate(ti_, srcHeader_, srcRows_, opts);
         if (!verified.errors.isEmpty()) { check(); return; }
         const auto current = loadTemplate(tplPath_, ti_.sheetIndex, ti_.headerRow);
-        if (!current.ok || current.headers != ti_.headers || current.sheetNames != ti_.sheetNames ||
+        if (!current.ok || current.sourceSha256 != ti_.sourceSha256 || current.headers != ti_.headers || current.sheetNames != ti_.sheetNames ||
             current.existingDataRows != ti_.existingDataRows) {
             log_->setPlainText(QStringLiteral("Mẫu đã thay đổi kể từ khi ghép cột. Hãy chọn lại mẫu và kiểm tra dữ liệu."));
             ti_ = {}; rebuildMap(); return;
