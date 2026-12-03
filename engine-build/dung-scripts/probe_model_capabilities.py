@@ -141,6 +141,98 @@ def pivot(doc, root):
         require(any(n.startswith("xl/pivotCache/pivotCacheDefinition") and n.endswith(".xml") for n in z.namelist()), "no pivot cache")
 
 
+def chart_edit(doc, root):
+    """Standalone UNO only: resolve a chart by sheet/name/source, not title."""
+    from com.sun.star.awt import Rectangle
+    from com.sun.star.table import CellRangeAddress
+    import hashlib
+
+    c = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
+    drawing = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+
+    def inspect(path):
+        result = []
+        with zipfile.ZipFile(path) as z:
+            for name in z.namelist():
+                if not (name.startswith("xl/charts/chart") and name.endswith(".xml")):
+                    continue
+                xml = ET.fromstring(z.read(name))
+                title = "".join(n.text or "" for t in xml.iter(c+"title")
+                                for n in t.iter(drawing+"t"))
+                kinds = tuple(n.tag for p in xml.iter(c+"plotArea")
+                              for n in p if n.tag.endswith("Chart"))
+                refs = tuple(sorted(n.text for n in xml.iter(c+"f") if n.text))
+                result.append((title, kinds, refs))
+        return sorted(result)
+
+    def ranges(chart):
+        return tuple((r.Sheet, r.StartColumn, r.StartRow, r.EndColumn, r.EndRow)
+                     for r in chart.Ranges)
+
+    def resolve(sheet, name, expected):
+        require(doc.Sheets.hasByName(sheet), "stale sheet")
+        charts = doc.Sheets.getByName(sheet).Charts
+        require(charts.hasByName(name), "stale chart")
+        chart = charts.getByName(name)
+        require(ranges(chart) == expected, "stale source")
+        return chart.EmbeddedObject
+
+    sheet = doc.Sheets.getByIndex(0)
+    sheet.Name = "Sales"
+    doc.Sheets.insertNewByName("Other", 1)
+    for i in range(2):
+        sh = doc.Sheets.getByIndex(i)
+        sh.getCellRangeByName("A1:C4").setDataArray(
+            (("Category", "Sales", "Other"), ("A", 12, 24), ("B", 34, 68), ("C", 56, 112)))
+        sh.getCellRangeByName("D2").Formula = "=SUM(B2:B4)"
+        for j in range(2 if i == 0 else 1):
+            addr = CellRangeAddress()
+            addr.Sheet = i
+            addr.StartColumn = 0 if j == 0 else 2
+            addr.EndColumn = 1 if j == 0 else 2
+            addr.StartRow, addr.EndRow = 0, 3
+            name = "Chart_%d_%d" % (i, j)
+            sh.Charts.addNewByName(name, Rectangle(2000, 2000+j*8000, 10000, 6500),
+                                   (addr,), True, j == 0)
+            chart = sh.Charts.getByName(name).EmbeddedObject
+            chart.HasMainTitle = True
+            chart.Title.String = "Duplicate title"
+            chart.Diagram = chart.createInstance("com.sun.star.chart.BarDiagram")
+    original, edited = root/"chart-before.xlsx", root/"chart-after.xlsx"
+    save(doc, original, "Calc MS Excel 2007 XML")
+    before = hashlib.sha256(original.read_bytes()).hexdigest()
+    initial = inspect(original)
+    require(len(initial) == 3 and all(x[0] == "Duplicate title" for x in initial),
+            "fixture charts missing")
+    expected = ranges(sheet.Charts.getByName("Chart_0_0"))
+    for invalid in (("Missing", "Chart_0_0", expected),
+                    ("Sales", "Missing", expected),
+                    ("Sales", "Chart_0_0", ((0, 1, 1, 2, 2),))):
+        try:
+            resolve(*invalid)
+        except AssertionError:
+            continue
+        raise AssertionError("stale chart target accepted")
+    chart = resolve("Sales", "Chart_0_0", expected)
+    chart.Diagram = chart.createInstance("com.sun.star.chart.LineDiagram")
+    chart.Title.String = "Only this chart changed"
+    save(doc, edited, "Calc MS Excel 2007 XML")
+    final = inspect(edited)
+    changed = [x for x in final if x[0] == "Only this chart changed"]
+    require(len(changed) == 1 and c+"lineChart" in changed[0][1], "wrong chart type/title")
+    refs = changed[0][2]
+    require(len([x for x in initial if x[2] == refs]) == 1, "ambiguous source identity")
+    require([x for x in final if x[0] == "Duplicate title"] ==
+            [x for x in initial if x[2] != refs], "another chart was changed")
+    require(hashlib.sha256(original.read_bytes()).hexdigest() == before, "original changed")
+    with zipfile.ZipFile(edited) as z:
+        for i in (1, 2):
+            xml = ET.fromstring(z.read("xl/worksheets/sheet%d.xml" % i))
+            cells = [n for n in xml.iter(X+"c") if n.get("r") == "D2"]
+            require(len(cells) == 1 and cells[0].find(X+"f") is not None and
+                    cells[0].find(X+"f").text == "SUM(B2:B4)", "formula lost")
+
+
 def shapes(doc, root):
     page = doc.getDrawPages().getByIndex(0)
     # Collection must belong to the same remote UNO context; caller sets global ctx.
@@ -165,6 +257,7 @@ def main():
     global remote_ctx
     cases = [("writer-split", "swriter", split), ("writer-toc", "swriter", toc),
              ("calc-validation-protection", "scalc", validation), ("calc-pivot", "scalc", pivot),
+             ("calc-chart-edit", "scalc", chart_edit),
              ("impress-group", "simpress", shapes)]
     failures = []
     with tempfile.TemporaryDirectory(prefix="dung-model-") as tmp:
