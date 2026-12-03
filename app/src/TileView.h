@@ -101,6 +101,7 @@ private:
     void cancelGraphicDrag();
     QRect m_graphicBounds,m_graphicDragBounds;
     QRect m_calcGraphicBounds; // contextual selection only; never PPT drag handles
+    bool m_calcChartContext=false; // chart editor may omit a graphic rectangle
     QString m_graphicPayload,m_graphicDragPayload;
     QPoint m_graphicStart,m_graphicEnd,m_graphicNativeStart;
     int m_graphicDrag=0,m_graphicPart=-1;
