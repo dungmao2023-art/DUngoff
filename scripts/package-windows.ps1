@@ -79,6 +79,27 @@ if ($env:VCToolsRedistDir) {
   if ($crt) { Copy-Item (Join-Path $crt.FullName "*.dll") $app }
 }
 
+# Isolated updater runtime: copy this small directory outside the install
+# tree before launching the updater, so no installed DLL stays mapped.
+$helperExe = Join-Path $BuildDir "app\DungOfficeUpdateHelper.exe"
+if (-not (Test-Path -LiteralPath $helperExe -PathType Leaf)) {
+  $helperExe = Join-Path $BuildDir "DungOfficeUpdateHelper.exe"
+}
+if (-not (Test-Path -LiteralPath $helperExe -PathType Leaf)) { throw "Missing independent update helper" }
+$helperDir = Join-Path $app "update-helper"
+New-Item -ItemType Directory -Force -Path $helperDir | Out-Null
+Copy-Item -LiteralPath $helperExe -Destination $helperDir
+& (Join-Path $QtDir "bin\windeployqt.exe") --release --no-translations --no-compiler-runtime (Join-Path $helperDir "DungOfficeUpdateHelper.exe")
+if ($LASTEXITCODE) { throw "windeployqt update helper failed" }
+$schannel = Join-Path $QtDir "plugins\tls\qschannelbackend.dll"
+if (-not (Test-Path -LiteralPath $schannel -PathType Leaf)) { throw "Missing Windows TLS backend" }
+New-Item -ItemType Directory -Force -Path (Join-Path $helperDir "tls") | Out-Null
+Copy-Item -LiteralPath $schannel -Destination (Join-Path $helperDir "tls") -Force
+if ($crt) { Copy-Item (Join-Path $crt.FullName "*.dll") $helperDir }
+foreach ($relative in "DungOfficeUpdateHelper.exe","Qt6Core.dll","Qt6Network.dll","tls\qschannelbackend.dll") {
+  if (-not (Test-Path -LiteralPath (Join-Path $helperDir $relative) -PathType Leaf)) { throw "Missing updater runtime: $relative" }
+}
+
 Write-Host "Sao chép engine…"
 Copy-Item -Recurse $EngineDir (Join-Path $app "engine")
 if ($crt) {
@@ -159,6 +180,7 @@ if ($version -notmatch '^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[A-Za-z0-9]+(\.[A-Z
 }
 $manifest = [ordered]@{
   schema = 1
+  recovery_probe_protocol = 1
   application_version = $version
   checkout_sha = $builtSha
   run_id = [string]$env:GITHUB_RUN_ID

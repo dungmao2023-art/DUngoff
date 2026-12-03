@@ -1,6 +1,12 @@
 // Kiểm thử lõi cập nhật + một phiên duy nhất. Không dùng mạng. SPDX-License-Identifier: MPL-2.0
 #include "SingleInstance.h"
 #include "UpdateCore.h"
+#include "RecoveryHealthProbe.h"
+#include "RecoverySetupExecution.h"
+#include "RecoverySupervisor.h"
+#include "RecoveryStartupGate.h"
+#include "RecoveryHelperStage.h"
+#include "RecoveryResultReport.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -253,7 +259,412 @@ int main(int argc, char** argv) {
         SingleInstance s(args[2]);
         return s.sendToRunning(args.mid(3), 5000) ? 0 : 3;
     }
+#ifdef Q_OS_WIN
+    // Only used by the synthetic broken-upgrade fixture. The test executable
+    // is never distributed as an application.
+    if(qEnvironmentVariableIsSet("DUNG_OFFICE_WARMUP_TEST_DIR")&&
+       QFileInfo(app.applicationFilePath()).fileName().compare(
+         QStringLiteral("DungOffice.exe"),Qt::CaseInsensitive)==0)return 42;
+    // Actual Windows rollback with a CI-built failing upgrade fixture and
+    // the current run's full installer as the known-good previous version.
+    // Never exposed by the production updater or included in its payload.
+    if(args.size()==9&&args.at(1)==QStringLiteral("--installed-rollback-smoke")){
+        if(qEnvironmentVariable("GITHUB_ACTIONS")!=QStringLiteral("true"))return 2;
+        QCoreApplication::setOrganizationName(QStringLiteral("DungOffice"));
+        QCoreApplication::setApplicationName(QStringLiteral("DungOffice"));
+        update::SupervisorRequest r;
+        r.installRoot=args.at(2);r.previous=args.at(3);r.target=args.at(4);
+        r.previousHash=args.at(5);r.targetHash=args.at(6);
+        const auto previousSource=args.at(7),targetSource=args.at(8);
+        if(!update::recoveryInstalledIdentity(r.installRoot,r.previous,nullptr)||
+           !update::isNewer(r.previous,r.target)||
+           !update::verifyFile(previousSource,r.previousHash,nullptr)||
+           !update::verifyFile(targetSource,r.targetHash,nullptr))return 11;
+        r.transactionRoot=update::recoveryTransactionRoot();
+        if(r.transactionRoot.isEmpty()||!QDir().mkpath(r.transactionRoot)||
+           !update::safeRecoveryGateRoot(r.transactionRoot))return 12;
+        QTemporaryDir txn(QDir(r.transactionRoot).filePath(QStringLiteral("rollback-qa-XXXXXX")));
+        if(!txn.isValid())return 13;
+        r.transactionDir=txn.path();txn.setAutoRemove(false);
+        const QDir dir(r.transactionDir);
+        r.previousInstaller=dir.filePath(QStringLiteral("DungOffice-Setup-")+r.previous+QStringLiteral("-x64.exe"));
+        r.targetInstaller=dir.filePath(QStringLiteral("DungOffice-Setup-")+r.target+QStringLiteral("-x64.exe"));
+        if(!QFile::copy(previousSource,r.previousInstaller)||!QFile::copy(targetSource,r.targetInstaller))return 14;
+        r.authorized=true;
+        std::printf("RECOVERY_QA_TRANSACTION %s\n",qPrintable(r.transactionDir));
+        std::fflush(stdout);
+        const auto result=update::superviseRecovery(r);
+        if(result!=update::SupervisorResult::Restored){
+            std::printf("FAIL rollback result %d\n",static_cast<int>(result));return 15;
+        }
+        if(!update::recoveryInstalledIdentity(r.installRoot,r.previous,nullptr)||
+           !QFileInfo::exists(dir.filePath("install.claim"))||
+           !QFileInfo::exists(dir.filePath("rollback.claim")))return 16;
+        QFile report(dir.filePath("result.json"));
+        if(!report.open(QIODevice::ReadOnly)||
+           QJsonDocument::fromJson(report.readAll()).object().value("result").toString()!="restored")return 17;
+        if(update::superviseRecovery(r)!=update::SupervisorResult::Refused)return 18;
+        std::puts("PASS failed target health restored actual full previous installer; second attempt refused");
+        return 0;
+    }
+    // CI-only installed-app test. This test executable is never shipped.
+    // Exercise the real setup adapter using this CI run's full installer,
+    // not an arbitrary release or a synthetic executable.
+    if(args.size()==7&&args.at(1)==QStringLiteral("--installed-repair-smoke")){
+        if(qEnvironmentVariable("GITHUB_ACTIONS")!=QStringLiteral("true"))return 2;
+        QCoreApplication::setOrganizationName(QStringLiteral("DungOffice"));
+        QCoreApplication::setApplicationName(QStringLiteral("DungOffice"));
+        const auto setup=args.at(2),installed=args.at(3),version=args.at(4),
+                   hash=args.at(5),report=args.at(6);
+        if(!update::recoveryInstalledIdentity(installed,version,nullptr)||
+           !update::ordinaryRecoveryPath(report,true)||
+           !update::ordinaryRecoveryPath(setup,false)||
+           !update::verifyFile(setup,hash,nullptr))return 3;
+        const auto root=update::recoveryTransactionRoot();
+        if(root.isEmpty()||!QDir().mkpath(root)||!update::safeRecoveryGateRoot(root))return 4;
+        QLockFile lock(update::recoveryLockPath(root));
+        lock.setStaleLockTime(0);
+        if(!lock.tryLock(0))return 5;
+        update::RecoveryAdmission admission(root,true);
+        if(!admission.acquired()||!update::recoveryOfficeStopped())return 5;
+        QProcess blocked;
+        auto env=QProcessEnvironment::systemEnvironment();
+        for(const auto& key:env.keys())
+            if(key.toUpper().startsWith(QStringLiteral("DUNG_")))env.remove(key);
+        blocked.setProcessEnvironment(env);
+        blocked.setWorkingDirectory(installed);
+        blocked.start(QDir(installed).filePath(QStringLiteral("DungOffice.exe")),QStringList{});
+        if(!blocked.waitForStarted(10000))return 6;
+        if(!blocked.waitForFinished(30000)){
+            // Only the child just launched by this CI test, without documents.
+            blocked.kill();blocked.waitForFinished(5000);return 7;
+        }
+        if(blocked.exitStatus()!=QProcess::NormalExit||blocked.exitCode()!=6)return 8;
+        std::puts("PASS installed normal startup blocked by transaction lock");
+        const auto result=update::runRecoverySetup(setup,version,hash,installed,report);
+        std::printf("REAL_SETUP_EXIT %d\n",result.exitCode);
+        if(result.outcome!=update::InstallOutcome::Completed)return 9;
+        const auto health=update::probeRecoveryHealth(installed,report,version,true);
+        if(health.outcome!=update::StartupOutcome::Healthy){
+            std::printf("FAIL installed health: %s\n",qPrintable(health.detail));return 10;
+        }
+        std::puts("PASS installed same-version repair via Windows adapter and four-tool health");
+        return 0;
+    }
+#endif
     testVersions();
+    {
+        using R=update::RecordedRecovery;
+        auto journal=[](const QString& result,const QString& target=QStringLiteral("1.2.4")){
+            return QJsonDocument(QJsonObject{{"previous","1.2.3"},{"target",target},{"result",result}}).toJson();
+        };
+        auto read=[&](const QByteArray& data,const QString& running){
+            return update::parseRecordedRecovery(data,"1.2.3","1.2.4",running);
+        };
+        check(read(journal("updated"),"1.2.4")==R::Updated,"Journal recognizes completed target");
+        check(read(journal("restored"),"1.2.3")==R::Restored,"Journal recognizes restored previous version");
+        check(read(journal("updated"),"1.2.3")==R::Inconsistent,"Journal cannot claim target success on old version");
+        check(read(journal("restored"),"1.2.4")==R::Inconsistent,"Journal cannot claim restoration on target version");
+        check(read(journal("updated","1.2.5"),"1.2.4")==R::Inconsistent,"Journal must match exact transaction versions");
+        check(read(journal("installing"),"1.2.3")==R::InProgress&&read(journal("restoring"),"1.2.3")==R::InProgress,"Do not report an in-progress transaction as complete");
+        check(read(journal("manual-review"),"1.2.3")==R::ManualReview&&read(journal("restore-unconfirmed"),"1.2.3")==R::ManualReview,"Report unresolved recovery explicitly");
+        check(read("broken json","1.2.3")==R::Unavailable&&read(QByteArray(65537,'a'),"1.2.3")==R::Unavailable,"Reject malformed or oversized journal");
+        QTemporaryDir temp;
+        check(update::recordedRecovery(temp.path(),"../result","1.2.3","1.2.4","1.2.3")==R::Unavailable,
+              "Reject traversal in recorded transaction ID");
+        const QDir root(temp.path());
+        const QString id="txn-abc123";
+        const auto txn=root.filePath(id);
+        check(root.mkpath(id),"Create interrupted recovery fixture");
+        auto put=[&](const QString& name,const QByteArray& data){
+            QFile f(QDir(txn).filePath(name));
+            return f.open(QIODevice::WriteOnly|QIODevice::Truncate)&&f.write(data)==data.size();
+        };
+        auto recorded=[&]{return update::recordedRecovery(temp.path(),id,"1.2.3","1.2.4","1.2.3");};
+        check(recorded()==R::Unavailable,"Staged transaction without claim is not a failed install");
+        check(put("install.claim","attempted")&&recorded()==R::ManualReview,
+              "Durable claim without journal requires inspection");
+        check(put("result.json",journal("installing"))&&recorded()==R::ManualReview,
+              "Abandoned installing journal is not an active transaction");
+        {
+            QLockFile lock(update::recoveryLockPath(temp.path()));
+            lock.setStaleLockTime(0);
+            check(lock.tryLock(0)&&recorded()==R::InProgress,
+                  "Active transaction lock preserves in-progress state");
+        }
+        check(put("result.json",journal("restored"))&&recorded()==R::Restored,
+              "Completed restored journal remains visible after lock release");
+        check(put("result.json","invalid")&&recorded()==R::ManualReview,
+              "Damaged journal with durable claim requires inspection");
+    }
+
+    {
+        QTemporaryDir fixture;
+        QDir root(fixture.path());
+        check(fixture.isValid()&&root.mkpath("installed/update-helper/tls"),"Create isolated helper staging fixture");
+        const auto installed=root.filePath("installed"),transactions=root.filePath("transactions");
+        const QDir appDir(installed);
+        auto write=[](const QString& path,const QByteArray& data){
+            QFile f(path);return f.open(QIODevice::WriteOnly|QIODevice::Truncate)&&f.write(data)==data.size();
+        };
+        const QByteArray dummy="fixture binary, not executable";
+        const auto digest=hexOf(dummy);
+        const QJsonObject identity{{QStringLiteral("schema"),1},
+            {QStringLiteral("recovery_probe_protocol"),1},
+            {QStringLiteral("application_version"),QStringLiteral("1.2.3")},
+            {QStringLiteral("application_sha256"),QString::fromLatin1(digest)}};
+        bool ok=write(appDir.filePath("DungOffice.exe"),dummy)&&
+            write(appDir.filePath("BUILD-INFO.json"),QByteArray::fromHex("efbbbf")+QJsonDocument(identity).toJson());
+        QByteArray inventory=QByteArray::fromHex("efbbbf");
+        for(const auto& name:{QStringLiteral("DungOfficeUpdateHelper.exe"),
+            QStringLiteral("Qt6Core.dll"),QStringLiteral("Qt6Network.dll"),
+            QStringLiteral("tls/qschannelbackend.dll")}){
+            ok=ok&&write(appDir.filePath("update-helper/"+name),dummy);
+            auto path=QStringLiteral("update-helper/")+name;
+            path.replace(QLatin1Char('/'),QLatin1Char('\\'));
+            inventory+=digest+"  "+path.toUtf8()+"\r\n";
+        }
+        const auto list=appDir.filePath("PROGRAM-FILES.sha256");
+        check(ok&&write(list,inventory),"Create BOM and Windows separator helper manifest");
+        const auto staged=update::stageRecoveryHelper(installed,"1.2.3",transactions);
+        check(staged.error.isEmpty()&&!staged.executable.isEmpty()&&
+              update::verifyFile(staged.executable,QString::fromLatin1(digest),nullptr),
+              "Stage verified helper independently without executing fixture");
+        check(!update::stageRecoveryHelper(installed,"1.2.4",transactions).error.isEmpty(),
+              "Reject staging with wrong installed version");
+        check(write(appDir.filePath("update-helper/Qt6Core.dll"),"tampered")&&
+              !update::stageRecoveryHelper(installed,"1.2.3",transactions).error.isEmpty(),
+              "Reject staging corrupted helper DLL");
+        check(write(appDir.filePath("update-helper/Qt6Core.dll"),dummy)&&
+              write(list,inventory+digest+"  update-helper/../escape.dll\n")&&
+              !update::stageRecoveryHelper(installed,"1.2.3",transactions).error.isEmpty(),
+              "Reject traversal in helper inventory");
+        check(write(list,inventory+digest+"  update-helper/qt6core.dll\n")&&
+              !update::stageRecoveryHelper(installed,"1.2.3",transactions).error.isEmpty(),
+              "Reject duplicate case-insensitive helper inventory entry");
+    }
+
+    {
+        using update::StartupGate;
+        QTemporaryDir dir;
+        const QDir root(dir.path());
+        const auto missing=root.filePath("transactions");
+        check(dir.isValid()&&update::checkRecoveryStartupGate(missing)==StartupGate::Allowed,
+              "Legacy install without transaction directory may start");
+        check(root.mkpath("transactions")&&update::checkRecoveryStartupGate(missing)==StartupGate::Allowed,
+              "No active transaction permits startup");
+        {
+            QLockFile active(update::recoveryLockPath(missing));
+            active.setStaleLockTime(0);
+            check(active.tryLock(0),"Acquire shared update transaction lock");
+            check(update::checkRecoveryStartupGate(missing)==StartupGate::Updating,
+                  "Active supervisor blocks normal startup");
+        }
+        check(update::checkRecoveryStartupGate(missing)==StartupGate::Allowed,
+              "Release lock permits startup");
+        QFile notDirectory(root.filePath("ordinary-file"));
+        check(notDirectory.open(QIODevice::WriteOnly),"Create invalid gate root fixture");
+        notDirectory.close();
+        check(update::checkRecoveryStartupGate(notDirectory.fileName())==StartupGate::Unavailable,
+              "Reject non-directory gate root");
+        check(update::checkRecoveryStartupGate(QString())==StartupGate::Unavailable,
+              "Reject unknown gate root");
+#ifdef Q_OS_WIN
+        {
+            update::RecoveryAdmission first(missing,false);
+            update::RecoveryAdmission second(missing,false);
+            check(first.acquired()&&second.acquired(),
+                  "Ordinary Office instances can share admission for command forwarding");
+            update::RecoveryAdmission exclusive(missing,true);
+            check(!exclusive.acquired()&&exclusive.status()==StartupGate::Updating,
+                  "Updater cannot enter while any Office lifetime admission is held");
+        }
+        {
+            update::RecoveryAdmission exclusive(missing,true);
+            check(exclusive.acquired(),"Updater acquires exclusive admission after Office closes");
+            update::RecoveryAdmission ordinary(missing,false);
+            update::RecoveryAdmission otherUpdater(missing,true);
+            check(!ordinary.acquired()&&!otherUpdater.acquired(),
+                  "Exclusive updater admission denies new Office and other updater processes");
+        }
+        {
+            update::RecoveryAdmission ordinary(missing,false);
+            check(ordinary.acquired(),"Office admission available after updater exits");
+        }
+#endif
+
+    }
+
+    {
+        QTemporaryDir fixture;
+        QDir root(fixture.path());
+        check(fixture.isValid()&&root.mkpath("updates/transaction")&&root.mkpath("installed"),
+              "Create isolated supervisor transaction fixture");
+        update::SupervisorRequest req;
+        req.previous="1.0.0";req.target="2.0.0";
+        req.installRoot=root.filePath("installed");
+        req.transactionRoot=root.filePath("updates");
+        req.transactionDir=root.filePath("updates/transaction");
+        req.previousInstaller=QDir(req.transactionDir).filePath("DungOffice-Setup-1.0.0-x64.exe");
+        req.targetInstaller=QDir(req.transactionDir).filePath("DungOffice-Setup-2.0.0-x64.exe");
+        auto write=[](const QString& path,const QByteArray& data){
+            QFile f(path);return f.open(QIODevice::WriteOnly|QIODevice::Truncate)&&f.write(data)==data.size();
+        };
+        const QByteArray previous="synthetic previous package; never execute",target="synthetic target package; never execute";
+        req.previousHash=QString::fromLatin1(hexOf(previous));req.targetHash=QString::fromLatin1(hexOf(target));
+        check(write(req.previousInstaller,previous)&&write(req.targetInstaller,target),"Create synthetic packages");
+        check(!update::recoveryRequestValid(req),"Supervisor rejects missing consent");
+        req.authorized=true;
+        check(update::recoveryRequestValid(req),"Supervisor validates exact package identities and isolated paths");
+        auto invalid=req;invalid.target=invalid.previous;
+        check(!update::recoveryRequestValid(invalid),"Supervisor rejects same-version recovery transaction");
+        invalid=req;invalid.previousHash=req.targetHash;
+        check(!update::recoveryRequestValid(invalid),"Supervisor rejects mismatched package digest");
+        invalid=req;invalid.transactionRoot=req.installRoot;
+        check(!update::recoveryRequestValid(invalid),"Supervisor rejects install tree as transaction root");
+        invalid=req;invalid.previousInstaller=req.targetInstaller;
+        check(!update::recoveryRequestValid(invalid),"Supervisor rejects wrong installer name");
+        check(update::superviseRecovery(req)==update::SupervisorResult::Refused,
+              "Supervisor refuses synthetic installation without installed identity; never launches fixture");
+        check(!QFileInfo::exists(QDir(req.transactionDir).filePath("install.claim")),
+              "Refusal does not mark installation attempted");
+#ifdef Q_OS_WIN
+        check(update::writeRecoveryMarker(req.transactionDir,"rollback.claim"),"Persist one-shot Windows rollback claim");
+        check(!update::writeRecoveryMarker(req.transactionDir,"rollback.claim"),"Reject duplicate persistent claim");
+        check(write(QDir(req.transactionDir).filePath("install.claim"),"")&&
+              !update::writeRecoveryMarker(req.transactionDir,"install.claim"),"Empty marker still consumes install claim");
+#endif
+        check(update::publishRecoveryResult(req,"fixture-result","no execution"),"Write atomic transaction result");
+        QFile report(QDir(req.transactionDir).filePath("result.json"));
+        check(report.open(QIODevice::ReadOnly)&&QJsonDocument::fromJson(report.readAll()).object()
+              .value("result").toString()=="fixture-result","Read published transaction result");
+    }
+
+    {
+        using update::classifyRecoverySetupExit;
+        using I=update::InstallOutcome;
+        check(classifyRecoverySetupExit(0).outcome==I::Completed,"Setup exit 0 completed");
+        check(classifyRecoverySetupExit(4).outcome==I::Failed,"Only fatal installation error authorizes recovery consideration");
+        check(classifyRecoverySetupExit(2).outcome==I::Cancelled&&classifyRecoverySetupExit(5).outcome==I::Cancelled,"Setup cancellations are not fatal failures");
+        check(classifyRecoverySetupExit(8).restartRequired&&classifyRecoverySetupExit(3010).restartRequired,"Setup restart required blocks automatic recovery");
+        bool safe=true;
+        for(int code:{-1,1,3,6,7,9,12345})
+            safe=safe&&classifyRecoverySetupExit(code).outcome==I::Pending;
+        check(safe,"Unknown or pre-installation failures never authorize recovery");
+        QTemporaryDir temp;
+        check(update::runRecoverySetup(temp.filePath("invalid.exe"),"1.2.3","",temp.path(),temp.path()).outcome==I::Pending,
+              "Reject unknown installer without starting a process");
+    }
+
+    {
+        using update::validRecoveryHealthReport;
+        const std::string version="APP_VERSION 1.2.3\n";
+        const std::string engine="ENGINE_START_MS 125\n";
+        const std::string word="PASS Word first_ms=14 repeat_ms=2 no_hidden_documents=1\n";
+        const std::string excel="PASS Excel first_ms=12 repeat_ms=0 no_hidden_documents=1\n";
+        const std::string ppt="PASS PowerPoint first_ms=99 repeat_ms=7 no_hidden_documents=1\n";
+        const std::string pdf="PASS PDF first_ms=42 repeat_ms=3 no_hidden_documents=1\n";
+        const auto good=version+engine+word+excel+ppt+pdf;
+        check(validRecoveryHealthReport(good,"1.2.3",true),"Recovery health exact version and four successful tools");
+        check(!validRecoveryHealthReport(good,"1.2.4",true),"Recovery health rejects wrong version");
+        check(!validRecoveryHealthReport(engine+word+excel+ppt+pdf,"1.2.3",true),"New version report must contain version");
+        check(validRecoveryHealthReport(engine+word+excel+ppt+pdf,"1.2.3",false),"Explicit legacy report allowance");
+        check(!validRecoveryHealthReport(good+pdf,"1.2.3",true),"Reject duplicate tool result");
+        check(!validRecoveryHealthReport(version+engine+word+excel+ppt,"1.2.3",true),"Reject missing PDF result");
+        check(!validRecoveryHealthReport(good+"FAIL PDF\n","1.2.3",true),"Reject failure even with four PASS lines");
+        check(!validRecoveryHealthReport(version+engine+word+excel+ppt+"PASS PDF first_ms=0 repeat_ms=0 no_hidden_documents=0\n","1.2.3",true),"Reject unexpected open documents");
+        check(!validRecoveryHealthReport(version+engine+word+excel+ppt+"PASS PDF first_ms=-1 repeat_ms=0 no_hidden_documents=1\n","1.2.3",true),"Reject invalid timing");
+        check(!validRecoveryHealthReport(version+engine+word+excel+ppt+"PASS PDF first_ms=0 repeat_ms=0 no_hidden_documents=1 extra\n","1.2.3",true),"Reject unexpected report fields");
+        check(!validRecoveryHealthReport(std::string(65537,'a'),"1.2.3",true),"Reject oversized health report");
+        std::string crlf;for(char c:good){if(c=='\n')crlf+='\r';crlf+=c;}
+        check(validRecoveryHealthReport(crlf,"1.2.3",true),"Accept Windows CRLF report");
+        QTemporaryDir dir;
+        const QDir root(dir.path());
+        const auto exe=root.filePath("DungOffice.exe");
+        const auto manifest=root.filePath("BUILD-INFO.json");
+        auto write=[](const QString& path,const QByteArray& data){
+            QFile f(path);return f.open(QIODevice::WriteOnly|QIODevice::Truncate)&&f.write(data)==data.size();
+        };
+        const auto hash=QString::fromLatin1(hexOf("synthetic exe, never executed"));
+        const QJsonObject obj{{QStringLiteral("schema"),1},
+            {QStringLiteral("recovery_probe_protocol"),1},
+            {QStringLiteral("application_version"),QStringLiteral("1.2.3")},
+            {QStringLiteral("application_sha256"),hash}};
+        check(dir.isValid()&&write(exe,"synthetic exe, never executed")&&
+              write(manifest,QJsonDocument(obj).toJson()),"Create isolated installed identity fixture");
+        QString actual;
+        check(update::recoveryInstalledIdentity(dir.path(),"1.2.3",&actual)&&actual==hash,"Installed identity matches version and executable SHA");
+        check(!update::recoveryInstalledIdentity(dir.path(),"1.2.4",nullptr),"Installed identity rejects incorrect version");
+        auto legacy=obj;
+        legacy.remove(QStringLiteral("recovery_probe_protocol"));
+        check(write(manifest,QJsonDocument(legacy).toJson())&&
+              update::recoveryInstalledIdentity(dir.path(),"1.2.3",nullptr)&&
+              update::inspectRecoveryInstalledIdentity(dir.path(),"1.2.3",nullptr,true)==update::InstalledIdentity::Unconfirmed,
+              "Older package identity valid but cannot authorize isolated recovery probe");
+        check(update::probeRecoveryHealth(dir.path(),dir.path(),"1.2.3").outcome==update::StartupOutcome::Indeterminate,
+              "Unknown probe protocol never launches ordinary application");
+        check(write(manifest,QJsonDocument(obj).toJson()),"Restore supported protocol fixture");
+        check(write(exe,"changed")&&!update::recoveryInstalledIdentity(dir.path(),"1.2.3",nullptr),"Installed identity rejects changed executable");
+        using Identity=update::InstalledIdentity;
+        check(update::inspectRecoveryInstalledIdentity(dir.path(),"1.2.3")==Identity::Broken,
+              "Readable executable hash mismatch is definite broken identity");
+#ifdef Q_OS_WIN
+        check(update::probeRecoveryHealth(dir.path(),dir.path(),"1.2.3").outcome==update::StartupOutcome::Failed,
+              "Broken installed identity is failed health; invalid executable never launched");
+#else
+        check(update::probeRecoveryHealth(dir.path(),dir.path(),"1.2.3").outcome==update::StartupOutcome::Indeterminate,
+              "Non-Windows health probe cannot authorize recovery");
+#endif
+        check(write(exe,"synthetic exe, never executed")&&
+              update::inspectRecoveryInstalledIdentity(dir.path(),"1.2.4")==Identity::Broken,
+              "Readable wrong installed version is definite mismatch");
+        check(write(manifest,"malformed")&&
+              update::inspectRecoveryInstalledIdentity(dir.path(),"1.2.3")==Identity::Unconfirmed,
+              "Malformed metadata is inconclusive, not rollback authorization");
+    }
+    // Recovery policy tests: this code makes a decision only; no executable
+    // is launched. The future external supervisor must supply verified facts.
+    {
+        using I=update::InstallOutcome;
+        using S=update::StartupOutcome;
+        using D=update::RecoveryDecision;
+        update::RecoveryFacts f;
+        f.previous="1.0.0";f.target="2.0.0";f.recoveryVersion="1.0.0";
+        f.consent=true;f.recoveryVerified=true;f.allProcessesStopped=true;
+        check(update::decideRecovery(f)==D::Wait,"Pending install does not trigger rollback");
+        f.install=I::Cancelled;
+        check(update::decideRecovery(f)==D::NoAutomaticRecovery,"User cancellation never triggers rollback");
+        f.install=I::Completed;f.startup=S::Healthy;
+        check(update::decideRecovery(f)==D::Finished,"Healthy startup completes update");
+        f.startup=S::Pending;
+        check(update::decideRecovery(f)==D::Wait,"Pending startup is not failure");
+        f.startup=S::Indeterminate;
+        check(update::decideRecovery(f)==D::NoAutomaticRecovery,"Ambiguous startup must not trigger rollback");
+        f.startup=S::Failed;
+        check(update::decideRecovery(f)==D::RestorePrevious,"Confirmed startup failure permits verified rollback");
+        f.install=I::Failed;f.startup=S::NotStarted;
+        check(update::decideRecovery(f)==D::RestorePrevious,"Confirmed installer failure permits verified rollback");
+        auto unsafe=f;unsafe.consent=false;
+        check(update::decideRecovery(unsafe)==D::NoAutomaticRecovery,"Rollback requires prior consent");
+        unsafe=f;unsafe.recoveryVerified=false;
+        check(update::decideRecovery(unsafe)==D::NoAutomaticRecovery,"Unverified rollback package rejected");
+        unsafe=f;unsafe.recoveryVersion="0.9.0";
+        check(update::decideRecovery(unsafe)==D::NoAutomaticRecovery,"Rollback only to exact previous release");
+        unsafe=f;unsafe.recoveryVersion="1.0";
+        check(update::decideRecovery(unsafe)==D::NoAutomaticRecovery,"Reject aliases for rollback package version");
+        unsafe=f;unsafe.allProcessesStopped=false;
+        check(update::decideRecovery(unsafe)==D::NoAutomaticRecovery,"No rollback over running process");
+        unsafe=f;unsafe.rollbackAlreadyAttempted=true;
+        check(update::decideRecovery(unsafe)==D::NoAutomaticRecovery,"Prevent rollback loop");
+        unsafe=f;unsafe.target=f.previous;
+        check(update::decideRecovery(unsafe)==D::NoAutomaticRecovery,"Same-version repair is not upgrade rollback");
+        unsafe=f;unsafe.target="0.9.0";
+        check(update::decideRecovery(unsafe)==D::NoAutomaticRecovery,"Reject downgrade attempt");
+        unsafe=f;unsafe.target="2.0.0-beta";
+        check(update::decideRecovery(unsafe)==D::NoAutomaticRecovery,"Reject prerelease automatic recovery");
+        unsafe=f;unsafe.previous="../bad";
+        check(update::decideRecovery(unsafe)==D::NoAutomaticRecovery,"Reject invalid release names");
+    }
     using Observation=update::AttemptObservation;
     check(update::observeUpdateAttempt("1.0.0","2.0.0","1.0.0")==Observation::OlderThanTarget,
           "old version after update attempt is not success");

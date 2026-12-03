@@ -5,7 +5,8 @@ param(
   [Parameter(Mandatory)] [string]$DistApp,    # build\dist\DungOffice (nguồn đã đóng gói)
   [string]$DistDict = "",                     # build\dist\dict-vi
   [Parameter(Mandatory)] [string]$Docx,       # tệp .docx mẫu để mở thử
-  [Parameter(Mandatory)] [string]$Report      # thư mục ghi nhật ký
+  [Parameter(Mandatory)] [string]$Report,     # thư mục ghi nhật ký
+  [string]$RecoveryTest = ""                  # CI-only updater regression executable
 )
 $ErrorActionPreference = "Continue"
 New-Item -ItemType Directory -Force -Path $Report | Out-Null
@@ -239,6 +240,23 @@ Ok ((LnkTarget $desktopLnk) -eq "$dir1\DungOffice.exe") "[full] lối tắt màn
 RunInstalledApp "full" "$dir1\DungOffice.exe"
 RunInstalledApp "fulldiag" "$dir1\DungOffice.exe" -CleanDiag
 
+# Exercise the packaged helper outside the application installation.
+# No network, user data or installer execution is involved.
+$helperSmoke = Join-Path $Report "update-helper-smoke"
+try {
+  New-Item -ItemType Directory -Force -Path $helperSmoke | Out-Null
+  Copy-Item -Path (Join-Path $dir1 "update-helper\*") -Destination $helperSmoke -Recurse -Force -ErrorAction Stop
+  $helper = Start-Process -FilePath (Join-Path $helperSmoke "DungOfficeUpdateHelper.exe") -WorkingDirectory $helperSmoke -ArgumentList "--self-test" -PassThru
+  if (-not $helper.WaitForExit(30000)) {
+    $helper.Kill()
+    $helper.WaitForExit()
+    Ok $false "[update-helper] isolated runtime timed out"
+  } else {
+    Ok ($helper.ExitCode -eq 0) "[update-helper] isolated installed helper and TLS backend start"
+  }
+} catch {
+  Ok $false "[update-helper] $($_.Exception.Message)"
+}
 # Measure the actual installed executable, not an isolated build-tree binary.
 $warmReport = Join-Path $Report "office-warmup"
 New-Item -ItemType Directory -Force -Path $warmReport | Out-Null
@@ -292,7 +310,25 @@ Add-Content -LiteralPath $programManifest -Encoding UTF8 -Value "$staleHash  ppt
 Set-Content -LiteralPath $modifiedBinary -Value "changed after installation"
 $keepModifiedHash = (Get-FileHash -LiteralPath $modifiedBinary).Hash
 $keepUnlistedHash = (Get-FileHash -LiteralPath $unlistedBinary).Hash
-Install "repair-cleanup" "main,dict_vi" $tasksAll $dir1
+if ($RecoveryTest) {
+  $repairReport = Join-Path $Report "recovery-repair"
+  New-Item -ItemType Directory -Force -Path $repairReport | Out-Null
+  $repairVersion = $buildInfo.application_version
+  $repairHash = (Get-FileHash -LiteralPath $Setup -Algorithm SHA256).Hash.ToLowerInvariant()
+  $repairExe = (Resolve-Path -LiteralPath $RecoveryTest).Path
+  $repairArgs = @("--installed-repair-smoke", (Resolve-Path -LiteralPath $Setup).Path, $dir1, $repairVersion, $repairHash, $repairReport)
+  & $repairExe @repairArgs *>&1 | Tee-Object -FilePath (Join-Path $repairReport "adapter.log")
+  $repairCode = $LASTEXITCODE
+  Ok ($repairCode -eq 0) "[repair] real Windows recovery adapter, startup gate and health probe (exit $repairCode)"
+  $adapterSetupLog = Join-Path $repairReport "setup-$repairVersion.log"
+  if (Test-Path -LiteralPath $adapterSetupLog) {
+    Copy-Item -LiteralPath $adapterSetupLog -Destination (Join-Path $Report "setup-repair-cleanup.log") -Force
+  } else {
+    Ok $false "[repair] missing real adapter setup log"
+  }
+} else {
+  Install "repair-cleanup" "main,dict_vi" $tasksAll $dir1
+}
 Ok (-not (Test-Path -LiteralPath $staleBinary)) "[repair] removes unchanged obsolete inventoried binary"
 Ok ((Test-Path -LiteralPath $modifiedBinary) -and ((Get-FileHash -LiteralPath $modifiedBinary).Hash -eq $keepModifiedHash)) "[repair] preserves modified obsolete binary"
 Ok ((Test-Path -LiteralPath $unlistedBinary) -and ((Get-FileHash -LiteralPath $unlistedBinary).Hash -eq $keepUnlistedHash)) "[repair] preserves unlisted binary"
@@ -312,6 +348,78 @@ Install "repair-invalid-inventory" "main,dict_vi" $tasksAll $dir1
 Ok ((Test-Path -LiteralPath $invalidFixture) -and ((Get-FileHash -LiteralPath $invalidFixture).Hash.ToLowerInvariant() -eq $invalidHash)) "[repair] malformed old inventory prevents deletion"
 Ok ((Select-String -LiteralPath (Join-Path $Report "setup-repair-invalid-inventory.log") -SimpleMatch "Program cleanup skipped: previous inventory missing or invalid" -Quiet)) "[repair] invalid inventory refusal logged"
 Remove-Item -LiteralPath $invalidFixture -ErrorAction SilentlyContinue
+
+# Deliberately unhealthy next-version fixture. It is a tiny QA-only Inno
+# package, NOT a distributable Dũng Office release. The recovery package is
+# this run's actual complete installer. No fixture goes into installer/Output.
+if ($RecoveryTest -and $env:GITHUB_ACTIONS -eq "true" -and $script:fails -eq 0) {
+  $rollbackReport = Join-Path $Report "recovery-rollback"
+  $fixtureRoot = Join-Path $env:RUNNER_TEMP ("rollback-fixture-" + [guid]::NewGuid().ToString("N"))
+  try {
+    New-Item -ItemType Directory -Force -Path $rollbackReport,$fixtureRoot -ErrorAction Stop | Out-Null
+    $previous = [string]$buildInfo.application_version
+    $parts = $previous.Split('.')
+    if ($parts.Count -ne 3 -or $previous -notmatch '^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$' -or [long]$parts[2] -ge 999999999) {
+      throw "Rollback QA requires a stable numeric previous version"
+    }
+    $target = "$($parts[0]).$($parts[1]).$([long]$parts[2]+1)"
+    $fixtureExe = Join-Path $fixtureRoot "DungOffice.exe"
+    Copy-Item -LiteralPath $RecoveryTest -Destination $fixtureExe -ErrorAction Stop
+    $fixtureHash = (Get-FileHash -LiteralPath $fixtureExe -Algorithm SHA256).Hash.ToLowerInvariant()
+    @{schema=1;recovery_probe_protocol=1;application_version=$target;application_sha256=$fixtureHash} |
+      ConvertTo-Json | Set-Content -LiteralPath (Join-Path $fixtureRoot "BUILD-INFO.json") -Encoding UTF8
+    $iss = Join-Path $fixtureRoot "broken-upgrade.iss"
+    @"
+[Setup]
+AppId=DungOffice-Rollback-QA-Fixture
+AppName=DungOffice QA broken upgrade
+AppVersion=$target
+DefaultDirName={localappdata}\Programs\DungOffice
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+Uninstallable=no
+CreateUninstallRegKey=no
+DisableDirPage=yes
+DisableReadyPage=yes
+UsePreviousAppDir=no
+CloseApplications=no
+RestartApplications=no
+OutputDir=$fixtureRoot
+OutputBaseFilename=DungOffice-Setup-$target-x64
+Compression=lzma2
+[Files]
+Source: "$fixtureExe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "$fixtureRoot\BUILD-INFO.json"; DestDir: "{app}"; Flags: ignoreversion
+"@ | Set-Content -LiteralPath $iss -Encoding UTF8
+    $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+    & $iscc $iss *>&1 | Tee-Object -FilePath (Join-Path $rollbackReport "fixture-build.log")
+    if ($LASTEXITCODE -ne 0) { throw "Broken-upgrade fixture compilation failed" }
+    $badSetup = Join-Path $fixtureRoot "DungOffice-Setup-$target-x64.exe"
+    $badHash = (Get-FileHash -LiteralPath $badSetup -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+    $goodHash = (Get-FileHash -LiteralPath $Setup -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+    $runnerArgs = @("--installed-rollback-smoke",$dir1,$previous,$target,$goodHash,$badHash,(Resolve-Path -LiteralPath $Setup).Path,$badSetup)
+    $runnerLog = Join-Path $rollbackReport "supervisor.log"
+    & $RecoveryTest @runnerArgs *>&1 | Tee-Object -FilePath $runnerLog
+    $rollbackCode = $LASTEXITCODE
+    Ok ($rollbackCode -eq 0) "[rollback] failed target health triggers actual full previous installer (exit $rollbackCode)"
+    Ok ((Test-Path -LiteralPath $keepFile) -and ((Get-FileHash -LiteralPath $keepFile).Hash -eq $keepHash)) "[rollback] user document unchanged"
+    Ok ((Get-FileHash -LiteralPath (Join-Path $dir1 "DungOffice.exe") -Algorithm SHA256).Hash.ToLowerInvariant() -eq $buildInfo.application_sha256) "[rollback] actual previous executable restored"
+    $txnLine = Select-String -LiteralPath $runnerLog -Pattern '^RECOVERY_QA_TRANSACTION (.+)$' | Select-Object -Last 1
+    if ($txnLine) {
+      $txnPath = $txnLine.Matches[0].Groups[1].Value
+      foreach ($name in @("result.json","install.claim","rollback.claim","setup-$previous.log","setup-$target.log")) {
+        $source = Join-Path $txnPath $name
+        if (Test-Path -LiteralPath $source -PathType Leaf) { Copy-Item -LiteralPath $source -Destination $rollbackReport -Force }
+      }
+    }
+  } catch {
+    Ok $false "[rollback] $($_.Exception.Message)"
+  } finally {
+    # Only remove the random CI-only fixture directory, never the installation.
+    if (Test-Path -LiteralPath $fixtureRoot) { Remove-Item -LiteralPath $fixtureRoot -Recurse -Force -ErrorAction SilentlyContinue }
+  }
+}
 Remove-Item -LiteralPath $keepFile -ErrorAction SilentlyContinue
 
 # Gỡ
