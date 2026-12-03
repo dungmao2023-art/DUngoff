@@ -554,7 +554,14 @@ QWidget* Ribbon::buildPage(const Tab& t) {
                 for(const auto& format:g.buttons){
                     if(format.id.contains(QLatin1String("Decimals")))continue;
                     auto* action=menu->addAction(dung::ui::icon(dung::ui::iconNameForCommand(format.id),iconColor),format.label);
-                    connect(action,&QAction::triggered,this,[this,id=format.id]{for(const auto& b:m_buttons.values(id))if(b&&b->isEnabled()){emit unoCommand(id);break;}});
+                    action->setProperty("ribbonNumberCommand",format.id);
+                    action->setCheckable(format.checkable);
+                    connect(action,&QAction::triggered,this,[this,id=format.id,action]{
+                        // Like the ribbon buttons, display the engine's confirmed state.
+                        if(action->isCheckable())action->setChecked(!action->isChecked());
+                        if(!action->isEnabled())return;
+                        for(const auto& b:m_buttons.values(id))if(b&&b->isEnabled()){emit unoCommand(id);break;}
+                    });
                 }
                 tb->setMenu(menu);tb->setPopupMode(QToolButton::MenuButtonPopup);
                 tb->ensurePolished();tb->setFixedSize(qMax(160,tb->fontMetrics().horizontalAdvance(tb->text())+62),30);
@@ -694,6 +701,19 @@ void Ribbon::setCommandState(const QString& cmd, const QString& value) {
             }
         }
     }
+    // Number-format dropdown entries mirror the same engine state as their buttons.
+    for(const auto& owner:m_buttons.values(QStringLiteral(".uno:NumberFormatStandard"))){
+        if(!owner||!owner->menu())continue;
+        for(auto* action:owner->menu()->actions()){
+            if(action->property("ribbonNumberCommand").toString()!=cmd)continue;
+            if(value==QLatin1String("disabled"))action->setEnabled(false);
+            else if(value==QLatin1String("enabled"))action->setEnabled(true);
+            else if(action->isCheckable()){
+                action->setEnabled(true);
+                action->setChecked(value==QLatin1String("true"));
+            }
+        }
+    }
     for(const auto& button:m_buttons.values(cmd)){
         if(!button)continue;
         QToolButton* b=button.data();
@@ -710,6 +730,14 @@ void Ribbon::resetStates(const QHash<QString, QString>& states) {
         if(!it.value())continue;
         it.value()->setEnabled(true);
         if(it.value()->isCheckable())it.value()->setChecked(false);
+    }
+    for(const auto& owner:m_buttons.values(QStringLiteral(".uno:NumberFormatStandard"))){
+        if(!owner||!owner->menu())continue;
+        for(auto* action:owner->menu()->actions()){
+            if(!action->property("ribbonNumberCommand").isValid())continue;
+            action->setEnabled(true);
+            if(action->isCheckable())action->setChecked(false);
+        }
     }
     for (auto it = states.begin(); it != states.end(); ++it) setCommandState(it.key(), it.value());
 }
