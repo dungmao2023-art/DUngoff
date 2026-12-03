@@ -324,7 +324,9 @@ int main(int argc, char** argv) {
         if(root.isEmpty()||!QDir().mkpath(root)||!update::safeRecoveryGateRoot(root))return 4;
         QLockFile lock(update::recoveryLockPath(root));
         lock.setStaleLockTime(0);
-        if(!lock.tryLock(0)||!update::recoveryOfficeStopped())return 5;
+        if(!lock.tryLock(0))return 5;
+        update::RecoveryAdmission admission(root,true);
+        if(!admission.acquired()||!update::recoveryOfficeStopped())return 5;
         QProcess blocked;
         auto env=QProcessEnvironment::systemEnvironment();
         for(const auto& key:env.keys())
@@ -442,6 +444,30 @@ int main(int argc, char** argv) {
               "Reject non-directory gate root");
         check(update::checkRecoveryStartupGate(QString())==StartupGate::Unavailable,
               "Reject unknown gate root");
+#ifdef Q_OS_WIN
+        {
+            update::RecoveryAdmission first(missing,false);
+            update::RecoveryAdmission second(missing,false);
+            check(first.acquired()&&second.acquired(),
+                  "Ordinary Office instances can share admission for command forwarding");
+            update::RecoveryAdmission exclusive(missing,true);
+            check(!exclusive.acquired()&&exclusive.status()==StartupGate::Updating,
+                  "Updater cannot enter while any Office lifetime admission is held");
+        }
+        {
+            update::RecoveryAdmission exclusive(missing,true);
+            check(exclusive.acquired(),"Updater acquires exclusive admission after Office closes");
+            update::RecoveryAdmission ordinary(missing,false);
+            update::RecoveryAdmission otherUpdater(missing,true);
+            check(!ordinary.acquired()&&!otherUpdater.acquired(),
+                  "Exclusive updater admission denies new Office and other updater processes");
+        }
+        {
+            update::RecoveryAdmission ordinary(missing,false);
+            check(ordinary.acquired(),"Office admission available after updater exits");
+        }
+#endif
+
     }
 
     {
