@@ -206,10 +206,10 @@ int main(int argc, char** argv) {
             ++built;
             if (b->icon().isNull() || b->icon().pixmap(QSize(22, 22)).isNull()) ++noIcon;
             const bool labeled=b->toolButtonStyle()==Qt::ToolButtonTextBesideIcon;
-            if((b->toolButtonStyle()!=Qt::ToolButtonIconOnly && !(k==dung::DocKind::Presentation&&labeled) && !office)||
+            if((b->toolButtonStyle()!=Qt::ToolButtonIconOnly && !((k==dung::DocKind::Presentation||k==dung::DocKind::Drawing)&&labeled) && !office)||
                b->toolTip().isEmpty()||b->accessibleName().isEmpty()||
                (labeled&&(b->text().isEmpty()||b->width()<b->sizeHint().width()))){
-                printf("[LỖI] nút ribbon thiếu tooltip, sai kiểu hoặc thiếu chỗ cho nhãn\n");++fail;
+                printf("[LỖI] nút ribbon thiếu tooltip, sai kiểu hoặc thiếu chỗ cho nhãn: %s (%d/%d px)\n",qPrintable(b->property("commandId").toString()),b->width(),b->sizeHint().width());++fail;
             }
             const QString id=b->property("commandId").toString();
             if(office&&id==QLatin1String("paste")) {
@@ -253,6 +253,15 @@ int main(int argc, char** argv) {
             if(id==QLatin1String("ppt.animationCopy"))animation=labeled;
             if(id==QLatin1String("ppt.showHere"))show=labeled;
             if(id==QLatin1String(".uno:Bold"))compactBold=!labeled;
+        }
+        if(k==dung::DocKind::Drawing){
+            for(auto* b:r.findChildren<QToolButton*>(QStringLiteral("RibbonButton")))
+                if(b->toolButtonStyle()!=Qt::ToolButtonTextBesideIcon||b->text().isEmpty()){
+                    printf("[LOI] PDF ribbon command lacks readable label: %s\n",qPrintable(b->property("commandId").toString()));++fail;
+                }
+        }
+        if(!r.findChild<QToolButton*>(QStringLiteral("RibbonAllCommands"))){
+            printf("[LOI] grouped ribbon overflow is missing\n");++fail;
         }
         if(office){bool overflow=false;for(auto* sc:r.findChildren<QScrollArea*>(QStringLiteral("RibbonScroll")))if(sc->isVisible()&&sc->horizontalScrollBar()->maximum()>0)overflow=true;
             if(!overflow){printf("[LỖI] ribbon hẹp không có cuộn ngang\n");++fail;}}

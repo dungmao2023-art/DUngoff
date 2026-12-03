@@ -2351,8 +2351,14 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
         auto* textFormat=new QWidget(body);textFormat->setObjectName(QStringLiteral("WordTextFormat"));
         auto* formatLayout=new QGridLayout(textFormat);formatLayout->setContentsMargins(0,0,0,0);formatLayout->setSpacing(5);
         auto* fontGroup=new QLabel(tr("Phông chữ"),textFormat);fontGroup->setObjectName(QStringLiteral("AssistantGroup"));formatLayout->addWidget(fontGroup,0,0,1,2);
-        auto* fontAction=new QPushButton(tr("Phông chữ…"),textFormat);
-        auto* sizeAction=new QPushButton(tr("Cỡ chữ…"),textFormat);
+        auto* fontAction=new QComboBox(textFormat);fontAction->setObjectName(QStringLiteral("WordInspectorFont"));
+        auto* sizeAction=new QComboBox(textFormat);sizeAction->setObjectName(QStringLiteral("WordInspectorSize"));
+        fontAction->setPlaceholderText(tr("Phông chữ"));sizeAction->setPlaceholderText(tr("Cỡ chữ"));
+        fontAction->setAccessibleName(tr("Phông chữ"));sizeAction->setAccessibleName(tr("Cỡ chữ"));
+        fontAction->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);fontAction->setMinimumContentsLength(8);
+        sizeAction->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);sizeAction->setMinimumContentsLength(3);
+        for(double pt:dung::word::commonFontSizes())sizeAction->addItem(QString::number(pt));
+        sizeAction->setCurrentIndex(-1);
         formatLayout->addWidget(fontAction,1,0);formatLayout->addWidget(sizeAction,1,1);
         const QStringList labelsFormat{tr("Đậm"),tr("Nghiêng"),tr("Gạch chân"),tr("Gạch ngang"),tr("Căn trái"),tr("Căn giữa"),tr("Căn phải"),tr("Căn đều"),tr("Màu chữ"),tr("Tô nền")};
         const QStringList idsFormat{".uno:Bold",".uno:Italic",".uno:Underline",".uno:Strikeout",".uno:LeftPara",".uno:CenterPara",".uno:RightPara",".uno:JustifyPara","word:color","word:back"};
@@ -2362,8 +2368,23 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
                 textFormat->property("selectionRevision").toULongLong()==property("wordSelectionRevision").toULongLong();
         };
         fontAction->setFocusPolicy(Qt::NoFocus);sizeAction->setFocusPolicy(Qt::NoFocus);
-        connect(fontAction,&QPushButton::clicked,this,[this,validText]{if(validText())dung::word::handleAction(QStringLiteral("word:font"),this,this);});
-        connect(sizeAction,&QPushButton::clicked,this,[this,validText]{if(validText())dung::word::handleAction(QStringLiteral("word:size"),this,this);});
+        auto restoreCombo=[this](QComboBox* combo,const QString& cmd){
+            const QSignalBlocker blocker(combo);QString value=m_states.value(cmd);
+            if(cmd==QLatin1String(".uno:FontHeight")){bool ok=false;const double pt=value.toDouble(&ok);if(ok)value=QString::number(pt);}
+            combo->setCurrentIndex(combo->findText(value,Qt::MatchFixedString|Qt::MatchCaseSensitive));
+        };
+        connect(fontAction,qOverload<int>(&QComboBox::activated),this,[this,validText,fontAction,restoreCombo](int index){
+            const auto name=fontAction->itemText(index);
+            restoreCombo(fontAction,QStringLiteral(".uno:CharFontName"));
+            if(!validText()||m_states.value(".uno:CharFontName")=="disabled"||!m_documentFonts.contains(name))return;
+            runCommand(QStringLiteral(".uno:CharFontName#")+QString::fromStdString(dung::word::fontName(name.toUtf8().toStdString()).second));
+        });
+        connect(sizeAction,qOverload<int>(&QComboBox::activated),this,[this,validText,sizeAction,restoreCombo](int index){
+            bool ok=false;const double pt=sizeAction->itemText(index).toDouble(&ok);
+            restoreCombo(sizeAction,QStringLiteral(".uno:FontHeight"));
+            if(!validText()||m_states.value(".uno:FontHeight")=="disabled"||!ok||pt<1||pt>400)return;
+            runCommand(QStringLiteral(".uno:FontHeight#")+QString::fromStdString(dung::word::fontSize(pt).second));
+        });
         QList<QPushButton*> formatButtons;
         for(int i=0;i<idsFormat.size();++i){
             if(i==4||i==8){auto* heading=new QLabel(i==4?tr("Đoạn văn"):tr("Màu sắc"),textFormat);heading->setObjectName(QStringLiteral("AssistantGroup"));formatLayout->addWidget(heading,i==4?4:7,0,1,2);}
@@ -2409,9 +2430,32 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
             textFormat->setVisible(context==sidebar::WordSelection::Text);
             const auto family=m_states.value(QStringLiteral(".uno:CharFontName"));
             const auto size=m_states.value(QStringLiteral(".uno:FontHeight"));
-            fontAction->setText(family.isEmpty()||family=="enabled"||family=="disabled"?tr("Phông chữ…"):fontAction->fontMetrics().elidedText(family,Qt::ElideRight,110));
-            fontAction->setToolTip(family);fontAction->setEnabled(family!="disabled");
-            sizeAction->setText(size.isEmpty()||size=="enabled"||size=="disabled"?tr("Cỡ chữ…"):size+tr(" pt"));sizeAction->setEnabled(size!="disabled");
+            {
+                const QSignalBlocker fontGuard(fontAction),sizeGuard(sizeAction);
+                // Use only the inventory already queried by MainWindow on tab
+                // activation. No synchronous engine request on selection changes.
+                const auto verified=m_documentFonts;
+                const QString reported=family=="enabled"||family=="disabled"?QString():family;
+                if(fontAction->property("verifiedFonts").toStringList()!=verified||
+                   fontAction->property("reportedFont").toString()!=reported){
+                    fontAction->clear();fontAction->addItems(verified);
+                    if(!reported.isEmpty()&&!verified.contains(reported)){
+                        fontAction->addItem(reported);
+                        fontAction->setItemData(fontAction->count()-1,tr("Phông gốc chưa được engine xác minh; chỉ hiển thị"),Qt::ToolTipRole);
+                    }
+                    fontAction->setProperty("verifiedFonts",verified);fontAction->setProperty("reportedFont",reported);
+                }
+                fontAction->setCurrentIndex(fontAction->findText(reported,Qt::MatchFixedString|Qt::MatchCaseSensitive));
+                fontAction->setToolTip(reported);fontAction->setEnabled(family!="disabled"&&!verified.isEmpty());
+                bool validSize=false;const double pt=size.toDouble(&validSize);
+                if(validSize&&pt>=1&&pt<=400){
+                    const QString label=QString::number(pt);
+                    int index=sizeAction->findText(label);
+                    if(index<0){sizeAction->addItem(label);index=sizeAction->count()-1;}
+                    sizeAction->setCurrentIndex(index);
+                }else sizeAction->setCurrentIndex(-1);
+                sizeAction->setEnabled(size!="disabled");
+            }
             for(int i=0;i<formatButtons.size();++i){const auto state=m_states.value(idsFormat[i]);auto* button=formatButtons[i];
                 const QSignalBlocker block(button);button->setEnabled(state!="disabled");if(button->isCheckable())button->setChecked(state=="true");}
             QStringList labels,ids;
@@ -2440,6 +2484,11 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
             }
         };
         connect(contextRefresh,&QTimer::timeout,this,refreshContext);
+        connect(this,&DocumentTab::commandStateChanged,body,[body,contextRefresh](const QString& cmd,const QString&){
+            if(!body->isVisible())return;
+            static const QStringList formatting{".uno:CharFontName",".uno:FontHeight",".uno:Bold",".uno:Italic",".uno:Underline",".uno:Strikeout",".uno:LeftPara",".uno:CenterPara",".uno:RightPara",".uno:JustifyPara"};
+            if(formatting.contains(cmd))contextRefresh->start();
+        });
         connect(m_view,&TileView::canvasSelectionFinished,this,[contextRefresh]{contextRefresh->start();});
         auto* more=new QPushButton(tr("Tất cả công cụ Word"),body);more->setCheckable(true);av->addWidget(more);
         auto* catalog=new QWidget(body);av->addWidget(catalog);av->addStretch(1);
