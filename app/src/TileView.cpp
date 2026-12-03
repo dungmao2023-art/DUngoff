@@ -172,7 +172,7 @@ void TileView::resetForPartChange() {
     m_tiles.clear(); m_dirtyTiles.clear(); m_deferredPaint=QRegion(); m_tilePaintTimer.stop();
     m_selection.clear();
     m_graphicBounds=QRect();m_graphicPayload.clear();m_graphicDrag=0;
-    m_calcGraphicBounds=QRect();
+    m_calcGraphicBounds=QRect();m_calcChartContext=false;
     viewport()->unsetCursor();
     m_cellArea = QRect();
     m_autoFillArea = QRect(); m_nativeFillDrag = false;
@@ -621,6 +621,16 @@ void TileView::handleEvent(int type, const QString& payload) {
         }
         break;
     }
+    case LOK_CALLBACK_CONTEXT_CHANGED: {
+        if(m_isCalc){
+            const auto parts=payload.simplified().split(QLatin1Char(' '));
+            m_calcChartContext=parts.size()==2&&
+                (parts.first()==QLatin1String("com.sun.star.chart2.ChartDocument")||
+                 (parts.first()==QLatin1String("com.sun.star.sheet.SpreadsheetDocument")&&
+                  parts.last()==QLatin1String("Chart")));
+        }
+        break;
+    }
     case LOK_CALLBACK_GRAPHIC_SELECTION: {
         if(m_isCalc){
             // Calc also emits graphic selections for drawings and charts.
@@ -904,7 +914,9 @@ void TileView::mouseReleaseEvent(QMouseEvent* e) {
     }
 }
 QString TileView::selectedCellRange(bool verifyGesture) {
-    if (!m_isCalc || !m_hasCell) return {};
+    // Cell cursor callbacks can retain the last selected cells while the
+    // user works on a drawing or chart. They are not a valid data target.
+    if (!m_isCalc || !m_hasCell || m_calcGraphicBounds.isValid() || m_calcChartContext) return {};
     const QRect area = !m_cellArea.isEmpty() ? m_cellArea : m_cellCursor;
     if (area.isEmpty()) return {};
     if (verifyGesture && (!m_pickComplete || !m_pickValid || !area.contains(m_pickStart) || !area.contains(m_pickEnd))) return {};
