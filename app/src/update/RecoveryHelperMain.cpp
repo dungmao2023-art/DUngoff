@@ -77,6 +77,10 @@ int main(int argc,char** argv){
     QCoreApplication::setOrganizationName(QStringLiteral("DungOffice"));
     QCoreApplication::setApplicationName(QStringLiteral("DungOffice"));
     QCoreApplication::setLibraryPaths({QCoreApplication::applicationDirPath()});
+#ifdef Q_OS_WIN
+    // Windows native TLS avoids depending on a separately installed OpenSSL.
+    if(!QSslSocket::setActiveBackend(QStringLiteral("schannel")))return 3;
+#endif
     const auto args=app.arguments();
     // Packaged helper smoke test has no network, writes or installer launches.
     if(args.size()==2&&args.at(1)==QStringLiteral("--self-test"))return QSslSocket::supportsSsl()?0:3;
