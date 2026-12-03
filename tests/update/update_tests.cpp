@@ -372,6 +372,30 @@ int main(int argc, char** argv) {
         QTemporaryDir temp;
         check(update::recordedRecovery(temp.path(),"../result","1.2.3","1.2.4","1.2.3")==R::Unavailable,
               "Reject traversal in recorded transaction ID");
+        const QDir root(temp.path());
+        const QString id="txn-abc123";
+        const auto txn=root.filePath(id);
+        check(root.mkpath(id),"Create interrupted recovery fixture");
+        auto put=[&](const QString& name,const QByteArray& data){
+            QFile f(QDir(txn).filePath(name));
+            return f.open(QIODevice::WriteOnly|QIODevice::Truncate)&&f.write(data)==data.size();
+        };
+        auto recorded=[&]{return update::recordedRecovery(temp.path(),id,"1.2.3","1.2.4","1.2.3");};
+        check(recorded()==R::Unavailable,"Staged transaction without claim is not a failed install");
+        check(put("install.claim","attempted")&&recorded()==R::ManualReview,
+              "Durable claim without journal requires inspection");
+        check(put("result.json",journal("installing"))&&recorded()==R::ManualReview,
+              "Abandoned installing journal is not an active transaction");
+        {
+            QLockFile lock(update::recoveryLockPath(temp.path()));
+            lock.setStaleLockTime(0);
+            check(lock.tryLock(0)&&recorded()==R::InProgress,
+                  "Active transaction lock preserves in-progress state");
+        }
+        check(put("result.json",journal("restored"))&&recorded()==R::Restored,
+              "Completed restored journal remains visible after lock release");
+        check(put("result.json","invalid")&&recorded()==R::ManualReview,
+              "Damaged journal with durable claim requires inspection");
     }
 
     {
