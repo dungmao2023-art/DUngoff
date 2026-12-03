@@ -14,3 +14,7 @@ Remaining: compile and real GUI validation on Windows/Linux; screenshot compare 
 ## Follow-up: direct formatting
 
 Word line-spacing selector uses the existing three Ribbon commands. Excel adds a number-format selector and two-column font/alignment/wrap/color controls, guarded by selection revision and real cell geometry. Both selectors show a definite value only when the engine reports one exclusive true state; mixed/unknown state remains blank. All prior context suggestions and tools remain accessible. Before/after paragraph spacing and comments still require verified engine paths; no invented controls. New regression tests cover confirmed/unknown/conflicting selector states.
+
+## Adaptive inspector layout and utility access
+
+Long contextual action labels span both columns instead of clipping; full tooltips and accessible names remain. Reflow only when labels/visible tools change. Word font dropdown updates the cached inventory only on actual inventory change, retaining at most one original unverified font. FloatMenu gets Ctrl+Shift+J and a valid search icon. Regression covers mixed short/long placements. Real rendered screenshots still required.

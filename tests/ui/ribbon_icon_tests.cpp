@@ -4,6 +4,7 @@
 #include "../../app/src/Ribbon.h"
 #include "../../app/src/ppt/PptIntentContext.h"
 #include "../../app/src/shell/SelectionContext.h"
+#include "../../app/src/shell/InspectorLayout.h"
 
 #include <QApplication>
 #include <QToolButton>
@@ -76,6 +77,9 @@ int main(int argc, char** argv) {
     checkContext(sidebar::confirmedChoice({"enabled","disabled",""})==-1,"Unknown format remains blank");
     checkContext(sidebar::confirmedChoice({"true","true","false"})==-1,"Contradictory format remains blank");
     checkContext(sidebar::confirmedChoice({})==-1,"No format state");
+    int slotCursor=0;
+    const auto a=sidebar::inspectorSlot(slotCursor,80,240),b=sidebar::inspectorSlot(slotCursor,180,240),c=sidebar::inspectorSlot(slotCursor,90,240),d=sidebar::inspectorSlot(slotCursor,90,240);
+    checkContext(a.row==0&&a.column==0&&a.span==1&&b.row==1&&b.column==0&&b.span==2&&c.row==2&&c.column==0&&d.row==2&&d.column==1,"Long inspector label spans full row without overlap");
     QStringList unmapped, missing;
     for (const QString& id : ids) {
         const QString n = dung::ui::iconNameForCommand(id);

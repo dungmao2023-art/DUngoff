@@ -27,6 +27,7 @@
 #include <QSet>
 #include "ppt/PptIntentContext.h"
 #include "shell/SelectionContext.h"
+#include "shell/InspectorLayout.h"
 #include "tools/dataassist/FormulaCatalog.h"
 #include <QSplitter>
 #include <QTabWidget>
@@ -1405,7 +1406,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             auto* button=new QPushButton(label,pptFormatPanel);
             button->setIcon(dung::ui::icon(iconName,QColor("#A94728")));
             button->setFocusPolicy(Qt::NoFocus);
-            sectionGrid->addWidget(button,sectionIndex/2,sectionIndex%2);++sectionIndex;
+            sidebar::placeInspectorButton(sectionGrid,button,sectionIndex,188);
             connect(button,&QPushButton::clicked,this,[this,id]{
                 if(!m_pptNotes&&!m_pptMaster&&!m_doc->readOnly())handlePptAction(this,id);
             });
@@ -2312,7 +2313,7 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
         auto* contextRefresh=new QTimer(suggestions);
         contextRefresh->setObjectName(QStringLiteral("ExcelContextRefresh"));
         contextRefresh->setSingleShot(true);contextRefresh->setInterval(120);
-        auto refreshContext=[this,suggestions,suggestedTitle,suggestedHint,suggestedButtons,contextRefresh,cellFormat,cellButtons,cellIds,syncNumber]{
+        auto refreshContext=[this,suggestions,suggestedTitle,suggestedHint,suggestedButtons,contextRefresh,cellFormat,cellButtons,cellIds,syncNumber,suggestedGrid]{
             if(!suggestions->isVisible()||!m_view)return;
             if(m_view->interactionActive()){contextRefresh->start();return;}
             const auto context=property("excelSelectionContext");
@@ -2347,13 +2348,19 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
                                                 QStringList{tr("Tạo công thức"),tr("Định dạng phần trăm"),tr("Định dạng ngày"),tr("Xuống dòng trong ô")};
             const QStringList ids=multiple?QStringList{"range","formula","xl:insertChart","xl:createPivot"}:
                                              QStringList{"formula",".uno:NumberFormatPercent",".uno:NumberFormatDate",".uno:WrapText"};
+            const bool reflow=suggestions->property("quickLabels").toStringList()!=labels;
+            if(reflow)for(auto* b:suggestedButtons)suggestedGrid->removeWidget(b);
+            int cursor=0;
             for(int i=0;i<suggestedButtons.size();++i){
-                auto* b=suggestedButtons[i];b->setText(labels[i]);b->setProperty("suggestedCommand",ids[i]);
+                auto* b=suggestedButtons[i];b->setText(labels[i]);b->setToolTip(labels[i]);b->setAccessibleName(labels[i]);
+                if(reflow)sidebar::placeInspectorButton(suggestedGrid,b,cursor,300);
+                b->setProperty("suggestedCommand",ids[i]);
                 b->setProperty("contextPayload",context);
                 b->setProperty("selectionRevision",property("excelSelectionRevision"));
                 b->show();
                 b->setEnabled(m_states.value(ids[i])!=QLatin1String("disabled"));
             }
+            if(reflow)suggestions->setProperty("quickLabels",labels);
         };
         connect(contextRefresh,&QTimer::timeout,this,refreshContext);
         connect(this,&DocumentTab::commandStateChanged,suggestions,[suggestions,contextRefresh,numberIds,cellIds](const QString& cmd,const QString&){
@@ -2499,7 +2506,7 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
         auto* contextRefresh=new QTimer(body);
         contextRefresh->setObjectName(QStringLiteral("WordContextRefresh"));
         contextRefresh->setSingleShot(true);contextRefresh->setInterval(100);
-        auto refreshContext=[this,body,quick,contextLabel,contextRefresh,textFormat,fontAction,sizeAction,formatButtons,idsFormat,syncSpacing]{
+        auto refreshContext=[this,body,quick,contextLabel,contextRefresh,textFormat,fontAction,sizeAction,formatButtons,idsFormat,syncSpacing,quickGrid]{
             if(!body->isVisible())return;
             if(m_view&&m_view->interactionActive()){contextRefresh->start();return;}
             const auto raw=property("wordSelectionContext");
@@ -2515,14 +2522,17 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
                 // activation. No synchronous engine request on selection changes.
                 const auto verified=m_documentFonts;
                 const QString reported=family=="enabled"||family=="disabled"?QString():family;
-                if(fontAction->property("verifiedFonts").toStringList()!=verified||
-                   fontAction->property("reportedFont").toString()!=reported){
+                if(fontAction->property("verifiedFonts").toStringList()!=verified){
                     fontAction->clear();fontAction->addItems(verified);
-                    if(!reported.isEmpty()&&!verified.contains(reported)){
-                        fontAction->addItem(reported);
-                        fontAction->setItemData(fontAction->count()-1,tr("Phông gốc chưa được engine xác minh; chỉ hiển thị"),Qt::ToolTipRole);
-                    }
-                    fontAction->setProperty("verifiedFonts",verified);fontAction->setProperty("reportedFont",reported);
+                    fontAction->setProperty("verifiedFonts",verified);
+                }
+                // Remove only the previous display-only font. Do not rebuild
+                // hundreds of font choices on every caret movement.
+                while(fontAction->count()>verified.size()&&fontAction->itemText(fontAction->count()-1)!=reported)
+                    fontAction->removeItem(fontAction->count()-1);
+                if(!reported.isEmpty()&&!verified.contains(reported)&&fontAction->findText(reported)<0){
+                    fontAction->addItem(reported);
+                    fontAction->setItemData(fontAction->count()-1,tr("Phông gốc chưa được engine xác minh; chỉ hiển thị"),Qt::ToolTipRole);
                 }
                 fontAction->setCurrentIndex(fontAction->findText(reported,Qt::MatchFixedString|Qt::MatchCaseSensitive));
                 fontAction->setToolTip(reported);fontAction->setEnabled(family!="disabled"&&!verified.isEmpty());
@@ -2555,12 +2565,18 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
                 labels={tr("Chèn ảnh"),tr("Căn lề hành chính"),tr("Chèn ngày tháng Việt Nam"),tr("Kiểm tra tài liệu")};
                 ids={"word:image","word:marginVN","word:vnDate","word:inspect"};
             }
+            const bool reflow=body->property("quickLabels").toStringList()!=labels;
+            if(reflow)for(auto* b:quick)quickGrid->removeWidget(b);
+            int cursor=0;
             for(int i=0;i<quick.size();++i){
-                auto* b=quick[i];b->setText(labels[i]);b->setProperty("suggestedCommand",ids[i]);
+                auto* b=quick[i];b->setText(labels[i]);b->setToolTip(labels[i]);b->setAccessibleName(labels[i]);
+                if(reflow)sidebar::placeInspectorButton(quickGrid,b,cursor,244);
+                b->setProperty("suggestedCommand",ids[i]);
                 b->setProperty("contextPayload",raw);
                 b->setProperty("selectionRevision",property("wordSelectionRevision"));
                 b->setEnabled(m_states.value(ids[i])!=QLatin1String("disabled"));
             }
+            if(reflow)body->setProperty("quickLabels",labels);
         };
         connect(contextRefresh,&QTimer::timeout,this,refreshContext);
         connect(this,&DocumentTab::commandStateChanged,body,[body,contextRefresh](const QString& cmd,const QString&){

@@ -335,9 +335,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     statusBar()->addPermanentWidget(zoomButton(QStringLiteral("zoomIn"),tr("Phóng to tài liệu"),10));
     statusBar()->addPermanentWidget(m_zoomLabel);
     auto* utility=new QToolButton(this);utility->setObjectName(QStringLiteral("DocumentUtilityFloat"));
-    utility->setText(tr("Tiện ích ▦"));utility->setToolTip(tr("Mở FloatMenu tiện ích theo tài liệu"));utility->setAccessibleName(utility->toolTip());utility->setFocusPolicy(Qt::NoFocus);
+    utility->setText(tr("Tiện ích ▦"));utility->setToolTip(tr("Mở FloatMenu tiện ích theo tài liệu (Ctrl+Shift+J)"));utility->setAccessibleName(utility->toolTip());utility->setFocusPolicy(Qt::NoFocus);
     utility->setStyleSheet(QStringLiteral("QToolButton{background:#E8F0FF;border:1px solid #CBD8EC;border-radius:7px;padding:5px 9px;color:#285BA7;font-weight:600;} QToolButton:hover{background:#DCE9FF;}"));
     statusBar()->addPermanentWidget(utility);utility->hide();
+    auto* utilityShortcut=new QAction(this);utilityShortcut->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+J")));addAction(utilityShortcut);
+    connect(utilityShortcut,&QAction::triggered,utility,[utility]{if(utility->isVisible()&&utility->isEnabled())utility->click();});
     connect(utility,&QToolButton::clicked,this,[this,utility]{
         QPointer<DocumentTab> target=current();if(!target||m_stack->currentWidget()!=m_docArea)return;
         const auto kind=target->kind();
@@ -352,7 +354,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         auto* item=new QWidgetAction(&popup);auto* panel=new QWidget(&popup);auto* grid=new QGridLayout(panel);grid->setContentsMargins(5,5,5,5);grid->setSpacing(6);
         QString chosen;
         for(int i=0;i<commands.size();++i){const auto pair=commands[i];auto* button=new QToolButton(panel);button->setText(pair.first);button->setAccessibleName(pair.first);button->setToolTip(pair.first);
-            button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);button->setIcon(dung::ui::icon(dung::ui::iconNameForCommand(pair.second),theme::kBlueDark));button->setIconSize(QSize(25,25));button->setFixedSize(108,66);
+            button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);button->setIcon(dung::ui::icon(pair.second=="palette"?QStringLiteral("search"):dung::ui::iconNameForCommand(pair.second),theme::kBlueDark));button->setIconSize(QSize(25,25));button->setMinimumSize(108,66);button->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
             button->setStyleSheet(QStringLiteral("QToolButton{background:white;border:1px solid #DFE6F1;border-radius:9px;color:#24476E;padding:3px;} QToolButton:hover,QToolButton:focus{background:#E8F0FF;border-color:#2864BA;}"));
             if(target->readOnly()&&!target->hasNativePdfReader()&&(pair.second=="save"||pair.second=="word:replace"||pair.second.startsWith("xl:")))button->setEnabled(false);
             grid->addWidget(button,i/2,i%2);connect(button,&QToolButton::clicked,&popup,[&popup,&chosen,pair]{chosen=pair.second;popup.close();});

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "PdfToolsDialog.h"
 #include "../shell/PanelMotion.h"
+#include "../shell/InspectorLayout.h"
 #include "PdfOcr.h"
 #include "PdfTextEdit.h"
 #include "PdfEditSession.h"
@@ -1842,11 +1843,20 @@ QWidget* PdfToolsDialog::buildSearch() {
                 images?QList<QPushButton*>{directText,imageToggle}:
                 hasText?QList<QPushButton*>{edit,copy,highlight,underline}:
                 QList<QPushButton*>{directText,imageToggle,addText,annotate};
-            int slot=0;
+            QStringList layoutKey;
             for(auto* button:tools){
                 const bool visible=(recommended.contains(button)||more->isChecked())&&(button!=applyText||editing);
                 button->setVisible(visible);
-                if(visible){toolGrid->removeWidget(button);toolGrid->addWidget(button,slot/2,slot%2);++slot;}
+                if(visible)layoutKey<<button->text();
+            }
+            // PDF context callbacks are frequent. Re-layout only when the
+            // visible action set or label changes, not on every mouse event.
+            if(contextPane->property("actionLayoutKey").toStringList()!=layoutKey){
+                for(auto* button:tools)toolGrid->removeWidget(button);
+                int cursor=0;
+                for(auto* button:tools)if(!button->isHidden())
+                    sidebar::placeInspectorButton(toolGrid,button,cursor,164);
+                contextPane->setProperty("actionLayoutKey",layoutKey);
             }
             // Keep the active image mode accessible until explicitly closed.
             if(imageToggle->isChecked())imageToggle->show();
