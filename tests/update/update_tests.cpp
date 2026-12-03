@@ -5,6 +5,7 @@
 #include "RecoverySetupExecution.h"
 #include "RecoverySupervisor.h"
 #include "RecoveryStartupGate.h"
+#include "RecoveryHelperStage.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -258,6 +259,51 @@ int main(int argc, char** argv) {
         return s.sendToRunning(args.mid(3), 5000) ? 0 : 3;
     }
     testVersions();
+    {
+        QTemporaryDir fixture;
+        QDir root(fixture.path());
+        check(fixture.isValid()&&root.mkpath("installed/update-helper/tls"),"Create isolated helper staging fixture");
+        const auto installed=root.filePath("installed"),transactions=root.filePath("transactions");
+        const QDir appDir(installed);
+        auto write=[](const QString& path,const QByteArray& data){
+            QFile f(path);return f.open(QIODevice::WriteOnly|QIODevice::Truncate)&&f.write(data)==data.size();
+        };
+        const QByteArray dummy="fixture binary, not executable";
+        const auto digest=hexOf(dummy);
+        const QJsonObject identity{{QStringLiteral("schema"),1},
+            {QStringLiteral("application_version"),QStringLiteral("1.2.3")},
+            {QStringLiteral("application_sha256"),QString::fromLatin1(digest)}};
+        bool ok=write(appDir.filePath("DungOffice.exe"),dummy)&&
+            write(appDir.filePath("BUILD-INFO.json"),QByteArray::fromHex("efbbbf")+QJsonDocument(identity).toJson());
+        QByteArray inventory=QByteArray::fromHex("efbbbf");
+        for(const auto& name:{QStringLiteral("DungOfficeUpdateHelper.exe"),
+            QStringLiteral("Qt6Core.dll"),QStringLiteral("Qt6Network.dll"),
+            QStringLiteral("tls/qschannelbackend.dll")}){
+            ok=ok&&write(appDir.filePath("update-helper/"+name),dummy);
+            auto path=QStringLiteral("update-helper/")+name;
+            path.replace(QLatin1Char('/'),QLatin1Char('\\'));
+            inventory+=digest+"  "+path.toUtf8()+"\r\n";
+        }
+        const auto list=appDir.filePath("PROGRAM-FILES.sha256");
+        check(ok&&write(list,inventory),"Create BOM and Windows separator helper manifest");
+        const auto staged=update::stageRecoveryHelper(installed,"1.2.3",transactions);
+        check(staged.error.isEmpty()&&!staged.executable.isEmpty()&&
+              update::verifyFile(staged.executable,QString::fromLatin1(digest),nullptr),
+              "Stage verified helper independently without executing fixture");
+        check(!update::stageRecoveryHelper(installed,"1.2.4",transactions).error.isEmpty(),
+              "Reject staging with wrong installed version");
+        check(write(appDir.filePath("update-helper/Qt6Core.dll"),"tampered")&&
+              !update::stageRecoveryHelper(installed,"1.2.3",transactions).error.isEmpty(),
+              "Reject staging corrupted helper DLL");
+        check(write(appDir.filePath("update-helper/Qt6Core.dll"),dummy)&&
+              write(list,inventory+digest+"  update-helper/../escape.dll\n")&&
+              !update::stageRecoveryHelper(installed,"1.2.3",transactions).error.isEmpty(),
+              "Reject traversal in helper inventory");
+        check(write(list,inventory+digest+"  update-helper/qt6core.dll\n")&&
+              !update::stageRecoveryHelper(installed,"1.2.3",transactions).error.isEmpty(),
+              "Reject duplicate case-insensitive helper inventory entry");
+    }
+
     {
         using update::StartupGate;
         QTemporaryDir dir;
