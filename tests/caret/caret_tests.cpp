@@ -200,6 +200,17 @@ void runDoc(dung::Engine& eng, const QString& label, const QString& path, bool w
     }
 
     if (wantCell) {
+        // Exercise the actual TileView callback path used by the Excel sidebar.
+        // Do not inject native transforms or modify the fixture.
+        view.handleEvent(LOK_CALLBACK_GRAPHIC_SELECTION,QStringLiteral("1200, 900, 2400, 1800, 0, {}"));
+        check(view.graphicSelectionViewRect().isValid(),label+": Calc graphic selection is available to contextual sidebar");
+        view.handleEvent(LOK_CALLBACK_GRAPHIC_SELECTION,QStringLiteral("EMPTY"));
+        check(!view.graphicSelectionViewRect().isValid(),label+": Calc empty graphic callback clears object selection");
+        view.handleEvent(LOK_CALLBACK_GRAPHIC_SELECTION,QStringLiteral("1200, 900, 0, 1800"));
+        check(!view.graphicSelectionViewRect().isValid(),label+": Calc invalid graphic geometry is rejected");
+        view.handleEvent(LOK_CALLBACK_GRAPHIC_SELECTION,QStringLiteral("1200, 900, 2400, 1800"));
+        view.resetForPartChange();
+        check(!view.graphicSelectionViewRect().isValid(),label+": Calc sheet reset clears cached graphic selection");
         click(vp, QPoint(120, 60));
         bool ok = waitFor([&] { return view.hasCellCursor(); }, 8000);
         check(ok, label + ": engine báo khung ô (CELL_CURSOR) và TileView ghi nhận", QString("rect=%1,%2,%3,%4").arg(view.cellCursorViewRect().x()).arg(view.cellCursorViewRect().y()).arg(view.cellCursorViewRect().width()).arg(view.cellCursorViewRect().height()));
