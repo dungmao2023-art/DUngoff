@@ -29,6 +29,16 @@ inline ExcelSelection excelSelection(const QString& payload,const QRect& graphic
         return ExcelSelection::Range;
     return ExcelSelection::Cell;
 }
+// Display an exclusive engine-confirmed choice only. Unknown/mixed or
+// contradictory states must not be presented as a definite format.
+inline int confirmedChoice(const QStringList& states) {
+    int selected=-1;
+    for(int i=0;i<states.size();++i)if(states[i]==QLatin1String("true")){
+        if(selected>=0)return -1;
+        selected=i;
+    }
+    return selected;
+}
 // A suggestion is never permission to edit an obsolete selection.
 inline bool currentSelection(qulonglong displayed,qulonglong actual,const QString& displayedContext,
                              const QString& actualContext) {

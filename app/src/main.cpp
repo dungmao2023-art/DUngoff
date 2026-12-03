@@ -91,6 +91,16 @@ int main(int argc, char* argv[]) {
         return w.captureShots(QString::fromLocal8Bit(qgetenv("DUNG_UI_SHOT_DIR"))) == 0 ? 0 : 3;
     }
 
+    // Focused editor screenshots: isolated QA profile, actual engine and fixtures.
+    if(qEnvironmentVariableIsSet("DUNG_FOCUSED_UI_ACCEPT_DIR")){
+        qputenv("DUNG_NO_ENGINE","1");
+        qputenv("DUNG_DISABLE_WARMUP","1");
+        QApplication::setOrganizationName(QStringLiteral("DungOfficeQA"));
+        QApplication::setApplicationName(QStringLiteral("DungOfficeFocusedUIQA"));
+        MainWindow w;
+        return w.captureFocusedWorkspace(QApplication::arguments().mid(1),qEnvironmentVariable("DUNG_FOCUSED_UI_ACCEPT_DIR"));
+    }
+
     // Real engine + real document UI regression; never modify the fixture.
     if(qEnvironmentVariableIsSet("DUNG_PPT_UI_ACCEPT_DIR")) {
         // Do not use the installed application's profile, recovery or settings.

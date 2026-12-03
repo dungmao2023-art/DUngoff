@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "PdfToolsDialog.h"
 #include "../shell/PanelMotion.h"
+#include "../shell/InspectorLayout.h"
 #include "PdfOcr.h"
 #include "PdfTextEdit.h"
 #include "PdfEditSession.h"
@@ -52,6 +53,7 @@
 #include <QTabBar>
 #include <QThread>
 #include <QVBoxLayout>
+#include <QGridLayout>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QPixmap>
@@ -1756,7 +1758,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         contextPane->setMinimumWidth(180);contextPane->setMaximumWidth(240);
         auto* contextLayout=new QVBoxLayout(contextPane);
         contextLayout->setContentsMargins(8,8,8,8);contextLayout->setSpacing(5);
-        auto* title=new QLabel(tr("Gợi ý theo đối tượng"),contextPane);
+        auto* title=new QLabel(tr("Định dạng PDF"),contextPane);
         title->setStyleSheet(QStringLiteral("font-weight:700;color:#9B3744;"));
         title->setWordWrap(true);contextLayout->addWidget(title);
         auto* contextLabel=new QLabel(contextPane);
@@ -1804,8 +1806,9 @@ QWidget* PdfToolsDialog::buildSearch() {
         applyText->setFocusPolicy(Qt::NoFocus);
         connect(applyText,&QPushButton::clicked,w,[canvas]{canvas->commitInline();});
         const QList<QPushButton*> tools{applyText,textSize,textColor,edit,copy,highlight,underline,directText,addText,annotate,imageToggle};
-        for(auto* button:tools){
-            contextLayout->addWidget(button);
+        auto* toolGrid=new QGridLayout;toolGrid->setSpacing(4);contextLayout->addLayout(toolGrid);
+        for(int i=0;i<tools.size();++i){auto* button=tools[i];
+            toolGrid->addWidget(button,i/2,i%2);
             button->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
         }
         // Reuse the original image mode group, with a vertical layout.
@@ -1846,9 +1849,21 @@ QWidget* PdfToolsDialog::buildSearch() {
                 images?QList<QPushButton*>{directText,imageToggle}:
                 hasText?QList<QPushButton*>{edit,copy,highlight,underline}:
                 QList<QPushButton*>{directText,imageToggle,addText,annotate};
-            for(auto* button:tools)
-                button->setVisible((recommended.contains(button)||more->isChecked())&&
-                    (button!=applyText||editing));
+            QStringList layoutKey;
+            for(auto* button:tools){
+                const bool visible=(recommended.contains(button)||more->isChecked())&&(button!=applyText||editing);
+                button->setVisible(visible);
+                if(visible)layoutKey<<button->text();
+            }
+            // PDF context callbacks are frequent. Re-layout only when the
+            // visible action set or label changes, not on every mouse event.
+            if(contextPane->property("actionLayoutKey").toStringList()!=layoutKey){
+                for(auto* button:tools)toolGrid->removeWidget(button);
+                int cursor=0;
+                for(auto* button:tools)if(!button->isHidden())
+                    sidebar::placeInspectorButton(toolGrid,button,cursor,164);
+                contextPane->setProperty("actionLayoutKey",layoutKey);
+            }
             // Keep the active image mode accessible until explicitly closed.
             if(imageToggle->isChecked())imageToggle->show();
         };

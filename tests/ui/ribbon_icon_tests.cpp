@@ -4,6 +4,7 @@
 #include "../../app/src/Ribbon.h"
 #include "../../app/src/ppt/PptIntentContext.h"
 #include "../../app/src/shell/SelectionContext.h"
+#include "../../app/src/shell/InspectorLayout.h"
 
 #include <QApplication>
 #include <QToolButton>
@@ -72,6 +73,13 @@ int main(int argc, char** argv) {
     checkContext(sidebar::currentSelection(4,4,writer+"Table",writer+"Table"),"Current target");
     checkContext(!sidebar::currentSelection(4,5,writer+"Table",writer+"Table"),"Reject old target of same type");
     checkContext(!sidebar::currentSelection(4,4,writer+"Graphic",writer+"Text"),"Reject changed target type");
+    checkContext(sidebar::confirmedChoice({"false","true","false"})==1,"Confirmed single format");
+    checkContext(sidebar::confirmedChoice({"enabled","disabled",""})==-1,"Unknown format remains blank");
+    checkContext(sidebar::confirmedChoice({"true","true","false"})==-1,"Contradictory format remains blank");
+    checkContext(sidebar::confirmedChoice({})==-1,"No format state");
+    int slotCursor=0;
+    const auto a=sidebar::inspectorSlot(slotCursor,80,240),b=sidebar::inspectorSlot(slotCursor,180,240),c=sidebar::inspectorSlot(slotCursor,90,240),d=sidebar::inspectorSlot(slotCursor,90,240);
+    checkContext(a.row==0&&a.column==0&&a.span==1&&b.row==1&&b.column==0&&b.span==2&&c.row==2&&c.column==0&&d.row==2&&d.column==1,"Long inspector label spans full row without overlap");
     QStringList unmapped, missing;
     for (const QString& id : ids) {
         const QString n = dung::ui::iconNameForCommand(id);
@@ -206,10 +214,10 @@ int main(int argc, char** argv) {
             ++built;
             if (b->icon().isNull() || b->icon().pixmap(QSize(22, 22)).isNull()) ++noIcon;
             const bool labeled=b->toolButtonStyle()==Qt::ToolButtonTextBesideIcon;
-            if((b->toolButtonStyle()!=Qt::ToolButtonIconOnly && !(k==dung::DocKind::Presentation&&labeled) && !office)||
+            if((b->toolButtonStyle()!=Qt::ToolButtonIconOnly && !((k==dung::DocKind::Presentation||k==dung::DocKind::Drawing)&&labeled) && !office)||
                b->toolTip().isEmpty()||b->accessibleName().isEmpty()||
                (labeled&&(b->text().isEmpty()||b->width()<b->sizeHint().width()))){
-                printf("[LỖI] nút ribbon thiếu tooltip, sai kiểu hoặc thiếu chỗ cho nhãn\n");++fail;
+                printf("[LỖI] nút ribbon thiếu tooltip, sai kiểu hoặc thiếu chỗ cho nhãn: %s (%d/%d px)\n",qPrintable(b->property("commandId").toString()),b->width(),b->sizeHint().width());++fail;
             }
             const QString id=b->property("commandId").toString();
             if(office&&id==QLatin1String("paste")) {
@@ -221,12 +229,28 @@ int main(int argc, char** argv) {
                     menu->actions().last()->trigger();if(emitted!=QLatin1String("pasteText"))++fail;QObject::disconnect(c);}
             }
             if(id==QLatin1String(".uno:NumberFormatStandard")){
-                numberDrop=b->menu()&&b->menu()->actions().size()>=4;
+                auto* menu=b->findChild<QMenu*>(QStringLiteral("RibbonNumberFormatMenu"),Qt::FindDirectChildrenOnly);
+                auto* drop=b->findChild<QToolButton*>(QStringLiteral("NumberFormatOptions"));
+                numberDrop=menu&&menu->actions().size()>=4&&drop&&!b->menu()&&drop->width()<=24&&
+                    b->rect().contains(drop->geometry())&&!drop->accessibleName().isEmpty();
                 if(numberDrop){
                     const QString percent=QStringLiteral(".uno:NumberFormatPercent");
-                    QAction* item=nullptr;
-                    for(auto* action:b->menu()->actions())
+                    QAction* item=nullptr;QAction* standard=nullptr;
+                    for(auto* action:menu->actions()){
                         if(action->property("ribbonNumberCommand").toString()==percent)item=action;
+                        if(action->property("ribbonNumberCommand").toString()==QLatin1String(".uno:NumberFormatStandard"))standard=action;
+                    }
+                    if(!standard){printf("[LOI] explicit General format missing\n");++fail;}
+                    else{
+                        QString sent;const auto connection=QObject::connect(&r,&Ribbon::unoCommand,&r,[&](const QString& cmd){sent=cmd;});
+                        b->click();app.processEvents();
+                        if(!menu->isVisible()||!sent.isEmpty()){printf("[LOI] number format label must open menu without applying General\n");++fail;}
+                        menu->hide();drop->click();app.processEvents();
+                        if(!menu->isVisible()||!sent.isEmpty()){printf("[LOI] number format arrow must open menu without applying General\n");++fail;}
+                        menu->hide();standard->trigger();
+                        if(sent!=QLatin1String(".uno:NumberFormatStandard")){printf("[LOI] explicit General action not routed\n");++fail;}
+                        QObject::disconnect(connection);
+                    }
                     if(!item||!item->isCheckable()){printf("[LOI] Excel percent menu missing state binding\n");++fail;}
                     else{
                         QString emitted;
@@ -253,6 +277,15 @@ int main(int argc, char** argv) {
             if(id==QLatin1String("ppt.animationCopy"))animation=labeled;
             if(id==QLatin1String("ppt.showHere"))show=labeled;
             if(id==QLatin1String(".uno:Bold"))compactBold=!labeled;
+        }
+        if(k==dung::DocKind::Drawing){
+            for(auto* b:r.findChildren<QToolButton*>(QStringLiteral("RibbonButton")))
+                if(b->toolButtonStyle()!=Qt::ToolButtonTextBesideIcon||b->text().isEmpty()){
+                    printf("[LOI] PDF ribbon command lacks readable label: %s\n",qPrintable(b->property("commandId").toString()));++fail;
+                }
+        }
+        if(!r.findChild<QToolButton*>(QStringLiteral("RibbonAllCommands"))){
+            printf("[LOI] grouped ribbon overflow is missing\n");++fail;
         }
         if(office){bool overflow=false;for(auto* sc:r.findChildren<QScrollArea*>(QStringLiteral("RibbonScroll")))if(sc->isVisible()&&sc->horizontalScrollBar()->maximum()>0)overflow=true;
             if(!overflow){printf("[LỖI] ribbon hẹp không có cuộn ngang\n");++fail;}}

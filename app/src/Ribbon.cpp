@@ -50,7 +50,33 @@ Ribbon::Ribbon(QWidget* parent) : QWidget(parent) {
     m_collapse->setCheckable(true);m_collapse->setAutoRaise(true);m_collapse->setFixedSize(28,26);
     m_collapse->setAccessibleName(tr("Thu gọn hoặc mở thanh công cụ"));
     m_collapse->setArrowType(Qt::UpArrow);m_collapse->setToolTip(tr("Thu gọn thanh công cụ (Ctrl+F1)"));
-    tabRow->addWidget(m_collapse);v->addLayout(tabRow);v->addWidget(m_pages);
+    auto* allCommands=new QToolButton(this);
+    allCommands->setObjectName(QStringLiteral("RibbonAllCommands"));allCommands->setText(tr("Tất cả lệnh ▾"));
+    allCommands->setToolTip(tr("Các lệnh của tab hiện tại, kể cả phần nằm ngoài vùng cuộn"));
+    allCommands->setAccessibleName(allCommands->toolTip());allCommands->setFocusPolicy(Qt::NoFocus);
+    connect(allCommands,&QToolButton::clicked,this,[this,allCommands]{
+        auto* page=m_pages->currentWidget();if(!page)return;
+        QMenu menu(allCommands);
+        QHash<QString,QMenu*> groups;
+        QHash<QAction*,QPointer<QToolButton>> targets;
+        for(auto* button:page->findChildren<QToolButton*>(QStringLiteral("RibbonButton"))){
+            QString group;
+            for(auto* p=button->parentWidget();p&&p!=page;p=p->parentWidget()){
+                group=p->property("ribbonGroup").toString();if(!group.isEmpty())break;
+            }
+            if(group.isEmpty())group=tr("Công cụ");
+            auto* sub=groups.value(group,nullptr);
+            if(!sub){sub=menu.addMenu(group);groups.insert(group,sub);}
+            auto* action=sub->addAction(button->icon(),button->accessibleName());
+            action->setEnabled(button->isEnabled());action->setCheckable(button->isCheckable());action->setChecked(button->isChecked());
+            targets.insert(action,button);
+        }
+        if(targets.isEmpty())return;
+        const auto selected=menu.exec(allCommands->mapToGlobal(QPoint(0,allCommands->height())));
+        const auto button=targets.value(selected);
+        if(button&&button->isEnabled()&&m_pages->currentWidget()==page)button->click();
+    });
+    tabRow->addWidget(allCommands);tabRow->addWidget(m_collapse);v->addLayout(tabRow);v->addWidget(m_pages);
     connect(m_collapse,&QToolButton::toggled,this,[this](bool collapsed){
         m_pages->setVisible(!collapsed);
         m_collapse->setArrowType(collapsed?Qt::DownArrow:Qt::UpArrow);
@@ -492,7 +518,7 @@ QWidget* Ribbon::buildPage(const Tab& t) {
         const bool number=office&&home&&g.title==tr("Số");
         const bool labeled=(presentation && !fontGroup &&
             (!home || g.title==tr("Trang chiếu") || g.title==tr("Sắp xếp slide") || g.title==tr("Bố cục"))) ||
-            (office&&!fontGroup&&!styles&&!number&&(!home||clipboard));
+            (office&&!fontGroup&&!styles&&!number&&(!home||clipboard)) || m_lastKind==int(DocKind::Drawing);
         const int rows=fontGroup?((office||presentation)?2:1):(clipboard?3:(styles?1:(labeled||g.buttons.size()>3?2:1)));
         for (const Btn& b : g.buttons) {
             if(fontGroup && b.id==QLatin1String("word:font"))continue;
@@ -550,7 +576,10 @@ QWidget* Ribbon::buildPage(const Tab& t) {
                 tb->ensurePolished();tb->setFixedSize(qMax(112,tb->fontMetrics().horizontalAdvance(b.label)+24),80);
             }else if(numberMenu){
                 tb->setText(tr("Định dạng số"));
+                tb->setToolTip(tr("Chọn định dạng số cho ô hoặc vùng đang chọn"));
+                tb->setAccessibleName(tr("Định dạng số"));
                 auto* menu=new QMenu(tb);
+                menu->setObjectName(QStringLiteral("RibbonNumberFormatMenu"));
                 for(const auto& format:g.buttons){
                     if(format.id.contains(QLatin1String("Decimals")))continue;
                     auto* action=menu->addAction(dung::ui::icon(dung::ui::iconNameForCommand(format.id),iconColor),format.label);
@@ -563,14 +592,26 @@ QWidget* Ribbon::buildPage(const Tab& t) {
                         for(const auto& b:m_buttons.values(id))if(b&&b->isEnabled()){emit unoCommand(id);break;}
                     });
                 }
-                tb->setMenu(menu);tb->setPopupMode(QToolButton::MenuButtonPopup);
-                tb->ensurePolished();tb->setFixedSize(qMax(160,tb->fontMetrics().horizontalAdvance(tb->text())+62),30);
+                // No native MenuButtonPopup: Windows can paint a full-height
+                // black strip. Both the label and the custom arrow open the
+                // same menu; selecting "Chung" remains an explicit action.
+                tb->ensurePolished();tb->setFixedSize(qMax(160,tb->fontMetrics().horizontalAdvance(tb->text())+72),30);
+                auto* drop=new QToolButton(tb);
+                drop->setObjectName(QStringLiteral("NumberFormatOptions"));
+                drop->setText(QStringLiteral("▾"));drop->setAccessibleName(tr("Mở danh sách định dạng số"));
+                drop->setToolTip(drop->accessibleName());drop->setFocusPolicy(Qt::NoFocus);
+                drop->setCursor(Qt::PointingHandCursor);
+                drop->setStyleSheet(QStringLiteral("QToolButton#NumberFormatOptions{background:transparent;border:0;color:#52647C;padding:0;} QToolButton#NumberFormatOptions:hover{background:#E8F0FF;border-radius:4px;}"));
+                drop->setGeometry(tb->width()-25,3,22,24);
+                auto openNumberMenu=[tb,menu]{if(tb->isEnabled())menu->popup(tb->mapToGlobal(QPoint(0,tb->height())));};
+                connect(drop,&QToolButton::clicked,this,openNumberMenu);
+                connect(tb,&QToolButton::clicked,this,openNumberMenu);
             }else if(labeled){
                 tb->ensurePolished();
                 tb->setFixedSize(qMax(tb->sizeHint().width()+12,tb->fontMetrics().horizontalAdvance(b.label)+iconSide+24),29);
             }else {tb->ensurePolished();tb->setFixedSize(34,30);}
             const QString id = b.id;
-            connect(tb, &QToolButton::clicked, this, [this, id, tb] {
+            if(!numberMenu)connect(tb, &QToolButton::clicked, this, [this, id, tb] {
                 if (id.startsWith(QLatin1String(".uno:"))) {
                     if (tb->isCheckable()) tb->setChecked(!tb->isChecked()); // trạng thái thật do engine báo lại
                     emit unoCommand(id);
@@ -703,8 +744,10 @@ void Ribbon::setCommandState(const QString& cmd, const QString& value) {
     }
     // Number-format dropdown entries mirror the same engine state as their buttons.
     for(const auto& owner:m_buttons.values(QStringLiteral(".uno:NumberFormatStandard"))){
-        if(!owner||!owner->menu())continue;
-        for(auto* action:owner->menu()->actions()){
+        if(!owner)continue;
+        auto* menu=owner->findChild<QMenu*>(QStringLiteral("RibbonNumberFormatMenu"),Qt::FindDirectChildrenOnly);
+        if(!menu)continue;
+        for(auto* action:menu->actions()){
             if(action->property("ribbonNumberCommand").toString()!=cmd)continue;
             if(value==QLatin1String("disabled"))action->setEnabled(false);
             else if(value==QLatin1String("enabled"))action->setEnabled(true);
@@ -732,8 +775,10 @@ void Ribbon::resetStates(const QHash<QString, QString>& states) {
         if(it.value()->isCheckable())it.value()->setChecked(false);
     }
     for(const auto& owner:m_buttons.values(QStringLiteral(".uno:NumberFormatStandard"))){
-        if(!owner||!owner->menu())continue;
-        for(auto* action:owner->menu()->actions()){
+        if(!owner)continue;
+        auto* menu=owner->findChild<QMenu*>(QStringLiteral("RibbonNumberFormatMenu"),Qt::FindDirectChildrenOnly);
+        if(!menu)continue;
+        for(auto* action:menu->actions()){
             if(!action->property("ribbonNumberCommand").isValid())continue;
             action->setEnabled(true);
             if(action->isCheckable())action->setChecked(false);

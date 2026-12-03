@@ -95,6 +95,9 @@
 #include <QTimer>
 #include <QStyle>
 #include <QToolButton>
+#include <QMenu>
+#include <QWidgetAction>
+#include <QGridLayout>
 #include <QVBoxLayout>
 #include <QAbstractButton>
 #include <QPainter>
@@ -331,6 +334,36 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     statusBar()->addPermanentWidget(m_zoom);
     statusBar()->addPermanentWidget(zoomButton(QStringLiteral("zoomIn"),tr("Phóng to tài liệu"),10));
     statusBar()->addPermanentWidget(m_zoomLabel);
+    auto* utility=new QToolButton(this);utility->setObjectName(QStringLiteral("DocumentUtilityFloat"));
+    utility->setText(tr("Tiện ích ▦"));utility->setToolTip(tr("Mở FloatMenu tiện ích theo tài liệu (Ctrl+Shift+J)"));utility->setAccessibleName(utility->toolTip());utility->setFocusPolicy(Qt::NoFocus);
+    utility->setStyleSheet(QStringLiteral("QToolButton{background:#E8F0FF;border:1px solid #CBD8EC;border-radius:7px;padding:5px 9px;color:#285BA7;font-weight:600;} QToolButton:hover{background:#DCE9FF;}"));
+    statusBar()->addPermanentWidget(utility);utility->hide();
+    auto* utilityShortcut=new QAction(this);utilityShortcut->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+J")));addAction(utilityShortcut);
+    connect(utilityShortcut,&QAction::triggered,utility,[utility]{if(utility->isVisible()&&utility->isEnabled())utility->click();});
+    connect(utility,&QToolButton::clicked,this,[this,utility]{
+        QPointer<DocumentTab> target=current();if(!target||m_stack->currentWidget()!=m_docArea)return;
+        const auto kind=target->kind();
+        QList<QPair<QString,QString>> commands;
+        if(kind==DocKind::Text)commands={{tr("Tìm & thay thế"),"word:replace"},{tr("Kiểm tra chữ"),"word:vnSyllable"},{tr("Đếm từ"),"word:count"},{tr("Lưu"),"save"}};
+        else if(kind==DocKind::Spreadsheet)commands={{tr("Công thức"),"xl:formulaAssistant"},{tr("Vùng dữ liệu"),"xl:rangeTools"},{tr("Xuất PDF"),"exportPdf"},{tr("Lưu"),"save"}};
+        else if(kind==DocKind::Presentation)commands={{tr("Trình chiếu"),"ppt.showHere"},{tr("Xuất PDF"),"exportPdf"},{tr("Tìm lệnh"),"palette"},{tr("Lưu"),"save"}};
+        else if(kind==DocKind::Drawing)commands={{tr("Tìm chữ"),"pdfTools:search"},{tr("OCR"),"pdfTools:ocr"},{tr("Chỉnh sửa"),"pdfEditCopy"},{tr("Lưu"),"save"}};
+        else return;
+        QMenu popup(utility);popup.setObjectName(QStringLiteral("WorkspaceUtilityPopup"));
+        popup.setStyleSheet(QStringLiteral("QMenu#WorkspaceUtilityPopup{background:#F8FAFF;border:1px solid #CFD9E8;border-radius:12px;padding:6px;}"));
+        auto* item=new QWidgetAction(&popup);auto* panel=new QWidget(&popup);auto* grid=new QGridLayout(panel);grid->setContentsMargins(5,5,5,5);grid->setSpacing(6);
+        QString chosen;
+        for(int i=0;i<commands.size();++i){const auto pair=commands[i];auto* button=new QToolButton(panel);button->setText(pair.first);button->setAccessibleName(pair.first);button->setToolTip(pair.first);button->setProperty("utilityCommand",pair.second);
+            button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);button->setIcon(dung::ui::icon(pair.second=="palette"?QStringLiteral("search"):dung::ui::iconNameForCommand(pair.second),theme::kBlueDark));button->setIconSize(QSize(25,25));button->setMinimumSize(108,66);button->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
+            button->setStyleSheet(QStringLiteral("QToolButton{background:white;border:1px solid #DFE6F1;border-radius:9px;color:#24476E;padding:3px;} QToolButton:hover,QToolButton:focus{background:#E8F0FF;border-color:#2864BA;}"));
+            if(target->readOnly()&&!target->hasNativePdfReader()&&(pair.second=="save"||pair.second=="word:replace"||pair.second.startsWith("xl:")))button->setEnabled(false);
+            grid->addWidget(button,i/2,i%2);connect(button,&QToolButton::clicked,&popup,[&popup,&chosen,pair]{chosen=pair.second;popup.close();});
+        }
+        item->setDefaultWidget(panel);popup.addAction(item);popup.ensurePolished();
+        const auto pos=utility->mapToGlobal(QPoint(utility->width()-popup.sizeHint().width(),-popup.sizeHint().height()));
+        popup.exec(pos);
+        if(!chosen.isEmpty()&&target&&current()==target.data()&&m_stack->currentWidget()==m_docArea)onAppAction(chosen);
+    });
     connect(m_zoom, &QSlider::valueChanged, this, [this](int z) {
         m_zoomLabel->setText(QStringLiteral("%1%").arg(z));
         if (auto* t = current()) if (t->zoom() != z) t->setZoom(z);
@@ -551,16 +584,16 @@ QWidget* MainWindow::buildSidebar() {
     auto* ppt = make(tr("PowerPoint"), app(QStringLiteral("P"), theme::kPowerPoint), false);
     auto* pdf = make(tr("Công cụ PDF"), app(QStringLiteral("PDF"), theme::kPdf), false);
     section(tr("THIẾT KẾ & SÁNG TẠO"));
-    auto* design=make(tr("Dũng Design"),app(QStringLiteral("D"),QColor("#7656B4")),true);
-    auto* diagram=make(tr("Dũng Diagram"),app(QStringLiteral("↔"),QColor("#267B69")),true);
+    auto* design=make(tr("Basic Design"),app(QStringLiteral("D"),QColor("#7656B4")),true);
+    auto* diagram=make(tr("Basic Diagram"),app(QStringLiteral("↔"),QColor("#267B69")),true);
     side->setProperty("designBtn",QVariant::fromValue<QObject*>(design));
     side->setProperty("diagramBtn",QVariant::fromValue<QObject*>(diagram));
     connect(design,&QPushButton::clicked,this,[this]{showDesign(false);});
     connect(diagram,&QPushButton::clicked,this,[this]{showDesign(true);});
-    auto* image=make(tr("Dũng Image"),app(QStringLiteral("I"),QColor("#25856E")),true);
+    auto* image=make(tr("Basic Image"),app(QStringLiteral("I"),QColor("#25856E")),true);
     side->setProperty("imageBtn",QVariant::fromValue<QObject*>(image));
     connect(image,&QPushButton::clicked,this,&MainWindow::showImage);
-    auto* data=make(tr("Dũng Data"),app(QStringLiteral("D"),QColor("#287C92")),true);
+    auto* data=make(tr("Basic Data"),app(QStringLiteral("D"),QColor("#287C92")),true);
     side->setProperty("dataBtn",QVariant::fromValue<QObject*>(data));
     connect(data,&QPushButton::clicked,this,&MainWindow::showData);
     section(tr("TẬP TIN & CÔNG CỤ"));
@@ -797,8 +830,8 @@ void MainWindow::showPalette() {
     add("close", tr("Đóng tài liệu"), QStringLiteral("Ctrl+W"));
     add("templates", tr("Kho mẫu"));
     add("tools", tr("Công cụ"));
-    add("design",tr("Dũng Design · Thiết kế đồ họa"));add("diagram",tr("Dũng Diagram · Sơ đồ"));
-    add("image",tr("Dũng Image · Chỉnh sửa ảnh"));add("data",tr("Dũng Data · Phân tích dữ liệu"));
+    add("design",tr("Basic Design · Thiết kế đồ họa"));add("diagram",tr("Basic Diagram · Sơ đồ"));
+    add("image",tr("Basic Image · Chỉnh sửa ảnh"));add("data",tr("Basic Data · Phân tích dữ liệu"));
     add("donate",tr("Ủng hộ tự nguyện · VietQR"));
     add("work",tr("Ghi chú"));add("calendar",tr("Quản lý công việc"));add("contacts",tr("Danh bạ liên hệ"));
     add("drive",tr("Google Drive · thư mục đồng bộ"));
@@ -1735,10 +1768,11 @@ void MainWindow::refreshStatus() {
         } else if (m_stack->currentWidget() != m_home) k.clear();
         m_top->setActive(k);
     }
-    const QString status=docs ? t->statusText() : (m_stack->currentWidget() == m_donate ? tr("Ủng hộ tự nguyện") : m_stack->currentWidget() == m_templates ? tr("Thư viện mẫu") : m_stack->currentWidget() == m_toolbox ? tr("Công cụ") : m_stack->currentWidget() == m_feedback ? tr("Góp ý") : m_stack->currentWidget()==m_design ? tr("Dũng Design") : m_stack->currentWidget()==m_diagram ? tr("Dũng Diagram") : m_stack->currentWidget()==m_image ? tr("Dũng Image") : m_stack->currentWidget()==m_data ? tr("Dũng Data") : tr("Trang chủ"));
+    const QString status=docs ? t->statusText() : (m_stack->currentWidget() == m_donate ? tr("Ủng hộ tự nguyện") : m_stack->currentWidget() == m_templates ? tr("Thư viện mẫu") : m_stack->currentWidget() == m_toolbox ? tr("Công cụ") : m_stack->currentWidget() == m_feedback ? tr("Góp ý") : m_stack->currentWidget()==m_design ? tr("Basic Design") : m_stack->currentWidget()==m_diagram ? tr("Basic Diagram") : m_stack->currentWidget()==m_image ? tr("Basic Image") : m_stack->currentWidget()==m_data ? tr("Basic Data") : tr("Trang chủ"));
     if(m_status->text()!=status)m_status->setText(status);
     m_toolLabel->setVisible(docs);
     m_saveLabel->setVisible(docs);
+    if(auto* utility=findChild<QToolButton*>(QStringLiteral("DocumentUtilityFloat")))utility->setVisible(docs);
     if (docs) {
         m_toolLabel->setText(QString::fromUtf8(dung::kindName(t->document()->kind())));
         QString saveText=t->readOnly()&&!t->hasNativePdfReader()?tr("Chỉ đọc"):
@@ -2307,6 +2341,138 @@ int MainWindow::captureCreativeWorkspace(const QString& dir){
     auto* photoSend=m_image->findChild<QPushButton*>("ImageSendOffice");check(photoSend&&photoSend->isEnabled()&&m_image->renderForOffice().size()==photo.size(),"Image-to-Office route ready");
     auto* dataSend=m_data->findChild<QPushButton*>("DataSendOffice");check(dataSend&&dataSend->isEnabled()&&!m_data->renderForOffice().isNull(),"Dashboard-to-Office route ready");
     return errors?1:0;
+}
+
+int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QString& dir){
+    if(fixtures.size()!=4||!QDir().mkpath(dir))return 7;
+    QFile report(QDir(dir).filePath(QStringLiteral("focused-workspace.log")));
+    if(!report.open(QIODevice::WriteOnly|QIODevice::Text))return 7;
+    QTextStream log(&report);
+    int failures=0;
+    auto check=[&](bool ok,const QString& label){
+        log<<(ok?"PASS ":"FAIL ")<<label<<'\n';log.flush();if(!ok)++failures;
+    };
+    auto pump=[](int ms){QEventLoop loop;QTimer::singleShot(ms,&loop,&QEventLoop::quit);loop.exec();};
+    auto digest=[](const QString& path){
+        QFile file(path);QCryptographicHash hash(QCryptographicHash::Sha256);
+        return file.open(QIODevice::ReadOnly)&&hash.addData(&file)?hash.result():QByteArray{};
+    };
+    const QList<DocKind> kinds{DocKind::Text,DocKind::Spreadsheet,DocKind::Presentation,DocKind::Drawing};
+    const QStringList names{"word","excel","ppt","pdf"};
+    const QStringList handles{"WordPanelHandle","ExcelPanelHandle","PptFormatPanelHandle","PdfContextToggle"};
+    const QStringList panels{"WordAssistant","ExcelContextSuggestions","PptFormatPanel","PdfContextSidebar"};
+    const QList<QStringList> expected{
+        {"word:replace","word:vnSyllable","word:count","save"},
+        {"xl:formulaAssistant","xl:rangeTools","exportPdf","save"},
+        {"ppt.showHere","exportPdf","palette","save"},
+        {"pdfTools:search","pdfTools:ocr","pdfEditCopy","save"}
+    };
+    if(!EngineHost::instance().start()){check(false,QStringLiteral("engine startup"));return 7;}
+    resize(1366,768);show();pump(250);
+    for(int i=0;i<fixtures.size();++i){
+        const auto before=digest(fixtures[i]);
+        if(before.size()!=32){check(false,names[i]+" fixture fingerprint");continue;}
+        QString error;auto doc=EngineHost::instance().open(fixtures[i],&error);
+        if(!doc||doc->kind()!=kinds[i]){check(false,names[i]+" open real fixture: "+error);continue;}
+        addTab(new DocumentTab(std::move(doc)));pump(600);
+        auto* tab=current();
+        if(!tab||tab->kind()!=kinds[i]){check(false,names[i]+" current document");continue;}
+        if(i==3)check(tab->hasNativePdfReader(),names[i]+" native embedded reader");
+        auto* handle=tab->findChild<QPushButton*>(handles[i]);
+        auto* panel=tab->findChild<QWidget*>(panels[i]);
+        auto* utility=findChild<QToolButton*>(QStringLiteral("DocumentUtilityFloat"));
+        if(!handle||!panel||!utility){check(false,names[i]+" required UI components");continue;}
+        if(!panel->isVisible())handle->click();
+        pump(450);
+        check(panel->isVisible(),names[i]+" right panel opens");
+        // Select text/cells through the existing engine command, without
+        // mutating the fixture. PPT/PDF retain their genuine initial contexts.
+        if(i<2){tab->runCommand(QStringLiteral(".uno:SelectAll"));pump(350);}
+        for(const QSize size:{QSize(1366,768),QSize(1100,700)}){
+            resize(size);pump(300);
+            const QString prefix=names[i]+QStringLiteral("-%1x%2").arg(size.width()).arg(size.height());
+            check(grab().save(QDir(dir).filePath(prefix+QStringLiteral("-editor.png"))),prefix+" real editor screenshot");
+            check(panel->isVisible()&&panel->width()>0,prefix+" contextual inspector visible");
+            check(utility->isVisible()&&utility->isEnabled(),prefix+" utility trigger visible");
+            // A real QMenu::exec nested loop: inspect the actual popup and
+            // dismiss it without issuing any mutation or save dialog.
+            bool captured=false,correct=false;
+            QTimer dismiss;dismiss.setSingleShot(true);
+            connect(&dismiss,&QTimer::timeout,this,[&]{
+                auto* popup=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                if(!popup||popup->objectName()!=QLatin1String("WorkspaceUtilityPopup"))return;
+                QStringList commands;
+                for(auto* button:popup->findChildren<QToolButton*>()){
+                    const auto id=button->property("utilityCommand").toString();
+                    if(!id.isEmpty()&&button->isVisible()&&!button->icon().isNull())commands<<id;
+                }
+                correct=commands.size()==expected[i].size();
+                for(const auto& id:expected[i])correct=correct&&commands.contains(id);
+                captured=popup->grab().save(QDir(dir).filePath(prefix+QStringLiteral("-floatmenu.png")));
+                popup->close();
+            });
+            // Never leave a test blocked in a nested menu on an unexpected
+            // popup/platform failure.
+            QTimer watchdog;watchdog.setSingleShot(true);
+            connect(&watchdog,&QTimer::timeout,this,[]{
+                if(auto* popup=QApplication::activePopupWidget())popup->close();
+            });
+            dismiss.start(200);watchdog.start(1500);
+            if(utility->isVisible()&&utility->isEnabled())utility->click();
+            dismiss.stop();watchdog.stop();pump(100);
+            check(captured&&correct,prefix+" real four-action utility popup screenshot");
+            check(current()==tab&&!QApplication::activePopupWidget(),prefix+" popup dismissal preserves document");
+        }
+        // Exercise a real non-mutating command, not just popup decoration.
+        // Excel's formula assistant and PDF's native find panel have
+        // deterministic visible postconditions and need no modal dialogs.
+        if(i==1||i==3){
+            const QString command=i==1?QStringLiteral("xl:formulaAssistant"):QStringLiteral("pdfTools:search");
+            bool clicked=false;
+            QTimer invoke;invoke.setSingleShot(true);
+            connect(&invoke,&QTimer::timeout,this,[&]{
+                auto* popup=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                if(!popup||popup->objectName()!=QLatin1String("WorkspaceUtilityPopup"))return;
+                for(auto* button:popup->findChildren<QToolButton*>()){
+                    if(button->property("utilityCommand").toString()==command&&button->isVisible()&&button->isEnabled()){
+                        clicked=true;button->click();return;
+                    }
+                }
+                popup->close();
+            });
+            QTimer watchdog;watchdog.setSingleShot(true);
+            connect(&watchdog,&QTimer::timeout,this,[]{if(auto* popup=QApplication::activePopupWidget())popup->close();});
+            invoke.start(200);watchdog.start(1500);utility->click();invoke.stop();watchdog.stop();pump(450);
+            bool routed=false;
+            if(i==1){
+                auto* tools=tab->findChild<QTabWidget*>(QStringLiteral("ExcelTools"));
+                routed=tools&&tools->isVisible()&&tools->currentIndex()==0;
+                if(routed){tools->setCurrentIndex(2);pump(250);}
+            }else{
+                auto* find=tab->findChild<QWidget*>(QStringLiteral("pdfSearchPanel"));
+                routed=find&&find->isVisible();
+                auto* toggle=tab->findChild<QPushButton*>(QStringLiteral("pdfSearchToggle"));
+                if(routed&&toggle&&toggle->isChecked()){toggle->click();pump(150);}
+            }
+            check(clicked&&routed&&current()==tab&&!QApplication::activePopupWidget(),names[i]+" utility command opens actual tool");
+        }
+        handle->click();pump(450);
+        check(!panel->isVisible(),names[i]+" right panel closes");
+        handle->click();pump(450);
+        check(panel->isVisible(),names[i]+" right panel reopens");
+        check(digest(fixtures[i])==before,names[i]+" fixture unchanged");
+    }
+    // Verify switching back to earlier tabs keeps the original document
+    // grouping and restores the actual Ribbon/utility context.
+    for(int i=m_tabs->count()-1;i>=0;--i){
+        auto* tab=qobject_cast<DocumentTab*>(m_tabs->widget(i));
+        if(!tab)continue;
+        selectDocumentTab(i);pump(200);
+        check(current()==tab&&m_stack->currentWidget()==m_docArea,
+              QStringLiteral("Switch back to ")+QString::fromUtf8(dung::kindName(tab->kind())));
+    }
+    log<<"Failures: "<<failures<<'\n';log.flush();
+    return failures?7:0;
 }
 
 int MainWindow::captureShots(const QString& dir) {

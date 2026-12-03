@@ -74,7 +74,7 @@ bool waitFor(const std::function<bool()>& f, int ms) {
 }
 void click(QWidget* vp, QPoint at, bool dbl = false) {
     for (int i = 0; i < (dbl ? 2 : 1); ++i) {
-        QMouseEvent pr(QEvent::MouseButtonPress, at, vp->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QMouseEvent pr(i==1?QEvent::MouseButtonDblClick:QEvent::MouseButtonPress, at, vp->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
         QApplication::sendEvent(vp, &pr);
         QMouseEvent re(QEvent::MouseButtonRelease, at, vp->mapToGlobal(at), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
         QApplication::sendEvent(vp, &re);
@@ -220,6 +220,51 @@ void runDoc(dung::Engine& eng, const QString& label, const QString& path, bool w
             note(label + QString(": viền khung ô: %1/%2 cột có điểm ảnh màu Excel ở cạnh trên").arg(hits).arg(r.width()));
             check(hits > r.width() / 2, label + ": khung ô Excel được VẼ ra điểm ảnh ở đúng toạ độ");
             view.unfreezeBlink();
+        }
+        // Exercise the actual double-click event, not two ordinary presses.
+        // Work on the engine's disposable copy; never save to the fixture.
+        if(ok&&!doc->readOnly()){
+            const std::string sample="Dung Office double click";
+            const auto originalCell=doc->lastPayload(LOK_CALLBACK_CELL_ADDRESS);
+            doc->command(".uno:EnterString",dung::Document::stringArg("StringName",sample));
+            doc->waitInputIdle();pump(300);
+            // EnterString may advance selection: explicitly return to the
+            // written cell and verify the actual callback before the gesture.
+            doc->command(".uno:GoToCell",dung::Document::stringArg("ToPoint",originalCell));
+            doc->waitInputIdle();pump(400);
+            const bool seeded=doc->lastPayload(LOK_CALLBACK_CELL_FORMULA)==sample;
+            check(seeded,label+": known text fixture confirmed");
+            const auto pos=view.cellCursorViewRect().center();
+            click(vp,pos,true);
+            auto* editor=vp->findChild<QLineEdit*>(QStringLiteral("CalcInlineCellEditor"));
+            const bool selected=seeded&&editor&&editor->isVisible()&&editor->selectedText()==QString::fromStdString(sample);
+            check(selected,label+": double click selects the entire cell text in actual editor");
+            if(selected){
+                vp->grab().save(outDir+"/"+label+"-double-click-selection.png");
+                QKeyEvent replacement(QEvent::KeyPress,Qt::Key_X,Qt::NoModifier,QStringLiteral("x"));
+                QApplication::sendEvent(editor,&replacement);
+                check(editor->text()==QLatin1String("x"),label+": typing replaces selected content");
+                QKeyEvent esc(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
+                QApplication::sendEvent(editor,&esc);pump(150);
+                check(!editor->isVisible()&&doc->lastPayload(LOK_CALLBACK_CELL_FORMULA)==sample,label+": Escape cancels without writing");
+                click(vp,pos,true);pump(100);
+                if(editor->isVisible()){
+                    QApplication::sendEvent(editor,&replacement);
+                    QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+                    QApplication::sendEvent(editor,&enter);
+                    doc->waitInputIdle();pump(300);
+                    doc->command(".uno:GoToCell",dung::Document::stringArg("ToPoint",originalCell));
+                    doc->waitInputIdle();pump(300);
+                    check(doc->lastPayload(LOK_CALLBACK_CELL_FORMULA)=="x",label+": Enter writes replacement to confirmed cell");
+                    doc->command(".uno:Undo");doc->waitInputIdle();pump(200);
+                    doc->command(".uno:GoToCell",dung::Document::stringArg("ToPoint",originalCell));doc->waitInputIdle();pump(300);
+                    check(doc->lastPayload(LOK_CALLBACK_CELL_FORMULA)==sample,label+": Undo restores original cell text");
+                }else check(false,label+": reopen inline editor for commit");
+            }else if(editor&&editor->isVisible()){
+                QKeyEvent esc(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
+                QApplication::sendEvent(editor,&esc);
+            }
+            pump(300);
         }
         // vùng nhiều ô: kéo chuột
         QMouseEvent pr(QEvent::MouseButtonPress, QPoint(120, 60), vp->mapToGlobal(QPoint(120, 60)), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);

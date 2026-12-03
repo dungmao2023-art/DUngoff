@@ -1155,6 +1155,19 @@ jobs:
           if (-not $p.WaitForExit(120000)) { Stop-Process $p -Force; throw "PPT workspace test timeout" }
           Get-Content report/ppt-workspace/ppt-workspace-check.log
           if ($p.ExitCode -ne 0) { throw "PPT workspace acceptance failed" }
+      - name: Giao diện thật — Ribbon, tab phải và FloatMenu của bốn công cụ
+        if: steps.full.outcome == 'success'
+        timeout-minutes: 5
+        run: |
+          New-Item -ItemType Directory -Force report/focused-workspace | Out-Null
+          $env:DUNG_FOCUSED_UI_ACCEPT_DIR = (Resolve-Path report/focused-workspace).Path
+          $env:QT_QPA_PLATFORM = "windows"
+          $paths = @( "fixtures/mau-van-ban.docx", "fixtures/mau-doanh-thu.xlsx", "fixtures/mau-trinh-chieu.pptx", "smoke/Tài liệu thử/ban-in.pdf" )
+          $argsLine = ($paths | ForEach-Object { '"' + (Resolve-Path -LiteralPath $_).Path + '"' }) -join ' '
+          $p = Start-Process build/dist/DungOffice/DungOffice.exe -ArgumentList $argsLine -PassThru
+          if (-not $p.WaitForExit(240000)) { Stop-Process $p -Force; throw "Focused workspace test timeout" }
+          Get-Content report/focused-workspace/focused-workspace.log
+          if ($p.ExitCode -ne 0) { throw "Focused workspace acceptance failed" }
       - name: Bộ cài OneClick (Inno Setup) — chỉ khi mọi kiểm thử đã đạt
         if: success() && steps.full.outcome == 'success'
         run: |
