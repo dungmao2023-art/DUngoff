@@ -6,6 +6,9 @@
 #include <QInputMethod>
 #include <QScopedValueRollback>
 #include <QToolTip>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QSignalBlocker>
 
 #include "CaretGeom.h"
 #include "CaretTrace.h"
@@ -57,9 +60,6 @@ TileView::TileView(dung::Document* doc, QWidget* parent)
     horizontalScrollBar()->setSingleStep(40);
     verticalScrollBar()->setSingleStep(40);
 
-    m_calcDoubleClickTimer.setSingleShot(true);
-    m_calcDoubleClickTimer.setInterval(650);
-    connect(&m_calcDoubleClickTimer,&QTimer::timeout,this,&TileView::cancelCalcDoubleClickSelection);
     m_dragTimer.setSingleShot(true);
     m_dragTimer.setInterval(8);
     m_dragTimer.setTimerType(Qt::PreciseTimer);
@@ -168,7 +168,8 @@ void TileView::setZoom(int percent) {
 }
 
 void TileView::resetForPartChange() {
-    cancelCalcDoubleClickSelection();
+    finishCalcInlineEdit(false);
+    m_calcInlineRelease=false;
     cancelGraphicDrag();
     m_visibleAreaSent=false;
     clearDragMove();m_dragStarted=false;m_lastDragValid=false;m_pressButtons=0;
@@ -294,6 +295,8 @@ void TileView::trimTileCache(int limit) {
 }
 
 void TileView::hideEvent(QHideEvent* event) {
+    finishCalcInlineEdit(false);
+    m_calcInlineRelease=false;
     cancelGraphicDrag();
     m_tilePaintTimer.stop();
     m_deferredPaint=QRegion();
@@ -534,6 +537,7 @@ void TileView::resizeEvent(QResizeEvent* e) {
 }
 
 void TileView::scrollContentsBy(int, int) {
+    if(m_calcInlineActive)finishCalcInlineEdit(true);
     viewport()->update();
     m_areaTimer.start();
     if (m_isCalc) m_headerTimer.start();
@@ -680,10 +684,8 @@ void TileView::handleEvent(int type, const QString& payload) {
         const caretgeom::Parsed pc = caretgeom::parseCursorPayload(payload);
         m_hasCaret = pc.valid;
         m_caret = pc.valid ? pc.rect : QRect();
-        if(m_calcDoubleClickTimer.isActive()&&pc.valid)m_calcDoubleClickFreshCaret=true;
         // Engine headless có thể không gửi CURSOR_VISIBLE: khi chưa từng thấy thì coi con trỏ là hiện.
         if (!m_caretVisSeen) m_caretVisible = m_hasCaret;
-        tryCalcDoubleClickSelection();
         restartBlink();   // đang gõ/di chuyển: hiện liên tục rồi nhấp nháy lại
         // Graphic handles are suppressed during text editing. The caret and
         // graphic callbacks may arrive in either order; invalidate both regions.
@@ -695,7 +697,6 @@ void TileView::handleEvent(int type, const QString& payload) {
         const bool wasEditing=m_hasCaret&&m_caretVisible;
         m_caretVisSeen = true;
         m_caretVisible = payload.contains(QLatin1String("true"));
-        tryCalcDoubleClickSelection();
         restartBlink();
         if(wasEditing!=(m_hasCaret&&m_caretVisible)&&!m_graphicBounds.isEmpty())
             viewport()->update(toView(m_graphicBounds).adjusted(-10,-38,10,10));
@@ -760,7 +761,8 @@ void TileView::sendMouse(int type, QMouseEvent* e, int count) {
 }
 
 void TileView::mousePressEvent(QMouseEvent* e) {
-    cancelCalcDoubleClickSelection();
+    m_calcInlineRelease=false;
+    if(m_calcInlineActive)finishCalcInlineEdit(true);
     if(e->button()==Qt::LeftButton)m_ignoreGraphicRelease=false;
     flushDragMove();
     if(e->button()==Qt::LeftButton&&!m_doc->readOnly()&&e->modifiers()==Qt::NoModifier){
@@ -818,6 +820,7 @@ void TileView::mousePressEvent(QMouseEvent* e) {
     sendMouse(LOK_MOUSEEVENT_MOUSEBUTTONDOWN, e, m_clickCount);
 }
 void TileView::mouseReleaseEvent(QMouseEvent* e) {
+    if(m_calcInlineRelease&&e->button()==Qt::LeftButton){m_calcInlineRelease=false;e->accept();return;}
     if(m_ignoreGraphicRelease&&e->button()==Qt::LeftButton){m_ignoreGraphicRelease=false;e->accept();return;}
     if(m_graphicDrag&&e->button()==Qt::LeftButton){
         const int handle=m_graphicDrag;m_graphicDrag=0;
@@ -878,13 +881,9 @@ void TileView::mouseReleaseEvent(QMouseEvent* e) {
     }
     m_dragStarted=false;
     m_lastDragValid=false;
-    const bool finishDoubleClick=m_clickCount==2&&m_calcDoubleClickTimer.isActive()&&
-        e->button()==Qt::LeftButton&&!m_dragStarted&&m_calcDoubleClickCell.contains(toTwips(e->position().toPoint()));
     sendMouse(LOK_MOUSEEVENT_MOUSEBUTTONUP, e, m_clickCount);
     m_pressButtons=0;
     m_clickCount = 1;
-    if(finishDoubleClick){m_calcDoubleClickReleased=true;tryCalcDoubleClickSelection();}
-    else cancelCalcDoubleClickSelection();
     if(m_nativeFillDrag){m_nativeFillDrag=false;m_pickValid=false;m_pickComplete=false;return;}
     if(!m_isCalc&&e->button()==Qt::LeftButton)emit canvasSelectionFinished();
     if (m_isCalc && e->button() == Qt::LeftButton && m_pickValid) {
@@ -943,8 +942,6 @@ void TileView::flushDragMove() {
 }
 
 void TileView::mouseMoveEvent(QMouseEvent* e) {
-    if(m_calcDoubleClickTimer.isActive()&&e->buttons()!=Qt::NoButton)
-        cancelCalcDoubleClickSelection();
     if(m_graphicDrag){
         const QPoint end=toTwips(e->position().toPoint());
         if(end==m_graphicEnd){e->accept();return;}
@@ -1036,23 +1033,13 @@ void TileView::mouseDoubleClickEvent(QMouseEvent* e) {
         emit nativeTextEditRequested(m_doc->currentPart(),m_graphicPayload);
         e->accept();return;
     }
-    cancelCalcDoubleClickSelection();
     flushDragMove();
     setFocus();
     restartBlink();
     const QPoint pos=e->position().toPoint();
-    // First click must already have selected this exact cell. A fresh
-    // text-caret callback must follow the double click before sending
-    // Select All; otherwise Ctrl+A could select the entire sheet.
-    if(m_isCalc&&!m_doc->readOnly()&&e->button()==Qt::LeftButton&&e->modifiers()==Qt::NoModifier&&
-       !m_nativeFillDrag&&!m_composing&&!(m_hasCaret&&m_caretVisible)&&m_hasCell&&
-       m_graphicBounds.isEmpty()&&pos.x()>=headerSize().x()&&pos.y()>=headerSize().y()&&
-       m_cellCursor.contains(toTwips(pos))&&
-       (m_cellArea.isEmpty()||m_cellArea==m_cellCursor)&&
-       !m_autoFillArea.contains(toTwips(pos))){
-        m_calcDoubleClickCell=m_cellCursor;
-        m_calcDoubleClickPart=m_doc->currentPart();
-        m_calcDoubleClickTimer.start();
+    if(e->button()==Qt::LeftButton&&e->modifiers()==Qt::NoModifier&&beginCalcInlineEdit(pos)){
+        m_calcInlineRelease=true;m_pressButtons=0;m_clickCount=1;m_dragStarted=false;
+        m_pickValid=false;m_pickComplete=false;e->accept();return;
     }
     m_clickCount = 2;
     m_dragStarted=false;m_lastDragValid=false;
@@ -1060,42 +1047,87 @@ void TileView::mouseDoubleClickEvent(QMouseEvent* e) {
     sendMouse(LOK_MOUSEEVENT_MOUSEBUTTONDOWN, e, m_clickCount);
 }
 
-void TileView::cancelCalcDoubleClickSelection(){
-    m_calcDoubleClickTimer.stop();
-    m_calcDoubleClickCell=QRect();
-    m_calcDoubleClickPart=-1;
-    m_calcDoubleClickFreshCaret=false;
-    m_calcDoubleClickReleased=false;
+bool TileView::beginCalcInlineEdit(const QPoint& pos){
+    if(!m_isCalc||m_doc->readOnly()||m_nativeFillDrag||m_composing||
+       (m_hasCaret&&m_caretVisible)||!m_hasCell||!m_graphicBounds.isEmpty()||
+       pos.x()<headerSize().x()||pos.y()<headerSize().y()||
+       !m_cellCursor.contains(toTwips(pos))||
+       (!m_cellArea.isEmpty()&&m_cellArea!=m_cellCursor)||m_autoFillArea.contains(toTwips(pos)))return false;
+    // Confirm the single cell via independent header geometry and the live
+    // address/rectangle callbacks, just like the formula bar. No Ctrl+A
+    // goes to the sheet. Unconfirmed gestures keep native behavior.
+    const auto part=m_doc->currentPart();
+    const auto cell=m_cellCursor;
+    const auto addr=dataassist::bridgeConfirmedCell(selectedCellRange().toStdString(),
+        m_doc->lastPayload(LOK_CALLBACK_CELL_ADDRESS));
+    const auto live=caretgeom::parseCursorPayload(QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_CELL_CURSOR)));
+    if(addr.empty()||!live.valid||live.rect!=cell||m_doc->currentPart()!=part)return false;
+    const auto raw=m_doc->lastPayload(LOK_CALLBACK_CELL_FORMULA);
+    const auto value=QString::fromStdString(raw);
+    if(value.contains(QLatin1Char('\n'))||value.contains(QLatin1Char('\r')))return false;
+    // An absent formula callback must not turn a nonempty cell into a
+    // blank draft. Selection text is only a cross-check, never the formula.
+    if(raw.empty()&&!dataassist::bridgeTrim(m_doc->selectionAs("text/plain;charset=utf-8")).empty())return false;
+    const auto sheet=m_doc->partName(part);
+    if(m_doc->currentPart()!=part||dataassist::bridgeCellAddress(m_doc->lastPayload(LOK_CALLBACK_CELL_ADDRESS))!=addr||
+       m_doc->lastPayload(LOK_CALLBACK_CELL_FORMULA)!=raw)return false;
+    if(!m_calcInlineEditor){
+        m_calcInlineEditor=new QLineEdit(viewport());
+        m_calcInlineEditor->setObjectName(QStringLiteral("CalcInlineCellEditor"));
+        m_calcInlineEditor->setAccessibleName(tr("Sửa nội dung ô Excel"));
+        m_calcInlineEditor->setToolTip(tr("Enter xác nhận; Esc hủy. Chữ đã được chọn để gõ thay thế."));
+        m_calcInlineEditor->setStyleSheet(QStringLiteral("QLineEdit#CalcInlineCellEditor{background:white;color:#172A3A;border:2px solid #1E8E4F;padding:1px 3px;selection-background-color:#2864BA;selection-color:white;}"));
+        m_calcInlineEditor->installEventFilter(this);
+        connect(m_calcInlineEditor,&QLineEdit::returnPressed,this,[this]{finishCalcInlineEdit(true);setFocus();});
+        connect(m_calcInlineEditor,&QLineEdit::editingFinished,this,[this]{finishCalcInlineEdit(true);});
+    }
+    m_calcEditPart=part;m_calcEditSheet=sheet;m_calcEditAddress=addr;m_calcEditOriginal=raw;m_calcEditCell=cell;
+    auto rect=toView(cell);
+    rect.setWidth(qMax(rect.width(),m_calcInlineEditor->fontMetrics().horizontalAdvance(value)+24));
+    rect.setHeight(qMax(rect.height(),m_calcInlineEditor->sizeHint().height()));
+    rect=rect.intersected(viewport()->rect());
+    if(rect.width()<12||rect.height()<12)return false;
+    m_calcInlineActive=true;
+    m_calcInlineEditor->setGeometry(rect);
+    m_calcInlineEditor->setText(value);
+    m_calcInlineEditor->show();m_calcInlineEditor->raise();m_calcInlineEditor->setFocus(Qt::MouseFocusReason);
+    m_calcInlineEditor->selectAll();
+    return true;
 }
 
-void TileView::tryCalcDoubleClickSelection(){
-    if(!m_calcDoubleClickTimer.isActive()||!m_calcDoubleClickReleased||!m_calcDoubleClickFreshCaret||
-       !m_hasCaret||!m_caretVisible)return;
-    if(!hasFocus()||!isVisible()||m_doc->readOnly()||m_doc->currentPart()!=m_calcDoubleClickPart||
-       m_cellCursor!=m_calcDoubleClickCell||!m_graphicBounds.isEmpty()||
-       !m_calcDoubleClickCell.adjusted(-30,-30,30,30).contains(m_caret.topLeft())){
-        cancelCalcDoubleClickSelection();return;
+void TileView::finishCalcInlineEdit(bool commit){
+    if(!m_calcInlineActive||!m_calcInlineEditor)return;
+    // Clear active state before hiding: editingFinished can reenter.
+    m_calcInlineActive=false;
+    const auto draft=m_calcInlineEditor->text().toStdString();
+    const bool changed=draft!=m_calcEditOriginal;
+    m_calcInlineEditor->hide();
+    if(!commit||!changed)return;
+    const auto live=caretgeom::parseCursorPayload(QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_CELL_CURSOR)));
+    const bool same=!m_doc->readOnly()&&m_doc->currentPart()==m_calcEditPart&&
+        m_doc->partName(m_calcEditPart)==m_calcEditSheet&&live.valid&&live.rect==m_calcEditCell&&
+        dataassist::bridgeCellAddress(m_doc->lastPayload(LOK_CALLBACK_CELL_ADDRESS))==m_calcEditAddress&&
+        m_doc->lastPayload(LOK_CALLBACK_CELL_FORMULA)==m_calcEditOriginal;
+    if(!same){
+        QMessageBox warning(QMessageBox::Warning,tr("Sửa ô Excel"),
+            tr("Ô hoặc nội dung gốc đã thay đổi. Chưa ghi dữ liệu. Nội dung vừa nhập có trong Chi tiết."),QMessageBox::Ok,this);
+        warning.setDetailedText(QString::fromStdString(draft));warning.exec();return;
     }
-    // Reject queued/stale UI callbacks if the engine's latest cursor is
-    // no longer the exact confirmed text caret or cell.
-    const auto live=caretgeom::parseCursorPayload(QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_INVALIDATE_VISIBLE_CURSOR)));
-    const auto cell=caretgeom::parseCursorPayload(QString::fromStdString(m_doc->lastPayload(LOK_CALLBACK_CELL_CURSOR)));
-    const auto visibility=m_doc->lastPayload(LOK_CALLBACK_CURSOR_VISIBLE);
-    if(!live.valid||live.rect!=m_caret||!cell.valid||cell.rect!=m_calcDoubleClickCell||
-       (!visibility.empty()&&visibility.find("true")==std::string::npos)){
-        cancelCalcDoubleClickSelection();return;
+    // Same engine command as the existing formula bar: real workbook edit,
+    // not an overlay-only change. The engine enforces sheet protection.
+    m_doc->command(".uno:EnterString",dung::Document::stringArg("StringName",draft));
+}
+
+bool TileView::eventFilter(QObject* obj,QEvent* event){
+    if(obj==m_calcInlineEditor&&event->type()==QEvent::KeyPress){
+        auto* key=static_cast<QKeyEvent*>(event);
+        if(key->key()==Qt::Key_Escape){finishCalcInlineEdit(false);setFocus();return true;}
     }
-    cancelCalcDoubleClickSelection();
-    QKeyEvent key(QEvent::KeyPress,Qt::Key_A,Qt::ControlModifier);
-    const auto mapped=toLokKey(&key);
-    if(mapped.valid){
-        m_doc->postKey(LOK_KEYEVENT_KEYINPUT,mapped.charCode,mapped.keyCode);
-        m_doc->postKey(LOK_KEYEVENT_KEYUP,mapped.charCode,mapped.keyCode);
-    }
+    return QAbstractScrollArea::eventFilter(obj,event);
 }
 
 void TileView::wheelEvent(QWheelEvent* e) {
-    cancelCalcDoubleClickSelection();
+    if(m_calcInlineActive)finishCalcInlineEdit(true);
     flushDragMove();
     if (e->modifiers() & Qt::ControlModifier) {
         setZoom(m_zoom + (e->angleDelta().y() > 0 ? 10 : -10));
@@ -1106,7 +1138,6 @@ void TileView::wheelEvent(QWheelEvent* e) {
 }
 
 void TileView::keyPressEvent(QKeyEvent* e) {
-    cancelCalcDoubleClickSelection();
     if(e->key()==Qt::Key_Escape){
         if(m_graphicDrag){m_ignoreGraphicEscapeRelease=true;cancelGraphicDrag();e->accept();return;}
         if(m_ignoreGraphicEscapeRelease&&e->isAutoRepeat()){e->accept();return;}
@@ -1137,7 +1168,6 @@ void TileView::keyReleaseEvent(QKeyEvent* e) {
 }
 
 void TileView::inputMethodEvent(QInputMethodEvent* e) {
-    cancelCalcDoubleClickSelection();
     if (m_resettingIme) { e->accept(); return; }
     flushDragMove();
     const UiTiming timing("ime");
@@ -1184,7 +1214,6 @@ void TileView::cancelComposition() {
 }
 
 void TileView::focusOutEvent(QFocusEvent* e) {
-    cancelCalcDoubleClickSelection();
     cancelGraphicDrag();
     flushDragMove();
     carettrace::log("focus: RA");

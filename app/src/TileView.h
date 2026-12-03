@@ -13,6 +13,7 @@
 #include <QVector>
 
 class QPainter;
+class QLineEdit;
 class TileView : public QAbstractScrollArea {
     Q_OBJECT
 public:
@@ -66,6 +67,7 @@ protected:
     void mouseReleaseEvent(QMouseEvent*) override;
     void mouseMoveEvent(QMouseEvent*) override;
     void mouseDoubleClickEvent(QMouseEvent*) override;
+    bool eventFilter(QObject*,QEvent*) override;
     void wheelEvent(QWheelEvent*) override;
     void keyPressEvent(QKeyEvent*) override;
     void keyReleaseEvent(QKeyEvent*) override;
@@ -91,12 +93,13 @@ private:
     void sendMouse(int type, QMouseEvent* e, int count);
     void flushDragMove();
     void clearDragMove();
-    void cancelCalcDoubleClickSelection();
-    void tryCalcDoubleClickSelection();
-    QTimer m_calcDoubleClickTimer;
-    QRect m_calcDoubleClickCell;
-    int m_calcDoubleClickPart=-1;
-    bool m_calcDoubleClickFreshCaret=false,m_calcDoubleClickReleased=false;
+    bool beginCalcInlineEdit(const QPoint& pos);
+    void finishCalcInlineEdit(bool commit);
+    QLineEdit* m_calcInlineEditor=nullptr;
+    std::string m_calcEditAddress,m_calcEditSheet,m_calcEditOriginal;
+    QRect m_calcEditCell;
+    int m_calcEditPart=-1;
+    bool m_calcInlineActive=false,m_calcInlineRelease=false;
     QVector<QPoint> graphicHandles() const;
     int graphicHandleAt(const QPoint&) const;
     bool nativeMorphCanvas() const;

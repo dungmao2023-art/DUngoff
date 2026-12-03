@@ -225,19 +225,45 @@ void runDoc(dung::Engine& eng, const QString& label, const QString& path, bool w
         // Work on the engine's disposable copy; never save to the fixture.
         if(ok&&!doc->readOnly()){
             const std::string sample="Dung Office double click";
+            const auto originalCell=doc->lastPayload(LOK_CALLBACK_CELL_ADDRESS);
             doc->command(".uno:EnterString",dung::Document::stringArg("StringName",sample));
             doc->waitInputIdle();pump(300);
+            // EnterString may advance selection: explicitly return to the
+            // written cell and verify the actual callback before the gesture.
+            doc->command(".uno:GoToCell",dung::Document::stringArg("ToPoint",originalCell));
+            doc->waitInputIdle();pump(400);
+            const bool seeded=doc->lastPayload(LOK_CALLBACK_CELL_FORMULA)==sample;
+            check(seeded,label+": known text fixture confirmed");
             const auto pos=view.cellCursorViewRect().center();
             click(vp,pos,true);
-            const bool selected=waitFor([&]{
-                return doc->selectionAs("text/plain;charset=utf-8")==sample;
-            },2500);
-            check(selected,label+": double click selects the entire cell text");
-            if(selected)vp->grab().save(outDir+"/"+label+"-double-click-selection.png");
-            QKeyEvent esc(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
-            QApplication::sendEvent(&view,&esc);
-            QKeyEvent escUp(QEvent::KeyRelease,Qt::Key_Escape,Qt::NoModifier);
-            QApplication::sendEvent(&view,&escUp);
+            auto* editor=vp->findChild<QLineEdit*>(QStringLiteral("CalcInlineCellEditor"));
+            const bool selected=seeded&&editor&&editor->isVisible()&&editor->selectedText()==QString::fromStdString(sample);
+            check(selected,label+": double click selects the entire cell text in actual editor");
+            if(selected){
+                vp->grab().save(outDir+"/"+label+"-double-click-selection.png");
+                QKeyEvent replacement(QEvent::KeyPress,Qt::Key_X,Qt::NoModifier,QStringLiteral("x"));
+                QApplication::sendEvent(editor,&replacement);
+                check(editor->text()==QLatin1String("x"),label+": typing replaces selected content");
+                QKeyEvent esc(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
+                QApplication::sendEvent(editor,&esc);pump(150);
+                check(!editor->isVisible()&&doc->lastPayload(LOK_CALLBACK_CELL_FORMULA)==sample,label+": Escape cancels without writing");
+                click(vp,pos,true);pump(100);
+                if(editor->isVisible()){
+                    QApplication::sendEvent(editor,&replacement);
+                    QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+                    QApplication::sendEvent(editor,&enter);
+                    doc->waitInputIdle();pump(300);
+                    doc->command(".uno:GoToCell",dung::Document::stringArg("ToPoint",originalCell));
+                    doc->waitInputIdle();pump(300);
+                    check(doc->lastPayload(LOK_CALLBACK_CELL_FORMULA)=="x",label+": Enter writes replacement to confirmed cell");
+                    doc->command(".uno:Undo");doc->waitInputIdle();pump(200);
+                    doc->command(".uno:GoToCell",dung::Document::stringArg("ToPoint",originalCell));doc->waitInputIdle();pump(300);
+                    check(doc->lastPayload(LOK_CALLBACK_CELL_FORMULA)==sample,label+": Undo restores original cell text");
+                }else check(false,label+": reopen inline editor for commit");
+            }else if(editor&&editor->isVisible()){
+                QKeyEvent esc(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
+                QApplication::sendEvent(editor,&esc);
+            }
             pump(300);
         }
         // vùng nhiều ô: kéo chuột

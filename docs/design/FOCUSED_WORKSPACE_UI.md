@@ -32,3 +32,7 @@ The visual acceptance also invokes the actual Excel formula-assistant and native
 ## Excel double-click cell text selection
 
 On ordinary left double-click of an already confirmed single editable Calc cell, select the entire text only after fresh engine text-caret and matching live cell/caret callbacks confirm editing. Do not select all when the sheet is in navigation, on header/fill/graphic gestures, or after a focus/keyboard/IME/part change. Timeout cancels rather than selecting the whole sheet. Writer and ordinary Impress keep engine double-click word-selection semantics; native PPT text editor already selects its input. Real TileView regression dispatches MouseButtonDblClick and checks actual engine-selected text in a disposable workbook. Runtime Windows/Linux acceptance is required.
+
+## Excel double-click revision after failed engine CI
+
+CI 47092207542 failed the native Ctrl+A selection regression on both platforms (98/99). Replace that approach with a real QLineEdit over the independently confirmed single cell, initialized from the raw formula callback, selecting all text. Enter / focus departure commits through the same engine EnterString path as the formula bar, Esc cancels; changed cell/part/source guards reject a stale draft. Multiline values and uncertain geometry retain the engine editor. Test now requires actual selected text in the real editor, keyboard replacement, cancel, real engine commit and Undo, and explicitly returns to the fixture cell after EnterString. No release until CI confirms the behavior.
