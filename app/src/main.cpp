@@ -8,6 +8,8 @@
 #include "Theme.h"
 #include "update/UpdateChecker.h"
 #include "update/UpdateDialog.h"
+#include "update/RecoveryStartupGate.h"
+#include <QDebug>
 
 #include <QApplication>
 #include <QFont>
@@ -51,6 +53,18 @@ int main(int argc, char* argv[]) {
 #endif
         return result;
     }
+
+#ifdef Q_OS_WIN
+    // The synthetic warmup above is the independent supervisor's probe.
+    // Do not create a regular window, single-instance server or recovery
+    // session while the shared update lock is held. Exit immediately so the
+    // installer is not blocked by a modal dialog in this process.
+    const auto gate=update::checkRecoveryStartupGate(update::recoveryTransactionRoot());
+    if(gate!=update::StartupGate::Allowed){
+        qWarning("Dũng Office: update transaction active or lock unavailable.");
+        return 6;
+    }
+#endif
 
     // Integrated creative workspace QA uses synthetic files and never starts the engine.
     if(qEnvironmentVariableIsSet("DUNG_CREATIVE_TEST_DIR")){
