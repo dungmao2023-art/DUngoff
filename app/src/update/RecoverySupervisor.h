@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 #include "RecoverySetupExecution.h"
+#include "RecoveryStartupGate.h"
 #include <QFile>
 #include <QLockFile>
 #include <QSaveFile>
@@ -96,8 +97,11 @@ inline SupervisorResult superviseRecovery(const SupervisorRequest& r){
     Q_UNUSED(r);
     return SupervisorResult::Refused;
 #else
-    if(!recoveryRequestValid(r))return SupervisorResult::Refused;
-    QLockFile lock(QDir(r.transactionRoot).filePath(QStringLiteral("update.lock")));
+    // The helper must use the same standard path as ordinary application startup.
+    if(!recoveryRequestValid(r)||!safeRecoveryGateRoot(recoveryTransactionRoot())||
+       QDir::cleanPath(r.transactionRoot).compare(QDir::cleanPath(recoveryTransactionRoot()),Qt::CaseInsensitive)!=0)
+        return SupervisorResult::Refused;
+    QLockFile lock(recoveryLockPath(r.transactionRoot));
     lock.setStaleLockTime(0);
     if(!lock.tryLock(0))return SupervisorResult::Refused;
     if(!recoveryOfficeStopped()||!recoveryRequestValid(r)||
