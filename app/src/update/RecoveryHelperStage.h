@@ -14,7 +14,7 @@ struct StagedRecoveryHelper {
 inline StagedRecoveryHelper stageRecoveryHelper(const QString& installed,
         const QString& previous,const QString& root){
     auto fail=[](const QString& message){return StagedRecoveryHelper{{},{},message};};
-    if(!recoveryInstalledIdentity(installed,previous,nullptr))
+    if(inspectRecoveryInstalledIdentity(installed,previous,nullptr,true)!=InstalledIdentity::Verified)
         return fail(QStringLiteral("Không xác minh được phiên bản đang cài."));
     if(root.isEmpty()||!QDir().mkpath(root)||!safeRecoveryGateRoot(root))
         return fail(QStringLiteral("Không tạo được thư mục giao dịch cập nhật an toàn."));
