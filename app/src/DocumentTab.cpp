@@ -26,6 +26,7 @@
 #include <QCheckBox>
 #include <QSet>
 #include "ppt/PptIntentContext.h"
+#include "shell/SelectionContext.h"
 #include "tools/dataassist/FormulaCatalog.h"
 #include <QSplitter>
 #include <QTabWidget>
@@ -2259,9 +2260,10 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
             suggestedLayout->addWidget(b);suggestedButtons<<b;
             connect(b,&QPushButton::clicked,this,[this,b]{
                 if(readOnly()||!m_view||m_view->interactionActive()||
-                   m_view->graphicSelectionViewRect().isValid()||
-                   b->property("selectionRevision").toULongLong()!=property("excelSelectionRevision").toULongLong()||
-                   b->property("contextPayload")!=property("excelSelectionContext"))return;
+                   m_view->calcObjectSelected()||
+                   !sidebar::currentSelection(b->property("selectionRevision").toULongLong(),
+                       property("excelSelectionRevision").toULongLong(),b->property("contextPayload").toString(),
+                       property("excelSelectionContext").toString()))return;
                 const auto id=b->property("suggestedCommand").toString();
                 if(id==QLatin1String("formula"))showExcelTools(0);
                 else if(id==QLatin1String("range"))showExcelTools(1);
@@ -2278,25 +2280,22 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
             if(!suggestions->isVisible()||!m_view)return;
             if(m_view->interactionActive()){contextRefresh->start();return;}
             const auto context=property("excelSelectionContext");
-            const auto parts=context.toString().simplified().split(QLatin1Char(' '));
-            const bool chart=parts.size()==2&&parts.first()==QLatin1String("com.sun.star.chart2.ChartDocument");
-            const bool chartObject=parts.size()==2&&parts.first()==QLatin1String("com.sun.star.sheet.SpreadsheetDocument")&&
-                parts.last()==QLatin1String("Chart");
-            const bool graphic=m_view->graphicSelectionViewRect().isValid();
+            const auto selected=sidebar::excelSelection(context.toString(),m_view->graphicSelectionViewRect(),
+                m_view->cellCursorViewRect(),m_view->cellSelectionViewRect());
+            const bool chart=selected==sidebar::ExcelSelection::Chart;
+            const bool graphic=selected==sidebar::ExcelSelection::Object;
             // Chart/object contexts must not offer commands which edit cells.
             // Chart property editing has not yet passed native end-to-end tests.
-            if(chart||chartObject||graphic){
-                suggestedTitle->setText(chart||chartObject?tr("Đang chọn biểu đồ"):tr("Đang chọn đối tượng trên sheet"));
-                suggestedHint->setText(chart||chartObject?
+            if(chart||graphic){
+                suggestedTitle->setText(chart?tr("Đang chọn biểu đồ"):tr("Đang chọn đối tượng trên sheet"));
+                suggestedHint->setText(chart?
                     tr("Nhấp đúp biểu đồ để vào chế độ chỉnh biểu đồ của engine nếu được hỗ trợ. Chọn lại ô để hiện công cụ dữ liệu."):
                     tr("Chọn lại ô hoặc vùng dữ liệu để sử dụng công thức và định dạng ô."));
                 for(auto* b:suggestedButtons){b->setProperty("suggestedCommand",QString());b->hide();}
                 return;
             }
             // Visual geometry chooses suggestions only, never a write target.
-            const QRect cell=m_view->cellCursorViewRect(),range=m_view->cellSelectionViewRect();
-            const bool multiple=cell.isValid()&&range.isValid()&&
-                (range.width()>cell.width()+2||range.height()>cell.height()+2);
+            const bool multiple=selected==sidebar::ExcelSelection::Range;
             suggestedTitle->setText(multiple?tr("Đang chọn vùng dữ liệu"):tr("Đang chọn ô / nhập dữ liệu"));
             suggestedHint->setText(multiple?tr("Tính toán, phân tích và trình bày vùng đang chọn."):
                                             tr("Nhập công thức hoặc định dạng ô hiện tại."));
@@ -2368,7 +2367,9 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
             av->addWidget(b);quick<<b;
             connect(b,&QPushButton::clicked,this,[this,b]{
                 if(readOnly()||!m_view||m_view->interactionActive()||
-                   b->property("contextPayload")!=property("wordSelectionContext"))return;
+                   !sidebar::currentSelection(b->property("selectionRevision").toULongLong(),
+                       property("wordSelectionRevision").toULongLong(),b->property("contextPayload").toString(),
+                       property("wordSelectionContext").toString()))return;
                 const auto id=b->property("suggestedCommand").toString();
                 if(id.startsWith(QLatin1String(".uno:"))){
                     if(m_states.value(id)!=QLatin1String("disabled"))runCommand(id);
@@ -2382,18 +2383,17 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
             if(!body->isVisible())return;
             if(m_view&&m_view->interactionActive()){contextRefresh->start();return;}
             const auto raw=property("wordSelectionContext");
-            const auto parts=raw.toString().simplified().split(QLatin1Char(' '));
-            const auto context=parts.size()==2&&parts.first()==QLatin1String("com.sun.star.text.TextDocument")?parts.last():QString();
+            const auto context=sidebar::wordSelection(raw.toString());
             QStringList labels,ids;
-            if(context==QLatin1String("Graphic")){
+            if(context==sidebar::WordSelection::Image){
                 contextLabel->setText(tr("Đang chọn hình ảnh"));
                 labels={tr("Đổi kích thước ảnh"),tr("Chữ bao quanh ảnh"),tr("Ảnh cùng dòng chữ"),tr("Chữ trên / dưới ảnh")};
                 ids={"word:imageResize","word:imageWrapSquare","word:imageAnchorInline","word:imageWrapTopBottom"};
-            }else if(context==QLatin1String("Table")){
+            }else if(context==sidebar::WordSelection::Table){
                 contextLabel->setText(tr("Đang chọn bảng"));
                 labels={tr("Thêm hàng bên dưới"),tr("Thêm cột bên phải"),tr("Tách ô"),tr("Đổi rộng cột")};
                 ids={".uno:InsertRowsAfter",".uno:InsertColumnsAfter","word:tableSplitCell","word:tableColumnWidth"};
-            }else if(context==QLatin1String("Text")){
+            }else if(context==sidebar::WordSelection::Text){
                 contextLabel->setText(tr("Đang soạn văn bản"));
                 labels={tr("Tiêu đề 1"),tr("Tiêu đề 2"),tr("Chữ đậm"),tr("Căn đều đoạn")};
                 ids={"word:style1","word:style2",".uno:Bold",".uno:JustifyPara"};
@@ -2404,7 +2404,9 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
             }
             for(int i=0;i<quick.size();++i){
                 auto* b=quick[i];b->setText(labels[i]);b->setProperty("suggestedCommand",ids[i]);
-                b->setProperty("contextPayload",raw);b->setEnabled(m_states.value(ids[i])!=QLatin1String("disabled"));
+                b->setProperty("contextPayload",raw);
+                b->setProperty("selectionRevision",property("wordSelectionRevision"));
+                b->setEnabled(m_states.value(ids[i])!=QLatin1String("disabled"));
             }
         };
         connect(contextRefresh,&QTimer::timeout,this,refreshContext);
@@ -3291,11 +3293,13 @@ void DocumentTab::refreshAnimationPane(){
 }
 void DocumentTab::onEngineEvent(int type, const QString& payload) {
     m_view->handleEvent(type, payload);
-    if(m_doc->kind()==DocKind::Text&&type==LOK_CALLBACK_CONTEXT_CHANGED){
-        if(property("wordSelectionContext").toString()!=payload){
-            setProperty("wordSelectionContext",payload);
-            if(auto* timer=findChild<QTimer*>(QStringLiteral("WordContextRefresh")))timer->start();
-        }
+    if(m_doc->kind()==DocKind::Text&&(type==LOK_CALLBACK_CONTEXT_CHANGED||
+       type==LOK_CALLBACK_GRAPHIC_SELECTION||type==LOK_CALLBACK_TEXT_SELECTION||type==LOK_CALLBACK_SET_PART)){
+        setProperty("wordSelectionRevision",QVariant::fromValue<qulonglong>(
+            property("wordSelectionRevision").toULongLong()+1));
+        if(type==LOK_CALLBACK_CONTEXT_CHANGED)setProperty("wordSelectionContext",payload);
+        else if(type==LOK_CALLBACK_SET_PART)setProperty("wordSelectionContext",QString());
+        if(isVisible())if(auto* timer=findChild<QTimer*>(QStringLiteral("WordContextRefresh")))timer->start();
     }
     if(m_excelTools&&(type==LOK_CALLBACK_CELL_ADDRESS||type==LOK_CALLBACK_CELL_SELECTION_AREA||
                       type==LOK_CALLBACK_GRAPHIC_SELECTION||type==LOK_CALLBACK_CONTEXT_CHANGED||type==LOK_CALLBACK_SET_PART)){
