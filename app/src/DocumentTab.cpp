@@ -851,7 +851,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             "QToolButton:hover,QToolButton:focus{background:#FCEDE6;border-color:#C45530;}"
             "QLineEdit{background:white;border:1px solid #DCE2EB;border-radius:5px;padding:7px;}"));
         auto* libLayout=new QVBoxLayout(body);libLayout->setContentsMargins(8,8,8,8);libLayout->setSpacing(5);
-        auto* title=new QLabel(tr("Tôi muốn"),body);title->setMinimumHeight(24);
+        auto* title=new QLabel(tr("Gợi ý theo đối tượng"),body);title->setMinimumHeight(24);
         title->setStyleSheet(QStringLiteral("font-size:14px;font-weight:700;color:#263449;"));
         auto* titleRow=new QHBoxLayout;titleRow->setContentsMargins(0,0,0,0);titleRow->addWidget(title,1);
         auto* closeIntent=new QToolButton(body);closeIntent->setObjectName(QStringLiteral("PptIntentClose"));closeIntent->setText(QStringLiteral("×"));
@@ -869,7 +869,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         category->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         category->setMinimumContentsLength(12);
         libLayout->addWidget(category);
-        auto* follow=new QCheckBox(tr("Tự chọn nhóm phù hợp"),body);
+        auto* follow=new QCheckBox(tr("Theo đối tượng đang chọn"),body);
         follow->setToolTip(tr("Tự hiện nhóm phù hợp khi chọn đối tượng. Chọn nhóm thủ công để tạm tắt."));
         follow->setObjectName(QStringLiteral("PptIntentFollowSelection"));
         follow->setChecked(true);libLayout->addWidget(follow);
@@ -2267,9 +2267,64 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
         auto* av = new QVBoxLayout(body);
         av->setContentsMargins(10, 10, 10, 10);
         av->setSpacing(5);
-        auto* title = new QLabel(tr("Tôi muốn"), body);
+        auto* title = new QLabel(tr("Gợi ý theo đối tượng"), body);
         title->setObjectName(QStringLiteral("SectionTitle"));
         av->addWidget(title);
+        auto* contextLabel=new QLabel(body);
+        contextLabel->setObjectName(QStringLiteral("WordContextTitle"));
+        contextLabel->setWordWrap(true);av->addWidget(contextLabel);
+        QList<QPushButton*> quick;
+        for(int i=0;i<4;++i){
+            auto* b=new QPushButton(body);b->setFocusPolicy(Qt::NoFocus);
+            av->addWidget(b);quick<<b;
+            connect(b,&QPushButton::clicked,this,[this,b]{
+                if(readOnly()||!m_view||m_view->interactionActive()||
+                   b->property("contextPayload")!=property("wordSelectionContext"))return;
+                const auto id=b->property("suggestedCommand").toString();
+                if(id.startsWith(QLatin1String(".uno:"))){
+                    if(m_states.value(id)!=QLatin1String("disabled"))runCommand(id);
+                }else if(id.startsWith(QLatin1String("word:")))dung::word::handleAction(id,this,this);
+            });
+        }
+        auto* contextRefresh=new QTimer(body);
+        contextRefresh->setObjectName(QStringLiteral("WordContextRefresh"));
+        contextRefresh->setSingleShot(true);contextRefresh->setInterval(100);
+        auto refreshContext=[this,body,quick,contextLabel,contextRefresh]{
+            if(!body->isVisible())return;
+            if(m_view&&m_view->interactionActive()){contextRefresh->start();return;}
+            const auto raw=property("wordSelectionContext");
+            const auto parts=raw.toString().simplified().split(QLatin1Char(' '));
+            const auto context=parts.size()==2&&parts.first()==QLatin1String("com.sun.star.text.TextDocument")?parts.last():QString();
+            QStringList labels,ids;
+            if(context==QLatin1String("Graphic")){
+                contextLabel->setText(tr("Đang chọn hình ảnh"));
+                labels={tr("Đổi kích thước ảnh"),tr("Chữ bao quanh ảnh"),tr("Ảnh cùng dòng chữ"),tr("Chữ trên / dưới ảnh")};
+                ids={"word:imageResize","word:imageWrapSquare","word:imageAnchorInline","word:imageWrapTopBottom"};
+            }else if(context==QLatin1String("Table")){
+                contextLabel->setText(tr("Đang chọn bảng"));
+                labels={tr("Thêm hàng bên dưới"),tr("Thêm cột bên phải"),tr("Tách ô"),tr("Đổi rộng cột")};
+                ids={".uno:InsertRowsAfter",".uno:InsertColumnsAfter","word:tableSplitCell","word:tableColumnWidth"};
+            }else if(context==QLatin1String("Text")){
+                contextLabel->setText(tr("Đang soạn văn bản"));
+                labels={tr("Tiêu đề 1"),tr("Tiêu đề 2"),tr("Chữ đậm"),tr("Căn đều đoạn")};
+                ids={"word:style1","word:style2",".uno:Bold",".uno:JustifyPara"};
+            }else{
+                contextLabel->setText(tr("Chọn chữ, ảnh hoặc bảng để xem gợi ý phù hợp."));
+                labels={tr("Chèn ảnh"),tr("Căn lề hành chính"),tr("Chèn ngày tháng Việt Nam"),tr("Kiểm tra tài liệu")};
+                ids={"word:image","word:marginVN","word:vnDate","word:inspect"};
+            }
+            for(int i=0;i<quick.size();++i){
+                auto* b=quick[i];b->setText(labels[i]);b->setProperty("suggestedCommand",ids[i]);
+                b->setProperty("contextPayload",raw);b->setEnabled(m_states.value(ids[i])!=QLatin1String("disabled"));
+            }
+        };
+        connect(contextRefresh,&QTimer::timeout,this,refreshContext);
+        connect(m_view,&TileView::canvasSelectionFinished,this,[contextRefresh]{contextRefresh->start();});
+        auto* more=new QPushButton(tr("Tất cả công cụ Word"),body);more->setCheckable(true);av->addWidget(more);
+        auto* catalog=new QWidget(body);av->addWidget(catalog);av->addStretch(1);
+        catalog->hide();
+        connect(more,&QPushButton::toggled,catalog,&QWidget::setVisible);
+        av=new QVBoxLayout(catalog);av->setContentsMargins(0,0,0,0);av->setSpacing(5);
         auto group = [&](const QString& name) {
             auto* label = new QLabel(name, body);
             label->setObjectName(QStringLiteral("AssistantGroup"));
@@ -2377,8 +2432,11 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
         initCollapsed(assistant);
         connect(toggle, &QPushButton::clicked, this, [=] {
             const bool open=!panelExpanded(assistant);
-            if(open)loadLayouts();
             slidePanel(assistant, open, 282, toggle, false, tr("Tôi muốn"));
+            if(open)contextRefresh->start();
+        });
+        connect(more,&QPushButton::toggled,this,[loadLayouts](bool open){
+            if(open)loadLayouts();
         });
     }
     if (m_pdfCompareButton) {
@@ -3140,6 +3198,12 @@ void DocumentTab::refreshAnimationPane(){
 }
 void DocumentTab::onEngineEvent(int type, const QString& payload) {
     m_view->handleEvent(type, payload);
+    if(m_doc->kind()==DocKind::Text&&type==LOK_CALLBACK_CONTEXT_CHANGED){
+        if(property("wordSelectionContext").toString()!=payload){
+            setProperty("wordSelectionContext",payload);
+            if(auto* timer=findChild<QTimer*>(QStringLiteral("WordContextRefresh")))timer->start();
+        }
+    }
     if((type==LOK_CALLBACK_GRAPHIC_SELECTION||type==LOK_CALLBACK_SET_PART)&&m_pptIntentRefresh){
         // Invalidate the previous edit target immediately, before the
         // debounced refresh. Even equal geometry can be a different object.
@@ -3157,7 +3221,7 @@ void DocumentTab::onEngineEvent(int type, const QString& payload) {
     }
     if(type==LOK_CALLBACK_CONTEXT_CHANGED&&m_pptIntentRefresh){
         m_pptIntentGroup=pptintent::categoryForContext(payload);
-        if(isVisible()&&m_view->hasFocus())m_pptIntentRefresh->start();
+        if(isVisible())m_pptIntentRefresh->start();
     }
     if(type==LOK_CALLBACK_SET_PART&&m_animationList){
         const auto* item=m_animationList->currentItem();
