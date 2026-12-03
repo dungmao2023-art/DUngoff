@@ -488,8 +488,10 @@ DocumentTab::DocumentTab(std::unique_ptr<dung::Document> doc, QWidget* parent)
                 box.exec();
                 return;
             }
+            // The target has already passed the synchronous safety check.
+            // Let the engine's existing callbacks refresh the cell/formula
+            // instead of delaying the next gesture for an extra quiet period.
             m_doc->command(".uno:EnterString", dung::Document::stringArg("StringName",ss(draft)));
-            m_doc->waitInputIdle();
             if(focusView) m_view->setFocus();
         };
         connect(m_formula,&QLineEdit::editingFinished,this,[commitFormula]{commitFormula(false);});
