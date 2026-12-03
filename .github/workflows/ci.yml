@@ -1189,8 +1189,7 @@ jobs:
         if: success() && steps.full.outcome == 'success'
         shell: pwsh
         run: |
-          python scripts/package-design-update.py build/dist/DungOffice/templates/ppt-offline-design installer/Output/DungOffice-Templates-ppt-offline-design.zip
-          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item -LiteralPath build/dist/content-packs/DungOffice-KhoMau.zip,build/dist/content-packs/DungOffice-Templates-ppt-offline-design.zip -Destination installer/Output -Force
       - name: Tạo SHA256SUMS.txt cho các tệp phát hành (bộ cài, zip portable nếu có)
         if: success() && steps.full.outcome == 'success'
         shell: pwsh
@@ -1273,10 +1272,23 @@ jobs:
           name: DungOffice-Setup-x64
           path: |
             installer/Output/*.exe
-            installer/Output/*.zip
             installer/Output/SHA256SUMS.txt
           retention-days: 14
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: success() && steps.full.outcome == 'success'
+        with:
+          name: DungOffice-KhoMau
+          path: installer/Output/DungOffice-KhoMau.zip
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: success() && steps.full.outcome == 'success'
+        with:
+          name: DungOffice-PPT-Templates
+          path: installer/Output/DungOffice-Templates-ppt-offline-design.zip
+          if-no-files-found: error
+          retention-days: 90
       - uses: actions/upload-artifact@v4
         if: always()
         with:

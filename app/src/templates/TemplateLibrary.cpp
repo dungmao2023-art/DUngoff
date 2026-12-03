@@ -190,9 +190,26 @@ LibInfo readInfo(const QString& root) {
     for(int i=1;i<rows.size();++i){
         const auto rel=rows[i].value(0);const auto key=rel.toCaseFolded();
         const auto ext=QFileInfo(rel).suffix().toUpper();
+        const bool law=li.id==QLatin1String("kho-luat");
+        const bool vendor=li.id==QLatin1String("misa-kiotviet");
         if(!safeFile(root,rel)||seen.contains(key)||
-           (ext!="DOCX"&&ext!="XLSX"&&ext!="PPTX")||rows[i].value(4).trimmed().toUpper()!=ext)return li;
+           (law?ext!="PDF":vendor?ext!="XLSX":(ext!="DOCX"&&ext!="XLSX"&&ext!="PPTX"))||
+           rows[i].value(4).trimmed().toUpper()!=ext)return li;
+        if(law){
+            QFile pdf(QDir(root).filePath(rel));
+            if(!pdf.open(QIODevice::ReadOnly)||!pdf.read(5).startsWith("%PDF-"))return li;
+        }
         seen.insert(key);
+    }
+    if(li.id==QLatin1String("kho-luat")||li.id==QLatin1String("misa-kiotviet")){
+        QDirIterator it(root,QDir::Files|QDir::Hidden|QDir::System,QDirIterator::Subdirectories);
+        while(it.hasNext()){
+            const QFileInfo fi(it.next());
+            const auto rel=QDir(root).relativeFilePath(fi.absoluteFilePath());
+            if(!safeFile(root,rel))return li;
+            if(!seen.contains(rel.toCaseFolded())&&rel!=QLatin1String("manifest.json")&&
+               rel!=QLatin1String(kCsv)&&rel!=QLatin1String(kSrc)&&rel!=QLatin1String("provenance.json"))return li;
+        }
     }
     li.valid=true;li.count=seen.size();
     return li;

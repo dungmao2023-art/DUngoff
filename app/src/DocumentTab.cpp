@@ -548,7 +548,8 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         tv->addWidget(use);
         auto reload = [=] {
             list->clear();
-            const auto lib = tpl::installed();
+            for(const auto& id:QStringList{QStringLiteral("thu-vien-bieu-mau"),QStringLiteral("misa-kiotviet")}){
+            const auto lib = tpl::installed(id);
             if (lib.valid) {
                 const QString root = QFileInfo(lib.root).canonicalFilePath();
                 if (!root.isEmpty()) for (const auto& e : tpl::entries(lib)) {
@@ -563,9 +564,10 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                         !e.relPath.contains(search->text().trimmed(), Qt::CaseInsensitive)) continue;
                     auto* item = new QListWidgetItem(title, list);
                     item->setData(Qt::UserRole, e.relPath);
+                    item->setData(Qt::UserRole+1,id);
                     item->setToolTip(e.relPath + QStringLiteral(" · ") + e.status);
                 }
-            }
+            }}
             hint->setText(list->count() ? tr("%1 mẫu tham khảo · tạo tệp mới").arg(list->count())
                                         : tr("Không có mẫu phù hợp. Kiểm tra gói mẫu tại Kho mẫu."));
         };
@@ -573,12 +575,13 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
             auto* item = list->currentItem();
             if (!item) return;
             // Đọc lại gói đang cài: không sử dụng đường dẫn cũ sau khi cập nhật thư viện.
-            const auto lib = tpl::installed();
+            const auto lib = tpl::installed(item->data(Qt::UserRole+1).toString());
             const QString rel = item->data(Qt::UserRole).toString();
             const QString root = QFileInfo(lib.root).canonicalFilePath();
             const QFileInfo fi(QDir(lib.root).filePath(rel));
             const QString src = fi.canonicalFilePath();
-            if (!lib.valid || root.isEmpty() || !src.startsWith(root + QLatin1Char('/')) ||
+            bool listed=false;for(const auto& e:tpl::entries(lib))if(e.relPath==rel)listed=true;
+            if (!lib.valid || !listed || root.isEmpty() || !src.startsWith(root + QLatin1Char('/')) ||
                 !fi.isFile() || fi.suffix().compare(ext, Qt::CaseInsensitive) != 0) {
                 QMessageBox::warning(this, tr("Kho mẫu"), tr("Mẫu không còn hợp lệ. Hãy mở lại danh sách."));
                 reload(); return;

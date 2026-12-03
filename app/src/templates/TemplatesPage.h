@@ -4,6 +4,7 @@
 #include <QWidget>
 
 class QLabel;
+class QComboBox;
 class QLineEdit;
 class QTreeWidget;
 class QTreeWidgetItem;
@@ -20,12 +21,12 @@ signals:
 private:
     void applyFilter();
     void useSelected();
-    void installPackage();
+    void installPackage(bool laws);
     void showSources();
 
     QLabel* m_info;
     QLineEdit* m_search;
     QTreeWidget* m_tree;
     QString m_root;
-    QString m_pending;
+    QComboBox* m_library;
 };
