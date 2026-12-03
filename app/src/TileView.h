@@ -22,7 +22,10 @@ public:
     void setZoom(int percent);          // 25..400
     void fitToViewport();
     bool graphicSelectionContains(const QPoint& viewPos) const;
-    QRect graphicSelectionViewRect() const { return m_graphicBounds.isEmpty()?QRect():toView(m_graphicBounds); }
+    QRect graphicSelectionViewRect() const {
+        const auto& bounds=m_isCalc?m_calcGraphicBounds:m_graphicBounds;
+        return bounds.isEmpty()?QRect():toView(bounds);
+    }
     void resetForPartChange();          // gọi sau khi đổi sheet/slide/trang
     void handleEvent(int type, const QString& payload); // gọi trên luồng giao diện
 
@@ -97,6 +100,7 @@ private:
     void drawGraphicSelection(QPainter&);
     void cancelGraphicDrag();
     QRect m_graphicBounds,m_graphicDragBounds;
+    QRect m_calcGraphicBounds; // contextual selection only; never PPT drag handles
     QString m_graphicPayload,m_graphicDragPayload;
     QPoint m_graphicStart,m_graphicEnd,m_graphicNativeStart;
     int m_graphicDrag=0,m_graphicPart=-1;
