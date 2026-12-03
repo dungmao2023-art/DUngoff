@@ -62,12 +62,14 @@ QByteArray fingerprint(const QString& path);
 Result organizePages(const Input& in,const QList<int>& pages,int expectedPages,
                      const QByteArray& expectedSource,const QString& dest);
 // Sắp xếp: mọi trang phải xuất hiện đúng một lần; không xóa hoặc nhân bản trang.
-Result reorder(const Input& in, const QString& pagesSpec, const QString& dest, bool allowReplace = false);
+Result reorder(const Input& in, const QString& pagesSpec, const QString& dest, bool allowReplace = false,
+               const QByteArray& expectedSource = {});
 // Plan a deletion without modifying the source; duplicates count only once.
 struct RemovePlan { bool ok=false; QString error; int removed=0, retained=0; QString keepSpec; };
 RemovePlan planRemovePages(const QString& pagesSpec,int total);
-// expectedPages is the confirmed page count; refuse if it changed before export.
-Result removePages(const Input& in,const QString& pagesSpec,int expectedPages,const QString& dest);
+// Require both the confirmed page count and source identity before export.
+Result removePages(const Input& in,const QString& pagesSpec,int expectedPages,const QString& dest,
+                   const QByteArray& expectedSource);
 // Mỗi trang một tệp: <outDir>/<tên>-trangNNN.pdf. Từ chối trùng tên trước khi tách;
 // nếu lỗi xuất giữa chừng, giữ các trang đã công bố và trả chúng trong Result.files.
 Result splitEach(const Input& in, const QString& outDir);

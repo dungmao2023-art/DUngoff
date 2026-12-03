@@ -871,11 +871,14 @@ QWidget* PdfToolsDialog::buildReorder() {
         const QString src=m_orderFile->text(),spec=m_orderSpec->text().trimmed();
         const bool remove=mode->currentData().toBool();
         if(src.isEmpty()||spec.isEmpty()){QMessageBox::information(this,tr("Trang PDF"),tr("Hãy chọn PDF và nhập danh sách trang."));return;}
+        const auto identity=fingerprint(src);
+        if(identity.size()!=32){QMessageBox::warning(this,tr("Trang PDF"),tr("Không đọc được PDF nguồn."));return;}
         int expectedPages=0;
         if(remove){
             auto inf=info(src,m_passwords.value(src));
             if(inf.needPassword&&askPassword(src))inf=info(src,m_passwords.value(src));
             if(!inf.ok){QMessageBox::warning(this,tr("Xóa trang"),inf.error);return;}
+            if(fingerprint(src)!=identity){QMessageBox::warning(this,tr("Xóa trang"),tr("PDF nguồn đã thay đổi. Hãy chọn lại danh sách trang."));return;}
             const auto plan=planRemovePages(spec,inf.pages);
             if(!plan.ok){QMessageBox::warning(this,tr("Xóa trang"),plan.error);return;}
             expectedPages=inf.pages;
@@ -887,8 +890,11 @@ QWidget* PdfToolsDialog::buildReorder() {
         }
         const QString dest=pickDest(this,src,remove?tr("xóa trang"):tr("sắp xếp"));
         if(dest.isEmpty())return;
-        showResult(runWithPasswords({src},[this,src,spec,dest,remove,expectedPages]{
-            return remove?removePages(inputFor(src),spec,expectedPages,dest):reorder(inputFor(src),spec,dest,false);
+        if(m_orderFile->text()!=src||fingerprint(src)!=identity){
+            QMessageBox::warning(this,tr("Trang PDF"),tr("PDF nguồn đã thay đổi. Hãy chọn lại danh sách trang."));return;
+        }
+        showResult(runWithPasswords({src},[this,src,spec,dest,remove,expectedPages,identity]{
+            return remove?removePages(inputFor(src),spec,expectedPages,dest,identity):reorder(inputFor(src),spec,dest,false,identity);
         }),remove?tr("Xóa trang xong"):tr("Sắp xếp xong"));
     });
     return w;

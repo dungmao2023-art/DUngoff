@@ -505,8 +505,13 @@ Result organizePages(const Input& in,const QList<int>& pages,int expectedPages,
     if(r.ok&&pages.size()<expectedPages)r.warnings<<tr("Đã bỏ %1 trang. Đây không phải công cụ xóa thông tin mật (redaction).").arg(expectedPages-pages.size());
     return r;
 }
-Result reorder(const Input& in, const QString& pagesSpec, const QString& dest, bool allowReplace) {
+Result reorder(const Input& in, const QString& pagesSpec, const QString& dest, bool allowReplace,
+               const QByteArray& expectedSource) {
     Result res;
+    const auto identity=expectedSource.isEmpty()?sourceSha256(in.path):expectedSource;
+    if(identity.size()!=32||sourceSha256(in.path)!=identity){
+        res.error=tr("PDF nguồn đã thay đổi. Hãy chọn lại danh sách trang.");return res;
+    }
     const auto inf = info(in.path, in.password);
     if (!inf.ok) { res.error = inf.error; res.needPassword = inf.needPassword; return res; }
     QString error;
@@ -516,7 +521,7 @@ Result reorder(const Input& in, const QString& pagesSpec, const QString& dest, b
         res.error = error.isEmpty() ? tr("Thứ tự phải chứa đủ mọi trang, mỗi trang đúng một lần.") : error;
         return res;
     }
-    return extract(in, pagesSpec, dest, allowReplace);
+    return extract(in, pagesSpec, dest, allowReplace,identity);
 }
 
 RemovePlan planRemovePages(const QString& pagesSpec,int total){
@@ -532,14 +537,18 @@ RemovePlan planRemovePages(const QString& pagesSpec,int total){
     plan.removed=int(excluded.size());plan.retained=int(keep.size());plan.keepSpec=rangeFromIndexes(keep);
     plan.ok=true;return plan;
 }
-Result removePages(const Input& in,const QString& pagesSpec,int expectedPages,const QString& dest){
+Result removePages(const Input& in,const QString& pagesSpec,int expectedPages,const QString& dest,
+                   const QByteArray& expectedSource){
     Result r;
+    if(expectedSource.size()!=32||sourceSha256(in.path)!=expectedSource){
+        r.error=tr("PDF nguồn đã thay đổi hoặc chưa xác minh. Hãy chọn lại danh sách trang.");return r;
+    }
     const auto inf=info(in.path,in.password);
     if(!inf.ok){r.error=inf.error;r.needPassword=inf.needPassword;return r;}
     if(inf.pages!=expectedPages){r.error=tr("Số trang nguồn đã thay đổi. Hãy chọn lại danh sách.");return r;}
     const auto plan=planRemovePages(pagesSpec,inf.pages);
     if(!plan.ok){r.error=plan.error;return r;}
-    r=extract(in,plan.keepSpec,dest,false);
+    r=extract(in,plan.keepSpec,dest,false,expectedSource);
     if(r.ok)r.warnings<<tr("Đã loại %1 trang, giữ %2 trang theo thứ tự gốc. Đây không phải công cụ xóa thông tin mật (redaction).").arg(plan.removed).arg(plan.retained);
     return r;
 }

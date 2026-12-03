@@ -360,12 +360,28 @@ int main(int argc, char** argv) {
     CHECK(!planRemovePages(QStringLiteral("1-3"),3).ok,"reject deleting all pages");
     CHECK(!planRemovePages(QStringLiteral("4"),3).ok,"reject out of range deletion");
     const auto removed=P(QStringLiteral("removed.pdf"));
-    CHECK(removePages({a,{}},QStringLiteral("2"),3,removed).ok&&info(removed).pages==2,"delete page 2 from real PDF");
+    CHECK(removePages({a,{}},QStringLiteral("2"),3,removed,identity).ok&&info(removed).pages==2,"delete page 2 from real PDF");
     const auto after=P(QStringLiteral("removed-last.pdf"));
     CHECK(extract({removed,{}},QStringLiteral("2"),after).ok&&qdfOf(after).contains("(A 3)"),"retained pages in original order");
-    CHECK(!removePages({a,{}},QStringLiteral("2"),4,P(QStringLiteral("changed.pdf"))).ok&&!QFile::exists(P(QStringLiteral("changed.pdf"))),"reject changed source page count");
-    CHECK(!removePages({a,{}},QStringLiteral("2"),3,removed).ok,"refuse existing output");
-    CHECK(!removePages({a,{}},QStringLiteral("2"),3,a).ok&&readFile(a)==aBytes,"source unchanged");
+    CHECK(!removePages({a,{}},QStringLiteral("2"),4,P(QStringLiteral("changed.pdf")),identity).ok&&!QFile::exists(P(QStringLiteral("changed.pdf"))),"reject changed source page count");
+    CHECK(!removePages({a,{}},QStringLiteral("2"),3,removed,identity).ok,"refuse existing output");
+    CHECK(!removePages({a,{}},QStringLiteral("2"),3,a,identity).ok&&readFile(a)==aBytes,"source unchanged");
+    // The confirmation must bind to bytes, not merely a page count.
+    const auto replacedPages=P(QStringLiteral("replaced-pages.pdf"));
+    const auto stalePagesOut=P(QStringLiteral("stale-pages-output.pdf"));
+    CHECK(writeFile(replacedPages,aBytes),"create confirmed page source");
+    const auto confirmedIdentity=fingerprint(replacedPages);
+    const QByteArray replacementPages=makePdf(3,QStringLiteral("Z"));
+    CHECK(replacementPages!=aBytes&&writeFile(replacedPages,replacementPages)&&info(replacedPages).pages==3,
+          "replace confirmed source with different PDF of same page count");
+    CHECK(!removePages({replacedPages,{}},QStringLiteral("2"),3,stalePagesOut,confirmedIdentity).ok&&
+          !reorder({replacedPages,{}},QStringLiteral("3,1,2"),stalePagesOut,false,confirmedIdentity).ok&&
+          !removePages({replacedPages,{}},QStringLiteral("2"),3,stalePagesOut,{}).ok&&
+          !QFile::exists(stalePagesOut)&&readFile(replacedPages)==replacementPages,
+          "reject stale or missing confirmation before publishing PDF");
+    CHECK(removePages({replacedPages,{}},QStringLiteral("2"),3,stalePagesOut,fingerprint(replacedPages)).ok&&
+          info(stalePagesOut).pages==2&&readFile(replacedPages)==replacementPages,
+          "fresh confirmation permits removal while preserving source");
     // --- merge
     Result r = merge({{a, {}}, {b, {}}}, P(QStringLiteral("gop.pdf")));
     CHECK(r.ok && info(P(QStringLiteral("gop.pdf"))).pages == 5, "gộp 3+2 thành 5 trang");
