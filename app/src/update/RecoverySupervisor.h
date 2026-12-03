@@ -91,7 +91,7 @@ inline bool recoveryRequestValid(const SupervisorRequest& r){
 // Blocking worker core for a supervisor located OUTSIDE the installation.
 // Every ordinary application startup must honor the same update lock;
 // that startup gate and independent authenticated launcher are prerequisites.
-// This core deliberately remains disconnected from the UI until those exist.
+// The independent helper owns admission and the lock throughout execution.
 inline SupervisorResult superviseRecovery(const SupervisorRequest& r){
 #ifndef Q_OS_WIN
     Q_UNUSED(r);
@@ -104,6 +104,10 @@ inline SupervisorResult superviseRecovery(const SupervisorRequest& r){
     QLockFile lock(recoveryLockPath(r.transactionRoot));
     lock.setStaleLockTime(0);
     if(!lock.tryLock(0))return SupervisorResult::Refused;
+    // Hold an OS-enforced exclusive admission until the last health check
+    // and journal update. The ordinary app cannot race into installation.
+    RecoveryAdmission admission(r.transactionRoot,true);
+    if(!admission.acquired())return SupervisorResult::Refused;
     if(!recoveryOfficeStopped()||!recoveryRequestValid(r)||
        !recoveryInstalledIdentity(r.installRoot,r.previous,nullptr)||
        !writeRecoveryMarker(r.transactionDir,QStringLiteral("install.claim")))
