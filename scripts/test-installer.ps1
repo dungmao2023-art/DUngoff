@@ -5,7 +5,7 @@ param(
   [Parameter(Mandatory)] [string]$DistApp,    # build\dist\DungOffice (nguồn đã đóng gói)
   [string]$DistDict = "",                     # build\dist\dict-vi
   [Parameter(Mandatory)] [string]$Docx,       # tệp .docx mẫu để mở thử
-  [Parameter(Mandatory)] [string]$Report      # thư mục ghi nhật ký,
+  [Parameter(Mandatory)] [string]$Report,     # thư mục ghi nhật ký
   [string]$RecoveryTest = ""                  # CI-only updater regression executable
 )
 $ErrorActionPreference = "Continue"
