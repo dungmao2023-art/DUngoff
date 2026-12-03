@@ -2238,6 +2238,57 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
         suggestedTitle->setObjectName(QStringLiteral("ExcelContextTitle"));
         suggestedTitle->setWordWrap(true);suggestedLayout->addWidget(suggestedTitle);
         auto* suggestedHint=new QLabel(suggestions);suggestedHint->setWordWrap(true);suggestedLayout->addWidget(suggestedHint);
+        auto* cellFormat=new QWidget(suggestions);cellFormat->setObjectName(QStringLiteral("ExcelCellFormat"));
+        cellFormat->setStyleSheet(QStringLiteral(
+            "QPushButton{background:white;border:1px solid #DCE5F2;border-radius:6px;padding:6px;color:#17294D;}"
+            "QPushButton:hover{background:#EAF7F0;border-color:#16804E;}"
+            "QPushButton:checked{background:#D5EFE2;border-color:#16804E;}"
+            "QPushButton:disabled{background:#F1F4F7;color:#98A4B6;}"));
+        auto* cellGrid=new QGridLayout(cellFormat);cellGrid->setContentsMargins(0,0,0,0);cellGrid->setSpacing(5);
+        auto* cellHeading=new QLabel(tr("Định dạng ô"),cellFormat);
+        cellHeading->setStyleSheet(QStringLiteral("font-weight:700;color:#14633F;"));cellGrid->addWidget(cellHeading,0,0,1,2);
+        auto* numberFormat=new QComboBox(cellFormat);numberFormat->setObjectName(QStringLiteral("ExcelInspectorNumberFormat"));
+        numberFormat->setAccessibleName(tr("Định dạng số"));numberFormat->setPlaceholderText(tr("Định dạng số"));
+        const QStringList numberLabels{tr("Chung"),tr("Dấu phân cách"),tr("Phần trăm"),tr("Ngày")};
+        const QStringList numberIds{".uno:NumberFormatStandard",".uno:NumberFormatThousands",".uno:NumberFormatPercent",".uno:NumberFormatDate"};
+        for(int i=0;i<numberIds.size();++i)numberFormat->addItem(numberLabels[i],numberIds[i]);
+        numberFormat->setCurrentIndex(-1);numberFormat->setFocusPolicy(Qt::NoFocus);cellGrid->addWidget(numberFormat,1,0,1,2);
+        const QStringList cellLabels{tr("Đậm"),tr("Nghiêng"),tr("Trái"),tr("Giữa"),tr("Phải"),tr("Xuống dòng"),tr("Màu chữ"),tr("Màu nền")};
+        const QStringList cellIds{".uno:Bold",".uno:Italic",".uno:AlignLeft",".uno:AlignHorizontalCenter",".uno:AlignRight",".uno:WrapText","xl:textColor","xl:fillColor"};
+        auto validCell=[this,cellFormat]{
+            if(readOnly()||!m_view||m_view->interactionActive()||!cellFormat->isVisible()||
+               !m_view->cellCursorViewRect().isValid()||m_view->graphicSelectionViewRect().isValid())return false;
+            const auto context=property("excelSelectionContext").toString();
+            return sidebar::currentSelection(cellFormat->property("selectionRevision").toULongLong(),
+                property("excelSelectionRevision").toULongLong(),cellFormat->property("contextPayload").toString(),context)&&
+                sidebar::excelSelection(context,m_view->graphicSelectionViewRect(),m_view->cellCursorViewRect(),
+                    m_view->cellSelectionViewRect())!=sidebar::ExcelSelection::Chart;
+        };
+        auto syncNumber=[this,numberFormat,numberIds]{
+            QStringList states;for(const auto& id:numberIds)states<<m_states.value(id);
+            const QSignalBlocker guard(numberFormat);
+            numberFormat->setCurrentIndex(sidebar::confirmedChoice(states));
+            numberFormat->setEnabled(std::any_of(states.begin(),states.end(),[](const QString& state){return state!="disabled";}));
+            for(int i=0;i<numberIds.size();++i)
+                numberFormat->setItemData(i,states[i]=="disabled"?tr("Lệnh hiện không khả dụng"):QString(),Qt::ToolTipRole);
+        };
+        connect(numberFormat,qOverload<int>(&QComboBox::activated),this,[this,numberFormat,validCell,syncNumber](int index){
+            const auto id=numberFormat->itemData(index).toString();syncNumber();
+            if(!validCell()||id.isEmpty()||m_states.value(id)=="disabled")return;
+            runCommand(id);
+        });
+        QList<QPushButton*> cellButtons;
+        for(int i=0;i<cellIds.size();++i){
+            auto* button=new QPushButton(cellLabels[i],cellFormat);button->setFocusPolicy(Qt::NoFocus);button->setCheckable(i<6);
+            button->setIcon(dung::ui::icon(dung::ui::iconNameForCommand(cellIds[i]),QColor("#16804E")));
+            button->setProperty("formatCommand",cellIds[i]);cellButtons<<button;cellGrid->addWidget(button,2+i/2,i%2);
+            connect(button,&QPushButton::clicked,this,[this,button,id=cellIds[i],validCell]{
+                if(button->isCheckable())button->setChecked(m_states.value(id)=="true");
+                if(!validCell()||m_states.value(id)=="disabled")return;
+                if(id.startsWith(QLatin1String(".uno:")))runCommand(id);else excelAction(id);
+            });
+        }
+        suggestedLayout->addWidget(cellFormat);cellFormat->hide();
         auto* suggestedGrid=new QGridLayout;suggestedGrid->setSpacing(5);suggestedLayout->addLayout(suggestedGrid);
         QList<QPushButton*> suggestedButtons;
         for(int i=0;i<4;++i){
@@ -2261,7 +2312,7 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
         auto* contextRefresh=new QTimer(suggestions);
         contextRefresh->setObjectName(QStringLiteral("ExcelContextRefresh"));
         contextRefresh->setSingleShot(true);contextRefresh->setInterval(120);
-        auto refreshContext=[this,suggestions,suggestedTitle,suggestedHint,suggestedButtons,contextRefresh]{
+        auto refreshContext=[this,suggestions,suggestedTitle,suggestedHint,suggestedButtons,contextRefresh,cellFormat,cellButtons,cellIds,syncNumber]{
             if(!suggestions->isVisible()||!m_view)return;
             if(m_view->interactionActive()){contextRefresh->start();return;}
             const auto context=property("excelSelectionContext");
@@ -2269,6 +2320,14 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
                 m_view->cellCursorViewRect(),m_view->cellSelectionViewRect());
             const bool chart=selected==sidebar::ExcelSelection::Chart;
             const bool graphic=selected==sidebar::ExcelSelection::Object;
+            cellFormat->setVisible(!chart&&!graphic&&m_view->cellCursorViewRect().isValid());
+            cellFormat->setProperty("selectionRevision",property("excelSelectionRevision"));
+            cellFormat->setProperty("contextPayload",context);
+            if(cellFormat->isVisible()){
+                syncNumber();
+                for(int i=0;i<cellButtons.size();++i){auto* button=cellButtons[i];const auto state=m_states.value(cellIds[i]);
+                    const QSignalBlocker block(button);button->setEnabled(state!="disabled");if(button->isCheckable())button->setChecked(state=="true");}
+            }
             // Chart/object contexts must not offer commands which edit cells.
             // Chart property editing has not yet passed native end-to-end tests.
             if(chart||graphic){
@@ -2297,6 +2356,9 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
             }
         };
         connect(contextRefresh,&QTimer::timeout,this,refreshContext);
+        connect(this,&DocumentTab::commandStateChanged,suggestions,[suggestions,contextRefresh,numberIds,cellIds](const QString& cmd,const QString&){
+            if(suggestions->isVisible()&&(numberIds.contains(cmd)||cellIds.contains(cmd)))contextRefresh->start();
+        });
         connect(m_view,&TileView::cellSelectionFinished,this,[contextRefresh]{contextRefresh->start();});
         connect(m_excelTools,&QTabWidget::currentChanged,this,[contextRefresh](int){contextRefresh->start();});
         m_rangeRefresh=new QTimer(this);m_rangeRefresh->setSingleShot(true);m_rangeRefresh->setInterval(75);
@@ -2400,6 +2462,22 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
                 else dung::word::handleAction(id,this,this);
             });
         }
+        auto* paragraphLabel=new QLabel(tr("Giãn dòng"),textFormat);paragraphLabel->setObjectName(QStringLiteral("AssistantGroup"));
+        formatLayout->addWidget(paragraphLabel,9,0);
+        auto* lineSpacing=new QComboBox(textFormat);lineSpacing->setObjectName(QStringLiteral("WordInspectorLineSpacing"));
+        lineSpacing->setAccessibleName(tr("Giãn dòng"));lineSpacing->setPlaceholderText(tr("Chọn"));
+        const QStringList spacingIds{".uno:SpacePara1",".uno:SpacePara15",".uno:SpacePara2"};
+        for(int i=0;i<spacingIds.size();++i)lineSpacing->addItem(QStringList{tr("1,0"),tr("1,5"),tr("2,0")}[i],spacingIds[i]);
+        lineSpacing->setCurrentIndex(-1);lineSpacing->setFocusPolicy(Qt::NoFocus);formatLayout->addWidget(lineSpacing,9,1);
+        auto syncSpacing=[this,lineSpacing,spacingIds]{
+            QStringList states;for(const auto& id:spacingIds)states<<m_states.value(id);
+            const QSignalBlocker block(lineSpacing);lineSpacing->setCurrentIndex(sidebar::confirmedChoice(states));
+            lineSpacing->setEnabled(std::any_of(states.begin(),states.end(),[](const QString& state){return state!="disabled";}));
+        };
+        connect(lineSpacing,qOverload<int>(&QComboBox::activated),this,[this,lineSpacing,validText,syncSpacing](int index){
+            const auto id=lineSpacing->itemData(index).toString();syncSpacing();
+            if(validText()&&!id.isEmpty()&&m_states.value(id)!="disabled")runCommand(id);
+        });
         av->addWidget(textFormat);textFormat->hide();
         auto* quickHeading=new QLabel(tr("Thao tác nhanh"),body);quickHeading->setObjectName(QStringLiteral("AssistantGroup"));av->addWidget(quickHeading);
         auto* quickGrid=new QGridLayout;quickGrid->setSpacing(5);av->addLayout(quickGrid);
@@ -2421,13 +2499,14 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
         auto* contextRefresh=new QTimer(body);
         contextRefresh->setObjectName(QStringLiteral("WordContextRefresh"));
         contextRefresh->setSingleShot(true);contextRefresh->setInterval(100);
-        auto refreshContext=[this,body,quick,contextLabel,contextRefresh,textFormat,fontAction,sizeAction,formatButtons,idsFormat]{
+        auto refreshContext=[this,body,quick,contextLabel,contextRefresh,textFormat,fontAction,sizeAction,formatButtons,idsFormat,syncSpacing]{
             if(!body->isVisible())return;
             if(m_view&&m_view->interactionActive()){contextRefresh->start();return;}
             const auto raw=property("wordSelectionContext");
             const auto context=sidebar::wordSelection(raw.toString());
             textFormat->setProperty("selectionRevision",property("wordSelectionRevision"));
             textFormat->setVisible(context==sidebar::WordSelection::Text);
+            if(textFormat->isVisible())syncSpacing();
             const auto family=m_states.value(QStringLiteral(".uno:CharFontName"));
             const auto size=m_states.value(QStringLiteral(".uno:FontHeight"));
             {
@@ -2487,7 +2566,7 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
         connect(this,&DocumentTab::commandStateChanged,body,[body,contextRefresh](const QString& cmd,const QString&){
             if(!body->isVisible())return;
             static const QStringList formatting{".uno:CharFontName",".uno:FontHeight",".uno:Bold",".uno:Italic",".uno:Underline",".uno:Strikeout",".uno:LeftPara",".uno:CenterPara",".uno:RightPara",".uno:JustifyPara"};
-            if(formatting.contains(cmd))contextRefresh->start();
+            if(formatting.contains(cmd)||cmd==".uno:SpacePara1"||cmd==".uno:SpacePara15"||cmd==".uno:SpacePara2")contextRefresh->start();
         });
         connect(m_view,&TileView::canvasSelectionFinished,this,[contextRefresh]{contextRefresh->start();});
         auto* more=new QPushButton(tr("Tất cả công cụ Word"),body);more->setCheckable(true);av->addWidget(more);

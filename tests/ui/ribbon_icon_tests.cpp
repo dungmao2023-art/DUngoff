@@ -72,6 +72,10 @@ int main(int argc, char** argv) {
     checkContext(sidebar::currentSelection(4,4,writer+"Table",writer+"Table"),"Current target");
     checkContext(!sidebar::currentSelection(4,5,writer+"Table",writer+"Table"),"Reject old target of same type");
     checkContext(!sidebar::currentSelection(4,4,writer+"Graphic",writer+"Text"),"Reject changed target type");
+    checkContext(sidebar::confirmedChoice({"false","true","false"})==1,"Confirmed single format");
+    checkContext(sidebar::confirmedChoice({"enabled","disabled",""})==-1,"Unknown format remains blank");
+    checkContext(sidebar::confirmedChoice({"true","true","false"})==-1,"Contradictory format remains blank");
+    checkContext(sidebar::confirmedChoice({})==-1,"No format state");
     QStringList unmapped, missing;
     for (const QString& id : ids) {
         const QString n = dung::ui::iconNameForCommand(id);

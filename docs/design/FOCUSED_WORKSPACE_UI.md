@@ -10,3 +10,7 @@ Only three regions change: ribbon, right contextual inspectors, in-document util
 - FloatMenu: user-invoked 2x2 popup anchored to document status bar, four context-specific real actions; closes before running an action, verifies current document, never covers the editor permanently. Existing desktop FloatMenu remains untouched.
 
 Remaining: compile and real GUI validation on Windows/Linux; screenshot compare and adjust narrow widths; verify all selected-state updates and each popup action, paragraph spacing and Word comments require their own verified controls. No fake cloud status or placeholder commands. No change to other UI regions.
+
+## Follow-up: direct formatting
+
+Word line-spacing selector uses the existing three Ribbon commands. Excel adds a number-format selector and two-column font/alignment/wrap/color controls, guarded by selection revision and real cell geometry. Both selectors show a definite value only when the engine reports one exclusive true state; mixed/unknown state remains blank. All prior context suggestions and tools remain accessible. Before/after paragraph spacing and comments still require verified engine paths; no invented controls. New regression tests cover confirmed/unknown/conflicting selector states.
