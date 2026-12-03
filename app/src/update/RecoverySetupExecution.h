@@ -46,8 +46,10 @@ inline bool recoveryOfficeStopped(){
     PROCESSENTRY32W entry{};entry.dwSize=sizeof(entry);
     if(!Process32FirstW(snapshot.get(),&entry))return false;
     do{
-        if(QString::fromWCharArray(entry.szExeFile).compare(
-            QStringLiteral("DungOffice.exe"),Qt::CaseInsensitive)==0)return false;
+        const auto name=QString::fromWCharArray(entry.szExeFile);
+        if(name.compare(QStringLiteral("DungOffice.exe"),Qt::CaseInsensitive)==0||
+           name.compare(QStringLiteral("dung-pptnativeprobe.exe"),Qt::CaseInsensitive)==0)
+            return false;
     }while(Process32NextW(snapshot.get(),&entry));
     return GetLastError()==ERROR_NO_MORE_FILES;
 }
