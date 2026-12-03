@@ -54,6 +54,7 @@ public:
             (m_cellArea.isEmpty()||m_cellArea==m_cellCursor);
     }
     QRect caretViewRect() const;        // con trỏ chữ trong toạ độ viewport (rỗng nếu chưa có)
+    QString cachedCellRange(bool verifyGesture = false) const; // no engine call; only a candidate until revalidated
     QString selectedCellRange(bool verifyGesture = false); // chỉ trả về địa chỉ khi khớp hình học vùng engine và header
     QRect cellCursorViewRect() const;   // khung ô hiện hành trong toạ độ viewport
     QRect cellSelectionViewRect() const; // visual outline only; not a write target
@@ -171,6 +172,7 @@ private:
     struct Header { QString text; int endPx; };
     QVector<Header> m_rows, m_cols;
     int m_rowStartPx = 0, m_colStartPx = 0;
+    int m_headerZoom=-1;
     QTimer m_headerTimer;
     unsigned m_headerQueries=0,m_headerRepaints=0;
     QTimer m_areaTimer;
