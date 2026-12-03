@@ -87,7 +87,9 @@ inline RecoverySetupResult runRecoverySetup(const QString& installer,
     const auto work=QDir::toNativeSeparators(transactionDir).toStdWString();
     // No shell, no caller-provided flags, no automatic restart or forced
     // application closure. Preserve existing tasks via Inno's defaults.
-    std::wstring command=L"\""+exe+L"\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS /RESTARTEXITCODE=3010 /DIR=\""+root+L"\"";
+    const auto log=QDir::toNativeSeparators(QDir(transactionDir).filePath(
+        QStringLiteral("setup-")+expectedVersion+QStringLiteral(".log"))).toStdWString();
+    std::wstring command=L"\""+exe+L"\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS /RESTARTEXITCODE=3010 /DIR=\""+root+L"\" /LOG=\""+log+L"\"";
     STARTUPINFOW startup{};startup.cb=sizeof(startup);
     PROCESS_INFORMATION proc{};
     if(!CreateProcessW(exe.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,
