@@ -50,7 +50,33 @@ Ribbon::Ribbon(QWidget* parent) : QWidget(parent) {
     m_collapse->setCheckable(true);m_collapse->setAutoRaise(true);m_collapse->setFixedSize(28,26);
     m_collapse->setAccessibleName(tr("Thu gọn hoặc mở thanh công cụ"));
     m_collapse->setArrowType(Qt::UpArrow);m_collapse->setToolTip(tr("Thu gọn thanh công cụ (Ctrl+F1)"));
-    tabRow->addWidget(m_collapse);v->addLayout(tabRow);v->addWidget(m_pages);
+    auto* allCommands=new QToolButton(this);
+    allCommands->setObjectName(QStringLiteral("RibbonAllCommands"));allCommands->setText(tr("Tất cả lệnh ▾"));
+    allCommands->setToolTip(tr("Các lệnh của tab hiện tại, kể cả phần nằm ngoài vùng cuộn"));
+    allCommands->setAccessibleName(allCommands->toolTip());allCommands->setFocusPolicy(Qt::NoFocus);
+    connect(allCommands,&QToolButton::clicked,this,[this,allCommands]{
+        auto* page=m_pages->currentWidget();if(!page)return;
+        QMenu menu(allCommands);
+        QHash<QString,QMenu*> groups;
+        QHash<QAction*,QPointer<QToolButton>> targets;
+        for(auto* button:page->findChildren<QToolButton*>(QStringLiteral("RibbonButton"))){
+            QString group;
+            for(auto* p=button->parentWidget();p&&p!=page;p=p->parentWidget()){
+                group=p->property("ribbonGroup").toString();if(!group.isEmpty())break;
+            }
+            if(group.isEmpty())group=tr("Công cụ");
+            auto* sub=groups.value(group,nullptr);
+            if(!sub){sub=menu.addMenu(group);groups.insert(group,sub);}
+            auto* action=sub->addAction(button->icon(),button->accessibleName());
+            action->setEnabled(button->isEnabled());action->setCheckable(button->isCheckable());action->setChecked(button->isChecked());
+            targets.insert(action,button);
+        }
+        if(targets.isEmpty())return;
+        const auto selected=menu.exec(allCommands->mapToGlobal(QPoint(0,allCommands->height())));
+        const auto button=targets.value(selected);
+        if(button&&button->isEnabled()&&m_pages->currentWidget()==page)button->click();
+    });
+    tabRow->addWidget(allCommands);tabRow->addWidget(m_collapse);v->addLayout(tabRow);v->addWidget(m_pages);
     connect(m_collapse,&QToolButton::toggled,this,[this](bool collapsed){
         m_pages->setVisible(!collapsed);
         m_collapse->setArrowType(collapsed?Qt::DownArrow:Qt::UpArrow);
@@ -492,7 +518,7 @@ QWidget* Ribbon::buildPage(const Tab& t) {
         const bool number=office&&home&&g.title==tr("Số");
         const bool labeled=(presentation && !fontGroup &&
             (!home || g.title==tr("Trang chiếu") || g.title==tr("Sắp xếp slide") || g.title==tr("Bố cục"))) ||
-            (office&&!fontGroup&&!styles&&!number&&(!home||clipboard));
+            (office&&!fontGroup&&!styles&&!number&&(!home||clipboard)) || m_lastKind==int(DocKind::Drawing);
         const int rows=fontGroup?((office||presentation)?2:1):(clipboard?3:(styles?1:(labeled||g.buttons.size()>3?2:1)));
         for (const Btn& b : g.buttons) {
             if(fontGroup && b.id==QLatin1String("word:font"))continue;

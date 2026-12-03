@@ -1,0 +1,12 @@
+# Focused preview implementation (owner scope)
+
+Only three regions change: ribbon, right contextual inspectors, in-document utility FloatMenu. Keep the existing title/header, left navigation, document grouping, document viewport, engine, and existing desktop minimized FloatMenu. Do not merge the broader shell PR #260 as-is.
+
+- Ribbon: all existing commands retained; grouped live overflow menu exposes actual buttons and confirmed state even when horizontally clipped. PDF buttons have labels. Font dropdowns remain existing live ribbon widgets.
+- Word: two-column text formatting, paragraph alignment, colors and context quick actions; actual state from the engine, guarded selection and existing Word actions. Font/size use existing verified dialogs. Existing catalog remains accessible.
+- Excel: two-column context suggestions; existing formula and range tabs preserved, chart/object context restrictions unchanged.
+- PowerPoint: two-column format groups use existing verified action paths, no replacement of slide inspector/timeline.
+- PDF: two-column context tools reuse existing controls and selection-dependent visibility; text properties and image tools remain intact.
+- FloatMenu: user-invoked 2x2 popup anchored to document status bar, four context-specific real actions; closes before running an action, verifies current document, never covers the editor permanently. Existing desktop FloatMenu remains untouched.
+
+Remaining: compile and real GUI validation on Windows/Linux; screenshot compare and adjust narrow widths; verify all selected-state updates and each popup action, replace font/size dialog with inline controls only if selection/engine semantics can be preserved; paragraph spacing and Word comments require their own verified controls. No fake cloud status or placeholder commands. No change to other UI regions.

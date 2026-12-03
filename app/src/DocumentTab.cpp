@@ -1395,16 +1395,17 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         formatTitleRow->addWidget(closeFormat);layout->addLayout(formatTitleRow);
         auto* hint=new QLabel(tr("Chọn hình hoặc ảnh. Shift: chọn nhiều."),pptFormatPanel);
         hint->setWordWrap(true);layout->addWidget(hint);
+        QGridLayout* sectionGrid=nullptr;int sectionIndex=0;
         auto section=[&](const QString& name){
             auto* label=new QLabel(name,pptFormatPanel);
             label->setStyleSheet(QStringLiteral("font-weight:600;color:#80523E;padding-top:4px;"));
-            layout->addWidget(label);
+            layout->addWidget(label);sectionGrid=new QGridLayout;sectionGrid->setSpacing(5);layout->addLayout(sectionGrid);sectionIndex=0;
         };
         auto action=[&](const QString& label,const QString& id,const QString& iconName){
             auto* button=new QPushButton(label,pptFormatPanel);
             button->setIcon(dung::ui::icon(iconName,QColor("#A94728")));
             button->setFocusPolicy(Qt::NoFocus);
-            layout->addWidget(button);
+            sectionGrid->addWidget(button,sectionIndex/2,sectionIndex%2);++sectionIndex;
             connect(button,&QPushButton::clicked,this,[this,id]{
                 if(!m_pptNotes&&!m_pptMaster&&!m_doc->readOnly())handlePptAction(this,id);
             });
@@ -2237,10 +2238,11 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
         suggestedTitle->setObjectName(QStringLiteral("ExcelContextTitle"));
         suggestedTitle->setWordWrap(true);suggestedLayout->addWidget(suggestedTitle);
         auto* suggestedHint=new QLabel(suggestions);suggestedHint->setWordWrap(true);suggestedLayout->addWidget(suggestedHint);
+        auto* suggestedGrid=new QGridLayout;suggestedGrid->setSpacing(5);suggestedLayout->addLayout(suggestedGrid);
         QList<QPushButton*> suggestedButtons;
         for(int i=0;i<4;++i){
             auto* b=new QPushButton(suggestions);b->setFocusPolicy(Qt::NoFocus);
-            suggestedLayout->addWidget(b);suggestedButtons<<b;
+            suggestedGrid->addWidget(b,i/2,i%2);suggestedButtons<<b;
             connect(b,&QPushButton::clicked,this,[this,b]{
                 if(readOnly()||!m_view||m_view->interactionActive()||
                    m_view->graphicSelectionViewRect().isValid()||
@@ -2333,21 +2335,57 @@ QTabWidget#ExcelTools QTabBar::tab:selected { background:white; color:#2864BA; b
 QWidget#WordAssistant { background:#FBFCFF; border-left:1px solid #DCE5F2; }
 QWidget#WordAssistant QPushButton { background:white; border:1px solid #DCE5F2; border-radius:8px; padding:8px; text-align:left; color:#17294D; }
 QWidget#WordAssistant QPushButton:hover, QWidget#WordAssistant QPushButton:focus { background:#E8F0FF; border-color:#2864BA; }
+QWidget#WordAssistant QPushButton:checked { background:#DCE9FF;border-color:#2864BA;color:#12366A; }
+QWidget#WordAssistant QPushButton:disabled { color:#98A4B6; background:#F2F5F9; }
 QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-top:8px; }
 )"));
         auto* av = new QVBoxLayout(body);
         av->setContentsMargins(10, 10, 10, 10);
         av->setSpacing(5);
-        auto* title = new QLabel(tr("Gợi ý theo đối tượng"), body);
+        auto* title = new QLabel(tr("Định dạng"), body);
         title->setObjectName(QStringLiteral("SectionTitle"));
         av->addWidget(title);
         auto* contextLabel=new QLabel(body);
         contextLabel->setObjectName(QStringLiteral("WordContextTitle"));
         contextLabel->setWordWrap(true);av->addWidget(contextLabel);
+        auto* textFormat=new QWidget(body);textFormat->setObjectName(QStringLiteral("WordTextFormat"));
+        auto* formatLayout=new QGridLayout(textFormat);formatLayout->setContentsMargins(0,0,0,0);formatLayout->setSpacing(5);
+        auto* fontGroup=new QLabel(tr("Phông chữ"),textFormat);fontGroup->setObjectName(QStringLiteral("AssistantGroup"));formatLayout->addWidget(fontGroup,0,0,1,2);
+        auto* fontAction=new QPushButton(tr("Phông chữ…"),textFormat);
+        auto* sizeAction=new QPushButton(tr("Cỡ chữ…"),textFormat);
+        formatLayout->addWidget(fontAction,1,0);formatLayout->addWidget(sizeAction,1,1);
+        const QStringList labelsFormat{tr("Đậm"),tr("Nghiêng"),tr("Gạch chân"),tr("Gạch ngang"),tr("Căn trái"),tr("Căn giữa"),tr("Căn phải"),tr("Căn đều"),tr("Màu chữ"),tr("Tô nền")};
+        const QStringList idsFormat{".uno:Bold",".uno:Italic",".uno:Underline",".uno:Strikeout",".uno:LeftPara",".uno:CenterPara",".uno:RightPara",".uno:JustifyPara","word:color","word:back"};
+        auto validText=[this,textFormat]{
+            return !readOnly()&&m_view&&!m_view->interactionActive()&&textFormat->isVisible()&&
+                sidebar::wordSelection(property("wordSelectionContext").toString())==sidebar::WordSelection::Text&&
+                textFormat->property("selectionRevision").toULongLong()==property("wordSelectionRevision").toULongLong();
+        };
+        fontAction->setFocusPolicy(Qt::NoFocus);sizeAction->setFocusPolicy(Qt::NoFocus);
+        connect(fontAction,&QPushButton::clicked,this,[this,validText]{if(validText())dung::word::handleAction(QStringLiteral("word:font"),this,this);});
+        connect(sizeAction,&QPushButton::clicked,this,[this,validText]{if(validText())dung::word::handleAction(QStringLiteral("word:size"),this,this);});
+        QList<QPushButton*> formatButtons;
+        for(int i=0;i<idsFormat.size();++i){
+            if(i==4||i==8){auto* heading=new QLabel(i==4?tr("Đoạn văn"):tr("Màu sắc"),textFormat);heading->setObjectName(QStringLiteral("AssistantGroup"));formatLayout->addWidget(heading,i==4?4:7,0,1,2);}
+            auto* button=new QPushButton(labelsFormat[i],textFormat);button->setFocusPolicy(Qt::NoFocus);
+            button->setIcon(dung::ui::icon(dung::ui::iconNameForCommand(idsFormat[i]),QColor("#285BA7")));
+            button->setProperty("formatCommand",idsFormat[i]);button->setCheckable(i<8);
+            formatButtons<<button;
+            formatLayout->addWidget(button,i<4?2+i/2:i<8?5+(i-4)/2:8,i%2);
+            connect(button,&QPushButton::clicked,this,[this,validText,button,id=idsFormat[i]]{
+                if(button->isCheckable())button->setChecked(!button->isChecked());
+                if(!validText()||m_states.value(id)==QLatin1String("disabled"))return;
+                if(id.startsWith(QLatin1String(".uno:")))runCommand(id);
+                else dung::word::handleAction(id,this,this);
+            });
+        }
+        av->addWidget(textFormat);textFormat->hide();
+        auto* quickHeading=new QLabel(tr("Thao tác nhanh"),body);quickHeading->setObjectName(QStringLiteral("AssistantGroup"));av->addWidget(quickHeading);
+        auto* quickGrid=new QGridLayout;quickGrid->setSpacing(5);av->addLayout(quickGrid);
         QList<QPushButton*> quick;
         for(int i=0;i<4;++i){
             auto* b=new QPushButton(body);b->setFocusPolicy(Qt::NoFocus);
-            av->addWidget(b);quick<<b;
+            quickGrid->addWidget(b,i/2,i%2);quick<<b;
             connect(b,&QPushButton::clicked,this,[this,b]{
                 if(readOnly()||!m_view||m_view->interactionActive()||
                    !sidebar::currentSelection(b->property("selectionRevision").toULongLong(),
@@ -2362,11 +2400,20 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
         auto* contextRefresh=new QTimer(body);
         contextRefresh->setObjectName(QStringLiteral("WordContextRefresh"));
         contextRefresh->setSingleShot(true);contextRefresh->setInterval(100);
-        auto refreshContext=[this,body,quick,contextLabel,contextRefresh]{
+        auto refreshContext=[this,body,quick,contextLabel,contextRefresh,textFormat,fontAction,sizeAction,formatButtons,idsFormat]{
             if(!body->isVisible())return;
             if(m_view&&m_view->interactionActive()){contextRefresh->start();return;}
             const auto raw=property("wordSelectionContext");
             const auto context=sidebar::wordSelection(raw.toString());
+            textFormat->setProperty("selectionRevision",property("wordSelectionRevision"));
+            textFormat->setVisible(context==sidebar::WordSelection::Text);
+            const auto family=m_states.value(QStringLiteral(".uno:CharFontName"));
+            const auto size=m_states.value(QStringLiteral(".uno:FontHeight"));
+            fontAction->setText(family.isEmpty()||family=="enabled"||family=="disabled"?tr("Phông chữ…"):fontAction->fontMetrics().elidedText(family,Qt::ElideRight,110));
+            fontAction->setToolTip(family);fontAction->setEnabled(family!="disabled");
+            sizeAction->setText(size.isEmpty()||size=="enabled"||size=="disabled"?tr("Cỡ chữ…"):size+tr(" pt"));sizeAction->setEnabled(size!="disabled");
+            for(int i=0;i<formatButtons.size();++i){const auto state=m_states.value(idsFormat[i]);auto* button=formatButtons[i];
+                const QSignalBlocker block(button);button->setEnabled(state!="disabled");if(button->isCheckable())button->setChecked(state=="true");}
             QStringList labels,ids;
             if(context==sidebar::WordSelection::Image){
                 contextLabel->setText(tr("Đang chọn hình ảnh"));

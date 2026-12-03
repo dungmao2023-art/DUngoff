@@ -95,6 +95,9 @@
 #include <QTimer>
 #include <QStyle>
 #include <QToolButton>
+#include <QMenu>
+#include <QWidgetAction>
+#include <QGridLayout>
 #include <QVBoxLayout>
 #include <QAbstractButton>
 #include <QPainter>
@@ -331,6 +334,34 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     statusBar()->addPermanentWidget(m_zoom);
     statusBar()->addPermanentWidget(zoomButton(QStringLiteral("zoomIn"),tr("Phóng to tài liệu"),10));
     statusBar()->addPermanentWidget(m_zoomLabel);
+    auto* utility=new QToolButton(this);utility->setObjectName(QStringLiteral("DocumentUtilityFloat"));
+    utility->setText(tr("Tiện ích ▦"));utility->setToolTip(tr("Mở FloatMenu tiện ích theo tài liệu"));utility->setAccessibleName(utility->toolTip());utility->setFocusPolicy(Qt::NoFocus);
+    utility->setStyleSheet(QStringLiteral("QToolButton{background:#E8F0FF;border:1px solid #CBD8EC;border-radius:7px;padding:5px 9px;color:#285BA7;font-weight:600;} QToolButton:hover{background:#DCE9FF;}"));
+    statusBar()->addPermanentWidget(utility);utility->hide();
+    connect(utility,&QToolButton::clicked,this,[this,utility]{
+        QPointer<DocumentTab> target=current();if(!target||m_stack->currentWidget()!=m_docArea)return;
+        const auto kind=target->kind();
+        QList<QPair<QString,QString>> commands;
+        if(kind==DocKind::Text)commands={{tr("Tìm & thay thế"),"word:replace"},{tr("Kiểm tra chữ"),"word:vnSyllable"},{tr("Đếm từ"),"word:count"},{tr("Lưu"),"save"}};
+        else if(kind==DocKind::Spreadsheet)commands={{tr("Công thức"),"xl:formulaAssistant"},{tr("Vùng dữ liệu"),"xl:rangeTools"},{tr("Xuất PDF"),"exportPdf"},{tr("Lưu"),"save"}};
+        else if(kind==DocKind::Presentation)commands={{tr("Trình chiếu"),"ppt.showHere"},{tr("Xuất PDF"),"exportPdf"},{tr("Tìm lệnh"),"palette"},{tr("Lưu"),"save"}};
+        else if(kind==DocKind::Drawing)commands={{tr("Tìm chữ"),"pdfTools:search"},{tr("OCR"),"pdfTools:ocr"},{tr("Chỉnh sửa"),"pdfEditCopy"},{tr("Lưu"),"save"}};
+        else return;
+        QMenu popup(utility);popup.setObjectName(QStringLiteral("WorkspaceUtilityPopup"));
+        popup.setStyleSheet(QStringLiteral("QMenu#WorkspaceUtilityPopup{background:#F8FAFF;border:1px solid #CFD9E8;border-radius:12px;padding:6px;}"));
+        auto* item=new QWidgetAction(&popup);auto* panel=new QWidget(&popup);auto* grid=new QGridLayout(panel);grid->setContentsMargins(5,5,5,5);grid->setSpacing(6);
+        QString chosen;
+        for(int i=0;i<commands.size();++i){const auto pair=commands[i];auto* button=new QToolButton(panel);button->setText(pair.first);button->setAccessibleName(pair.first);button->setToolTip(pair.first);
+            button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);button->setIcon(dung::ui::icon(dung::ui::iconNameForCommand(pair.second),theme::kBlueDark));button->setIconSize(QSize(25,25));button->setFixedSize(108,66);
+            button->setStyleSheet(QStringLiteral("QToolButton{background:white;border:1px solid #DFE6F1;border-radius:9px;color:#24476E;padding:3px;} QToolButton:hover,QToolButton:focus{background:#E8F0FF;border-color:#2864BA;}"));
+            if(target->readOnly()&&!target->hasNativePdfReader()&&(pair.second=="save"||pair.second=="word:replace"||pair.second.startsWith("xl:")))button->setEnabled(false);
+            grid->addWidget(button,i/2,i%2);connect(button,&QToolButton::clicked,&popup,[&popup,&chosen,pair]{chosen=pair.second;popup.close();});
+        }
+        item->setDefaultWidget(panel);popup.addAction(item);popup.ensurePolished();
+        const auto pos=utility->mapToGlobal(QPoint(utility->width()-popup.sizeHint().width(),-popup.sizeHint().height()));
+        popup.exec(pos);
+        if(!chosen.isEmpty()&&target&&current()==target.data()&&m_stack->currentWidget()==m_docArea)onAppAction(chosen);
+    });
     connect(m_zoom, &QSlider::valueChanged, this, [this](int z) {
         m_zoomLabel->setText(QStringLiteral("%1%").arg(z));
         if (auto* t = current()) if (t->zoom() != z) t->setZoom(z);
@@ -1739,6 +1770,7 @@ void MainWindow::refreshStatus() {
     if(m_status->text()!=status)m_status->setText(status);
     m_toolLabel->setVisible(docs);
     m_saveLabel->setVisible(docs);
+    if(auto* utility=findChild<QToolButton*>(QStringLiteral("DocumentUtilityFloat")))utility->setVisible(docs);
     if (docs) {
         m_toolLabel->setText(QString::fromUtf8(dung::kindName(t->document()->kind())));
         QString saveText=t->readOnly()&&!t->hasNativePdfReader()?tr("Chỉ đọc"):
