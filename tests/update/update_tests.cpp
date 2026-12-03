@@ -386,6 +386,7 @@ int main(int argc, char** argv) {
         const QByteArray dummy="fixture binary, not executable";
         const auto digest=hexOf(dummy);
         const QJsonObject identity{{QStringLiteral("schema"),1},
+            {QStringLiteral("recovery_probe_protocol"),1},
             {QStringLiteral("application_version"),QStringLiteral("1.2.3")},
             {QStringLiteral("application_sha256"),QString::fromLatin1(digest)}};
         bool ok=write(appDir.filePath("DungOffice.exe"),dummy)&&
@@ -562,6 +563,7 @@ int main(int argc, char** argv) {
         };
         const auto hash=QString::fromLatin1(hexOf("synthetic exe, never executed"));
         const QJsonObject obj{{QStringLiteral("schema"),1},
+            {QStringLiteral("recovery_probe_protocol"),1},
             {QStringLiteral("application_version"),QStringLiteral("1.2.3")},
             {QStringLiteral("application_sha256"),hash}};
         check(dir.isValid()&&write(exe,"synthetic exe, never executed")&&
@@ -569,6 +571,15 @@ int main(int argc, char** argv) {
         QString actual;
         check(update::recoveryInstalledIdentity(dir.path(),"1.2.3",&actual)&&actual==hash,"Installed identity matches version and executable SHA");
         check(!update::recoveryInstalledIdentity(dir.path(),"1.2.4",nullptr),"Installed identity rejects incorrect version");
+        auto legacy=obj;
+        legacy.remove(QStringLiteral("recovery_probe_protocol"));
+        check(write(manifest,QJsonDocument(legacy).toJson())&&
+              update::recoveryInstalledIdentity(dir.path(),"1.2.3",nullptr)&&
+              update::inspectRecoveryInstalledIdentity(dir.path(),"1.2.3",nullptr,true)==update::InstalledIdentity::Unconfirmed,
+              "Older package identity valid but cannot authorize isolated recovery probe");
+        check(update::probeRecoveryHealth(dir.path(),dir.path(),"1.2.3").outcome==update::StartupOutcome::Indeterminate,
+              "Unknown probe protocol never launches ordinary application");
+        check(write(manifest,QJsonDocument(obj).toJson()),"Restore supported protocol fixture");
         check(write(exe,"changed")&&!update::recoveryInstalledIdentity(dir.path(),"1.2.3",nullptr),"Installed identity rejects changed executable");
         using Identity=update::InstalledIdentity;
         check(update::inspectRecoveryInstalledIdentity(dir.path(),"1.2.3")==Identity::Broken,
