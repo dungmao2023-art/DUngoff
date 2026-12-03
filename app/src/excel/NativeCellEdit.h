@@ -7,6 +7,19 @@
 #include <QMap>
 #include <QStringView>
 namespace dung::excel {
+// Excel numeric cells have at most 15 reliable decimal digits. Keep
+// longer literal identifiers as text rather than round them on reopening.
+// Count mantissa digits only, ignoring leading zeros and the decimal point.
+inline bool nativeNumericPrecisionSafe(const QString& value){
+    int digits=0;bool nonzero=false;
+    for(const QChar ch:value){
+        if(ch=='e'||ch=='E')break;
+        if(ch<'0'||ch>'9')continue;
+        if(ch!='0')nonzero=true;
+        if(nonzero&&++digits>15)return false;
+    }
+    return true;
+}
 // Limited lossless edit primitive: replace the text of an existing plain
 // numeric or inline-string cell. Never rewrite the sheet, its namespaces,
 // styles, relationships, formulas, rich text, or extension elements.
@@ -96,6 +109,8 @@ inline bool patchPlainCell(const QByteArray& xml,int row,int col,const QString& 
         bool ok=false;const double n=replacement.toDouble(&ok);
         if(!numeric.match(replacement).hasMatch()||!ok||!std::isfinite(n))
             return ooxml::fail(error,"Enter a finite number");
+        if(!nativeNumericPrecisionSafe(replacement))
+            return ooxml::fail(error,"More than 15 numeric digits; enter as text using the full cell editor");
     }else{
         // Avoid OOXML escape sequences, XML-invalid controls and whitespace
         // requiring a change to xml:space (the rest of the XML stays intact).
@@ -124,7 +139,8 @@ inline bool scalarInput(const QString& value,QString* type,QString* error=nullpt
         return ooxml::fail(error,"Unsupported text character");
     static const QRegularExpression number(QStringLiteral(R"(\A[+-]?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\z)"));
     bool ok=false;const double n=value.toDouble(&ok);
-    *type=number.match(value).hasMatch()&&ok&&std::isfinite(n)?QStringLiteral("n"):QStringLiteral("inlineStr");
+    *type=number.match(value).hasMatch()&&ok&&std::isfinite(n)&&nativeNumericPrecisionSafe(value)
+        ?QStringLiteral("n"):QStringLiteral("inlineStr");
     return true;
 }
 inline QString scalarXml(QString prefix,QString address,QString style,const QString& type,QString value){

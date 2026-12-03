@@ -50,6 +50,19 @@ int main(int argc,char** argv){
     QByteArray formulaXml=xml;formulaXml.replace("<v>42</v>","<f>1+2</f><v>3</v>");
     check(!plainWorksheetForSave(formulaXml,&error)&&!patchPlainCell(formulaXml,0,0,"4",&patched,&error),
           "Reject formula edits and dependency-bearing worksheet saves");
+    QString scalarType;
+    check(scalarInput("123456789012345",&scalarType)&&scalarType=="n"&&
+          scalarInput("1.23456789012345e20",&scalarType)&&scalarType=="n"&&
+          scalarInput("0.00000123456789012345",&scalarType)&&scalarType=="n",
+          "Keep valid 15-digit numbers and scientific notation numeric");
+    check(scalarInput("1234567890123456",&scalarType)&&scalarType=="inlineStr"&&
+          scalarInput("9007199254740993",&scalarType)&&scalarType=="inlineStr"&&
+          scalarInput("1.234567890123456",&scalarType)&&scalarType=="inlineStr"&&
+          scalarInput("1000000000000000",&scalarType)&&scalarType=="inlineStr",
+          "Preserve long integer identifiers and overprecision decimals as text");
+    const QByteArray beforePrecision=patched;
+    check(!patchPlainCell(xml,0,0,"9007199254740993",&patched,&error)&&patched==beforePrecision,
+          "Refuse precision loss in type-preserving numeric edit");
     const QByteArray sparse=R"(<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:D1"/><sheetData><row r="1"><c r="A1" s="2"><v>42</v></c><c r="C1" t="inlineStr"><is><t>hello</t></is></c><c r="D1" s="3"/></row></sheetData></worksheet>)";
     check(patchScalarCell(sparse,0,0,"Mã 001",&patched,&error)&&
           patched.contains("r=\"A1\" s=\"2\" t=\"inlineStr\"")&&patched.contains("Mã 001"),
@@ -87,6 +100,14 @@ int main(int argc,char** argv){
     check(verifyGridBatch(sparse,{{0,0,"5"},{0,1,"001"}},&atomic,&error)&&
           atomic.contains("<v>5</v>")&&atomic.contains("r=\"B1\" t=\"inlineStr\""),
           "Validate multiple cells before publishing a batch");
+    QByteArray preciseBatch;
+    QVector<PlainCellChange> preciseCells;
+    check(parseGridTsv("9007199254740993\t123456789012345",0,0,&preciseCells,&error)&&
+          verifyGridBatch(sparse,preciseCells,&preciseBatch,&error)&&
+          preciseBatch.contains("r=\"A1\" s=\"2\" t=\"inlineStr\"")&&
+          preciseBatch.contains("9007199254740993")&&
+          preciseBatch.contains("<c r=\"B1\"><v>123456789012345</v></c>"),
+          "Native clipboard batch retains exact long identifier and adjacent numeric value");
     const auto previous=atomic;
     check(!verifyGridBatch(sparse,{{0,0,"5"},{1,1,"=A1"}},&atomic,&error)&&atomic==previous,
           "Failed batch never publishes partial worksheet");
