@@ -74,7 +74,7 @@ bool waitFor(const std::function<bool()>& f, int ms) {
 }
 void click(QWidget* vp, QPoint at, bool dbl = false) {
     for (int i = 0; i < (dbl ? 2 : 1); ++i) {
-        QMouseEvent pr(QEvent::MouseButtonPress, at, vp->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QMouseEvent pr(i==1?QEvent::MouseButtonDblClick:QEvent::MouseButtonPress, at, vp->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
         QApplication::sendEvent(vp, &pr);
         QMouseEvent re(QEvent::MouseButtonRelease, at, vp->mapToGlobal(at), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
         QApplication::sendEvent(vp, &re);
@@ -220,6 +220,25 @@ void runDoc(dung::Engine& eng, const QString& label, const QString& path, bool w
             note(label + QString(": viền khung ô: %1/%2 cột có điểm ảnh màu Excel ở cạnh trên").arg(hits).arg(r.width()));
             check(hits > r.width() / 2, label + ": khung ô Excel được VẼ ra điểm ảnh ở đúng toạ độ");
             view.unfreezeBlink();
+        }
+        // Exercise the actual double-click event, not two ordinary presses.
+        // Work on the engine's disposable copy; never save to the fixture.
+        if(ok&&!doc->readOnly()){
+            const std::string sample="Dung Office double click";
+            doc->command(".uno:EnterString",dung::Document::stringArg("StringName",sample));
+            doc->waitInputIdle();pump(300);
+            const auto pos=view.cellCursorViewRect().center();
+            click(vp,pos,true);
+            const bool selected=waitFor([&]{
+                return doc->selectionAs("text/plain;charset=utf-8")==sample;
+            },2500);
+            check(selected,label+": double click selects the entire cell text");
+            if(selected)vp->grab().save(outDir+"/"+label+"-double-click-selection.png");
+            QKeyEvent esc(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
+            QApplication::sendEvent(&view,&esc);
+            QKeyEvent escUp(QEvent::KeyRelease,Qt::Key_Escape,Qt::NoModifier);
+            QApplication::sendEvent(&view,&escUp);
+            pump(300);
         }
         // vùng nhiều ô: kéo chuột
         QMouseEvent pr(QEvent::MouseButtonPress, QPoint(120, 60), vp->mapToGlobal(QPoint(120, 60)), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);

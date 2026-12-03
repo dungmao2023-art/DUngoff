@@ -91,6 +91,12 @@ private:
     void sendMouse(int type, QMouseEvent* e, int count);
     void flushDragMove();
     void clearDragMove();
+    void cancelCalcDoubleClickSelection();
+    void tryCalcDoubleClickSelection();
+    QTimer m_calcDoubleClickTimer;
+    QRect m_calcDoubleClickCell;
+    int m_calcDoubleClickPart=-1;
+    bool m_calcDoubleClickFreshCaret=false,m_calcDoubleClickReleased=false;
     QVector<QPoint> graphicHandles() const;
     int graphicHandleAt(const QPoint&) const;
     bool nativeMorphCanvas() const;
