@@ -1053,6 +1053,7 @@ int MainWindow::checkOfficeWarmup(const QString& dir){
     QFile file(QDir(dir).filePath(QStringLiteral("office-warmup.log")));
     if(!file.open(QIODevice::WriteOnly|QIODevice::Text))return 1;
     QTextStream log(&file);
+    log<<"APP_VERSION "<<QCoreApplication::applicationVersion()<<'\n';log.flush();
     QElapsedTimer elapsed;elapsed.start();
     if(!EngineHost::instance().start()){
         log<<"FAIL engine startup: "<<EngineHost::instance().lastError()<<'\n';log.flush();return 1;
