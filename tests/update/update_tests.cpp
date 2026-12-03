@@ -254,6 +254,49 @@ int main(int argc, char** argv) {
         return s.sendToRunning(args.mid(3), 5000) ? 0 : 3;
     }
     testVersions();
+    // Recovery policy tests: this code makes a decision only; no executable
+    // is launched. The future external supervisor must supply verified facts.
+    {
+        using I=update::InstallOutcome;
+        using S=update::StartupOutcome;
+        using D=update::RecoveryDecision;
+        update::RecoveryFacts f;
+        f.previous="1.0.0";f.target="2.0.0";f.recoveryVersion="1.0.0";
+        f.consent=true;f.recoveryVerified=true;f.allProcessesStopped=true;
+        check(update::decideRecovery(f)==D::Wait,"Pending install does not trigger rollback");
+        f.install=I::Cancelled;
+        check(update::decideRecovery(f)==D::NoAutomaticRecovery,"User cancellation never triggers rollback");
+        f.install=I::Completed;f.startup=S::Healthy;
+        check(update::decideRecovery(f)==D::Finished,"Healthy startup completes update");
+        f.startup=S::Pending;
+        check(update::decideRecovery(f)==D::Wait,"Pending startup is not failure");
+        f.startup=S::Indeterminate;
+        check(update::decideRecovery(f)==D::NoAutomaticRecovery,"Ambiguous startup must not trigger rollback");
+        f.startup=S::Failed;
+        check(update::decideRecovery(f)==D::RestorePrevious,"Confirmed startup failure permits verified rollback");
+        f.install=I::Failed;f.startup=S::NotStarted;
+        check(update::decideRecovery(f)==D::RestorePrevious,"Confirmed installer failure permits verified rollback");
+        auto unsafe=f;unsafe.consent=false;
+        check(update::decideRecovery(unsafe)==D::NoAutomaticRecovery,"Rollback requires prior consent");
+        unsafe=f;unsafe.recoveryVerified=false;
+        check(update::decideRecovery(unsafe)==D::NoAutomaticRecovery,"Unverified rollback package rejected");
+        unsafe=f;unsafe.recoveryVersion="0.9.0";
+        check(update::decideRecovery(unsafe)==D::NoAutomaticRecovery,"Rollback only to exact previous release");
+        unsafe=f;unsafe.recoveryVersion="1.0";
+        check(update::decideRecovery(unsafe)==D::NoAutomaticRecovery,"Reject aliases for rollback package version");
+        unsafe=f;unsafe.allProcessesStopped=false;
+        check(update::decideRecovery(unsafe)==D::NoAutomaticRecovery,"No rollback over running process");
+        unsafe=f;unsafe.rollbackAlreadyAttempted=true;
+        check(update::decideRecovery(unsafe)==D::NoAutomaticRecovery,"Prevent rollback loop");
+        unsafe=f;unsafe.target=f.previous;
+        check(update::decideRecovery(unsafe)==D::NoAutomaticRecovery,"Same-version repair is not upgrade rollback");
+        unsafe=f;unsafe.target="0.9.0";
+        check(update::decideRecovery(unsafe)==D::NoAutomaticRecovery,"Reject downgrade attempt");
+        unsafe=f;unsafe.target="2.0.0-beta";
+        check(update::decideRecovery(unsafe)==D::NoAutomaticRecovery,"Reject prerelease automatic recovery");
+        unsafe=f;unsafe.previous="../bad";
+        check(update::decideRecovery(unsafe)==D::NoAutomaticRecovery,"Reject invalid release names");
+    }
     using Observation=update::AttemptObservation;
     check(update::observeUpdateAttempt("1.0.0","2.0.0","1.0.0")==Observation::OlderThanTarget,
           "old version after update attempt is not success");
