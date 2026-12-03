@@ -9,6 +9,7 @@
 #include <QSettings>
 #include <QRegularExpression>
 #include <QDebug>
+#include <QSslSocket>
 #include <QFileInfo>
 
 namespace {
@@ -75,9 +76,10 @@ int main(int argc,char** argv){
     QCoreApplication app(argc,argv);
     QCoreApplication::setOrganizationName(QStringLiteral("DungOffice"));
     QCoreApplication::setApplicationName(QStringLiteral("DungOffice"));
+    QCoreApplication::setLibraryPaths({QCoreApplication::applicationDirPath()});
     const auto args=app.arguments();
     // Packaged helper smoke test has no network, writes or installer launches.
-    if(args.size()==2&&args.at(1)==QStringLiteral("--self-test"))return 0;
+    if(args.size()==2&&args.at(1)==QStringLiteral("--self-test"))return QSslSocket::supportsSsl()?0:3;
 #ifndef Q_OS_WIN
     return 2;
 #else
