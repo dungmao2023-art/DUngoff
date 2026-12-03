@@ -334,9 +334,12 @@ void runDoc(dung::Engine& eng, const QString& label, const QString& path, bool w
         click(vp,QPoint(120,60));pump(500);
         check(view.cellSelectionViewRect()==view.cellCursorViewRect(),label + ": click một ô xóa viền vùng cũ");
         check(view.hasSingleCalcCellTarget(),label+": cached single cell target available without header queries");
+        const auto verifiedCell=view.selectedCellRange();
         const auto headerCount=view.headerQueries();
+        check(!verifiedCell.isEmpty()&&view.cachedCellRange()==verifiedCell&&view.headerQueries()==headerCount,
+              label+": cached range matches fresh verified geometry without engine query");
         view.handleEvent(LOK_CALLBACK_CONTEXT_CHANGED,QStringLiteral("com.sun.star.chart2.ChartDocument Chart"));
-        check(!view.hasSingleCalcCellTarget(),label+": cached formula target blocked in chart context");
+        check(!view.hasSingleCalcCellTarget()&&view.cachedCellRange().isEmpty(),label+": cached formula target blocked in chart context");
         view.handleEvent(LOK_CALLBACK_CONTEXT_CHANGED,QStringLiteral("com.sun.star.sheet.SpreadsheetDocument Cell"));
         check(view.hasSingleCalcCellTarget()&&view.headerQueries()==headerCount,label+": cached formula target restored without engine header query");
         const auto releases=view.mouseUpDispatches();
