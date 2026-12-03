@@ -353,7 +353,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         popup.setStyleSheet(QStringLiteral("QMenu#WorkspaceUtilityPopup{background:#F8FAFF;border:1px solid #CFD9E8;border-radius:12px;padding:6px;}"));
         auto* item=new QWidgetAction(&popup);auto* panel=new QWidget(&popup);auto* grid=new QGridLayout(panel);grid->setContentsMargins(5,5,5,5);grid->setSpacing(6);
         QString chosen;
-        for(int i=0;i<commands.size();++i){const auto pair=commands[i];auto* button=new QToolButton(panel);button->setText(pair.first);button->setAccessibleName(pair.first);button->setToolTip(pair.first);
+        for(int i=0;i<commands.size();++i){const auto pair=commands[i];auto* button=new QToolButton(panel);button->setText(pair.first);button->setAccessibleName(pair.first);button->setToolTip(pair.first);button->setProperty("utilityCommand",pair.second);
             button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);button->setIcon(dung::ui::icon(pair.second=="palette"?QStringLiteral("search"):dung::ui::iconNameForCommand(pair.second),theme::kBlueDark));button->setIconSize(QSize(25,25));button->setMinimumSize(108,66);button->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
             button->setStyleSheet(QStringLiteral("QToolButton{background:white;border:1px solid #DFE6F1;border-radius:9px;color:#24476E;padding:3px;} QToolButton:hover,QToolButton:focus{background:#E8F0FF;border-color:#2864BA;}"));
             if(target->readOnly()&&!target->hasNativePdfReader()&&(pair.second=="save"||pair.second=="word:replace"||pair.second.startsWith("xl:")))button->setEnabled(false);
@@ -2341,6 +2341,96 @@ int MainWindow::captureCreativeWorkspace(const QString& dir){
     auto* photoSend=m_image->findChild<QPushButton*>("ImageSendOffice");check(photoSend&&photoSend->isEnabled()&&m_image->renderForOffice().size()==photo.size(),"Image-to-Office route ready");
     auto* dataSend=m_data->findChild<QPushButton*>("DataSendOffice");check(dataSend&&dataSend->isEnabled()&&!m_data->renderForOffice().isNull(),"Dashboard-to-Office route ready");
     return errors?1:0;
+}
+
+int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QString& dir){
+    if(fixtures.size()!=4||!QDir().mkpath(dir))return 7;
+    QFile report(QDir(dir).filePath(QStringLiteral("focused-workspace.log")));
+    if(!report.open(QIODevice::WriteOnly|QIODevice::Text))return 7;
+    QTextStream log(&report);
+    int failures=0;
+    auto check=[&](bool ok,const QString& label){
+        log<<(ok?"PASS ":"FAIL ")<<label<<'\n';log.flush();if(!ok)++failures;
+    };
+    auto pump=[](int ms){QEventLoop loop;QTimer::singleShot(ms,&loop,&QEventLoop::quit);loop.exec();};
+    auto digest=[](const QString& path){
+        QFile file(path);QCryptographicHash hash(QCryptographicHash::Sha256);
+        return file.open(QIODevice::ReadOnly)&&hash.addData(&file)?hash.result():QByteArray{};
+    };
+    const QList<DocKind> kinds{DocKind::Text,DocKind::Spreadsheet,DocKind::Presentation,DocKind::Drawing};
+    const QStringList names{"word","excel","ppt","pdf"};
+    const QStringList handles{"WordPanelHandle","ExcelPanelHandle","PptFormatPanelHandle","PdfContextToggle"};
+    const QStringList panels{"WordAssistant","ExcelContextSuggestions","PptFormatPanel","PdfContextSidebar"};
+    const QList<QStringList> expected{
+        {"word:replace","word:vnSyllable","word:count","save"},
+        {"xl:formulaAssistant","xl:rangeTools","exportPdf","save"},
+        {"ppt.showHere","exportPdf","palette","save"},
+        {"pdfTools:search","pdfTools:ocr","pdfEditCopy","save"}
+    };
+    if(!EngineHost::instance().start()){check(false,QStringLiteral("engine startup"));return 7;}
+    resize(1366,768);show();pump(250);
+    for(int i=0;i<fixtures.size();++i){
+        const auto before=digest(fixtures[i]);
+        if(before.size()!=32){check(false,names[i]+" fixture fingerprint");continue;}
+        QString error;auto doc=EngineHost::instance().open(fixtures[i],&error);
+        if(!doc||doc->kind()!=kinds[i]){check(false,names[i]+" open real fixture: "+error);continue;}
+        addTab(new DocumentTab(std::move(doc)));pump(600);
+        auto* tab=current();
+        if(!tab||tab->kind()!=kinds[i]){check(false,names[i]+" current document");continue;}
+        if(i==3)check(tab->hasNativePdfReader(),names[i]+" native embedded reader");
+        auto* handle=tab->findChild<QPushButton*>(handles[i]);
+        auto* panel=tab->findChild<QWidget*>(panels[i]);
+        auto* utility=findChild<QToolButton*>(QStringLiteral("DocumentUtilityFloat"));
+        if(!handle||!panel||!utility){check(false,names[i]+" required UI components");continue;}
+        if(!panel->isVisible())handle->click();
+        pump(450);
+        check(panel->isVisible(),names[i]+" right panel opens");
+        // Select text/cells through the existing engine command, without
+        // mutating the fixture. PPT/PDF retain their genuine initial contexts.
+        if(i<2){tab->runCommand(QStringLiteral(".uno:SelectAll"));pump(350);}
+        for(const QSize size:{QSize(1366,768),QSize(1100,700)}){
+            resize(size);pump(300);
+            const QString prefix=names[i]+QStringLiteral("-%1x%2").arg(size.width()).arg(size.height());
+            check(grab().save(QDir(dir).filePath(prefix+QStringLiteral("-editor.png"))),prefix+" real editor screenshot");
+            check(panel->isVisible()&&panel->width()>0,prefix+" contextual inspector visible");
+            check(utility->isVisible()&&utility->isEnabled(),prefix+" utility trigger visible");
+            // A real QMenu::exec nested loop: inspect the actual popup and
+            // dismiss it without issuing any mutation or save dialog.
+            bool captured=false,correct=false;
+            QTimer dismiss;dismiss.setSingleShot(true);
+            connect(&dismiss,&QTimer::timeout,this,[&]{
+                auto* popup=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                if(!popup||popup->objectName()!=QLatin1String("WorkspaceUtilityPopup"))return;
+                QStringList commands;
+                for(auto* button:popup->findChildren<QToolButton*>()){
+                    const auto id=button->property("utilityCommand").toString();
+                    if(!id.isEmpty()&&button->isVisible()&&!button->icon().isNull())commands<<id;
+                }
+                correct=commands.size()==expected[i].size();
+                for(const auto& id:expected[i])correct=correct&&commands.contains(id);
+                captured=popup->grab().save(QDir(dir).filePath(prefix+QStringLiteral("-floatmenu.png")));
+                popup->close();
+            });
+            // Never leave a test blocked in a nested menu on an unexpected
+            // popup/platform failure.
+            QTimer watchdog;watchdog.setSingleShot(true);
+            connect(&watchdog,&QTimer::timeout,this,[]{
+                if(auto* popup=QApplication::activePopupWidget())popup->close();
+            });
+            dismiss.start(200);watchdog.start(1500);
+            if(utility->isVisible()&&utility->isEnabled())utility->click();
+            dismiss.stop();watchdog.stop();pump(100);
+            check(captured&&correct,prefix+" real four-action utility popup screenshot");
+            check(current()==tab&&!QApplication::activePopupWidget(),prefix+" popup dismissal preserves document");
+        }
+        handle->click();pump(450);
+        check(!panel->isVisible(),names[i]+" right panel closes");
+        handle->click();pump(450);
+        check(panel->isVisible(),names[i]+" right panel reopens");
+        check(digest(fixtures[i])==before,names[i]+" fixture unchanged");
+    }
+    log<<"Failures: "<<failures<<'\n';log.flush();
+    return failures?7:0;
 }
 
 int MainWindow::captureShots(const QString& dir) {

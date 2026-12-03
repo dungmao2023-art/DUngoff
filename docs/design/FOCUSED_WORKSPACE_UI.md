@@ -22,3 +22,7 @@ Long contextual action labels span both columns instead of clipping; full toolti
 ## Windows ribbon number-format rendering fix (staged)
 
 The initial Windows screenshot exposed a dark native split-button strip. Excel number format now uses an ordinary labelled button and a small custom arrow, both opening the same menu without changing the cell. General remains an explicit menu command. Existing confirmed/disabled-state synchronization and all number-format commands remain. Regression covers opening either control without a write, explicit General, percentage state, and absence of a native split menu. Requires Windows screenshot validation; the change is staged on a follow-up ref until the currently running #261 CI completes.
+
+## Real editor visual acceptance (staged)
+
+New isolated QA entry point opens the four existing CI fixtures in actual editor tabs, requires the native PDF reader, opens/closes/reopens each right inspector, captures editor and real context-specific four-action FloatMenu at 1366×768 and 1100×700, checks expected action IDs and dismissal, and verifies original fixture SHA-256 remains unchanged. Windows full CI must pass this test before packaging. These screenshots are not the standalone Ribbon mocks. This is a test implementation, not a recorded PASS; visual comparison and mutation/round-trip checks remain separate.
