@@ -3,6 +3,7 @@
 #include "UpdateCore.h"
 #include "RecoveryHealthProbe.h"
 #include "RecoverySetupExecution.h"
+#include "RecoverySupervisor.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -256,6 +257,51 @@ int main(int argc, char** argv) {
         return s.sendToRunning(args.mid(3), 5000) ? 0 : 3;
     }
     testVersions();
+    {
+        QTemporaryDir fixture;
+        QDir root(fixture.path());
+        check(fixture.isValid()&&root.mkpath("updates/transaction")&&root.mkpath("installed"),
+              "Create isolated supervisor transaction fixture");
+        update::SupervisorRequest req;
+        req.previous="1.0.0";req.target="2.0.0";
+        req.installRoot=root.filePath("installed");
+        req.transactionRoot=root.filePath("updates");
+        req.transactionDir=root.filePath("updates/transaction");
+        req.previousInstaller=QDir(req.transactionDir).filePath("DungOffice-Setup-1.0.0-x64.exe");
+        req.targetInstaller=QDir(req.transactionDir).filePath("DungOffice-Setup-2.0.0-x64.exe");
+        auto write=[](const QString& path,const QByteArray& data){
+            QFile f(path);return f.open(QIODevice::WriteOnly|QIODevice::Truncate)&&f.write(data)==data.size();
+        };
+        const QByteArray previous="synthetic previous package; never execute",target="synthetic target package; never execute";
+        req.previousHash=QString::fromLatin1(hexOf(previous));req.targetHash=QString::fromLatin1(hexOf(target));
+        check(write(req.previousInstaller,previous)&&write(req.targetInstaller,target),"Create synthetic packages");
+        check(!update::recoveryRequestValid(req),"Supervisor rejects missing consent");
+        req.authorized=true;
+        check(update::recoveryRequestValid(req),"Supervisor validates exact package identities and isolated paths");
+        auto invalid=req;invalid.target=invalid.previous;
+        check(!update::recoveryRequestValid(invalid),"Supervisor rejects same-version recovery transaction");
+        invalid=req;invalid.previousHash=req.targetHash;
+        check(!update::recoveryRequestValid(invalid),"Supervisor rejects mismatched package digest");
+        invalid=req;invalid.transactionRoot=req.installRoot;
+        check(!update::recoveryRequestValid(invalid),"Supervisor rejects install tree as transaction root");
+        invalid=req;invalid.previousInstaller=req.targetInstaller;
+        check(!update::recoveryRequestValid(invalid),"Supervisor rejects wrong installer name");
+        check(update::superviseRecovery(req)==update::SupervisorResult::Refused,
+              "Supervisor refuses synthetic installation without installed identity; never launches fixture");
+        check(!QFileInfo::exists(QDir(req.transactionDir).filePath("install.claim")),
+              "Refusal does not mark installation attempted");
+#ifdef Q_OS_WIN
+        check(update::writeRecoveryMarker(req.transactionDir,"rollback.claim"),"Persist one-shot Windows rollback claim");
+        check(!update::writeRecoveryMarker(req.transactionDir,"rollback.claim"),"Reject duplicate persistent claim");
+        check(write(QDir(req.transactionDir).filePath("install.claim"),"")&&
+              !update::writeRecoveryMarker(req.transactionDir,"install.claim"),"Empty marker still consumes install claim");
+#endif
+        check(update::publishRecoveryResult(req,"fixture-result","no execution"),"Write atomic transaction result");
+        QFile report(QDir(req.transactionDir).filePath("result.json"));
+        check(report.open(QIODevice::ReadOnly)&&QJsonDocument::fromJson(report.readAll()).object()
+              .value("result").toString()=="fixture-result","Read published transaction result");
+    }
+
     {
         using update::classifyRecoverySetupExit;
         using I=update::InstallOutcome;
