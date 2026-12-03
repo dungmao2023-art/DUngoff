@@ -127,6 +127,41 @@ int main(int argc,char** argv){
                 if(mode){mode->setChecked(false);reader->editReader();
                     check(mode->isChecked(),"shell edit action activates native PDF text mode");}
             }
+            if(pdfedit::available()&&file){
+                auto* canvas=reader->findChild<QWidget*>("pdfPageCanvas");
+                auto* props=reader->findChild<QWidget*>("PdfContextTextProperties");
+                auto* scale=reader->findChild<QComboBox*>("PdfContextScalePreset");
+                const auto base=file->text();
+                const auto objects=pdfedit::inspectTextObjects(base,1,hash);
+                const auto image=printrender::previewText(base,1,QSize(1800,2520),QString()).image;
+                check(canvas&&props&&scale&&props->isHidden(),"Inline PDF properties hidden until native text is selected");
+                if(canvas&&props&&scale&&objects.objects.size()==1&&!image.isNull()){
+                    const auto size=QSizeF(image.size()).scaled(QSizeF(canvas->size()),Qt::KeepAspectRatio);
+                    const auto point=objects.objects.first().bounds.center();
+                    const QPointF hit((canvas->width()-size.width())/2+point.x()*size.width(),
+                        (canvas->height()-size.height())/2+point.y()*size.height());
+                    QMouseEvent click(QEvent::MouseButtonPress,hit,canvas->mapToGlobal(hit.toPoint()),
+                        Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+                    QApplication::sendEvent(canvas,&click);QApplication::processEvents();
+                    auto* field=canvas->findChild<QLineEdit*>("pdfInlineTextEditor");
+                    check(field&&!field->isHidden()&&props->isVisible(),"Native text selection exposes inline sidebar properties");
+                    if(field&&!field->isHidden()){
+                        const int preset=scale->findData(125);
+                        check(preset>=0,"125 percent size preset available");
+                        if(preset>=0){
+                            scale->setCurrentIndex(preset);
+                            QMetaObject::invokeMethod(scale,"activated",Qt::DirectConnection,Q_ARG(int,preset));
+                            QApplication::processEvents();
+                            check(reader->readerDirty()&&dungpdf::fingerprint(base)==hash,
+                                "Sidebar size change remains an unapplied draft without file mutation");
+                        }
+                        QKeyEvent esc(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
+                        QApplication::sendEvent(field,&esc);QApplication::processEvents();
+                        check(!reader->readerDirty()&&props->isHidden()&&dungpdf::fingerprint(base)==hash,
+                            "Esc discards styling draft and hides sidebar properties");
+                    }
+                }else check(false,"Embedded native text properties fixture available");
+            }
             if(next&&page){next->click();check(page->value()==2,"embedded reader page navigation");}
             auto* zoom=reader->findChild<QComboBox*>("pdfReaderZoom");
             check(zoom!=nullptr,"embedded zoom control present");
