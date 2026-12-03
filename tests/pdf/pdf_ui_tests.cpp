@@ -159,7 +159,6 @@ int main(int argc,char** argv){
                 check(canvas&&toggle&&move&&file&&undo,"Native image gesture controls exist");
                 if(canvas&&toggle&&move&&file&&undo){
                     const auto working=file->text();
-                    toggle->click();move->click();QApplication::processEvents();
                     const auto raster=printrender::previewText(working,1,QSize(1800,2520),QString()).image;
                     auto pixel=[&](QPointF normalized){
                         const auto size=QSizeF(raster.size()).scaled(QSizeF(canvas->size()),Qt::KeepAspectRatio);
@@ -171,6 +170,17 @@ int main(int argc,char** argv){
                         QMouseEvent event(type,at,canvas->mapToGlobal(at.toPoint()),button,buttons,Qt::NoModifier);
                         QApplication::sendEvent(canvas,&event);
                     };
+                    auto* direct=reader->findChild<QPushButton*>("pdfDirectEditMode");
+                    check(direct&&direct->isChecked(),"Direct edit mode ready for image recognition");
+                    mouse(QEvent::MouseButtonPress,QPointF(.35,.45),Qt::LeftButton,Qt::LeftButton);
+                    mouse(QEvent::MouseButtonRelease,QPointF(.35,.45),Qt::LeftButton,Qt::NoButton);
+                    QApplication::processEvents();
+                    check(toggle->isChecked()&&move->isChecked()&&!reader->readerDirty()&&
+                          dungpdf::fingerprint(working)==imageHash,
+                          "Direct click selects native PDF image without changing PDF");
+                    // Keep the established drag regression independent of the automatic mode check.
+                    toggle->setChecked(false);toggle->setChecked(true);move->setChecked(true);
+                    QApplication::processEvents();
                     mouse(QEvent::MouseButtonPress,QPointF(.35,.45),Qt::LeftButton,Qt::LeftButton);
                     mouse(QEvent::MouseMove,QPointF(.58,.63),Qt::NoButton,Qt::LeftButton);
                     QElapsedTimer timer;timer.start();
