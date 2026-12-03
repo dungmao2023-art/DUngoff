@@ -260,6 +260,13 @@ void runDoc(dung::Engine& eng, const QString& label, const QString& path, bool w
         for(int i=0;i<10;++i)stable=stable&&view.selectedCellRange()==stableRange;
         check(!stableRange.isEmpty()&&stable&&view.headerQueries()==queryBefore+10&&view.headerRepaints()==paintBefore,
               label+": xác minh vùng 10 lần, không vẽ lại tiêu đề nếu dữ liệu không đổi");
+        view.handleEvent(LOK_CALLBACK_GRAPHIC_SELECTION,QStringLiteral("1200, 900, 2400, 1800"));
+        check(view.selectedCellRange().isEmpty(),label+": drawing selection cannot reuse the old cell range");
+        view.handleEvent(LOK_CALLBACK_GRAPHIC_SELECTION,QStringLiteral("EMPTY"));
+        view.handleEvent(LOK_CALLBACK_CONTEXT_CHANGED,QStringLiteral("com.sun.star.chart2.ChartDocument Chart"));
+        check(view.selectedCellRange().isEmpty(),label+": embedded chart without geometry cannot reuse cell range");
+        view.handleEvent(LOK_CALLBACK_CONTEXT_CHANGED,QStringLiteral("com.sun.star.sheet.SpreadsheetDocument Cell"));
+        check(view.selectedCellRange()==stableRange,label+": return to cell context restores verified range");
         const QRect selection = view.cellSelectionViewRect();
         const QRect cell = view.cellCursorViewRect();
         const bool covers = selection.width() > cell.width() && selection.height() > cell.height() &&
