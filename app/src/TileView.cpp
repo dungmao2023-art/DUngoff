@@ -168,7 +168,7 @@ void TileView::resetForPartChange() {
     cancelGraphicDrag();
     m_visibleAreaSent=false;
     clearDragMove();m_dragStarted=false;m_lastDragValid=false;m_pressButtons=0;
-    m_hasCell = false; m_cellCursor = QRect(); m_rows.clear(); m_cols.clear(); m_pickValid = false; m_pickComplete = false;
+    m_hasCell = false; m_cellCursor = QRect(); m_rows.clear(); m_cols.clear(); m_headerZoom=-1; m_pickValid = false; m_pickComplete = false;
     m_tiles.clear(); m_dirtyTiles.clear(); m_deferredPaint=QRegion(); m_tilePaintTimer.stop();
     m_selection.clear();
     m_graphicBounds=QRect();m_graphicPayload.clear();m_graphicDrag=0;
@@ -252,6 +252,7 @@ void TileView::requestHeaders() {
             if(a[i].text!=b[i].text||a[i].endPx!=b[i].endPx)return false;
         return true;
     };
+    m_headerZoom=m_zoom;
     const bool rowsChanged=rowStart!=m_rowStartPx||!same(rows,m_rows);
     const bool colsChanged=colStart!=m_colStartPx||!same(cols,m_cols);
     if(!rowsChanged&&!colsChanged)return;
@@ -921,6 +922,13 @@ QString TileView::selectedCellRange(bool verifyGesture) {
     if (area.isEmpty()) return {};
     if (verifyGesture && (!m_pickComplete || !m_pickValid || !area.contains(m_pickStart) || !area.contains(m_pickEnd))) return {};
     requestHeaders(); // engine trả tên hàng/cột theo viewport hiện tại
+    return cachedCellRange(verifyGesture);
+}
+QString TileView::cachedCellRange(bool verifyGesture) const {
+    if(!m_isCalc||!m_hasCell||calcObjectSelected()||m_headerZoom!=m_zoom)return {};
+    const QRect area=!m_cellArea.isEmpty()?m_cellArea:m_cellCursor;
+    if(area.isEmpty())return {};
+    if(verifyGesture&&(!m_pickComplete||!m_pickValid||!area.contains(m_pickStart)||!area.contains(m_pickEnd)))return {};
     const double scale = twipsPerPx();
     auto edges = [](const QVector<Header>& headers, int start, double lo, double hi) -> QPair<QString, QString> {
         QString first, last;
