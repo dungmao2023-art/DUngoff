@@ -101,6 +101,22 @@ int main(int argc,char** argv){
         auto* reader=PdfToolsDialog::createEmbeddedReader(&host,source);
         check(reader&&reader->parentWidget()==&host&&!reader->isWindow(),"PDF reader embedded in document host");
         if(reader){
+            auto* layout=new QVBoxLayout(&host);
+            layout->addWidget(reader);host.resize(1100,820);host.show();QApplication::processEvents();
+            auto* sidebar=reader->findChild<QWidget*>("PdfContextSidebar");
+            auto* sidebarToggle=reader->findChild<QPushButton*>("PdfContextToggle");
+            check(sidebar&&sidebarToggle&&sidebarToggle->isChecked()&&sidebar->isVisible(),
+                  "Embedded PDF contextual sidebar visible by default");
+            if(sidebar&&sidebarToggle){
+                sidebarToggle->click();QApplication::processEvents();
+                check(sidebar->isHidden(),"PDF contextual sidebar collapses");
+                sidebarToggle->click();QApplication::processEvents();
+                check(sidebar->isVisible(),"PDF contextual sidebar reopens");
+                auto* direct=reader->findChild<QPushButton*>("pdfDirectEditMode");
+                auto* color=reader->findChild<QPushButton*>("pdfTextColor");
+                check(direct&&sidebar->isAncestorOf(direct)&&color&&color->isHidden(),
+                      "PDF sidebar reuses native actions and hides text styling without an active edit");
+            }
             auto* file=reader->findChild<QLineEdit*>("pdfReaderSource");
             auto* next=reader->findChild<QPushButton*>("pdfNextPage");
             auto* page=reader->findChild<QSpinBox*>("pdfPageNumber");
