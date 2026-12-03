@@ -916,7 +916,7 @@ void TileView::mouseReleaseEvent(QMouseEvent* e) {
 QString TileView::selectedCellRange(bool verifyGesture) {
     // Cell cursor callbacks can retain the last selected cells while the
     // user works on a drawing or chart. They are not a valid data target.
-    if (!m_isCalc || !m_hasCell || m_calcGraphicBounds.isValid() || m_calcChartContext) return {};
+    if (!m_isCalc || !m_hasCell || calcObjectSelected()) return {};
     const QRect area = !m_cellArea.isEmpty() ? m_cellArea : m_cellCursor;
     if (area.isEmpty()) return {};
     if (verifyGesture && (!m_pickComplete || !m_pickValid || !area.contains(m_pickStart) || !area.contains(m_pickEnd))) return {};
