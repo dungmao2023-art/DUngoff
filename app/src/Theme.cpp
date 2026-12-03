@@ -43,7 +43,7 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QToolTip { background: #17294D; color: white; border: none; padding: 4px 8px; }
 
 /* ===== Thanh bên ===== */
-QWidget#Sidebar { background: #FBFCFF; border-right: 1px solid #DCE5F2; }
+QWidget#Sidebar { background: #EFF3FA; border-right: 1px solid #D4DDEB; }
 QWidget#SideScrollBody, QScrollArea#SideScroll { background: transparent; border: none; }
 QLabel#SideBrand { font-size: 17px; font-weight: 700; color: #17294D; }
 QLabel#SideSub { font-size: 9px; font-weight: 700; color: #8A97B4; letter-spacing: 1px; }
@@ -53,7 +53,10 @@ QPushButton#NavItem {
   text-align: left; padding: 3px 8px; font-size: 13px; color: #4A5A7C; min-height: 34px;
 }
 QPushButton#NavItem:hover { background: #EEF4FF; }
-QPushButton#NavItem:checked { background: #E8F0FF; border-left: 3px solid #2864BA; color: #17294D; font-weight: 700; }
+QPushButton#NavItem:checked, QPushButton#NavItem[activeOffice="true"] { background: #DCE8FC; border-left: 3px solid #2875E5; color: #12366A; font-weight: 700; }
+QPushButton#NavItem[officeKind="excel"][activeOffice="true"] { background:#E0F3E8; border-left-color:#16804E; color:#14633F; }
+QPushButton#NavItem[officeKind="ppt"][activeOffice="true"] { background:#FCE8DA; border-left-color:#C45530; color:#924320; }
+QPushButton#NavItem[officeKind="pdf"][activeOffice="true"] { background:#FBE3E4; border-left-color:#B94449; color:#96343C; }
 QFrame#PrivacyCard { background: #F0F6FF; border: 1px solid #DCE5F2; border-radius: 12px; }
 QFrame#PrivacyCard QLabel { color: #4A5A7C; font-size: 11px; }
 QWidget#Sidebar[compact="true"] QPushButton#NavItem { padding: 3px 3px; min-height: 30px; text-align: center; }
@@ -63,7 +66,12 @@ QPushButton#SidebarPin:hover { background:#DCE9FF; }
 
 /* ===== Thanh trên ===== */
 QWidget#TopBar { background: white; }
-QWidget#TopRow { background: white; border-bottom: 1px solid #E6EDF7; }
+QWidget#TopRow { background: #F1F5FC; border-bottom: 1px solid #D8E1EF; }
+QLabel#WorkspaceBrand { font-size:16px;font-weight:700;color:#142342; }
+QLabel#WorkspaceVersion { color:#52647C;font-size:11px;padding:0 7px; }
+QLabel#WorkspaceFree { color:#146548;background:#D9F5E7;border-radius:8px;padding:4px 9px;font-weight:600; }
+QPushButton#WorkspaceSearch { background:#FAFCFF;border:1px solid #C9D5E6;border-radius:9px;text-align:left;padding:4px 9px;color:#52647C; }
+QPushButton#WorkspaceSearch:hover, QPushButton#WorkspaceSearch:focus { background:white;border-color:#2875E5; }
 QPushButton#TopTab {
   background: transparent; border: none; border-bottom: 3px solid transparent; border-radius: 0;
   padding: 0 12px; font-size: 13px; font-weight: 600; color: #6B7A99;
@@ -134,7 +142,11 @@ QTabBar#DocTabBar::tab {
   padding: 6px 12px; margin-right: 3px; border-top-left-radius: 8px; border-top-right-radius: 8px;
   min-width: 120px; max-width: 240px;
 }
-QTabBar#DocTabBar::tab:selected { background: white; font-weight: 700; }
+QTabBar#DocTabBar::tab:selected { background: white; font-weight: 700; border-bottom: 3px solid #2875E5; }
+QTabBar#DocTabBar::tab:hover:!selected { background:#F2F6FD; }
+QToolButton#NewDocumentTab { background:#F4F8FF;border:1px solid #DCE5F2;border-radius:7px;font-size:20px;color:#285BA7; }
+QToolButton#NewDocumentTab:hover { background:#E2ECFF; }
+QToolButton#NewDocumentTab::menu-indicator { image:none; }
 
 /* ===== Thanh công thức / ô nhập ===== */
 QWidget#FormulaBar { background: white; border-bottom: 1px solid #E6EDF7; }

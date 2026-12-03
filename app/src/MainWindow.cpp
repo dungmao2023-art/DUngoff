@@ -95,6 +95,7 @@
 #include <QTimer>
 #include <QStyle>
 #include <QToolButton>
+#include <QMenu>
 #include <QVBoxLayout>
 #include <QAbstractButton>
 #include <QPainter>
@@ -232,6 +233,19 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     m_tabs->setDocumentMode(true);
     m_tabs->tabBar()->setElideMode(Qt::ElideRight); // tên dài cắt phần cuối, giữ phần đầu
     m_tabs->tabBar()->setUsesScrollButtons(true);
+    m_tabs->tabBar()->setIconSize(QSize(20,20));
+    auto* addDocument=new QToolButton(m_tabs);
+    addDocument->setObjectName(QStringLiteral("NewDocumentTab"));
+    addDocument->setText(QStringLiteral("+"));addDocument->setFixedSize(32,30);
+    addDocument->setAccessibleName(tr("Tạo hoặc mở tài liệu"));addDocument->setToolTip(addDocument->accessibleName());
+    auto* createMenu=new QMenu(addDocument);
+    createMenu->addAction(tr("Word mới"),this,[this]{newDoc(DocKind::Text);});
+    createMenu->addAction(tr("Excel mới"),this,[this]{newDoc(DocKind::Spreadsheet);});
+    createMenu->addAction(tr("PowerPoint mới"),this,[this]{newDoc(DocKind::Presentation);});
+    createMenu->addAction(tr("Mở PDF"),this,[this]{openDialog(QStringLiteral("PDF (*.pdf)"));});
+    createMenu->addSeparator();createMenu->addAction(tr("Mở tệp…"),this,[this]{openDialog();});
+    addDocument->setMenu(createMenu);addDocument->setPopupMode(QToolButton::InstantPopup);
+    m_tabs->setCornerWidget(addDocument,Qt::TopRightCorner);
     dv->addWidget(m_ribbon);
     dv->addWidget(m_tabs, 1);
     m_stack->addWidget(m_home);
@@ -471,10 +485,10 @@ QWidget* MainWindow::buildSidebar() {
     auto* nl = new QVBoxLayout(names);
     nl->setContentsMargins(0, 0, 0, 0);
     nl->setSpacing(0);
-    auto* brand = new QLabel(tr("Dũng<span style='color:#2864BA;font-weight:400'>Office</span>"), names);
+    auto* brand = new QLabel(tr("Dũng Office"), names);
     brand->setObjectName(QStringLiteral("SideBrand"));
     brand->setTextFormat(Qt::RichText);
-    auto* sub = new QLabel(tr("FREE · VIỆT NAM"), names);
+    auto* sub = new QLabel(tr("Miễn phí · Việt Nam"), names);
     sub->setObjectName(QStringLiteral("SideSub"));
     nl->addWidget(brand);
     nl->addWidget(sub);
@@ -546,10 +560,15 @@ QWidget* MainWindow::buildSidebar() {
     section(tr("KHÔNG GIAN LÀM VIỆC"));
     auto* home = make(tr("Trang chủ"), sym("home"), true);
     auto* docs = make(tr("Tài liệu đang mở"), sym("docs"), true);
-    auto* word = make(tr("Soạn thảo Word"), app(QStringLiteral("W"), theme::kWord), false);
-    auto* excel = make(tr("Bảng tính Excel"), app(QStringLiteral("X"), theme::kExcel), false);
+    auto* word = make(tr("Word"), app(QStringLiteral("W"), theme::kWord), false);
+    auto* excel = make(tr("Excel"), app(QStringLiteral("X"), theme::kExcel), false);
     auto* ppt = make(tr("PowerPoint"), app(QStringLiteral("P"), theme::kPowerPoint), false);
-    auto* pdf = make(tr("Công cụ PDF"), app(QStringLiteral("PDF"), theme::kPdf), false);
+    auto* pdf = make(tr("PDF"), app(QStringLiteral("PDF"), theme::kPdf), false);
+    const QList<QPushButton*> officeButtons{word,excel,ppt,pdf};
+    const QStringList officeKinds{QStringLiteral("word"),QStringLiteral("excel"),QStringLiteral("ppt"),QStringLiteral("pdf")};
+    for(int i=0;i<officeButtons.size();++i){officeButtons[i]->setProperty("officeKind",officeKinds[i]);officeButtons[i]->setProperty("activeOffice",false);}
+    auto* tmpl = make(tr("Mẫu"), sym("templates"), true);
+    auto* tools = make(tr("Chuyển đổi & công cụ"), sym("tools"), true);
     section(tr("THIẾT KẾ & SÁNG TẠO"));
     auto* design=make(tr("Dũng Design"),app(QStringLiteral("D"),QColor("#7656B4")),true);
     auto* diagram=make(tr("Dũng Diagram"),app(QStringLiteral("↔"),QColor("#267B69")),true);
@@ -564,8 +583,6 @@ QWidget* MainWindow::buildSidebar() {
     side->setProperty("dataBtn",QVariant::fromValue<QObject*>(data));
     connect(data,&QPushButton::clicked,this,&MainWindow::showData);
     section(tr("TẬP TIN & CÔNG CỤ"));
-    auto* tmpl = make(tr("Kho mẫu"), sym("templates"), true);
-    auto* tools = make(tr("Công cụ"), sym("tools"), true);
     section(tr("QUẢN TRỊ CÔNG VIỆC"));
     auto* notes=make(tr("Ghi chú"),app(QStringLiteral("N"),QColor("#9C6F2E")),true);
     auto* calendar=make(tr("Quản lý công việc"),app(QStringLiteral("▦"),QColor("#2864BA")),true);
@@ -616,18 +633,15 @@ QPushButton#FeedbackNav:focus { border:2px solid #B9D0FF; }
     m_navFullOnly << card;
 
     home->setChecked(true);
-    word->setToolTip(tr("Tạo tài liệu Word mới"));
-    excel->setToolTip(tr("Tạo sổ làm việc Excel mới"));
-    ppt->setToolTip(tr("Tạo bản trình chiếu mới"));
-    pdf->setToolTip(tr("Mở tệp PDF để xem và dùng công cụ PDF"));
+    word->setToolTip(tr("Chuyển đến Word đang mở hoặc tạo mới"));
+    excel->setToolTip(tr("Chuyển đến Excel đang mở hoặc tạo mới"));
+    ppt->setToolTip(tr("Chuyển đến PowerPoint đang mở hoặc tạo mới"));
+    pdf->setToolTip(tr("Chuyển đến PDF đang mở hoặc chọn tệp"));
     connect(home, &QPushButton::clicked, this, &MainWindow::showHome);
     connect(docs, &QPushButton::clicked, this, &MainWindow::showDocuments);
     connect(tmpl, &QPushButton::clicked, this, &MainWindow::showTemplates);
     connect(tools, &QPushButton::clicked, this, &MainWindow::showToolbox);
-    connect(word, &QPushButton::clicked, this, [this] { newDoc(DocKind::Text); });
-    connect(excel, &QPushButton::clicked, this, [this] { newDoc(DocKind::Spreadsheet); });
-    connect(ppt, &QPushButton::clicked, this, [this] { newDoc(DocKind::Presentation); });
-    connect(pdf, &QPushButton::clicked, this, [this] { openDialog(QStringLiteral("PDF (*.pdf)")); });
+    for(int i=0;i<officeButtons.size();++i)connect(officeButtons[i],&QPushButton::clicked,this,[this,k=officeKinds[i]]{activateKind(k);});
     connect(open, &QPushButton::clicked, this, [this] { openDialog(); });
     connect(about, &QPushButton::clicked, this, &MainWindow::showAbout);
     side->setProperty("homeBtn", QVariant::fromValue<QObject*>(home));
@@ -848,6 +862,7 @@ void MainWindow::activateKind(const QString& kind) {
     if (kind == QLatin1String("excel")) want = DocKind::Spreadsheet;
     else if (kind == QLatin1String("ppt")) want = DocKind::Presentation;
     else if (kind == QLatin1String("pdf")) want = DocKind::Drawing;
+    if(auto* active=current();active&&active->kind()==want){showDocuments();return;}
     for (int i = 0; i < m_tabs->count(); ++i) {
         auto* t = qobject_cast<DocumentTab*>(m_tabs->widget(i));
         if (t && t->document()->kind() == want) {
@@ -856,11 +871,10 @@ void MainWindow::activateKind(const QString& kind) {
             return;
         }
     }
-    // Chưa có tài liệu loại này: về Trang chủ và nói rõ, KHÔNG tự tạo tài liệu.
-    showHome();
-    statusBar()->showMessage(tr("Chưa mở tài liệu %1 nào — chọn một thẻ ở Trang chủ để tạo hoặc mở.").arg(
-        kind == QLatin1String("word") ? QStringLiteral("Word") : kind == QLatin1String("excel") ? QStringLiteral("Excel")
-        : kind == QLatin1String("ppt") ? QStringLiteral("PowerPoint") : QStringLiteral("PDF")), 6000);
+    // A tool click opens its existing document or creates one; the + menu is
+    // the explicit way to create another document of the same kind.
+    if(want==DocKind::Drawing)openDialog(QStringLiteral("PDF (*.pdf)"));
+    else newDoc(want);
 }
 
 DocumentTab* MainWindow::current() const { return qobject_cast<DocumentTab*>(m_tabs->currentWidget()); }
@@ -1468,15 +1482,12 @@ int kindRank(dung::DocKind k) {
     default: return 4;
     }
 }
-// All documents remain alive; only the current app's tabs are visible.
+// The approved workspace keeps every open document reachable across tools.
 void filterDocumentTabs(QTabWidget* tabs,int index) {
     if(index<0||index>=tabs->count())return;
-    const QVariant group=tabs->widget(index)->property("documentKind");
     QSignalBlocker block(tabs);
-    tabs->setTabVisible(index,true);
+    for(int i=0;i<tabs->count();++i)if(!tabs->isTabVisible(i))tabs->setTabVisible(i,true);
     tabs->setCurrentIndex(index);
-    for(int i=0;i<tabs->count();++i)
-        tabs->setTabVisible(i,tabs->widget(i)->property("documentKind")==group);
 }
 QColor kindColor(dung::DocKind k) {
     switch (k) {
@@ -1643,7 +1654,11 @@ int MainWindow::insertDocumentTab(DocumentTab* tab,int position){
     m_groupChanging=true;
     const int idx=m_tabs->insertTab(position,tab,tab->title());
     m_groupChanging=changing;
-    m_tabs->tabBar()->setTabTextColor(idx,kindColor(tab->document()->kind()));
+    const auto kind=tab->kind();
+    const QString mark=kind==DocKind::Text?QStringLiteral("W"):kind==DocKind::Spreadsheet?QStringLiteral("X"):
+        kind==DocKind::Presentation?QStringLiteral("P"):QStringLiteral("PDF");
+    m_tabs->setTabIcon(idx,shell::icon(shell::badge(mark,kindColor(kind),Qt::white,22,devicePixelRatioF())));
+    m_tabs->tabBar()->setTabTextColor(idx,QColor(QStringLiteral("#17294D")));
     m_tabs->setTabToolTip(idx,tab->activeFilePath().isEmpty()?tab->title():QDir::toNativeSeparators(tab->activeFilePath()));
     return idx;
 }
@@ -1734,6 +1749,12 @@ void MainWindow::refreshStatus() {
             }
         } else if (m_stack->currentWidget() != m_home) k.clear();
         m_top->setActive(k);
+        for(auto* button:m_navButtons){
+            const auto kind=button->property("officeKind");if(!kind.isValid())continue;
+            const bool active=docs&&kind.toString()==k;
+            if(button->property("activeOffice").toBool()==active)continue;
+            button->setProperty("activeOffice",active);button->style()->unpolish(button);button->style()->polish(button);
+        }
     }
     const QString status=docs ? t->statusText() : (m_stack->currentWidget() == m_donate ? tr("Ủng hộ tự nguyện") : m_stack->currentWidget() == m_templates ? tr("Thư viện mẫu") : m_stack->currentWidget() == m_toolbox ? tr("Công cụ") : m_stack->currentWidget() == m_feedback ? tr("Góp ý") : m_stack->currentWidget()==m_design ? tr("Dũng Design") : m_stack->currentWidget()==m_diagram ? tr("Dũng Diagram") : m_stack->currentWidget()==m_image ? tr("Dũng Image") : m_stack->currentWidget()==m_data ? tr("Dũng Data") : tr("Trang chủ"));
     if(m_status->text()!=status)m_status->setText(status);
@@ -2454,12 +2475,13 @@ int MainWindow::captureShots(const QString& dir) {
             auto* page=new QWidget;page->setProperty("documentKind",group);tabs.addTab(page,QString::number(group));
         }
         filterDocumentTabs(&tabs,0);
-        bool ok=tabs.count()==5&&tabs.currentIndex()==0&&tabs.isTabVisible(0)&&tabs.isTabVisible(2)&&!tabs.isTabVisible(1)&&!tabs.isTabVisible(3)&&!tabs.isTabVisible(4);
+        auto allVisible=[&]{for(int i=0;i<tabs.count();++i)if(!tabs.isTabVisible(i))return false;return tabs.count()==5;};
+        bool ok=tabs.currentIndex()==0&&allVisible();
         filterDocumentTabs(&tabs,3);
-        ok=ok&&tabs.currentIndex()==3&&tabs.isTabVisible(3)&&!tabs.isTabVisible(0)&&!tabs.isTabVisible(2);
+        ok=ok&&tabs.currentIndex()==3&&allVisible();
         filterDocumentTabs(&tabs,2);
-        ok=ok&&tabs.currentIndex()==2&&tabs.isTabVisible(0)&&tabs.isTabVisible(2)&&!tabs.isTabVisible(3)&&tabs.count()==5;
-        log<<(ok?"BASIC_UI_PASS ":"BASIC_UI_FAIL ")<<"document tabs grouped by active application\n";
+        ok=ok&&tabs.currentIndex()==2&&allVisible();
+        log<<(ok?"BASIC_UI_PASS ":"BASIC_UI_FAIL ")<<"all document tabs visible across tools\n";
         if(!ok)++problems;
     }
     // Exercise the progressive formula workflow without touching a real workbook.
