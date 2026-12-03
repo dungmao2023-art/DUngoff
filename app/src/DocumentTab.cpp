@@ -457,10 +457,12 @@ DocumentTab::DocumentTab(std::unique_ptr<dung::Document> doc, QWidget* parent)
             edit->active=true;
             edit->part=-1;edit->sheet.clear();edit->cell.clear();
             if(!m_sheets||m_sheets->currentIndex()<0||m_view->interactionActive()||
-               !m_view->hasSingleCalcCellTarget()||!m_doc->inputIdleFor(100))return;
-            const auto cell=dataassist::bridgeConfirmedCell(ss(m_cellAddress),
+               !m_view->hasSingleCalcCellTarget()||!m_doc->inputIdleFor(0))return;
+            // Do not require an arbitrary quiet period. Require three
+            // independent observations to agree before accepting a draft.
+            const auto cell=dataassist::bridgeConfirmedCell(ss(m_view->cachedCellRange()),
                 m_doc->lastPayload(LOK_CALLBACK_CELL_ADDRESS));
-            if(cell.empty())return;
+            if(cell.empty()||dataassist::bridgeConfirmedCell(ss(m_cellAddress),cell).empty())return;
             edit->part=m_sheets->currentIndex();
             edit->sheet=ss(m_sheets->tabText(edit->part));
             edit->cell=cell;
