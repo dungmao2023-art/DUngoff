@@ -123,6 +123,11 @@ public:
     std::function<void()> contextChanged;
     void notifyContext(){if(contextChanged)contextChanged();}
     bool hasSelectedImage()const{return imageMode&&!imageBounds.isEmpty();}
+    void showSelectedImage(const QRectF& bounds){
+        if(!imageMode)return;
+        imageBounds=imageOriginal=bounds;
+        imageDragging=false;update();notifyContext();
+    }
     bool pageHasText()const{return !page.text.trimmed().isEmpty();}
     std::function<void(QPointF)> placeNote;
     std::function<QRectF(QPointF)> pickImage;
@@ -2892,6 +2897,7 @@ QWidget* PdfToolsDialog::buildSearch() {
         if(!snapshot->value().unchanged()){rejectStale();return;}
         if(!objects->inventory.error.isEmpty()){status->setText(objects->inventory.error);return;}
         int index=-1;
+        bool ambiguousText=false;
         // Hit test against the visible draft bounds, but keep the immutable
         // original selection for safe PDFium mutation and final export.
         const auto cached=rasters->constFind(page);
@@ -2910,11 +2916,34 @@ QWidget* PdfToolsDialog::buildSearch() {
                 }
             }
             if(visible.contains(point)){
-                if(index>=0){index=-1;break;}
+                if(index>=0){index=-1;ambiguousText=true;break;}
                 index=i;
             }
         }
         if(index<0){
+            // An explicit click in direct edit mode may hit an image instead
+            // of text. Never reinterpret overlapping text or a dirty draft.
+            // The existing picker validates the source/journal and rejects
+            // ambiguous hits; selecting an image does not mutate the PDF.
+            if(m_embedded&&canvas->directTextMode&&!ambiguousText&&!canvas->inlineDirty()&&
+               imageToggle->isEnabled()&&moveImage->isEnabled()&&canvas->pickImage){
+                const auto hit=canvas->pickImage(point);
+                if(!hit.isEmpty()){
+                    imageToggle->setChecked(true);
+                    moveImage->setChecked(true);
+                    // The mode switch clears the prior target. Revalidate
+                    // with the normal image picker before showing handles.
+                    const auto confirmed=canvas->pickImage(point);
+                    if(!confirmed.isEmpty()){
+                        canvas->showSelectedImage(confirmed);
+                        status->setText(tr("Đã chọn ảnh. Kéo để di chuyển, kéo góc để đổi kích thước hoặc chọn công cụ ảnh bên phải."));
+                        return;
+                    }
+                    moveImage->setChecked(false);
+                    imageToggle->setChecked(false);
+                    directText->setChecked(true);
+                }
+            }
             status->setText(objects->inventory.objects.isEmpty()
                 ?tr("Trang này không có đối tượng chữ có thể sửa. Nếu là ảnh scan, dùng OCR; chữ dạng đường nét hoặc font không hỗ trợ chưa sửa được.")
                 :tr("Không xác định được một đối tượng chữ độc lập tại vị trí này. Thử phóng to rồi nhấp vào chữ."));
