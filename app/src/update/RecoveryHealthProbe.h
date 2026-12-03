@@ -40,8 +40,9 @@ inline bool recoveryInstalledIdentity(const QString& root,const QString& expecte
     if(!ordinaryRecoveryPath(path,false)||!ordinaryRecoveryPath(exe,false))return false;
     QFile f(path);
     if(!f.open(QIODevice::ReadOnly))return false;
-    const auto bytes=f.read(65537);
+    auto bytes=f.read(65537);
     if(bytes.size()>65536||!f.atEnd())return false;
+    if(bytes.startsWith(QByteArray::fromHex("efbbbf")))bytes.remove(0,3);
     QJsonParseError error{};
     const auto json=QJsonDocument::fromJson(bytes,&error);
     if(error.error!=QJsonParseError::NoError||!json.isObject())return false;
