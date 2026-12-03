@@ -1711,13 +1711,13 @@ QWidget* PdfToolsDialog::buildSearch() {
     connect(textSize,&QPushButton::clicked,w,[=]{
         if(!canvas->inlineEditing())return;
         bool ok=false;const int percent=QInputDialog::getInt(this,tr("Cỡ chữ PDF"),tr("Tỷ lệ so với cỡ chữ gốc (%)"),qRound(canvas->inlineScale()*100),50,200,5,&ok);
-        if(ok)canvas->setInlineScale(percent/100.);
+        if(ok){canvas->setInlineScale(percent/100.);canvas->notifyContext();}
     });
     connect(textColor,&QPushButton::clicked,w,[=]{
         if(!canvas->inlineEditing())return;
         const auto current=canvas->inlineColor();
         const auto color=QColorDialog::getColor(current.isValid()?current:QColor(Qt::black),this,tr("Màu chữ PDF"));
-        if(color.isValid())canvas->setInlineColor(color);
+        if(color.isValid()){canvas->setInlineColor(color);canvas->notifyContext();}
     });
     auto* annotate=new QPushButton(tr("Thêm ghi chú"),w);annotate->setObjectName("pdfAddNote");annotate->setCheckable(true);annotate->setEnabled(false);bottom->addWidget(annotate);
     auto* addText=new QPushButton(tr("Chèn chữ"),w);addText->setObjectName("pdfInsertText");addText->setCheckable(true);addText->setEnabled(false);bottom->addWidget(addText);
@@ -1756,8 +1756,46 @@ QWidget* PdfToolsDialog::buildSearch() {
         auto* contextLabel=new QLabel(contextPane);
         contextLabel->setObjectName(QStringLiteral("PdfContextTitle"));contextLabel->setWordWrap(true);
         contextLayout->addWidget(contextLabel);
+        auto* textProperties=new QWidget(contextPane);
+        textProperties->setObjectName(QStringLiteral("PdfContextTextProperties"));
+        auto* propertiesLayout=new QVBoxLayout(textProperties);
+        propertiesLayout->setContentsMargins(0,0,0,0);propertiesLayout->setSpacing(4);
+        propertiesLayout->addWidget(new QLabel(tr("Cỡ chữ (% so với gốc)"),textProperties));
+        auto* scalePreset=new QComboBox(textProperties);
+        scalePreset->setObjectName(QStringLiteral("PdfContextScalePreset"));
+        for(int percent:{50,75,90,100,110,125,150,175,200})
+            scalePreset->addItem(QString::number(percent)+QStringLiteral("%"),percent);
+        propertiesLayout->addWidget(scalePreset);
+        connect(scalePreset,qOverload<int>(&QComboBox::activated),w,[=](int index){
+            if(canvas->inlineEditing()&&scalePreset->itemData(index).isValid()){
+                canvas->setInlineScale(scalePreset->itemData(index).toInt()/100.);
+                canvas->notifyContext();
+            }
+        });
+        propertiesLayout->addWidget(new QLabel(tr("Màu chữ nhanh"),textProperties));
+        auto* colors=new QHBoxLayout;colors->setSpacing(3);
+        QList<QPushButton*> swatches;
+        const QList<QColor> palette{QColor("#000000"),QColor("#334155"),QColor("#B91C1C"),QColor("#1D4ED8"),QColor("#15803D")};
+        for(const auto& color:palette){
+            auto* swatch=new QPushButton(textProperties);swatch->setFixedSize(24,24);
+            swatch->setFocusPolicy(Qt::NoFocus);swatch->setCheckable(true);
+            swatch->setProperty("pdfTextPresetColor",color);
+            swatch->setAccessibleName(tr("Màu chữ %1").arg(color.name()));
+            swatch->setToolTip(swatch->accessibleName());
+            swatch->setStyleSheet(QStringLiteral("QPushButton{background:%1;border:1px solid #AAB4C0;border-radius:4px;} QPushButton:checked{border:3px solid #D97706;}").arg(color.name()));
+            colors->addWidget(swatch);swatches<<swatch;
+            connect(swatch,&QPushButton::clicked,w,[=]{
+                if(canvas->inlineEditing()){
+                    canvas->setInlineColor(color);
+                    canvas->notifyContext();
+                }
+            });
+        }
+        colors->addStretch(1);propertiesLayout->addLayout(colors);
+        contextLayout->addWidget(textProperties);textProperties->hide();
         auto* applyText=new QPushButton(tr("Áp dụng chữ (Enter)"),contextPane);
         applyText->setObjectName(QStringLiteral("PdfContextApplyText"));
+        applyText->setFocusPolicy(Qt::NoFocus);
         connect(applyText,&QPushButton::clicked,w,[canvas]{canvas->commitInline();});
         const QList<QPushButton*> tools{applyText,textSize,textColor,edit,copy,highlight,underline,directText,addText,annotate,imageToggle};
         for(auto* button:tools){
@@ -1777,6 +1815,18 @@ QWidget* PdfToolsDialog::buildSearch() {
         const auto refresh=[=]{
             if(contextPane->isHidden())return;
             const bool editing=canvas->inlineEditing();
+            textProperties->setVisible(editing);
+            if(editing){
+                const QSignalBlocker block(scalePreset);
+                const int percent=qRound(canvas->inlineScale()*100);
+                int index=scalePreset->findData(percent);
+                if(index<0){scalePreset->addItem(QString::number(percent)+QStringLiteral("%"),percent);index=scalePreset->count()-1;}
+                scalePreset->setCurrentIndex(index);
+                for(auto* swatch:swatches){
+                    const QSignalBlocker guard(swatch);
+                    swatch->setChecked(swatch->property("pdfTextPresetColor").value<QColor>()==canvas->inlineColor());
+                }
+            }
             const bool hasText=!canvas->selectedText.isEmpty();
             const bool images=canvas->hasSelectedImage()||imageToggle->isChecked();
             contextLabel->setText(!canvas->hasPage()?tr("Chưa mở trang PDF"):
