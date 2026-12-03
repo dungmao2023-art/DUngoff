@@ -137,9 +137,11 @@ enum class MarkupKind { Highlight, Underline };
 // unrotated page geometry is supported. Preserve the source.
 Result addTextMarkup(const Input& in,int page,const QList<QRectF>& bounds,MarkupKind kind,
                      const QByteArray& expectedSource,const QString& dest);
-struct TextForm { bool ok=false; QString error; QStringList names; QStringList values; };
+struct TextForm { bool ok=false; QString error; QStringList names; QStringList values; QByteArray sourceSha256; };
 TextForm textFormFields(const Input& in);
-Result fillTextField(const Input& in,const QString& name,const QString& value,const QString& dest);
+// Require the identity captured when the editable fields were read.
+Result fillTextField(const Input& in,const QString& name,const QString& value,const QString& dest,
+                     const QByteArray& expectedSource);
 // Chuỗi chỉ gồm ký tự ASCII in được (32..126)? Dùng để báo trước cho người dùng khi nhập chữ đánh số/đóng dấu.
 bool isAsciiText(const QString& s);
 

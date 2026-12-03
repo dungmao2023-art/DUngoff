@@ -3181,20 +3181,32 @@ QWidget* PdfToolsDialog::buildNoteForm(){
     auto* scan=new QPushButton(tr("Đọc trường form"),w);f->addRow(scan);f->addRow(tr("Trường"),fields);f->addRow(tr("Giá trị mới"),value);
     auto* fill=new QPushButton(tr("Lưu form PDF"),w);fill->setEnabled(false);f->addRow(fill);
     auto* status=new QLabel(tr("Chú thích thật; điền form chữ một dòng có dấu tiếng Việt. Chưa hỗ trợ XFA, chữ ký, PDF mã hóa. Xuất bản sao mới."),w);status->setWordWrap(true);f->addRow(status);
-    connect(m_noteFormFile,&QLineEdit::textChanged,w,[=]{fields->clear();value->clear();fill->setEnabled(false);});
+    const auto formIdentity=std::make_shared<QByteArray>();
+    connect(m_noteFormFile,&QLineEdit::textChanged,w,[=]{formIdentity->clear();fields->clear();value->clear();fill->setEnabled(false);});
     connect(fields,&QComboBox::currentIndexChanged,w,[=](int i){value->setText(i>=0?fields->itemData(i).toString():QString());});
     connect(scan,&QPushButton::clicked,this,[=]{
-        fields->clear();fill->setEnabled(false);if(m_noteFormFile->text().isEmpty())return;
-        const auto result=textFormFields(inputFor(m_noteFormFile->text()));
+        formIdentity->clear();fields->clear();fill->setEnabled(false);
+        const auto src=m_noteFormFile->text();if(src.isEmpty())return;
+        const auto result=textFormFields(inputFor(src));
         if(!result.ok){QMessageBox::warning(this,tr("Form PDF"),result.error);return;}
+        if(m_noteFormFile->text()!=src||result.sourceSha256.size()!=32)return;
+        *formIdentity=result.sourceSha256;
         for(int i=0;i<result.names.size();++i)fields->addItem(result.names.at(i),result.values.at(i));
         fill->setEnabled(fields->count()>0);
     });
     connect(fill,&QPushButton::clicked,this,[=]{
         const auto src=m_noteFormFile->text(),name=fields->currentText(),v=value->text();
-        if(src.isEmpty()||name.isEmpty())return;
+        const QByteArray identity=*formIdentity;
+        if(src.isEmpty()||name.isEmpty()||identity.size()!=32)return;
+        const auto stale=[&]{return m_noteFormFile->text()!=src||*formIdentity!=identity||fingerprint(src)!=identity;};
+        const auto reject=[&]{formIdentity->clear();fill->setEnabled(false);
+            QMessageBox::warning(this,tr("Form PDF"),tr("PDF nguồn đã thay đổi. Hãy đọc lại trường form trước khi lưu."));};
+        if(stale()){reject();return;}
         const auto dest=pickDest(this,src,tr("Điền form"));if(dest.isEmpty())return;
-        showResult(runWithPasswords({src},[=]{return fillTextField(inputFor(src),name,v,dest);}),tr("Form PDF"));
+        if(stale()){reject();return;}
+        const auto result=runWithPasswords({src},[=]{return fillTextField(inputFor(src),name,v,dest,identity);});
+        if(!result.ok&&stale()){formIdentity->clear();fill->setEnabled(false);}
+        showResult(result,tr("Form PDF"));
     });
     return w;
 }

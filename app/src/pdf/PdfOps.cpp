@@ -1875,12 +1875,17 @@ Result addTextMarkup(const Input& in,int page,const QList<QRectF>& bounds,Markup
 TextForm textFormFields(const Input& in){
     TextForm out;EditablePdf e;Result r;
     if(!loadEditable(in,&e,&r)){out.error=r.error;return out;}
-    QHash<QString,QString> refs;out.ok=simpleFields(e,&out,&refs);return out;
+    QHash<QString,QString> refs;out.ok=simpleFields(e,&out,&refs);
+    if(out.ok)out.sourceSha256=e.sha;
+    return out;
 }
-Result fillTextField(const Input& in,const QString& name,const QString& value,const QString& dest){
+Result fillTextField(const Input& in,const QString& name,const QString& value,const QString& dest,
+                     const QByteArray& expectedSource){
     Result r;
+    if(expectedSource.size()!=32){r.error=tr("Hãy đọc lại trường form trước khi lưu.");return r;}
     if(!formText(value)){r.error=tr("Nhập chữ một dòng, tối đa 500 ký tự.");return r;}
     EditablePdf e;if(!loadEditable(in,&e,&r))return r;
+    if(e.sha!=expectedSource){r.error=tr("PDF nguồn đã thay đổi. Hãy đọc lại trường form trước khi lưu.");return r;}
     TextForm fields;QHash<QString,QString> refs;
     if(!simpleFields(e,&fields,&refs)){r.error=fields.error;return r;}
     if(!refs.contains(name)){r.error=tr("Không tìm thấy trường.");return r;}

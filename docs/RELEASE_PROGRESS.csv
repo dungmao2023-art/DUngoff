@@ -40,7 +40,7 @@ id,priority,group,weight,stage,remaining_low_hours,remaining_high_hours,evidence
 "D04","P0","PDF","13","partial","32","100","PDFium native text/image, RAM history, inline editor and contextual sidebar 973e164f/f1afdf16 integrated; CI 47037477323 Windows/Linux PDF realtime RAM and native image drag PASS; fidelity, Unicode/font constraints and latency on actual files pending"
 "D05","P0","PDF","5","integrated","8","24","#42 merged Unicode vector stamp; #193 Unicode numbers Linux PASS Windows pending; preview and GUI pending"
 "D06","P0","PDF","8","partial","8","24","CI 47037477323 Windows offline OCR vi/en searchable PDF and Linux Tesseract PASS; real multi-page documents, cancellation and GUI acceptance pending"
-"D07","P0","PDF","13","scoped","24","80","Prototype form/annotation/redaction; chữ ký an toàn, không cam kết đầy đủ"
+"D07","P0","PDF","13","scoped","24","80","Existing real note/highlight/underline and flat Unicode AcroForm edit with vector appearance; source-identity guard for scanned form fields and same-size replacement regression in current candidate; fresh CI/GUI pending; advanced redaction/signatures remain unsupported"
 "E01","P0","Tiện ích","5","partial","8","24","Kho mẫu; kiểm số lượng/licensing/roundtrip"
 "E02","P0","Tiện ích","5","partial","8","24","Kho luật; hiệu lực cần đối chiếu"
 "E03","P0","Tiện ích","5","partial","6","18","#19; nhắc lịch/backup"
