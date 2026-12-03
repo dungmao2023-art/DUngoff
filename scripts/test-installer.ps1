@@ -5,7 +5,8 @@ param(
   [Parameter(Mandatory)] [string]$DistApp,    # build\dist\DungOffice (nguồn đã đóng gói)
   [string]$DistDict = "",                     # build\dist\dict-vi
   [Parameter(Mandatory)] [string]$Docx,       # tệp .docx mẫu để mở thử
-  [Parameter(Mandatory)] [string]$Report      # thư mục ghi nhật ký
+  [Parameter(Mandatory)] [string]$Report      # thư mục ghi nhật ký,
+  [string]$RecoveryTest = ""                  # CI-only updater regression executable
 )
 $ErrorActionPreference = "Continue"
 New-Item -ItemType Directory -Force -Path $Report | Out-Null
@@ -309,7 +310,25 @@ Add-Content -LiteralPath $programManifest -Encoding UTF8 -Value "$staleHash  ppt
 Set-Content -LiteralPath $modifiedBinary -Value "changed after installation"
 $keepModifiedHash = (Get-FileHash -LiteralPath $modifiedBinary).Hash
 $keepUnlistedHash = (Get-FileHash -LiteralPath $unlistedBinary).Hash
-Install "repair-cleanup" "main,dict_vi" $tasksAll $dir1
+if ($RecoveryTest) {
+  $repairReport = Join-Path $Report "recovery-repair"
+  New-Item -ItemType Directory -Force -Path $repairReport | Out-Null
+  $repairVersion = $buildInfo.application_version
+  $repairHash = (Get-FileHash -LiteralPath $Setup -Algorithm SHA256).Hash.ToLowerInvariant()
+  $repairExe = (Resolve-Path -LiteralPath $RecoveryTest).Path
+  $repairArgs = @("--installed-repair-smoke", (Resolve-Path -LiteralPath $Setup).Path, $dir1, $repairVersion, $repairHash, $repairReport)
+  & $repairExe @repairArgs *>&1 | Tee-Object -FilePath (Join-Path $repairReport "adapter.log")
+  $repairCode = $LASTEXITCODE
+  Ok ($repairCode -eq 0) "[repair] real Windows recovery adapter, startup gate and health probe (exit $repairCode)"
+  $adapterSetupLog = Join-Path $repairReport "setup-$repairVersion.log"
+  if (Test-Path -LiteralPath $adapterSetupLog) {
+    Copy-Item -LiteralPath $adapterSetupLog -Destination (Join-Path $Report "setup-repair-cleanup.log") -Force
+  } else {
+    Ok $false "[repair] missing real adapter setup log"
+  }
+} else {
+  Install "repair-cleanup" "main,dict_vi" $tasksAll $dir1
+}
 Ok (-not (Test-Path -LiteralPath $staleBinary)) "[repair] removes unchanged obsolete inventoried binary"
 Ok ((Test-Path -LiteralPath $modifiedBinary) -and ((Get-FileHash -LiteralPath $modifiedBinary).Hash -eq $keepModifiedHash)) "[repair] preserves modified obsolete binary"
 Ok ((Test-Path -LiteralPath $unlistedBinary) -and ((Get-FileHash -LiteralPath $unlistedBinary).Hash -eq $keepUnlistedHash)) "[repair] preserves unlisted binary"
