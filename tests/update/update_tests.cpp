@@ -1,6 +1,7 @@
 // Kiểm thử lõi cập nhật + một phiên duy nhất. Không dùng mạng. SPDX-License-Identifier: MPL-2.0
 #include "SingleInstance.h"
 #include "UpdateCore.h"
+#include "RecoveryHealthProbe.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -254,6 +255,48 @@ int main(int argc, char** argv) {
         return s.sendToRunning(args.mid(3), 5000) ? 0 : 3;
     }
     testVersions();
+    {
+        using update::validRecoveryHealthReport;
+        const std::string version="APP_VERSION 1.2.3\n";
+        const std::string engine="ENGINE_START_MS 125\n";
+        const std::string word="PASS Word first_ms=14 repeat_ms=2 no_hidden_documents=1\n";
+        const std::string excel="PASS Excel first_ms=12 repeat_ms=0 no_hidden_documents=1\n";
+        const std::string ppt="PASS PowerPoint first_ms=99 repeat_ms=7 no_hidden_documents=1\n";
+        const std::string pdf="PASS PDF first_ms=42 repeat_ms=3 no_hidden_documents=1\n";
+        const auto good=version+engine+word+excel+ppt+pdf;
+        check(validRecoveryHealthReport(good,"1.2.3",true),"Recovery health exact version and four successful tools");
+        check(!validRecoveryHealthReport(good,"1.2.4",true),"Recovery health rejects wrong version");
+        check(!validRecoveryHealthReport(engine+word+excel+ppt+pdf,"1.2.3",true),"New version report must contain version");
+        check(validRecoveryHealthReport(engine+word+excel+ppt+pdf,"1.2.3",false),"Explicit legacy report allowance");
+        check(!validRecoveryHealthReport(good+pdf,"1.2.3",true),"Reject duplicate tool result");
+        check(!validRecoveryHealthReport(version+engine+word+excel+ppt,"1.2.3",true),"Reject missing PDF result");
+        check(!validRecoveryHealthReport(good+"FAIL PDF\n","1.2.3",true),"Reject failure even with four PASS lines");
+        check(!validRecoveryHealthReport(version+engine+word+excel+ppt+"PASS PDF first_ms=0 repeat_ms=0 no_hidden_documents=0\n","1.2.3",true),"Reject unexpected open documents");
+        check(!validRecoveryHealthReport(version+engine+word+excel+ppt+"PASS PDF first_ms=-1 repeat_ms=0 no_hidden_documents=1\n","1.2.3",true),"Reject invalid timing");
+        check(!validRecoveryHealthReport(version+engine+word+excel+ppt+"PASS PDF first_ms=0 repeat_ms=0 no_hidden_documents=1 extra\n","1.2.3",true),"Reject unexpected report fields");
+        check(!validRecoveryHealthReport(std::string(65537,'a'),"1.2.3",true),"Reject oversized health report");
+        std::string crlf;for(char c:good){if(c=='\n')crlf+='\r';crlf+=c;}
+        check(validRecoveryHealthReport(crlf,"1.2.3",true),"Accept Windows CRLF report");
+        QTemporaryDir dir;
+        const QDir root(dir.path());
+        const auto exe=root.filePath("DungOffice.exe");
+        const auto manifest=root.filePath("BUILD-INFO.json");
+        auto write=[](const QString& path,const QByteArray& data){
+            QFile f(path);return f.open(QIODevice::WriteOnly|QIODevice::Truncate)&&f.write(data)==data.size();
+        };
+        const auto hash=QString::fromLatin1(hexOf("synthetic exe, never executed"));
+        const QJsonObject obj{{QStringLiteral("schema"),1},
+            {QStringLiteral("application_version"),QStringLiteral("1.2.3")},
+            {QStringLiteral("application_sha256"),hash}};
+        check(dir.isValid()&&write(exe,"synthetic exe, never executed")&&
+              write(manifest,QJsonDocument(obj).toJson()),"Create isolated installed identity fixture");
+        QString actual;
+        check(update::recoveryInstalledIdentity(dir.path(),"1.2.3",&actual)&&actual==hash,"Installed identity matches version and executable SHA");
+        check(!update::recoveryInstalledIdentity(dir.path(),"1.2.4",nullptr),"Installed identity rejects incorrect version");
+        check(write(exe,"changed")&&!update::recoveryInstalledIdentity(dir.path(),"1.2.3",nullptr),"Installed identity rejects changed executable");
+        check(update::probeRecoveryHealth(dir.path(),dir.path(),"1.2.3").outcome==update::StartupOutcome::Indeterminate,
+              "Unverified executable never launched by health probe");
+    }
     // Recovery policy tests: this code makes a decision only; no executable
     // is launched. The future external supervisor must supply verified facts.
     {
