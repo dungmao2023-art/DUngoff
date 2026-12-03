@@ -258,6 +258,50 @@ int main(int argc, char** argv) {
         SingleInstance s(args[2]);
         return s.sendToRunning(args.mid(3), 5000) ? 0 : 3;
     }
+#ifdef Q_OS_WIN
+    // CI-only installed-app test. This test executable is never shipped.
+    // Exercise the real setup adapter using this CI run's full installer,
+    // not an arbitrary release or a synthetic executable.
+    if(args.size()==7&&args.at(1)==QStringLiteral("--installed-repair-smoke")){
+        if(qEnvironmentVariable("GITHUB_ACTIONS")!=QStringLiteral("true"))return 2;
+        QCoreApplication::setOrganizationName(QStringLiteral("DungOffice"));
+        QCoreApplication::setApplicationName(QStringLiteral("DungOffice"));
+        const auto setup=args.at(2),installed=args.at(3),version=args.at(4),
+                   hash=args.at(5),report=args.at(6);
+        if(!update::recoveryInstalledIdentity(installed,version,nullptr)||
+           !update::ordinaryRecoveryPath(report,true)||
+           !update::ordinaryRecoveryPath(setup,false)||
+           !update::verifyFile(setup,hash,nullptr))return 3;
+        const auto root=update::recoveryTransactionRoot();
+        if(root.isEmpty()||!QDir().mkpath(root)||!update::safeRecoveryGateRoot(root))return 4;
+        QLockFile lock(update::recoveryLockPath(root));
+        lock.setStaleLockTime(0);
+        if(!lock.tryLock(0)||!update::recoveryOfficeStopped())return 5;
+        QProcess blocked;
+        auto env=QProcessEnvironment::systemEnvironment();
+        for(const auto& key:env.keys())
+            if(key.toUpper().startsWith(QStringLiteral("DUNG_")))env.remove(key);
+        blocked.setProcessEnvironment(env);
+        blocked.setWorkingDirectory(installed);
+        blocked.start(QDir(installed).filePath(QStringLiteral("DungOffice.exe")),QStringList{});
+        if(!blocked.waitForStarted(10000))return 6;
+        if(!blocked.waitForFinished(30000)){
+            // Only the child just launched by this CI test, without documents.
+            blocked.kill();blocked.waitForFinished(5000);return 7;
+        }
+        if(blocked.exitStatus()!=QProcess::NormalExit||blocked.exitCode()!=6)return 8;
+        std::puts("PASS installed normal startup blocked by transaction lock");
+        const auto result=update::runRecoverySetup(setup,version,hash,installed,report);
+        std::printf("REAL_SETUP_EXIT %d\n",result.exitCode);
+        if(result.outcome!=update::InstallOutcome::Completed)return 9;
+        const auto health=update::probeRecoveryHealth(installed,report,version,true);
+        if(health.outcome!=update::StartupOutcome::Healthy){
+            std::printf("FAIL installed health: %s\n",qPrintable(health.detail));return 10;
+        }
+        std::puts("PASS installed same-version repair via Windows adapter and four-tool health");
+        return 0;
+    }
+#endif
     testVersions();
     {
         QTemporaryDir fixture;
