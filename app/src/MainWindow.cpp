@@ -678,7 +678,7 @@ void MainWindow::positionSidebar(){
 
 bool MainWindow::eventFilter(QObject* watched,QEvent* event){
     if(watched==centralWidget()&&event->type()==QEvent::Resize)positionSidebar();
-    if(watched==m_sideBar&&m_sidebarHide&&!m_sidebarPinned){
+    if(watched==m_sideBar&&m_sidebarHide&&!m_sidebarPinned&&!property("sidebarCaptureActive").toBool()){
         if(event->type()==QEvent::Enter){
             m_sidebarHide->stop();
             if(QApplication::mouseButtons()==Qt::NoButton&&!QApplication::activePopupWidget()&&!QApplication::activeModalWidget())applyCompact(false);
@@ -2314,6 +2314,15 @@ int MainWindow::captureShots(const QString& dir) {
     logf.open(QIODevice::WriteOnly | QIODevice::Text);
     QTextStream log(&logf);
     int problems = 0;
+    setProperty("sidebarCaptureActive",true);
+    auto settleSidebar=[this]{
+        QElapsedTimer elapsed;elapsed.start();
+        while(m_sideBar->findChild<QVariantAnimation*>(QStringLiteral("SidebarWidthMotion"),Qt::FindDirectChildrenOnly)&&elapsed.elapsed()<650){
+            QEventLoop frame;QTimer::singleShot(16,&frame,&QEventLoop::quit);frame.exec();
+            QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+        }
+        QApplication::processEvents();
+    };
 
     // Kiểm tra: (1) hai widget lá cùng cha chồng lên nhau, (2) nhãn/nút bị cắt chữ.
     auto check = [&](QWidget* root, const QString& where) {
@@ -2370,10 +2379,22 @@ int MainWindow::captureShots(const QString& dir) {
         m_sidebarHide->stop();
         if(m_sidebarPin->isChecked())m_sidebarPin->setChecked(false);
         applyCompact(true);
-        QApplication::processEvents();
+        settleSidebar();
         const QRect before=m_stack->geometry();
         applyCompact(false);
-        QApplication::processEvents();
+        const bool motionExpected=shell::panelMotionEnabled(m_sideBar);
+        if(motionExpected){
+            QEventLoop frame;QTimer::singleShot(65,&frame,&QEventLoop::quit);frame.exec();
+            const int intermediate=m_sideBar->width();
+            if(intermediate<=72||intermediate>=241||m_stack->geometry()!=before){
+                log<<"SIDEBAR-OVERLAY animation failure "<<sz.width()<<"x"<<sz.height()<<" width="<<intermediate<<"\n";
+                ++problems;
+            }
+            // Reverse before completion; the last requested state must win.
+            applyCompact(true);
+            applyCompact(false);
+        }
+        settleSidebar();
         if(m_stack->geometry()!=before||m_sidebarSlot->width()!=72||m_sideBar->width()!=241||!m_sideBar->isVisible()){
             log << "SIDEBAR-OVERLAY geometry or visibility failure " << sz.width() << "x" << sz.height() << "\n";
             ++problems;
@@ -2385,6 +2406,10 @@ int MainWindow::captureShots(const QString& dir) {
             ++problems;
         }
         applyCompact(true);
+        settleSidebar();
+        if(m_sideBar->width()!=72||m_stack->geometry()!=before){
+            log<<"SIDEBAR-OVERLAY collapse failure "<<sz.width()<<"x"<<sz.height()<<"\n";++problems;
+        }
         for (const Page& pg : pages) {
             pg.show();
             QApplication::processEvents();
@@ -2403,6 +2428,7 @@ int MainWindow::captureShots(const QString& dir) {
         }
     }
 
+    setProperty("sidebarCaptureActive",false);
     // Ribbon ở 4 loại tài liệu (không cần engine): dựng riêng một Ribbon.
     for (auto k : {DocKind::Text, DocKind::Spreadsheet, DocKind::Presentation, DocKind::Drawing}) {
         QWidget host;

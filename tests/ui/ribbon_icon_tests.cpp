@@ -62,6 +62,16 @@ int main(int argc, char** argv) {
     for (auto k : {dung::DocKind::Text, dung::DocKind::Spreadsheet, dung::DocKind::Presentation, dung::DocKind::Drawing}) {
         r.setKind(k, false);
         QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+        // Save appears in multiple ribbon tabs. Every instance must follow
+        // state updates and a new document must not inherit disabled controls.
+        QList<QToolButton*> saves;
+        for(auto* button:r.findChildren<QToolButton*>(QStringLiteral("RibbonButton")))
+            if(button->property("commandId").toString()==QLatin1String("save"))saves.append(button);
+        if(saves.size()<2){printf("[LOI] duplicate save command test fixture missing\n");++fail;}
+        r.setCommandState(QStringLiteral("save"),QStringLiteral("disabled"));
+        for(auto* button:saves)if(button->isEnabled()){printf("[LOI] duplicate ribbon command state not synchronized\n");++fail;}
+        r.resetStates({});
+        for(auto* button:saves)if(!button->isEnabled()){printf("[LOI] stale disabled ribbon command after document switch\n");++fail;}
         auto* collapse=r.findChild<QToolButton*>(QStringLiteral("RibbonCollapse"));
         auto* tabs=r.findChild<QTabBar*>(QStringLiteral("RibbonTabs"));
         auto* pages=r.findChild<QStackedWidget*>();

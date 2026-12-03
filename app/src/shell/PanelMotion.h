@@ -29,6 +29,11 @@ inline void revealPanel(QWidget* panel,bool open,bool left,const std::function<v
     QPointer<QLabel> ghost;
     if(animate&&!open&&!panel->size().isEmpty()){
         auto* host=panel->window();
+        // Keep the closing snapshot inside its document, so switching tabs
+        // hides it immediately instead of painting over the next document.
+        for(auto* ancestor=panel->parentWidget();ancestor;ancestor=ancestor->parentWidget()){
+            if(ancestor->inherits("DocumentTab")||ancestor->inherits("PdfToolsDialog")){host=ancestor;break;}
+        }
         const auto snapshot=panel->grab();
         if(!snapshot.isNull()){
             ghost=new QLabel(host);
