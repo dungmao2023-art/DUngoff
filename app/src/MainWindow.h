@@ -76,6 +76,8 @@ private:
     QWidget* ensureCreativePage(int index);
     void startCreativeWarmup();
     bool warmNextOfficeTool();
+    void skipOfficePreload(bool all);
+    void showNextOfficePreload();
     bool warmOfficeTool(int step);
     void noteOfficeToolUsed(dung::DocKind kind);
     void insertCreativeImage(const QImage& image);
@@ -115,6 +117,8 @@ private:
     shell::IdleWarmup* m_creativeWarmup=nullptr;
     int m_officeWarmStep=0;
     int m_officeWarmFailures=0;
+    int m_officeWarmSkipped=0;
+    bool m_preloadStopped=false;
     unsigned m_officeUsedMask=0;
     QLabel* m_zoomLabel;
     QSlider* m_zoom;
