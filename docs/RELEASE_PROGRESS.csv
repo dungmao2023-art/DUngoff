@@ -44,6 +44,6 @@ id,priority,group,weight,stage,remaining_low_hours,remaining_high_hours,evidence
 "E01","P0","Tiện ích","5","partial","8","24","173 templates v2026.5 pack 47230123648 PASS; native real ZIP import 47232325633 PASS Linux; optional installer split still pending Windows acceptance; licensing and full fidelity review remain"
 "E02","P0","Tiện ích","5","partial","8","24","8 official original PDFs pack 47227732136 PASS; real ZIP import and staged SHA256 47232675311 PASS Linux; current legal validity/replacements not verified; final integrated GUI pending"
 "E03","P0","Tiện ích","5","partial","6","18","#19; nhắc lịch/backup"
-"E04","P0","Tiện ích","2","integrated","1","4","#29; cần email công khai và thử gửi"
+"E04","P0","Tiện ích","2","integrated","1","4","#29; publisher confirmed suvietdc@gmail.com; embedded recipient and GUI copy/send-state test pending CI; real mail delivery not tested"
 "E05","P0","Tiện ích","5","partial","6","18","PR #270 CI 47335097317 PASS core screenshot/mailmerge/filesearch/filetools/toolbox; CI 47422627561 Windows all 16 toolbox cards PASS but saved DOCX screenshot FAIL; candidate switches to file-based InsertGraphic and checks DOCX/XLSX/PPTX pixels; Basic output gates, timer and personal tools pending CI"
 "E06","P0","Tiện ích","5","partial","6","18","Hướng dẫn Windows/bộ cài; macOS ngoài ước lượng"

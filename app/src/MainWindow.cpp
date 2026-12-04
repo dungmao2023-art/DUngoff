@@ -1390,16 +1390,19 @@ QPushButton#FeedbackSend:disabled { background:#DCE5F2; color:#697994; border-co
     auto* title = new QLabel(tr("Gửi góp ý của bạn"), form);
     title->setStyleSheet(QStringLiteral("font-size:18px;font-weight:700;color:#17294D;")); title->setWordWrap(true); fl->addWidget(title);
     auto* category = new QComboBox(form);
-    category->addItems({tr("Góp ý chung"),tr("Báo lỗi"),tr("Đề xuất tính năng"),tr("Word"),tr("Excel"),tr("PowerPoint"),tr("PDF"),tr("MISA / KiotViet"),tr("Giao diện và trải nghiệm")});
+    category->addItems({tr("Góp ý chung"),tr("Báo lỗi"),tr("Đề xuất tính năng"),tr("Word"),tr("Excel"),tr("PowerPoint"),tr("PDF"),tr("KiotViet"),tr("Giao diện và trải nghiệm")});
+    category->setObjectName(QStringLiteral("FeedbackCategory"));
     category->setAccessibleName(tr("Chủ đề góp ý"));
     fl->addWidget(new QLabel(tr("Chủ đề"),form)); fl->addWidget(category);
     auto* contact = new QLineEdit(form);
+    contact->setObjectName(QStringLiteral("FeedbackContact"));
     contact->setMaxLength(200);
     contact->setPlaceholderText(tr("Email của bạn nếu muốn nhận phản hồi (không bắt buộc)"));
     contact->setAccessibleName(tr("Email liên hệ không bắt buộc"));
     fl->addWidget(contact);
     auto* input = new QPlainTextEdit(form);
     input->setPlaceholderText(tr("Bạn muốn Dũng Office cải tiến điều gì? Nếu gặp lỗi, hãy mô tả thao tác và kết quả mong muốn…"));
+    input->setObjectName(QStringLiteral("FeedbackInput"));
     input->setMinimumHeight(190);
     input->setAccessibleName(tr("Nội dung góp ý"));
     fl->addWidget(new QLabel(tr("Nội dung góp ý"),form)); fl->addWidget(input,1);
@@ -1410,15 +1413,13 @@ QPushButton#FeedbackSend:disabled { background:#DCE5F2; color:#697994; border-co
     auto* send = new QPushButton(tr("Soạn email góp ý"),form);
     send->setObjectName(QStringLiteral("FeedbackSend")); send->setMinimumHeight(46);
     fl->addWidget(send);
-    auto* copy = new QPushButton(tr("Sao chép nội dung góp ý"),form); fl->addWidget(copy);
+    auto* copy = new QPushButton(tr("Sao chép nội dung góp ý"),form);copy->setObjectName(QStringLiteral("FeedbackCopy")); fl->addWidget(copy);
     root->addWidget(form,1);
 
-    // Public project contact is deliberately configured by the publisher, never inferred from Git authors.
-    QFile cfg(QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("feedback-email.txt")));
-    QString recipient;
-    if (cfg.open(QIODevice::ReadOnly) && cfg.size() <= 254) recipient = QString::fromUtf8(cfg.readAll()).trimmed();
-    const QRegularExpression address(QStringLiteral("^[A-Za-z0-9._+%-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,63}$"));
-    if (!address.match(recipient).hasMatch()) recipient.clear();
+    // Public project contact explicitly approved by the project owner.
+    // Embedded in the application so clean installations need no sidecar file.
+    const QString recipient=QStringLiteral("suvietdc@gmail.com");
+    page->setProperty("feedbackRecipient",recipient);
     status->setText(recipient.isEmpty() ? tr("Chưa cấu hình email nhận góp ý. Bạn vẫn có thể sao chép nội dung.") :
         tr("Người nhận: %1. Ứng dụng email sẽ mở để bạn kiểm tra và tự bấm Gửi.").arg(recipient));
     auto compose = [=] {
@@ -2437,6 +2438,25 @@ int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QStrin
     showDonate();pump(80);
     auto* donation=findChild<QLabel*>(QStringLiteral("DonationIntro"));
     check(donation&&donation->openExternalLinks()&&donation->text().contains("https://sviet.id.vn")&&donation->text().contains("https://trend.id.vn"),QStringLiteral("Donation external links"));
+    showFeedback();pump(80);
+    auto* feedbackInput=m_feedback->findChild<QPlainTextEdit*>("FeedbackInput");
+    auto* feedbackContact=m_feedback->findChild<QLineEdit*>("FeedbackContact");
+    auto* feedbackSend=m_feedback->findChild<QPushButton*>("FeedbackSend");
+    auto* feedbackCopy=m_feedback->findChild<QPushButton*>("FeedbackCopy");
+    check(m_feedback->property("feedbackRecipient").toString()==QLatin1String("suvietdc@gmail.com"),QStringLiteral("Configured feedback recipient available without sidecar"));
+    check(feedbackInput&&feedbackContact&&feedbackSend&&feedbackCopy&&!feedbackSend->isEnabled()&&!feedbackCopy->isEnabled(),QStringLiteral("Empty feedback cannot be sent or copied"));
+    if(feedbackInput&&feedbackContact&&feedbackSend&&feedbackCopy){
+        feedbackInput->setPlainText(QStringLiteral("Góp ý thử: A & B + 100%"));
+        feedbackContact->setText(QStringLiteral("qa@example.invalid"));
+        check(feedbackSend->isEnabled()&&feedbackCopy->isEnabled(),QStringLiteral("Valid feedback enables email and copy"));
+        // Do not open an external mail client or send any mail from CI.
+        feedbackCopy->click();
+        const auto copied=QApplication::clipboard()->text();
+        check(copied.contains(QStringLiteral("Góp ý thử: A & B + 100%"))&&copied.contains(QStringLiteral("qa@example.invalid"))&&copied.contains(QStringLiteral(DUNG_VERSION)),QStringLiteral("Feedback copy contains only supplied message, contact and app version"));
+        feedbackInput->clear();feedbackContact->clear();
+        check(!feedbackSend->isEnabled(),QStringLiteral("Clearing feedback disables send"));
+        QApplication::clipboard()->clear();
+    }
     showTemplates();pump(80);
     auto* libraryPicker=m_templates->findChild<QComboBox*>(QStringLiteral("TemplateLibraryPicker"));
     check(libraryPicker&&libraryPicker->count()==2&&libraryPicker->findData(QStringLiteral("mau-nhap-misa-amis"))<0,QStringLiteral("MISA hidden; general and KiotViet library available"));

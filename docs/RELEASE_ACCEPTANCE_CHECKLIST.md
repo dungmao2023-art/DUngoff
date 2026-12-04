@@ -172,7 +172,7 @@ X11/X12/X13 (M, VBA, macro), P06 (chỉ phần hiệu ứng nâng cao chưa hỗ
 - [ ] E01 Kho mẫu Word/Excel/PPT: kiểm từng mẫu thực mở/lưu, lọc đúng loại, nguồn/giấy phép, số lượng thực tế; phân nhóm doanh nghiệp/kế toán/nhân sự/cá nhân/học sinh/sinh viên. Không giả định đủ 100/170 mẫu.
 - [ ] E02 Kho luật: nguồn chính thức, hiệu lực và văn bản thay thế, thời điểm cập nhật; không tự đưa nội dung pháp lý chưa xác minh.
 - [ ] E03 Notes/Calendar/việc/liên hệ: lưu cục bộ, nhắc lịch, lọc, backup/restore, không mất JSON; panel phải #19 merged, chưa nghiệm thu.
-- [ ] E04 Góp ý: form lớn, cam kết miễn phí/cập nhật trọn đời, email do chủ xác nhận, gửi qua mail client hoặc backend được phép. #29 merged; chưa có email nhận xác nhận, chưa kiểm gửi thật.
+- [ ] E04 Góp ý: form lớn, cam kết miễn phí/cập nhật trọn đời, email do chủ xác nhận, gửi qua mail client hoặc backend được phép. #29 merged; chủ dự án xác nhận suvietdc@gmail.com ngày 05/12/2026, cấu hình mặc định trong ứng viên; chưa CI và chưa kiểm gửi thật.
 - [ ] E05 Hộp công cụ ngoài: kiểm từng tính năng, dependency, checksum, giấy phép, khi thiếu báo rõ, không chạy lệnh ngoài trái phép.
 - [ ] E06 Hướng dẫn tiếng Việt, onboarding, lỗi rõ, hỗ trợ update, bộ cài ổn định; macOS sau Windows.
 
@@ -197,7 +197,7 @@ Yêu cầu chủ dự án: rà tất cả công cụ phụ từ giao diện đ�
 | E03.2 | Công việc | Dự án, thành viên, giao việc, kéo Kanban, lọc hạn, lưu/mở lại, backup/restore | Có mã; nghiệm thu kéo thả và dữ liệu thật còn mở |
 | E03.3 | Lịch/danh bạ | CRUD, nhắc lịch khi app chạy, tìm, backup/restore, restart | Persistence PASS; sửa cập nhật danh bạ theo trạng thái và thêm ca GUI CRUD/lọc/mở lại lịch/danh bạ trên nhánh kế tiếp, chưa CI; đã thêm nhắc giờ cá nhân khi app chạy, bỏ qua việc hoàn thành và lưu cờ đã nhắc; test giờ đến hạn/không lặp sau mở lại chưa CI; thông báo Windows thực tế còn mở |
 | E03.4 | Google Drive | Chọn thư mục đồng bộ, upload/download file và Kanban, mất mạng/hết quota, lỗi quyền, không ghi đè | Local sync adapter; không có API xác nhận cloud, cần Drive Desktop/account test |
-| E04.1 | Góp ý | Email nhận công khai do chủ dự án xác nhận, tạo mailto/copy, tự gửi qua mail client, không thu log/file | Chưa có email nhận xác nhận; không tự suy ra từ Git |
+| E04.1 | Góp ý | Email nhận công khai do chủ dự án xác nhận, tạo mailto/copy, tự gửi qua mail client, không thu log/file | Đã cấu hình suvietdc@gmail.com theo xác nhận của chủ dự án; test nút và nội dung copy không gửi mail thật; chưa CI, cần mail client thật |
 | E01.1/X09.2 | Kho mẫu/KiotViet | 173 mẫu tùy chọn, 10 XLSX KiotViet bundled, chọn/mở/edit/Save As, giữ hash gốc, thử import thật | PR #270 CI PASS catalog/installer; mẫu KiotViet từ export, chưa nghiệm thu import; MISA ẩn |
 | E02.1 | Kho luật | Import ZIP riêng, tìm/mở PDF, link chính thức, hash, hiệu lực/thay thế | Gói 8 PDF đã test; hiệu lực/GUI mở thật còn thiếu |
 | A05.2/E06.1 | Convert và xuất | Word/Excel/PPT → PDF, PDF → format editable theo khả năng, ảnh/PDF tools, mở lại kết quả và cảnh báo mất fidelity | Core/fixture PASS từng phần; không coi mọi chuyển đổi đã đạt |
