@@ -2,6 +2,7 @@
 #include "../../app/src/extras/WorkspaceStore.h"
 #include <QApplication>
 #include <QCalendarWidget>
+#include <QTimeEdit>
 #include <QMessageBox>
 #include <QEventLoop>
 #include <QLabel>
@@ -306,8 +307,47 @@ int main(int argc,char** argv) {
             }
         }
     }
+    if(!result){
+        // Explicit reminders are checked even when the calendar is not visible.
+        // Yesterday avoids reliance on the current minute boundary.
+        auto seed=workspace::load(QStringLiteral("workspace"));
+        const auto yesterday=QDate::currentDate().addDays(-1).toString(Qt::ISODate);
+        const auto tomorrow=QDate::currentDate().addDays(1).toString(Qt::ISODate);
+        seed.insert("events",QJsonArray{
+            QJsonObject{{"date",yesterday},{"title","due"},{"remindTime","00:00"},{"done",false}},
+            QJsonObject{{"date",yesterday},{"title","done"},{"remindTime","00:00"},{"done",true}},
+            QJsonObject{{"date",yesterday},{"title","no time"},{"done",false}},
+            QJsonObject{{"date",tomorrow},{"title","future"},{"remindTime","23:59"},{"done",false}}});
+        if(!workspace::save(QStringLiteral("workspace"),seed))result=60;
+        else{
+            {
+                SidePanel panel;QStringList seen;
+                QObject::connect(&panel,&SidePanel::remindersDue,&panel,[&](const QStringList& titles){seen+=titles;});
+                QMetaObject::invokeMethod(&panel,"checkReminders",Qt::DirectConnection);
+                QMetaObject::invokeMethod(&panel,"checkReminders",Qt::DirectConnection);
+                if(seen!=QStringList{QStringLiteral("due")}||!panel.flush())result=61;
+                auto* enabled=panel.findChild<QCheckBox*>("WorkspaceReminderEnabled");
+                auto* time=panel.findChild<QTimeEdit*>("WorkspaceReminderTime");
+                auto* cal=panel.findChild<QCalendarWidget*>("WorkspaceCalendar");
+                auto* title=panel.findChild<QLineEdit*>("WorkspaceEventTitle");
+                auto* add=panel.findChild<QPushButton*>("WorkspaceEventAdd");
+                if(!result&&(!enabled||!time||!cal||!title||!add||time->isEnabled()))result=62;
+                if(!result){
+                    cal->setSelectedDate(QDate::currentDate().addDays(1));
+                    enabled->setChecked(true);time->setTime(QTime(8,30));title->setText("morning");add->click();
+                    if(!panel.flush()||workspace::load("workspace").value("events").toArray().last().toObject().value("remindTime").toString()!="08:30")result=63;
+                }
+            }
+            if(!result){
+                SidePanel reopened;int calls=0;
+                QObject::connect(&reopened,&SidePanel::remindersDue,&reopened,[&](const QStringList&){++calls;});
+                QMetaObject::invokeMethod(&reopened,"checkReminders",Qt::DirectConnection);
+                if(calls!=0)result=64;
+            }
+        }
+    }
     QDir(dir).removeRecursively();
     if(result) std::fprintf(stderr,"WORKSPACE_STORE_FAIL %d\n",result);
-    else std::puts("WORKSPACE_STORE_PASS Unicode, corrupt overwrite guard, two preserved backups, recovery save, unreadable target rejected, note retry preserves pending edits; calendar and contact CRUD/filter/reopen");
+    else std::puts("WORKSPACE_STORE_PASS Unicode, corrupt overwrite guard, two preserved backups, recovery save, unreadable target rejected, note retry preserves pending edits; calendar and contact CRUD/filter/reopen; reminder due/done/future/no-time and persisted one-shot delivery");
     return result;
 }

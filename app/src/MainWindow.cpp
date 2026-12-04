@@ -296,6 +296,19 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     };
     ch->addWidget(m_stack, 1);
     m_side = new SidePanel(m_stack);
+    connect(m_side,&SidePanel::remindersDue,this,[this](const QStringList& titles){
+        if(titles.isEmpty())return;
+        QStringList shown;
+        for(int i=0;i<qMin<int>(titles.size(),20);++i)shown<<titles[i].left(300);
+        QString message=shown.join(QLatin1Char('\n'));
+        if(titles.size()>shown.size())message+=tr("\n… và %1 việc khác.").arg(titles.size()-shown.size());
+        auto* notice=new QMessageBox(QMessageBox::Information,tr("Dũng Office · Nhắc lịch"),message,QMessageBox::Ok,this);
+        notice->setTextFormat(Qt::PlainText);
+        notice->setAttribute(Qt::WA_DeleteOnClose);
+        notice->setWindowModality(Qt::NonModal);
+        notice->show();
+        QApplication::beep();
+    });
     m_stack->addWidget(m_side);
 
     setCentralWidget(central);
