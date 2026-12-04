@@ -168,8 +168,29 @@ bool isProtectedPath(const QString& path) {
 
 QString listedTemplatePath(const LibInfo& lib,const QString& relativePath) {
     if(!lib.valid||!safeFile(lib.root,relativePath))return {};
-    for(const auto& entry:entries(lib))
-        if(entry.relPath==relativePath)return QFileInfo(QDir(lib.root).filePath(relativePath)).canonicalFilePath();
+    for(const auto& entry:entries(lib)){
+        if(entry.relPath!=relativePath)continue;
+        const auto path=QFileInfo(QDir(lib.root).filePath(relativePath)).canonicalFilePath();
+        const bool vendor=lib.id==QLatin1String("mau-nhap-misa-amis")||lib.id==QLatin1String("mau-nhap-misa-sme")||lib.id==QLatin1String("mau-nhap-kiotviet");
+        if(!vendor)return path;
+        if(entry.format.compare(QLatin1String("XLSX"),Qt::CaseInsensitive)!=0||!safeFile(lib.root,"sources.json"))return {};
+        const auto domain=lib.id==QLatin1String("mau-nhap-kiotviet")?QStringLiteral("kiotviet.vn"):QStringLiteral("misa.vn");
+        QFile metadata(QDir(lib.root).filePath("sources.json"));
+        if(!metadata.open(QIODevice::ReadOnly)||metadata.size()>4LL*1024*1024)return {};
+        QJsonParseError error;
+        const auto parsed=QJsonDocument::fromJson(metadata.readAll(),&error);
+        if(error.error!=QJsonParseError::NoError||!parsed.isArray())return {};
+        QJsonObject match;int count=0;
+        for(const auto& item:parsed.array())if(item.toObject().value("path").toString()==relativePath){match=item.toObject();++count;}
+        if(count!=1||match.value("product_version").toString().trimmed().isEmpty()||match.value("source_url").toString()!=entry.url)return {};
+        const QUrl url(entry.url,QUrl::StrictMode);
+        if(!url.isValid()||url.scheme()!=QLatin1String("https")||!url.userInfo().isEmpty()||
+            (url.host()!=domain&&!url.host().endsWith(QLatin1Char('.')+domain)))return {};
+        QFile file(path);QCryptographicHash hash(QCryptographicHash::Sha256);
+        if(!file.open(QIODevice::ReadOnly)||file.size()>kEntryBytes||!hash.addData(&file)||
+            hash.result().toHex()!=match.value("sha256").toString().toLatin1())return {};
+        return path;
+    }
     return {};
 }
 

@@ -4,6 +4,7 @@
 #include "TemplateLibrary.h"
 
 #include <QDesktopServices>
+#include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -37,10 +38,18 @@ TemplatesPage::TemplatesPage(QWidget* parent) : QWidget(parent) {
     auto* title = new QLabel(tr("Thư viện mẫu"), this);
     title->setStyleSheet(QStringLiteral("font-size:22px;font-weight:700;color:#1C2940;"));
     v->addWidget(title);
-    auto* warn = new QLabel(tr("<b>Lưu ý:</b> đây là mẫu soạn thảo tham khảo, không phải bản gốc do cơ quan nhà nước công bố. "
+    m_library=new QComboBox(this);
+    m_library->setObjectName(QStringLiteral("TemplateLibraryPicker"));
+    m_library->addItem(tr("Biểu mẫu chung"),QStringLiteral("thu-vien-bieu-mau"));
+    m_library->addItem(tr("MISA AMIS"),QStringLiteral("mau-nhap-misa-amis"));
+    m_library->addItem(tr("MISA SME"),QStringLiteral("mau-nhap-misa-sme"));
+    m_library->addItem(tr("KiotViet"),QStringLiteral("mau-nhap-kiotviet"));
+    v->addWidget(m_library);
+    auto* warn = m_notice = new QLabel(tr("<b>Lưu ý:</b> đây là mẫu soạn thảo tham khảo, không phải bản gốc do cơ quan nhà nước công bố. "
                                "Biểu mẫu và quy định có thể thay đổi theo thời gian. Trước khi nộp hồ sơ, hãy kiểm tra mẫu hiện hành tại "
                                "<a href='https://csdl.dichvucong.gov.vn/'>Cơ sở dữ liệu thủ tục hành chính</a> "
                                "hoặc website chính thức của cơ quan tiếp nhận/trường. Xem thêm nút Nguồn chính thức."), this);
+    m_generalNotice=warn->text();
     warn->setWordWrap(true);warn->setOpenExternalLinks(true);warn->setTextFormat(Qt::RichText);
     warn->setStyleSheet(QStringLiteral("background:#FFF7E6;color:#7A5B00;border:1px solid #F0DDAD;border-radius:8px;padding:8px 12px;"));
     v->addWidget(warn);
@@ -52,7 +61,8 @@ TemplatesPage::TemplatesPage(QWidget* parent) : QWidget(parent) {
     auto* row = new QHBoxLayout;
     m_search = new QLineEdit(this);
     m_search->setPlaceholderText(tr("Tìm mẫu: hợp đồng, đơn xin nghỉ, biên bản…"));
-    auto* use = new QPushButton(tr("Mở mẫu"), this);
+    auto* use = m_open = new QPushButton(tr("Mở mẫu"), this);
+    use->setObjectName(QStringLiteral("LibraryOpenTemplate"));use->setEnabled(false);
     use->setStyleSheet(QStringLiteral("QPushButton{background:#275DD6;color:white;border:0;border-radius:8px;padding:8px 14px;font-weight:700;}"));
     auto* src = new QPushButton(tr("Nguồn chính thức"), this);
     auto* inst = new QPushButton(tr("Cài / cập nhật gói mẫu…"), this);
@@ -70,6 +80,10 @@ TemplatesPage::TemplatesPage(QWidget* parent) : QWidget(parent) {
     m_tree->setUniformRowHeights(true);
     v->addWidget(m_tree, 1);
 
+    connect(m_library,&QComboBox::currentIndexChanged,this,[this]{m_search->clear();reload();});
+    connect(m_tree,&QTreeWidget::currentItemChanged,this,[this](QTreeWidgetItem* item,QTreeWidgetItem*){
+        m_open->setEnabled(item&&!item->data(0,Qt::UserRole).toString().isEmpty());
+    });
     connect(m_search, &QLineEdit::textChanged, this, [this] { applyFilter(); });
     connect(use, &QPushButton::clicked, this, [this] { useSelected(); });
     connect(m_tree, &QTreeWidget::itemDoubleClicked, this, [this] { useSelected(); });
@@ -78,12 +92,18 @@ TemplatesPage::TemplatesPage(QWidget* parent) : QWidget(parent) {
     reload();
 }
 
+QString TemplatesPage::libraryId() const {return m_library->currentData().toString();}
+
 void TemplatesPage::reload() {
-    m_tree->clear();
-    const tpl::LibInfo lib = tpl::installed();
+    m_tree->clear();m_open->setEnabled(false);
+    const auto id=libraryId();
+    const bool general=id==QLatin1String("thu-vien-bieu-mau");
+    m_notice->setText(general?m_generalNotice:tr("Mở file XLSX đã cài để điền trực tiếp; Ctrl+S lần đầu sẽ hỏi Lưu thành. Chỉ dùng mẫu đúng phiên bản nhà cung cấp. Chưa xác nhận nhập thành công vào phần mềm đích."));
+    const tpl::LibInfo lib = tpl::installed(id);
     if (!lib.valid) {
         m_root.clear();
-        m_info->setText(tr("Chưa cài kho biểu mẫu tùy chọn. Tải gói thu-vien-bieu-mau.zip riêng, rồi bấm \"Cài / cập nhật gói mẫu…\" để nhập. Word, Excel, PowerPoint và PDF vẫn hoạt động."));
+        m_info->setText(general?tr("Chưa cài kho biểu mẫu tùy chọn. Tải gói thu-vien-bieu-mau.zip riêng, rồi bấm \"Cài / cập nhật gói mẫu…\" để nhập. Word, Excel, PowerPoint và PDF vẫn hoạt động."):
+            tr("Chưa có file mẫu gốc %1 đã cài. Xem Nguồn chính thức để lấy đúng workbook nhập khẩu, sau đó cài gói %2.zip.").arg(m_library->currentText(),id));
         return;
     }
     m_root = lib.root;
@@ -138,7 +158,7 @@ void TemplatesPage::useSelected() {
         return;
     }
     const QString rel = it->data(0, Qt::UserRole).toString();
-    const auto current=tpl::installed();
+    const auto current=tpl::installed(libraryId());
     const auto src=current.root==m_root?tpl::listedTemplatePath(current,rel):QString();
     if(src.isEmpty()){
         QMessageBox::warning(this,tr("Thư viện mẫu"),tr("Gói mẫu đã thay đổi hoặc tệp không còn hợp lệ. Hãy chọn lại mẫu."));reload();return;
@@ -148,8 +168,9 @@ void TemplatesPage::useSelected() {
 }
 
 void TemplatesPage::installPackage() {
+    const auto selectedId=libraryId();
     QMessageBox ask(this);
-    ask.setWindowTitle(tr("Cài / cập nhật gói mẫu"));
+    ask.setWindowTitle(tr("Cài / cập nhật gói mẫu: %1").arg(m_library->currentText()));
     ask.setText(tr("Gói mới sẽ THAY HẲN gói mẫu cũ cùng loại (bản cũ bị xoá để không dùng nhầm mẫu đã hết hiệu lực).\n"
                    "Các tài liệu bạn đã tạo từ mẫu không bị ảnh hưởng.\n\nChọn nguồn gói mẫu:"));
     auto* zipBtn = ask.addButton(tr("Tệp .zip…"), QMessageBox::AcceptRole);
@@ -158,7 +179,7 @@ void TemplatesPage::installPackage() {
     ask.exec();
     tpl::InstallResult r;
     auto run = [&](bool allowOlder) {
-        const auto id=QStringLiteral("thu-vien-bieu-mau");
+        const auto id=selectedId;
         if (ask.clickedButton() == zipBtn) return tpl::installFromZip(m_pending, allowOlder, id);
         return tpl::installFromDir(m_pending, allowOlder, id);
     };
@@ -180,7 +201,17 @@ void TemplatesPage::installPackage() {
 }
 
 void TemplatesPage::showSources() {
-    const tpl::LibInfo lib = tpl::installed();
+    const auto id=libraryId();
+    if(id!=QLatin1String("thu-vien-bieu-mau")){
+        const QString url=id==QLatin1String("mau-nhap-misa-amis")?
+            QStringLiteral("https://helpact.misa.vn/kb/cac-cau-hoi-thuong-gap-khi-xuat-khau-nhap-khau-du-lieu-excel/"):
+            id==QLatin1String("mau-nhap-misa-sme")?
+            QStringLiteral("https://helpsme.misa.vn/2026/kb/lam-the-nao-de-nhap-khau-cac-danh-muc-so-du-chung-tu-tu-file-excel-vao-phan-mem/"):
+            QStringLiteral("https://www.kiotviet.vn/huong-dan-su-dung-kiotviet/huong-dan-nhap-hang/tao-phieu-nhap-hang/");
+        if(!QDesktopServices::openUrl(QUrl(url)))QMessageBox::information(this,tr("Nguồn chính thức"),url);
+        return;
+    }
+    const tpl::LibInfo lib = tpl::installed(id);
     QString html = tr("<h3>Nguồn chính thức</h3><p>Luôn đối chiếu với bản đang được cơ quan công bố.</p><ul>");
     for (const tpl::Source& s : tpl::sources(lib)){
         const QUrl url(s.url,QUrl::StrictMode);

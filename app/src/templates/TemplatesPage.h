@@ -4,6 +4,8 @@
 #include <QWidget>
 
 class QLabel;
+class QComboBox;
+class QPushButton;
 class QLineEdit;
 class QTreeWidget;
 class QTreeWidgetItem;
@@ -23,6 +25,11 @@ private:
     void installPackage();
     void showSources();
 
+    QString libraryId() const;
+    QComboBox* m_library;
+    QLabel* m_notice;
+    QPushButton* m_open;
+    QString m_generalNotice;
     QLabel* m_info;
     QLineEdit* m_search;
     QTreeWidget* m_tree;
