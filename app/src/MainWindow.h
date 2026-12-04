@@ -114,6 +114,7 @@ private:
     dung::data::DataPage* m_data=nullptr;
     shell::IdleWarmup* m_creativeWarmup=nullptr;
     int m_officeWarmStep=0;
+    int m_officeWarmFailures=0;
     unsigned m_officeUsedMask=0;
     QLabel* m_zoomLabel;
     QSlider* m_zoom;
