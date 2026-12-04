@@ -69,6 +69,7 @@
 #include <QHash>
 #include <QTabBar>
 #include <QTemporaryDir>
+#include <QTemporaryFile>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include "ppt/PptTransition.h"
@@ -1003,15 +1004,33 @@ QString MainWindow::insertOfficeImage(const QImage& image){
     QByteArray png;QBuffer buffer(&png);
     if(!buffer.open(QIODevice::WriteOnly)||!image.save(&buffer,"PNG")||png.size()>64LL*1024*1024)
         return tr("Không mã hóa được ảnh PNG.");
-    auto* previous=m_stack->currentWidget();
-    m_tabs->setCurrentWidget(tab);showDocuments();
-    tab->document()->waitInputIdle(); // existing shared image insertion path
-    const bool pasted=tab->document()->paste("image/png",std::string(png.constData(),size_t(png.size())));
-    if(!pasted){
-        m_stack->setCurrentWidget(previous);refreshStatus();
-        return tr("Engine chưa xác nhận chèn ảnh. Không tự động thử lại để tránh chèn trùng.");
+    // The Windows engine accepted PNG paste in CI but no matching image
+    // was found in the saved DOCX. Use the same file-based graphic command
+    // as the existing Word/Calc/Impress image buttons, not a second paste.
+    // Keep the auto-removing temporary file alive for the document lifetime:
+    // the asynchronous UNO command may read it after dispatch returns.
+    auto* staged=new QTemporaryFile(QDir::temp().filePath(QStringLiteral("DungOffice-image-XXXXXX.png")),tab);
+    if(!staged->open()||staged->write(png)!=png.size()||!staged->flush()){
+        delete staged;return tr("Không tạo được ảnh tạm để chèn.");
     }
-    tab->focusEditor();refreshStatus();
+    const auto uri=QUrl::fromLocalFile(staged->fileName()).toString(QUrl::FullyEncoded);
+    staged->close();
+    selectDocumentTab(m_tabs->indexOf(tab));showDocuments();
+    tab->focusEditor();
+    auto* doc=tab->document();
+    doc->waitInputIdle(); // existing shared image insertion path
+    doc->clearEvents();
+    bool accepted=false;
+    doc->command(".uno:InsertGraphic",dung::Document::stringArg("FileName",ss(uri)),true);
+    const bool reported=doc->waitFor(LOK_CALLBACK_UNO_COMMAND_RESULT,[&](const std::string& payload){
+        const auto result=QJsonDocument::fromJson(QByteArray::fromStdString(payload)).object();
+        if(result.value("commandName").toString()!=QLatin1String(".uno:InsertGraphic"))return false;
+        accepted=result.value("success").toBool(false);
+        return true;
+    },1500);
+    refreshStatus();
+    if(!reported||!accepted)
+        return tr("Chưa xác nhận kết quả chèn ảnh. Hãy kiểm tra tài liệu đang mở; không tự thử lại để tránh chèn trùng.");
     return {};
 }
 void MainWindow::noteOfficeToolUsed(DocKind kind){
@@ -2569,7 +2588,9 @@ int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QStrin
         check(!panel->isVisible(),names[i]+" right panel closes");
         handle->click();pump(450);
         check(panel->isVisible(),names[i]+" right panel reopens");
-        if(i==0){
+        if(i<3){
+            // Keep the original fixtures unchanged; use the normal insertion point.
+            if(i==0){tab->runCommand(QStringLiteral(".uno:GoToEndOfDoc"));pump(100);}
             showToolbox();pump(80);
             const bool routed=openToolCard(QStringLiteral("chup_man_hinh"));
             auto* insert=m_toolbox->findChild<QPushButton*>(QStringLiteral("insertBtn"));
@@ -2582,26 +2603,44 @@ int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QStrin
                 widget=insert->parentWidget();
                 while(widget&&widget!=m_toolbox&&!widget->findChild<QWidget*>(QStringLiteral("canvas")))widget=widget->parentWidget();
             }
-            QImage image(137,83,QImage::Format_RGB32);image.fill(QColor("#287C92"));
+            QImage image(137+i,83+i,QImage::Format_RGB32);image.fill(QColor("#287C92"));
+            for(int y=10;y<30;++y)for(int x=10;x<40;++x)image.setPixelColor(x,y,QColor("#D49A31"));
             if(widget&&widget!=m_toolbox)screenshotWidgetLoadImage(widget,image);
             check(routed&&insert&&insert->isEnabled(),QStringLiteral("Screenshot image ready for Office insertion"));
             if(routed&&insert&&insert->isEnabled()){
                 QTimer choose;choose.setSingleShot(true);
-                connect(&choose,&QTimer::timeout,this,[]{
-                    if(auto* dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget()))dialog->accept();
+                const auto targetPrefix=QString::number(m_tabs->indexOf(tab)+1)+QStringLiteral(" · ");
+                connect(&choose,&QTimer::timeout,this,[targetPrefix]{
+                    if(auto* dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget())){
+                        if(auto* picker=dialog->findChild<QComboBox*>()){
+                            for(int j=0;j<picker->count();++j)
+                                if(picker->itemText(j).startsWith(targetPrefix)){picker->setCurrentIndex(j);dialog->accept();return;}
+                        }
+                        dialog->reject();
+                    }
                 });
-                choose.start(100);insert->click();choose.stop();pump(200);
-                check(current()==tab&&m_stack->currentWidget()==m_docArea,QStringLiteral("Screenshot action returns to chosen Word document"));
-                const auto path=QDir(dir).filePath(QStringLiteral("screenshot-in-word.docx"));
-                const auto saved=tab->document()->saveAs(toPath(path));
-                ft::ZipReader zip;QString error;bool imageFound=false;
-                if(saved.ok&&zip.open(path,&error))for(const auto& part:zip.entries()){
-                    if(!part.name.startsWith(QLatin1String("word/media/")))continue;
+                QTimer cancel;cancel.setSingleShot(true);
+                connect(&cancel,&QTimer::timeout,this,[]{if(auto* dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget()))dialog->reject();});
+                choose.start(100);cancel.start(2000);insert->click();choose.stop();cancel.stop();pump(350);
+                check(current()==tab&&m_stack->currentWidget()==m_docArea,names[i]+QStringLiteral(" screenshot returns to chosen document"));
+                const QStringList extensions{"docx","xlsx","pptx"};
+                const QStringList mediaFolders{"word/media/","xl/media/","ppt/media/"};
+                const auto path=QDir(dir).filePath(QStringLiteral("screenshot-in-")+names[i]+QLatin1Char('.')+extensions[i]);
+                std::string saveError;
+                // Export a real engine package without changing the document's
+                // saved path or overwriting the test fixture.
+                const bool saved=tab->document()->saveRecoveryCopy(toPath(path),&saveError,true);
+                check(saved,names[i]+QStringLiteral(" screenshot document export: ")+QString::fromStdString(saveError));
+                ft::ZipReader zip;QString error;bool imageFound=false;int mediaCount=0;
+                if(saved&&zip.open(path,&error))for(const auto& part:zip.entries()){
+                    if(!part.name.startsWith(mediaFolders[i]))continue;
+                    ++mediaCount;
                     QByteArray bytes;if(!zip.read(part,&bytes,&error,16LL*1024*1024))continue;
                     const auto decoded=QImage::fromData(bytes);
-                    if(decoded.size()==image.size()&&decoded.pixelColor(0,0)==image.pixelColor(0,0))imageFound=true;
+                    log<<names[i]<<" media "<<part.name<<" "<<decoded.width()<<"x"<<decoded.height()<<'\n';
+                    if(decoded.size()==image.size()&&decoded.pixelColor(0,0)==image.pixelColor(0,0)&&decoded.pixelColor(20,20)==image.pixelColor(20,20))imageFound=true;
                 }
-                check(saved.ok&&imageFound,QStringLiteral("Word DOCX contains the screenshot pixels"));
+                check(saved&&imageFound,names[i]+QStringLiteral(" saved package contains screenshot pixels; media count %1; %2").arg(mediaCount).arg(error));
             }
             showToolbox();auto* back=m_toolbox->findChild<QPushButton*>(QStringLiteral("ToolboxBack"));
             if(back&&back->isVisible())back->click();showDocuments();pump(80);

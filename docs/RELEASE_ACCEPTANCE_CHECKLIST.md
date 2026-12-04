@@ -183,8 +183,8 @@ Yêu cầu chủ dự án: rà tất cả công cụ phụ từ giao diện đ�
 
 | Ca | Nhóm | Tiêu chí nghiệm thu | Trạng thái / blocker |
 |---|---|---|---|
-| E05.1 | Hộp công cụ | Mở tất cả 16 tool tích hợp bằng thẻ thật, quay lại, tìm không dấu, ghim, resize/DPI; mọi nút có đường xử lý | Registry/core PASS; bổ sung test card thực, chờ CI |
-| E05.2 | Chụp màn hình | Chụp vùng/cửa sổ/full, nhiều màn hình/DPI, hotkey, crop/blur/mosaic, Undo, PNG/JPG/PDF, clipboard và chèn Word/Excel/PPT | Core/widget PASS; trước đây nút chèn ẩn, đã nối đường chèn ảnh dùng chung; test DOCX pixel đang chờ CI; Excel/PPT và màn hình thật còn mở |
+| E05.1 | Hộp công cụ | Mở tất cả 16 tool tích hợp bằng thẻ thật, quay lại, tìm không dấu, ghim, resize/DPI; mọi nút có đường xử lý | CI 47422627561 Windows: cả 16 thẻ mở/đóng PASS; test đầy đủ từng nút và DPI còn mở |
+| E05.2 | Chụp màn hình | Chụp vùng/cửa sổ/full, nhiều màn hình/DPI, hotkey, crop/blur/mosaic, Undo, PNG/JPG/PDF, clipboard và chèn Word/Excel/PPT | CI 47422627561: cả 16 thẻ mở/đóng PASS nhưng DOCX pixel FAIL trên Windows (PNG paste báo nhận); thay bằng InsertGraphic từ PNG tạm và giữ nguồn, kiểm đầu ra DOCX/XLSX/PPTX; chưa CI, DPI/hotkey thật còn mở |
 | E05.3 | Tệp và thư mục | Đổi tên, trùng lặp, so sánh, dung lượng, sắp xếp, đường dẫn, dọn/quét link; kiểm preview, hủy, Undo và lỗi quyền | Core PASS; GUI từng nút, đường dẫn dấu và .lnk thật còn mở |
 | E05.4 | Tìm tệp | Tên/nội dung, PDF/OOXML, không dấu, lọc, hủy, chỉ mục, không khóa UI; đo RAM | Core PASS; GUI/Windows Search thực tế còn mở |
 | E05.5 | Mail merge | Tạo trường, ghép dữ liệu, DOCX/PPTX/XLSX, xuất từng người/gộp Word, mở lại, không ghi đè; xuất PDF nếu hỗ trợ | Core và output PASS; PDF chưa nối, GUI và dữ liệu thật cần kiểm |
