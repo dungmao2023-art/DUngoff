@@ -1168,6 +1168,23 @@ jobs:
           if (-not $p.WaitForExit(240000)) { Stop-Process $p -Force; throw "Focused workspace test timeout" }
           Get-Content report/focused-workspace/focused-workspace.log
           if ($p.ExitCode -ne 0) { throw "Focused workspace acceptance failed" }
+      - name: Tách kho biểu mẫu chung thành ZIP tùy chọn trước khi đóng bộ cài
+        if: success() && steps.full.outcome == 'success'
+        shell: pwsh
+        run: |
+          $general = "$PWD/build/dist/DungOffice/templates/DUNG_OFFICE_THU_VIEN_BIEU_MAU_2026"
+          $optional = "$PWD/build/dist/optional-general"
+          if (-not (Test-Path -LiteralPath "$general/manifest.json")) { throw "Missing verified general template library" }
+          if (Test-Path -LiteralPath $optional) { throw "Optional staging already exists" }
+          New-Item -ItemType Directory -Force installer/Optional | Out-Null
+          $zip = "$PWD/installer/Optional/thu-vien-bieu-mau.zip"
+          python scripts/package-general-templates.py $general $zip
+          if ($LASTEXITCODE) { throw "General template pack failed" }
+          python scripts/make_sha256sums.py -o installer/Optional/SHA256SUMS.txt $zip
+          if ($LASTEXITCODE) { throw "General template pack checksum failed" }
+          # Move only the generated general library, not core Word/PPT layouts or user data.
+          Move-Item -LiteralPath $general -Destination $optional -ErrorAction Stop
+          if ((Test-Path -LiteralPath $general) -or -not (Test-Path -LiteralPath "$optional/manifest.json")) { throw "Optional pack separation failed" }
       - name: Bộ cài OneClick (Inno Setup) — chỉ khi mọi kiểm thử đã đạt
         if: success() && steps.full.outcome == 'success'
         run: |
@@ -1211,7 +1228,7 @@ jobs:
         shell: pwsh
         timeout-minutes: 20
         run: |
-          ./scripts/scan-defender.ps1 -Paths @("$PWD\build\dist\DungOffice", "$PWD\build\dist\dict-vi", "$PWD\installer\Output") -Report "$PWD\report\windows-antivirus.log"
+          ./scripts/scan-defender.ps1 -Paths @("$PWD\build\dist\DungOffice", "$PWD\build\dist\dict-vi", "$PWD\installer\Output", "$PWD\installer\Optional") -Report "$PWD\report\windows-antivirus.log"
       - name: Kiểm bộ cài đầu-cuối (cài im lặng, registry, lối tắt, chạy app đã cài, gỡ, đường dẫn có dấu)
         if: success() && steps.full.outcome == 'success'
         shell: pwsh
@@ -1278,6 +1295,13 @@ jobs:
           retention-days: 14
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        if: success() && steps.full.outcome == 'success'
+        with:
+          name: DungOffice-General-Templates
+          path: installer/Optional/*
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: word-image-layout-windows
@@ -1304,6 +1328,7 @@ jobs:
             installer/Output/*.exe
             installer/Output/*.zip
             installer/Output/SHA256SUMS.txt
+            installer/Optional/thu-vien-bieu-mau.zip
           fail_on_unmatched_files: false
           prerelease: ${{ contains(inputs.release_tag != '' && inputs.release_tag || github.ref_name, '-') }}
           body: |
