@@ -452,13 +452,18 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     // Khởi động engine sau khi cửa sổ đã hiện (màn hình Home xuất hiện ngay).
     if (qEnvironmentVariableIsSet("DUNG_NO_ENGINE")) return; // chế độ chụp giao diện: không cần engine
+    m_home->setPreloadStatus(0,tr("Đang khởi động engine tài liệu…"));
     QTimer::singleShot(50, this, [this] {
+        m_home->setPreloadStatus(0,tr("Đang khởi động engine tài liệu…"));
         QApplication::setOverrideCursor(Qt::BusyCursor);
         const bool ok = EngineHost::instance().start();
         QApplication::restoreOverrideCursor();
         m_home->setEngineStatus(ok ? EngineHost::instance().versionText() + tr(" — sẵn sàng")
                                    : tr("Lỗi engine: ") + EngineHost::instance().lastError());
         m_top->setReadyText(ok ? tr("Sẵn sàng") : tr("Engine lỗi"));
+        if(!ok)m_home->setPreloadStatus(0,tr("Không khởi động được engine. Xem thông báo lỗi bên dưới."));
+        else if(!m_creativeWarmup)m_home->setPreloadStatus(1,tr("Engine sẵn sàng · chế độ không nạp trước."));
+        else m_home->setPreloadStatus(1,tr("Engine sẵn sàng · sẽ chuẩn bị Word, Excel, PowerPoint và PDF khi rảnh."));
         if (ok) QTimer::singleShot(0, this, [this] { offerRecovery(); });
     });
 }
@@ -1007,22 +1012,37 @@ void MainWindow::noteOfficeToolUsed(DocKind kind){
 }
 
 bool MainWindow::warmNextOfficeTool(){
-    // Only run when there is no user document, so initializing a disposable
-    // LOK view cannot steal the active view of a real document.
-    if(m_tabs->count()!=0)return false;
-    while(m_officeWarmStep<4&&(m_officeUsedMask&(1u<<m_officeWarmStep)))++m_officeWarmStep;
-    if(m_officeWarmStep>=4)return false;
     auto& host=EngineHost::instance();
-    if(!host.isReady())return false;
-    const int step=m_officeWarmStep++;
+    if(!host.isReady()||m_officeWarmStep>=4)return false;
+    if(m_tabs->count()!=0){
+        m_home->setPreloadStatus(1+m_officeWarmStep,tr("Tạm hoãn nạp trước vì đang có tài liệu mở."));
+        return false;
+    }
+    const char* names[]={"Word","Excel","PowerPoint","PDF"};
+    while(m_officeWarmStep<4&&(m_officeUsedMask&(1u<<m_officeWarmStep)))++m_officeWarmStep;
+    const auto showCompleted=[this]{
+        m_home->setPreloadStatus(5,m_officeWarmFailures==0
+            ? tr("Đã chuẩn bị Word, Excel, PowerPoint và PDF.")
+            : tr("Đã kết thúc chuẩn bị · %1 công cụ chưa nạp trước, vẫn có thể thử mở.").arg(m_officeWarmFailures));
+    };
+    if(m_officeWarmStep>=4){showCompleted();return false;}
+    const int step=m_officeWarmStep;
+    m_home->setPreloadStatus(1+step,tr("Đang chuẩn bị %1…").arg(QString::fromLatin1(names[step])));
+    bool ok=false;
     try{
-        warmOfficeTool(step);
+        ok=warmOfficeTool(step);
     }catch(const std::exception&){
         qWarning()<<"OFFICE_WARMUP_FAILED step="<<step;
     }catch(...){
         qWarning()<<"OFFICE_WARMUP_FAILED step="<<step;
     }
-    return true; // optional warmup failure must not prevent normal opening
+    if(!ok)++m_officeWarmFailures;
+    ++m_officeWarmStep;
+    if(m_officeWarmStep>=4)showCompleted();
+    else m_home->setPreloadStatus(1+m_officeWarmStep,
+        ok?tr("Đã chuẩn bị %1 · chờ lượt tiếp theo.").arg(QString::fromLatin1(names[step]))
+          :tr("Chưa nạp trước được %1 · sẽ tiếp tục với công cụ khác.").arg(QString::fromLatin1(names[step])));
+    return true;
 }
 
 bool MainWindow::warmOfficeTool(int step){
