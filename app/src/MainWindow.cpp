@@ -2388,12 +2388,12 @@ int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QStrin
     if(QFileInfo(bundledKiotViet).isDir()){
         const auto lib=tpl::installed(QStringLiteral("mau-nhap-kiotviet"));
         const auto entries=tpl::entries(lib);
-        bool allVerified=entries.size()==7;
+        bool allVerified=entries.size()==10;
         for(const auto& item:entries)allVerified=allVerified&&!tpl::listedTemplatePath(lib,item.relPath).isEmpty();
-        check(allVerified,QStringLiteral("Seven bundled KiotViet templates seeded and verified"));
+        check(allVerified,QStringLiteral("Ten bundled KiotViet templates seeded and verified"));
         auto* connection=createTemplateExportWidget(this);
         auto* catalog=connection->findChild<QListWidget*>(QStringLiteral("KiotVietTemplateCatalog"));
-        check(catalog&&catalog->count()==7,QStringLiteral("KiotViet connection catalog has seven files"));
+        check(catalog&&catalog->count()==10,QStringLiteral("KiotViet connection catalog has ten files"));
         delete connection;
     }
     showHome();pump(80);

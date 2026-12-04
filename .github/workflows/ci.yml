@@ -1001,7 +1001,7 @@ jobs:
         run: |
           $dict = if ("${{ steps.dictvi.outcome }}" -eq "success") { "build/dict-vi-src" } else { "" }
           ./scripts/package-windows.ps1 -BuildDir build/out -EngineDir build/lo/engine -QtDir $env:QT_ROOT_DIR -QpdfDir build/qpdf -PdfiumDir build/pdfium -OcrDir build/ocr-runtime -OutDir build/dist -DictViDir $dict *>&1 | Tee-Object report/windows-package.log
-      - name: Tạo 7 mẫu KiotViet trống trong bộ cài
+      - name: Tạo 10 mẫu KiotViet trống trong bộ cài
         shell: pwsh
         run: |
           python scripts/build-kiotviet-blank-templates.py build/dist/DungOffice/templates

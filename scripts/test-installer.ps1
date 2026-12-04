@@ -184,7 +184,7 @@ Ok (-not (Test-Path -LiteralPath (Join-Path $DistApp "templates\DUNG_OFFICE_THU_
 Ok (-not (Test-Path -LiteralPath (Join-Path $dir1 "templates\DUNG_OFFICE_THU_VIEN_BIEU_MAU_2026"))) "[full] kho biểu mẫu lớn không cài bắt buộc"
 $kvRoot = Join-Path $dir1 "templates\mau-nhap-kiotviet"
 $kvFiles = @(Get-ChildItem -LiteralPath $kvRoot -Filter "*.xlsx" -File -Recurse -ErrorAction SilentlyContinue)
-Ok ($kvFiles.Count -eq 7) "[full] 7 KiotViet XLSX templates bundled"
+Ok ($kvFiles.Count -eq 10) "[full] 10 KiotViet XLSX templates bundled"
 Ok (Test-Path -LiteralPath (Join-Path $kvRoot "sources.json")) "[full] KiotViet provenance included"
 $missing | Select-Object -First 10 | ForEach-Object { Say "    thiếu: $_" }
 foreach ($pat in "engine\program\*.dll", "qpdf\*") { Ok ($inst | Where-Object { $_ -like $pat.ToLower() }) "[full] có $pat" }
