@@ -29,6 +29,8 @@
 #include "toolbox/ToolboxPage.h"
 #include "toolbox/ToolRegistry.h"
 #include "tools/screenshot/ScreenshotWidget.h"
+#include "tools/mailmerge/MailMergeWidget.h"
+#include <QRadioButton>
 #include "DataAssistWidgets.h"
 #include "ExcelBridge.h"
 #include "Ribbon.h"
@@ -250,6 +252,22 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(m_templates, &TemplatesPage::openPath, this, &MainWindow::openPath);
     m_toolbox = new ToolboxPage(m_stack);
     m_toolbox->setScreenshotInsertHandler([this](const QImage& image){return insertOfficeImage(image);});
+    m_toolbox->setMailMergePdfExporter([this](const QString& source,const QString& target,QString* error){
+        auto fail=[&](const QString& reason){if(error)*error=reason;return false;};
+        if(!QFileInfo(source).isFile()||QFileInfo(target).exists()||
+           !target.endsWith(QLatin1String(".pdf"),Qt::CaseInsensitive)||tpl::isProtectedPath(target))
+            return fail(tr("Tệp nguồn/đích không hợp lệ hoặc tệp đích đã tồn tại."));
+        QPointer<DocumentTab> active=current();
+        QString why;
+        auto generated=EngineHost::instance().open(source,&why);
+        if(!generated){if(active&&!active->hasNativePdfReader())active->document()->activateView();return fail(why);}
+        dung::SaveOptions options;
+        options.allowLossyExport=true; // user explicitly selected per-recipient PDF
+        const auto saved=generated->saveAs(toPath(target),options);
+        generated.reset();
+        if(active&&!active->hasNativePdfReader())active->document()->activateView();
+        return saved.ok?true:fail(qs(saved.message));
+    });
     m_stack->addWidget(m_toolbox);
     m_feedback = buildFeedbackPage();
     m_stack->addWidget(m_feedback);
@@ -2463,6 +2481,36 @@ int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QStrin
         pump(40);
         check(m_toolbox->property("activeToolId").toString().isEmpty(),QStringLiteral("Return safely from ")+info.id);
     }
+    if(openToolCard(QStringLiteral("dien_ten_hang_loat"))){
+        auto* merge=m_toolbox->findChild<MailMergeWidget*>();
+        auto* pdf=m_toolbox->findChild<QRadioButton*>("MailMergePdf");
+        check(merge&&pdf&&pdf->isEnabled(),QStringLiteral("Mail merge PDF engine connected"));
+        const auto source=QDir::current().absoluteFilePath("mm-fixtures/giay-moi.docx");
+        auto* data=m_toolbox->findChild<QPlainTextEdit*>("MailMergePaste");
+        auto* header=m_toolbox->findChild<QCheckBox*>("MailMergeHeader");
+        auto* load=m_toolbox->findChild<QPushButton*>("MailMergeLoad");
+        auto* output=m_toolbox->findChild<QLineEdit*>("MailMergeOutput");
+        auto* run=m_toolbox->findChild<QPushButton*>("MailMergeRun");
+        const auto before=digest(source);
+        check(before.size()==32&&data&&header&&load&&output&&run,QStringLiteral("Mail merge fixture and real controls available"));
+        if(merge&&pdf&&pdf->isEnabled()&&before.size()==32&&data&&header&&load&&output&&run){
+            merge->setTemplatePath(source);
+            header->setChecked(true);
+            data->setPlainText(QStringLiteral("Họ tên\tChức vụ\tĐơn vị\tThiếu\tGhi chú\nAn QA\tA\tPhòng A\tX\tGhi chú 1\nBình QA\tB\tPhòng B\tY\tGhi chú 2"));
+            load->click();pdf->setChecked(true);
+            const auto folder=QDir(dir).filePath("mailmerge-pdf");
+            output->setText(folder);run->click();pump(150);
+            const auto files=QDir(folder).entryList({"*.pdf"},QDir::Files);
+            bool valid=files.size()==2;
+            for(const auto& file:files){
+                QFile f(QDir(folder).filePath(file));
+                valid=valid&&f.open(QIODevice::ReadOnly)&&f.size()>1000&&f.read(5)=="%PDF-";
+            }
+            check(valid&&digest(source)==before,QStringLiteral("Mail merge creates two real PDF files and preserves template"));
+        }
+        auto* back=m_toolbox->findChild<QPushButton*>("ToolboxBack");
+        if(back&&back->isVisible())back->click();
+    }else check(false,QStringLiteral("Open mail merge for PDF test"));
     // Exercise the actual countdown and stopwatch UI, including navigation.
     if(openToolCard(QStringLiteral("dong_ho"))){
         auto* input=m_toolbox->findChild<QLineEdit*>(QStringLiteral("OfficeTimerInput"));

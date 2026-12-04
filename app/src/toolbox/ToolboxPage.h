@@ -17,6 +17,7 @@ public:
     explicit ToolboxPage(QWidget* parent = nullptr);
     void reload(); // quét lại tool ngoài và vẽ lại danh sách
     void setScreenshotInsertHandler(std::function<QString(const QImage&)> handler) { m_screenshotInsert=std::move(handler); }
+    void setMailMergePdfExporter(std::function<bool(const QString&,const QString&,QString*)> handler) { m_mailMergePdf=std::move(handler); }
 
 private:
     void rebuild();
@@ -35,4 +36,5 @@ private:
     QWidget* m_timerWidget = nullptr; // preserve stopwatch/countdown while navigating
     QLabel* m_errors;
     std::function<QString(const QImage&)> m_screenshotInsert;
+    std::function<bool(const QString&,const QString&,QString*)> m_mailMergePdf;
 };

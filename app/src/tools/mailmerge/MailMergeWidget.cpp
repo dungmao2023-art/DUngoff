@@ -242,6 +242,7 @@ void MailMergeWidget::Impl::doRun()
         prog.setWindowModality(Qt::WindowModal);
         prog.setMinimumDuration(0);
         QTemporaryDir tmp;
+        if(asPdf&&!tmp.isValid()){runStatus->setText(QObject::tr("Không tạo được thư mục tạm để xuất PDF."));return;}
         for (int i = 0; i < recs.size(); ++i) {
             prog.setValue(i);
             QCoreApplication::processEvents();
@@ -290,7 +291,7 @@ MailMergeWidget::MailMergeWidget(QWidget *parent) : QWidget(parent), d(new Impl)
     auto *g1 = new QGroupBox(tr("1. Chọn mẫu (.docx, .pptx hoặc .xlsx)"));
     auto *l1 = new QVBoxLayout(g1);
     auto *r1 = new QHBoxLayout;
-    d->tplEdit = new QLineEdit; d->tplEdit->setPlaceholderText(tr("Đường dẫn tệp mẫu (.docx, .pptx, .xlsx)"));
+    d->tplEdit = new QLineEdit; d->tplEdit->setObjectName("MailMergeTemplate"); d->tplEdit->setPlaceholderText(tr("Đường dẫn tệp mẫu (.docx, .pptx, .xlsx)"));
     auto *bBrowse = mkBtn(tr("Chọn tệp…"), g1);
     d->btnUseOpen = mkBtn(tr("Dùng tài liệu đang mở"), g1); d->btnUseOpen->setVisible(false);
     r1->addWidget(d->tplEdit, 1); r1->addWidget(bBrowse); r1->addWidget(d->btnUseOpen);
@@ -319,10 +320,10 @@ MailMergeWidget::MailMergeWidget(QWidget *parent) : QWidget(parent), d(new Impl)
     d->dataTabs = new QTabWidget;
     {
         auto *t = new QWidget; auto *v = new QVBoxLayout(t);
-        d->pasteEdit = new QPlainTextEdit; d->pasteEdit->setPlaceholderText(tr("Dán danh sách: mỗi dòng một người. Nhiều cột: ngăn bằng Tab (copy từ Excel) hoặc dấu ; …"));
+        d->pasteEdit = new QPlainTextEdit; d->pasteEdit->setObjectName("MailMergePaste"); d->pasteEdit->setPlaceholderText(tr("Dán danh sách: mỗi dòng một người. Nhiều cột: ngăn bằng Tab (copy từ Excel) hoặc dấu ; …"));
         d->pasteEdit->setMinimumHeight(90);
         auto *h = new QHBoxLayout;
-        d->pasteHeader = new QCheckBox(tr("Dòng đầu là tiêu đề cột"));
+        d->pasteHeader = new QCheckBox(tr("Dòng đầu là tiêu đề cột"));d->pasteHeader->setObjectName("MailMergeHeader");
         d->pasteDelim = new QComboBox; d->pasteDelim->addItems({tr("Tự nhận dấu ngăn cột"), tr("Tab"), tr("Dấu ;"), tr("Dấu ,"), tr("Không tách cột (mỗi dòng 1 giá trị)")});
         h->addWidget(d->pasteHeader); h->addWidget(d->pasteDelim, 1);
         v->addWidget(d->pasteEdit); v->addLayout(h);
@@ -359,7 +360,7 @@ MailMergeWidget::MailMergeWidget(QWidget *parent) : QWidget(parent), d(new Impl)
         connect(d->sheetCombo, qOverload<int>(&QComboBox::activated), this, [this](int) { d->loadData(); });
     }
     l2->addWidget(d->dataTabs);
-    auto *bLoad = mkBtn(tr("Đọc dữ liệu"), g2);
+    auto *bLoad = mkBtn(tr("Đọc dữ liệu"), g2);bLoad->setObjectName("MailMergeLoad");
     l2->addWidget(bLoad);
     d->preview = new QTableWidget; d->preview->setMaximumHeight(150);
     d->preview->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -387,20 +388,20 @@ MailMergeWidget::MailMergeWidget(QWidget *parent) : QWidget(parent), d(new Impl)
     auto *g4 = new QGroupBox(tr("4. Xuất tệp (luôn là tệp mới, không ghi đè)"));
     auto *l4 = new QVBoxLayout(g4);
     d->rbDocx = new QRadioButton(tr("Mỗi người một tệp Word (.docx)")); d->rbDocx->setChecked(true);
-    d->rbPdf = new QRadioButton(tr("Mỗi người một tệp PDF")); d->rbPdf->setEnabled(false);
+    d->rbPdf = new QRadioButton(tr("Mỗi người một tệp PDF (bản in, không sửa công thức/hoạt ảnh)")); d->rbPdf->setObjectName("MailMergePdf"); d->rbPdf->setEnabled(false);
     d->rbPdf->setToolTip(tr("Cần engine để xuất PDF; chức năng này chưa được nối ở nơi nhúng."));
     d->rbMerged = new QRadioButton(tr("Gộp tất cả vào một tệp Word nhiều trang (mỗi người một trang)"));
     l4->addWidget(d->rbDocx); l4->addWidget(d->rbPdf); l4->addWidget(d->rbMerged);
     auto *f4 = new QFormLayout;
     d->pattern = new QLineEdit; d->pattern->setPlaceholderText(tr("Ví dụ: {HoTen} hoặc {#}-{HoTen}"));
-    d->outDir = new QLineEdit; d->outDir->setPlaceholderText(tr("Để trống: tự tạo thư mục mới cạnh tệp mẫu"));
+    d->outDir = new QLineEdit;d->outDir->setObjectName("MailMergeOutput"); d->outDir->setPlaceholderText(tr("Để trống: tự tạo thư mục mới cạnh tệp mẫu"));
     auto *rowDir = new QHBoxLayout; auto *bDir = mkBtn(tr("Chọn thư mục…"), g4);
     rowDir->addWidget(d->outDir, 1); rowDir->addWidget(bDir);
     f4->addRow(tr("Đặt tên tệp theo:"), d->pattern);
     f4->addRow(tr("Thư mục kết quả:"), rowDir);
     l4->addLayout(f4);
     auto *r4 = new QHBoxLayout;
-    auto *bRun = mkBtn(tr("Tạo tệp"), g4); bRun->setDefault(false);
+    auto *bRun = mkBtn(tr("Tạo tệp"), g4);bRun->setObjectName("MailMergeRun"); bRun->setDefault(false);
     d->btnOpenFolder = mkBtn(tr("Mở thư mục kết quả"), g4); d->btnOpenFolder->setEnabled(false);
     r4->addWidget(bRun); r4->addWidget(d->btnOpenFolder); r4->addStretch(1);
     l4->addLayout(r4);

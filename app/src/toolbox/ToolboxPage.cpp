@@ -7,6 +7,7 @@
 #include "ExternalToolWidget.h"
 #include "ToolRegistry.h"
 #include "../tools/screenshot/ScreenshotWidget.h"
+#include "../tools/mailmerge/MailMergeWidget.h"
 
 #include <QDesktopServices>
 #include <QFileInfo>
@@ -267,6 +268,7 @@ void ToolboxPage::openTool(const QString& id) {
     }
     if (!w) return;
     if(id==QLatin1String("chup_man_hinh"))screenshotWidgetSetInsertHandler(w,m_screenshotInsert);
+    if(id==QLatin1String("dien_ten_hang_loat"))if(auto* merge=qobject_cast<MailMergeWidget*>(w))merge->setPdfExporter(m_mailMergePdf);
     setProperty("activeToolId",id);
     m_toolWidget = w;
     m_toolTitle->setText(name);
