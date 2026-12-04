@@ -7,6 +7,7 @@ class QLabel;
 class QGridLayout;
 class QFrame;
 class QProgressBar;
+class QPushButton;
 
 class HomePage : public QWidget {
     Q_OBJECT
@@ -15,8 +16,11 @@ public:
     void setRecent(const QStringList& files);
     void setEngineStatus(const QString& text);
     void setPreloadStatus(int completed, const QString& text);
+    void setPreloadActions(const QString& nextTool, bool canStop);
 
 signals:
+    void skipPreloadTool();
+    void stopPreload();
     void newWorkbook();
     void newDocument();
     void newPresentation();
@@ -39,6 +43,8 @@ private:
     QLabel* m_preloadLabel = nullptr;
     QProgressBar* m_preloadProgress = nullptr;
     QFrame* m_preloadFrame = nullptr;
+    QPushButton* m_skipPreloadTool = nullptr;
+    QPushButton* m_stopPreload = nullptr;
     QGridLayout* m_featGrid = nullptr;
     QGridLayout* m_quickGrid = nullptr;
     QList<QWidget*> m_feat;
