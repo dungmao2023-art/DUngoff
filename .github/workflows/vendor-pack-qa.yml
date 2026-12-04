@@ -1,0 +1,23 @@
+name: Vendor template pack QA
+on:
+  push:
+    branches: [feat/x09-vendor-pack-generator-20261204]
+    paths:
+      - 'scripts/build-vendor-pack.py'
+      - 'scripts/test-build-vendor-pack.py'
+      - '.github/workflows/vendor-pack-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install test-only workbook library
+        run: python3 -m pip install --break-system-packages openpyxl==3.1.5
+      - name: Validate generator and real XLSX preservation
+        run: |
+          python3 -m py_compile scripts/build-vendor-pack.py scripts/test-build-vendor-pack.py
+          python3 scripts/test-build-vendor-pack.py -v

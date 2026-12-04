@@ -83,7 +83,7 @@ void TemplatesPage::reload() {
     const tpl::LibInfo lib = tpl::installed();
     if (!lib.valid) {
         m_root.clear();
-        m_info->setText(tr("Chưa có gói mẫu. Bấm \"Cài / cập nhật gói mẫu…\" và chọn tệp .zip hoặc thư mục gói mẫu."));
+        m_info->setText(tr("Chưa cài kho biểu mẫu tùy chọn. Tải gói thu-vien-bieu-mau.zip riêng, rồi bấm \"Cài / cập nhật gói mẫu…\" để nhập. Word, Excel, PowerPoint và PDF vẫn hoạt động."));
         return;
     }
     m_root = lib.root;
@@ -172,8 +172,9 @@ void TemplatesPage::installPackage() {
     ask.exec();
     tpl::InstallResult r;
     auto run = [&](bool allowOlder) {
-        if (ask.clickedButton() == zipBtn) return tpl::installFromZip(m_pending, allowOlder);
-        return tpl::installFromDir(m_pending, allowOlder);
+        const auto id=QStringLiteral("thu-vien-bieu-mau");
+        if (ask.clickedButton() == zipBtn) return tpl::installFromZip(m_pending, allowOlder, id);
+        return tpl::installFromDir(m_pending, allowOlder, id);
     };
     if (ask.clickedButton() == zipBtn) {
         m_pending = QFileDialog::getOpenFileName(this, tr("Chọn gói mẫu (.zip)"), QString(), tr("Gói mẫu (*.zip)"));

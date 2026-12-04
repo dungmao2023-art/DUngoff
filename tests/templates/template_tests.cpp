@@ -8,6 +8,10 @@
 #include <QSet>
 #include <QFileInfo>
 #include <QFile>
+#include <QCryptographicHash>
+#include <QJsonDocument>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <cstdio>
@@ -93,6 +97,7 @@ int main(int argc, char** argv) {
     QDir top(tpl::installedRoot());
     CHECK(top.entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden).size() == 1, "không còn thư mục tạm/bản cũ");
 
+    CHECK(!tpl::installFromDir(v2,false,"kho-luat-offline").ok && tpl::installed().version=="2026.1","Directory import rejects wrong library ID");
     auto r3 = tpl::installFromDir(v1);
     CHECK(!r3.ok && r3.needConfirm, "cài gói cũ hơn bị chặn, hỏi xác nhận");
     CHECK(tpl::installed().version == QStringLiteral("2026.1"), "gói đang cài vẫn là v2026.1 sau khi từ chối bản cũ");
@@ -178,6 +183,35 @@ int main(int argc, char** argv) {
             QDir(vendor.root).removeRecursively();
         }
     }
+    // Isolated law package: PDF-only, explicit source, never replaces normal templates.
+    {
+        const auto path=tmp.filePath("law.zip");
+        const QByteArray cat="00_HUONG_DAN_VA_DANH_MUC/DANH_MUC_TAP_TIN.csv";
+        const QByteArray fixture="%PDF-1.4\nsynthetic header fixture only\n";
+        const auto digest=QCryptographicHash::hash(fixture,QCryptographicHash::Sha256).toHex();
+        const QList<QPair<QByteArray,QByteArray>> law={
+            {"manifest.json","{\"id\":\"kho-luat-offline\",\"version\":\"1.0\"}"},
+            {cat,"Duong_dan,Tinh_trang,Nguon_goc,URL,Dinh_dang\n30-2020.pdf,Ban goc; chua xac minh hieu luc,Van thu,https://vanban.chinhphu.vn/?docid=199378,PDF\n"},
+            {"30-2020.pdf",fixture},
+            {"sources.json",QByteArray("[{\"path\":\"30-2020.pdf\",\"source_page\":\"https://vanban.chinhphu.vn/?docid=199378\",\"download_url\":\"https://datafiles.chinhphu.vn/test.pdf\",\"sha256\":\"")+digest+"\"}]"}};
+        write(path,storedZip(law));
+        CHECK(!tpl::installFromZip(path,false,"thu-vien-bieu-mau").ok,"Law ZIP cannot replace office templates");
+        CHECK(tpl::installFromZip(path,false,"kho-luat-offline").ok,"Install separate offline law ZIP");
+        const auto old=tpl::installed("kho-luat-offline");
+        CHECK(old.valid&&tpl::entries(old).size()==1&&tpl::installed().version=="2027.1","Law pack isolated from general templates");
+        auto wrong=law;wrong[2].second="not a PDF";write(path,storedZip(wrong));
+        CHECK(!tpl::installFromZip(path,false,"kho-luat-offline").ok&&tpl::installed("kho-luat-offline").valid,"Reject non-PDF and preserve previous package");
+        wrong=law;wrong[1].second.replace("https://vanban.chinhphu.vn","https://example.org");write(path,storedZip(wrong));
+        CHECK(!tpl::installFromZip(path,false,"kho-luat-offline").ok,"Reject non-government source");
+        wrong=law;wrong[2].second="%PDF-1.4\nmodified bytes, valid ZIP CRC\n";write(path,storedZip(wrong));
+        CHECK(!tpl::installFromZip(path,false,"kho-luat-offline").ok,"Reject PDF with modified bytes despite valid ZIP CRC");
+        wrong=law;wrong.removeLast();write(path,storedZip(wrong));
+        CHECK(!tpl::installFromZip(path,false,"kho-luat-offline").ok,"Reject law ZIP without provenance");
+        QFile preserved(QDir(old.root).filePath("30-2020.pdf"));
+        CHECK(old.valid&&preserved.open(QIODevice::ReadOnly)&&preserved.readAll()==fixture,"Rejected updates preserve installed original");
+        preserved.close();
+        if(old.valid&&!old.root.isEmpty())QDir(old.root).removeRecursively();
+    }
     // Gói thật (tệp .zip do CI tạo từ thư mục templates/): kiểm tra bộ đọc ZIP tích hợp.
     const QString zip = qEnvironmentVariable("DUNG_TEST_ZIP");
     if (!zip.isEmpty()) {
@@ -196,6 +230,36 @@ int main(int argc, char** argv) {
         for (const auto& e : tpl::entries(tpl::installed())) if (e.format == QStringLiteral("XLSX")) ++excelCount;
         CHECK(excelCount >= 12, "có ít nhất 12 mẫu Excel");
         CHECK(tpl::entries(tpl::installed()).size() >= 150, "gói thật liệt kê từ 150 mẫu trở lên (đủ tệp, tên tiếng Việt)");
+    }
+    // Real optional law package, not the synthetic regression fixture above.
+    const QString lawZip=qEnvironmentVariable("DUNG_TEST_LAW_ZIP");
+    if(!lawZip.isEmpty()){
+        const auto generalBefore=tpl::installed();
+        const auto result=tpl::installFromZip(lawZip,false,"kho-luat-offline");
+        CHECK(result.ok,"Install actual downloaded government PDF package");
+        const auto law=tpl::installed("kho-luat-offline");
+        const auto entries=tpl::entries(law);
+        CHECK(law.valid&&entries.size()>=8,"Real law catalogue includes at least eight documents");
+        CHECK(tpl::installed().version==generalBefore.version&&tpl::installed().count==generalBefore.count,"Real law install preserves general library");
+        if(law.valid){
+            QFile metadata(QDir(law.root).filePath("sources.json"));
+            const bool opened=metadata.open(QIODevice::ReadOnly);
+            CHECK(opened,"Read downloaded PDF provenance");
+            const auto provenance=QJsonDocument::fromJson(metadata.readAll()).array();
+            CHECK(provenance.size()==entries.size(),"Every actual PDF has a provenance record");
+            QHash<QString,QString> hashes;
+            for(const auto& v:provenance){
+                const auto o=v.toObject();
+                hashes.insert(o.value("path").toString(),o.value("sha256").toString());
+            }
+            for(const auto& e:entries){
+                QFile pdf(QDir(law.root).filePath(e.relPath));
+                QCryptographicHash digest(QCryptographicHash::Sha256);
+                const bool valid=pdf.open(QIODevice::ReadOnly)&&digest.addData(&pdf)
+                    && !hashes.value(e.relPath).isEmpty() && digest.result().toHex()==hashes.value(e.relPath).toLatin1();
+                CHECK(valid,"Installed PDF bytes match download SHA-256");
+            }
+        }
     }
     std::printf("\nĐã chạy xong, %d lỗi\n", g_fail);
     return g_fail ? 1 : 0;

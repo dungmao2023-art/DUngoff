@@ -1,0 +1,33 @@
+name: Optional general template pack
+on:
+  push:
+    branches: [feat/general-template-pack-20261204]
+    paths:
+      - 'scripts/package-general-templates.py'
+      - '.github/workflows/general-template-pack.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PPT template generation dependencies
+        run: python3 -m pip install --break-system-packages python-pptx lxml pillow
+      - name: Prepare and verify animated PPT templates
+        run: |
+          python3 scripts/build-ppt-animations.py templates
+          python3 scripts/build-ppt-animations.py templates --verify
+      - name: Package existing catalog and verify checksums
+        run: |
+          python3 scripts/package-general-templates.py templates/DUNG_OFFICE_THU_VIEN_BIEU_MAU_2026 dist/thu-vien-bieu-mau.zip
+          cd dist
+          sha256sum thu-vien-bieu-mau.zip > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DungOffice-thu-vien-bieu-mau
+          path: dist/*
+          if-no-files-found: error

@@ -140,6 +140,17 @@ Mở **Công cụ** ở thanh bên: lưới thẻ có ô tìm (không phân bi�
 
 Có công cụ **Đồng hồ** (bấm giờ, đếm ngược). Bạn có thể thêm công cụ ngoài bằng một thư mục có `tool.json` + script (do **bạn** tự cài Python/AutoHotkey nếu cần; dự án **không đóng gói** chúng). App hiện đúng lệnh sẽ chạy, **hỏi xác nhận lần đầu**, và hỏi lại nếu script bị sửa. Chi tiết: [TOOLBOX.md](TOOLBOX.md). Chưa có: ghim công cụ lên ribbon của từng ứng dụng.
 
+### 10.6 Kho biểu mẫu, mẫu nhập liệu và kho luật tải riêng
+
+Áp dụng cho ứng viên tích hợp kho dữ liệu tùy chọn sau khi qua CI. Bộ cài chính vẫn gồm bốn công cụ và engine; kho biểu mẫu chung là tệp ZIP riêng. Các mẫu bố cục cốt lõi vẫn đi kèm ứng dụng.
+
+- Kho biểu mẫu: tải `thu-vien-bieu-mau.zip` từ trang [Releases](https://github.com/dungmao2023-art/DUngoff/releases) khi bản tương ứng được phát hành. Mở Thư viện mẫu → Cài / cập nhật gói mẫu → chọn ZIP bên trong gói tải về. Tạo bản làm việc thay vì sửa bản gốc.
+- Kho luật: mở Hộp công cụ → Kho luật → Nhập gói luật ZIP, chọn `kho-luat-offline.zip`. Chọn văn bản và bấm Đọc PDF offline. Kiểm tra văn bản sửa đổi, thay thế và hiệu lực tại nguồn chính thức; bản PDF lưu trữ không phải bảo đảm hiệu lực hiện hành.
+- MISA/KiotViet: mở Xuất Excel theo mẫu riêng, chọn đúng phần mềm đích, chọn XLSX gốc hoặc Nhập gói mẫu ZIP rồi Chọn mẫu đã cài. Chọn dữ liệu nguồn, sheet và ghép cột; kiểm tra trước khi xuất tệp mới. Chưa có bộ mẫu gốc nhà cung cấp được xác minh hoặc nghiệm thu import thật; không gọi các mẫu tham khảo là mẫu chính thức.
+- Cài lại gói cùng mã không ảnh hưởng tài liệu làm việc. Không giải nén thủ công vào thư mục ứng dụng. Gói không hợp lệ bị từ chối.
+
+Gói thử nghiệm đã tạo trên Actions: [173 biểu mẫu](https://github.com/dungmao2023-art/DUngoff/actions/runs/47230123648), [8 PDF gốc](https://github.com/dungmao2023-art/DUngoff/actions/runs/47227732136). Artifact CI có thời hạn và có thể yêu cầu đăng nhập; chưa phải release chính thức.
+
 ## 11. Giới hạn đã biết (tóm tắt)
 
 - Phiên bản thử nghiệm; **chưa ký số**; chưa có macOS/di động.

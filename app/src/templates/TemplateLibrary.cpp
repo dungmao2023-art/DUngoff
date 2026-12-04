@@ -8,7 +8,11 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QUrl>
 #include <QJsonDocument>
+#include <QJsonArray>
+#include <QHash>
+#include <QCryptographicHash>
 #include <QJsonObject>
 #include <QProcess>
 #include <QRegularExpression>
@@ -190,8 +194,19 @@ LibInfo readInfo(const QString& root) {
     for(int i=1;i<rows.size();++i){
         const auto rel=rows[i].value(0);const auto key=rel.toCaseFolded();
         const auto ext=QFileInfo(rel).suffix().toUpper();
+        const bool lawPack=li.id==QLatin1String("kho-luat-offline");
         if(!safeFile(root,rel)||seen.contains(key)||
-           (ext!="DOCX"&&ext!="XLSX"&&ext!="PPTX")||rows[i].value(4).trimmed().toUpper()!=ext)return li;
+           (lawPack ? ext!="PDF" : (ext!="DOCX"&&ext!="XLSX"&&ext!="PPTX"))||
+           rows[i].value(4).trimmed().toUpper()!=ext)return li;
+        if(lawPack){
+            const QUrl url(rows[i].value(3),QUrl::StrictMode);
+            if(!url.isValid()||url.scheme()!=QLatin1String("https")||!url.userInfo().isEmpty()||
+               !(url.host()==QLatin1String("chinhphu.vn")||url.host().endsWith(QLatin1String(".chinhphu.vn"))||
+                 url.host()==QLatin1String("vbpl.vn")||url.host().endsWith(QLatin1String(".vbpl.vn")))||
+               rows[i].value(1).trimmed().isEmpty()||rows[i].value(2).trimmed().isEmpty())return li;
+            QFile pdf(QDir(root).filePath(rel));
+            if(!pdf.open(QIODevice::ReadOnly)||pdf.size()<8||pdf.size()>kEntryBytes||!pdf.peek(5).startsWith("%PDF-"))return li;
+        }
         seen.insert(key);
     }
     li.valid=true;li.count=seen.size();
@@ -206,11 +221,51 @@ LibInfo installed(const QString& id) {
     return info.id == id ? info : LibInfo{};
 }
 
+// Verify the downloaded bytes on the staged copy, before replacing any installed
+// library. This is integrity checking, not authentication of the source or legal validity.
+static bool verifyLawProvenance(const LibInfo& lib) {
+    if(lib.id!=QLatin1String("kho-luat-offline"))return true;
+    const QString metadata=QStringLiteral("sources.json");
+    if(!safeFile(lib.root,metadata))return false;
+    QFile f(QDir(lib.root).filePath(metadata));
+    if(!f.open(QIODevice::ReadOnly)||f.size()>4LL*1024*1024)return false;
+    const auto raw=f.read(4LL*1024*1024+1);
+    QJsonParseError error;
+    const auto doc=QJsonDocument::fromJson(raw,&error);
+    if(f.error()!=QFileDevice::NoError||!f.atEnd()||raw.size()>4LL*1024*1024||
+       error.error!=QJsonParseError::NoError||!doc.isArray())return false;
+    const auto records=doc.array();
+    const auto list=entries(lib);
+    if(list.size()!=lib.count||records.size()!=list.size())return false;
+    QHash<QString,QJsonObject> byPath;
+    static const QRegularExpression sha(QStringLiteral("\\A[0-9a-f]{64}\\z"));
+    for(const auto& v:records){
+        if(!v.isObject())return false;
+        const auto o=v.toObject();
+        const auto path=o.value("path").toString();
+        if(!safeRel(path)||byPath.contains(path)||!sha.match(o.value("sha256").toString()).hasMatch())return false;
+        byPath.insert(path,o);
+    }
+    for(const auto& entry:list){
+        const auto o=byPath.value(entry.relPath);
+        if(o.isEmpty()||o.value("source_page").toString()!=entry.url)return false;
+        const QUrl url(o.value("download_url").toString(),QUrl::StrictMode);
+        if(!url.isValid()||url.scheme()!=QLatin1String("https")||!url.userInfo().isEmpty()||
+           !(url.host()==QLatin1String("chinhphu.vn")||url.host().endsWith(QLatin1String(".chinhphu.vn"))||
+             url.host()==QLatin1String("vbpl.vn")||url.host().endsWith(QLatin1String(".vbpl.vn"))))return false;
+        QFile pdf(QDir(lib.root).filePath(entry.relPath));
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        if(!pdf.open(QIODevice::ReadOnly)||pdf.size()>kEntryBytes||!hash.addData(&pdf)||
+           hash.result().toHex()!=o.value("sha256").toString().toLatin1())return false;
+    }
+    return true;
+}
+
 int compareVersion(const QString& a, const QString& b) {
     return QVersionNumber::compare(QVersionNumber::fromString(a), QVersionNumber::fromString(b));
 }
 
-InstallResult installFromDir(const QString& dir, bool allowOlder) {
+InstallResult installFromDir(const QString& dir, bool allowOlder, const QString& expectedId) {
     InstallResult r;
     QString root;
     if (!findLibraryRoot(dir, &root)) {
@@ -219,6 +274,7 @@ InstallResult installFromDir(const QString& dir, bool allowOlder) {
     }
     const LibInfo incoming=readInfo(root);
     if(!incoming.valid){r.message=QObject::tr("Gói mẫu không hợp lệ: mã gói, danh mục, đường dẫn hoặc tệp mẫu sai.");return r;}
+    if(!expectedId.isEmpty() && incoming.id!=expectedId){r.message=QObject::tr("Mã gói không đúng kho đã chọn.");return r;}
     const QString top=installedRoot();
     const auto sourceRoot=QFileInfo(root).canonicalFilePath(),installTop=QFileInfo(top).canonicalFilePath();
     if(sourceRoot.isEmpty()||installTop.isEmpty()||sourceRoot==installTop||inside(sourceRoot,installTop)||inside(installTop,sourceRoot)){
@@ -247,6 +303,9 @@ InstallResult installFromDir(const QString& dir, bool allowOlder) {
     const auto verified=readInfo(tmpNew);
     if(!verified.valid||verified.id!=incoming.id||verified.version!=incoming.version||verified.count!=incoming.count){
         r.message=QObject::tr("Bản chép không khớp danh mục; gói cũ giữ nguyên.");return r;
+    }
+    if(!verifyLawProvenance(verified)){
+        r.message=QObject::tr("Gói luật thiếu nguồn hoặc sai SHA-256; gói đang cài giữ nguyên.");return r;
     }
     const bool hadOld=targetInfo.exists();
     if(hadOld&&!QDir().rename(target,tmpOld)){r.message=QObject::tr("Không chuyển được gói cũ; gói cũ giữ nguyên.");return r;}
@@ -305,7 +364,7 @@ InstallResult installFromZip(const QString& zipPath, bool allowOlder,const QStri
             r.message=QObject::tr("Mã gói mẫu không đúng thành phần đã chọn.");return r;
         }
     }
-    return installFromDir(tmp.path(), allowOlder);
+    return installFromDir(tmp.path(), allowOlder, expectedId);
 }
 
 bool seedFromBundled(const QString& appDir) {
