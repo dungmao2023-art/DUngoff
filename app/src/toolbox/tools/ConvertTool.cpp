@@ -23,6 +23,8 @@
 #include <memory>
 #ifdef Q_OS_WIN
 #include <windows.h>
+#else
+#include <unistd.h>
 #endif
 
 int runOfficeConversionWorker(const QStringList& args){
@@ -30,6 +32,11 @@ int runOfficeConversionWorker(const QStringList& args){
     const QString source=args[0],out=args[1];
     const bool accepted=args[2]==QLatin1String("allow-loss");
     const QFileInfo target(out);
+    // Accept only the temporary worker contract; never expose an arbitrary
+    // output destination or report path to the engine command.
+    if(!target.isAbsolute()||!target.dir().dirName().startsWith(QLatin1String(".dung-convert-"))||
+       target.completeBaseName()!=QLatin1String("output")||
+       QFileInfo(target.absolutePath()).isSymLink())return 2;
     const auto resultPath=target.dir().filePath(QStringLiteral("result.txt"));
     auto finish=[&](int code,const QString& message){
         QFile report(resultPath);
@@ -43,7 +50,7 @@ int runOfficeConversionWorker(const QStringList& args){
 #endif
         return code;
     };
-    if(!target.isAbsolute()||target.exists()||!QFileInfo(source).isFile())
+    if(target.exists()||target.isSymLink()||!QFileInfo(source).isFile())
         return finish(2,QObject::tr("Tệp nguồn hoặc tệp đích không hợp lệ."));
     const auto* input=dung::formatForPath(toPath(source));
     const auto* output=dung::formatForPath(toPath(out));
@@ -71,6 +78,16 @@ int runOfficeConversionWorker(const QStringList& args){
 }
 
 namespace {
+// Both paths are on the same volume. No replacement, even if a destination
+// appeared after the initial existence check. Never fall back to a partial copy.
+bool publishConverted(const QString& stage,const QString& dest){
+#ifdef Q_OS_WIN
+    return MoveFileW(reinterpret_cast<LPCWSTR>(stage.utf16()),reinterpret_cast<LPCWSTR>(dest.utf16()))!=0;
+#else
+    const auto src=QFile::encodeName(stage),dst=QFile::encodeName(dest);
+    return ::link(src.constData(),dst.constData())==0;
+#endif
+}
 class ConvertWidget final:public QWidget{
 public:
     explicit ConvertWidget(QWidget* parent):QWidget(parent){
@@ -81,7 +98,9 @@ public:
         source_=new QLineEdit(this);source_->setReadOnly(true);source_->setPlaceholderText(tr("Chọn tài liệu nguồn…"));
         pick_=new QPushButton(tr("Chọn tệp…"),this);row->addWidget(source_,1);row->addWidget(pick_);layout->addLayout(row);
         target_=new QComboBox(this);layout->addWidget(target_);
-        consent_=new QCheckBox(tr("Chấp nhận khác biệt bố cục và mất tính năng không hỗ trợ khi chuyển định dạng (macro, hiệu ứng, công thức trong PDF)."),this);
+        auto* warning=new QLabel(tr("Chuyển định dạng có thể làm đổi bố cục hoặc mất macro, hiệu ứng và công thức khi xuất PDF."),this);
+        warning->setWordWrap(true);layout->addWidget(warning);
+        consent_=new QCheckBox(tr("Tôi hiểu giới hạn chuyển đổi."),this);
         layout->addWidget(consent_);
         auto* actions=new QHBoxLayout;
         start_=new QPushButton(tr("Chuyển đổi…"),this);start_->setObjectName(QStringLiteral("OfficeConvertStart"));
@@ -154,7 +173,7 @@ private:
         if(cancelled_)status_->setText(tr("Đã dừng. Không xuất tệp kết quả."));
         else if(state!=QProcess::NormalExit||code!=0||!QFileInfo(stagedPath_).isFile()||QFileInfo(stagedPath_).size()<=0)
             status_->setText(tr("Chuyển đổi thất bại: %1").arg(report.isEmpty()?tr("Engine không hoàn tất."):report));
-        else if(QFileInfo::exists(dest_)||!QFile::rename(stagedPath_,dest_))
+        else if(!publishConverted(stagedPath_,dest_))
             status_->setText(tr("Không đưa được kết quả ra đích. Không ghi đè tệp có sẵn."));
         else{output_=dest_;open_->setEnabled(true);status_->setText(tr("Đã tạo tệp mới: %1").arg(output_));}
         finishUi();
