@@ -1225,6 +1225,7 @@ int MainWindow::checkOfficeWarmup(const QString& dir){
     if(!coldStopped)return 1;
     QElapsedTimer elapsed;elapsed.start();
     newDoc(DocKind::Text);
+    log<<"COLD_FIRST_OPEN_MS "<<elapsed.elapsed()<<'\n';log.flush();
     const bool coldOpened=EngineHost::instance().isReady()&&current()&&current()->kind()==DocKind::Text;
     log<<(coldOpened?"PASS ":"FAIL ")<<"first document starts deferred engine\n";log.flush();
     if(!coldOpened||!closeTab(m_tabs->currentIndex()))return 1;
@@ -1233,7 +1234,7 @@ int MainWindow::checkOfficeWarmup(const QString& dir){
     if(!EngineHost::instance().start()){
         log<<"FAIL engine startup: "<<EngineHost::instance().lastError()<<'\n';log.flush();return 1;
     }
-    log<<"ENGINE_START_MS "<<elapsed.elapsed()<<'\n';log.flush();
+    log<<"ENGINE_READY "<<EngineHost::instance().isReady()<<'\n';log.flush();
     const auto initial=m_stack->currentWidget();
     const int live=dung::liveDocumentCount();
     int failures=0;
@@ -1633,11 +1634,14 @@ void MainWindow::openPath(const QString& path) {
         }
     }
     QElapsedTimer openElapsed;openElapsed.start();
+    statusBar()->showMessage(tr("Đang mở tài liệu…"));
+    statusBar()->repaint();
     QApplication::setOverrideCursor(Qt::WaitCursor);
     QString err;
     auto doc = EngineHost::instance().open(path, &err);
     const auto engineMs=openElapsed.elapsed();
     QApplication::restoreOverrideCursor();
+    statusBar()->clearMessage();
     if (!doc) {
 #ifdef Q_OS_WIN
         if(canOpenNativePptxReadOnly(path)){
@@ -1664,11 +1668,14 @@ void MainWindow::openPath(const QString& path) {
 
 void MainWindow::newDoc(DocKind kind) {
     QElapsedTimer openElapsed;openElapsed.start();
+    statusBar()->showMessage(tr("Đang tạo tài liệu…"));
+    statusBar()->repaint();
     QApplication::setOverrideCursor(Qt::WaitCursor);
     QString err;
     auto doc = EngineHost::instance().createNew(kind, &err);
     const auto engineMs=openElapsed.elapsed();
     QApplication::restoreOverrideCursor();
+    statusBar()->clearMessage();
     if (!doc) {
         QMessageBox::warning(this, tr("Không tạo được tài liệu"), err);
         return;
