@@ -18,6 +18,8 @@
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
+#include <QProgressBar>
+#include <QElapsedTimer>
 #include <QStandardPaths>
 #include <QThread>
 #include <QTreeWidget>
@@ -41,6 +43,10 @@ public:
         : QWidget(parent)
     {
         auto *lay = new QVBoxLayout(this);
+        lay->setContentsMargins(0,8,0,0);
+        lay->setSpacing(9);
+        auto* intro=new QLabel(tr("Tìm tệp theo tên, nội dung và bộ lọc. Có thể dừng bất cứ lúc nào."));
+        intro->setWordWrap(true);lay->addWidget(intro);
         m_name = new QLineEdit;
         m_name->setPlaceholderText(tr("Tên tệp, ví dụ: bao cao -nhap ext:docx,xlsx size>1mb after:2026-01-01"));
         m_name->setToolTip(tr("Không phân biệt hoa/thường và dấu. -từ để loại trừ; \"cụm từ\" trong ngoặc kép; ext:docx,xlsx; size>1mb; size<10mb; after:yyyy-mm-dd; before:yyyy-mm-dd"));
@@ -48,6 +54,9 @@ public:
         m_content->setPlaceholderText(tr("Từ khoá trong NỘI DUNG (tuỳ chọn): txt, csv, md, docx, xlsx, pptx, pdf"));
         m_folder = new QLineEdit(QDir::homePath());
         auto *pick = new QPushButton(tr("Chọn thư mục…"));
+        m_folder->setClearButtonEnabled(true);
+        m_folder->setAccessibleName(tr("Thư mục tìm kiếm"));
+        m_name->setClearButtonEnabled(true);m_content->setClearButtonEnabled(true);
         auto *row1 = new QHBoxLayout;
         row1->addWidget(new QLabel(tr("Tìm trong:")));
         row1->addWidget(m_folder, 1);
@@ -67,18 +76,23 @@ public:
         row2->addWidget(m_hidden);
         row2->addWidget(m_useIdx);
         row2->addStretch(1);
-        row2->addWidget(m_build);
-        row2->addWidget(m_drop);
-        row2->addWidget(m_stop);
-        row2->addWidget(m_go);
+        auto* actions=new QHBoxLayout;
+        actions->addWidget(m_build);actions->addWidget(m_drop);actions->addStretch(1);
+        actions->addWidget(m_stop);actions->addWidget(m_go);
+        m_go->setStyleSheet(QStringLiteral("QPushButton:enabled{background:#2864BA;color:white;border-radius:6px;padding:7px 18px;}"));
         m_tree = new QTreeWidget;
         m_tree->setHeaderLabels({tr("Tên"), tr("Thư mục"), tr("Dung lượng"), tr("Ngày sửa"), tr("Vị trí"), tr("Trích đoạn")});
         m_tree->setRootIsDecorated(false);
+        m_tree->setAlternatingRowColors(true);
+        m_tree->setUniformRowHeights(true);
         m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
         m_tree->header()->setSectionResizeMode(QHeaderView::Interactive);
         m_tree->setColumnWidth(0, 240);
         m_tree->setColumnWidth(1, 300);
         m_status = new QLabel(tr("Nhập từ khoá hoặc bộ lọc rồi bấm Tìm."));
+        m_status->setWordWrap(true);m_status->setTextFormat(Qt::PlainText);
+        m_progress=new QProgressBar(this);
+        m_progress->setRange(0,0);m_progress->setTextVisible(false);m_progress->setFixedHeight(7);m_progress->hide();
         m_skipBtn = new QPushButton(tr("Xem tệp bị bỏ qua…"));
         m_skipBtn->setVisible(false);
         auto *row3 = new QHBoxLayout;
@@ -88,6 +102,8 @@ public:
         lay->addWidget(m_content);
         lay->addLayout(row1);
         lay->addLayout(row2);
+        lay->addLayout(actions);
+        lay->addWidget(m_progress);
         lay->addWidget(m_tree, 1);
         lay->addLayout(row3);
 
@@ -98,7 +114,7 @@ public:
         connect(m_go, &QPushButton::clicked, this, [this] { startSearch(); });
         connect(m_name, &QLineEdit::returnPressed, this, [this] { startSearch(); });
         connect(m_content, &QLineEdit::returnPressed, this, [this] { startSearch(); });
-        connect(m_stop, &QPushButton::clicked, this, [this] { if (m_cancel) m_cancel->store(true); });
+        connect(m_stop, &QPushButton::clicked, this, [this] { if (m_cancel) {m_cancel->store(true);m_stop->setEnabled(false);m_status->setText(tr("Đang dừng tìm kiếm an toàn…"));} });
         connect(m_build, &QPushButton::clicked, this, [this] { buildIndex(); });
         connect(m_drop, &QPushButton::clicked, this, [this] {
             const bool ok = filesearch::removeIndex(m_folder->text(), indexDir());
@@ -132,6 +148,7 @@ private:
         m_build->setEnabled(!b);
         m_drop->setEnabled(!b);
         m_stop->setEnabled(b);
+        m_progress->setVisible(b);
     }
     void waitOldThread()
     {
@@ -163,13 +180,24 @@ private:
         m_status->setText(tr("Đang tìm…"));
         setBusy(true);
         m_thread = QThread::create([this, q, idx, haveIdx, cancel] {
+            // Core serializes result callbacks. Batch row updates rather than
+            // flooding the GUI event queue with one event per matching file.
+            QVector<filesearch::Result> batch;
+            batch.reserve(64);
             auto out = filesearch::search(
                 q, haveIdx ? idx.get() : nullptr, cancel.get(),
-                [this](const filesearch::Result &r) {
-                    QMetaObject::invokeMethod(this, [this, r] { addRow(r); }, Qt::QueuedConnection);
+                [this,&batch](const filesearch::Result &r) {
+                    batch.append(r);
+                    if(batch.size()<64)return;
+                    auto rows=std::move(batch);batch.clear();batch.reserve(64);
+                    QMetaObject::invokeMethod(this,[this,rows=std::move(rows)]{
+                        m_tree->setUpdatesEnabled(false);
+                        for(const auto& row:rows)addRow(row);
+                        m_tree->setUpdatesEnabled(true);
+                    },Qt::QueuedConnection);
                 },
-                [this](qint64 n) {
-                    QMetaObject::invokeMethod(this, [this, n] { m_status->setText(tr("Đang tìm… đã duyệt %1 tệp").arg(n)); }, Qt::QueuedConnection);
+                [this,cancel](qint64 n) {
+                    QMetaObject::invokeMethod(this, [this, n,cancel] { if(!cancel->load())m_status->setText(tr("Đang tìm… đã duyệt %1 tệp").arg(n)); }, Qt::QueuedConnection);
                 });
             QMetaObject::invokeMethod(this, [this, out, haveIdx] { finished(out, haveIdx); }, Qt::QueuedConnection);
         });
@@ -193,8 +221,10 @@ private:
     {
         setBusy(false);
         if (!out.error.isEmpty()) { m_status->setText(out.error); return; }
+        m_tree->setUpdatesEnabled(false);
         m_tree->clear(); // kết quả cuối đã sắp xếp theo đường dẫn
         for (const auto &r : out.results) addRow(r);
+        m_tree->setUpdatesEnabled(true);
         m_skipped = out.skipped;
         QString s = tr("%1 kết quả trong %2 ms, duyệt %3 tệp").arg(out.stats.matched).arg(out.stats.elapsedMs).arg(out.stats.filesSeen);
         if (usedIndex) s += tr(" (dùng chỉ mục tên tệp)");
@@ -269,6 +299,7 @@ private:
     QPushButton *m_go, *m_stop, *m_build, *m_drop, *m_skipBtn;
     QTreeWidget *m_tree;
     QLabel *m_status;
+    QProgressBar* m_progress;
     QThread *m_thread = nullptr;
     std::shared_ptr<std::atomic_bool> m_cancel;
     QVector<filesearch::Skipped> m_skipped;
