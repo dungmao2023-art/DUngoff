@@ -22,6 +22,7 @@ namespace dung::graphics { class ImagePage; }
 namespace dung::data { class DataPage; }
 class QPushButton;
 class QTimer;
+class QProgressBar;
 namespace shell { class TopBar; class QuickPalette; class IdleWarmup; }
 
 class MainWindow : public QMainWindow {
@@ -75,6 +76,8 @@ private:
     void showData();
     QWidget* ensureCreativePage(int index);
     void startCreativeWarmup();
+    void updateStartupProgress(const QString& detail = {});
+    void skipStartupWarmup();
     bool warmNextOfficeTool();
     bool warmOfficeTool(int step);
     void noteOfficeToolUsed(dung::DocKind kind);
@@ -116,6 +119,15 @@ private:
     shell::IdleWarmup* m_creativeWarmup=nullptr;
     int m_officeWarmStep=0;
     unsigned m_officeUsedMask=0;
+    unsigned m_officeWarmFailedMask=0;
+    QWidget* m_startupProgress=nullptr;
+    QLabel* m_startupDetail=nullptr;
+    QProgressBar* m_startupBar=nullptr;
+    QPushButton* m_startupSkip=nullptr;
+    bool m_startupEngineDone=false;
+    bool m_startupSkipped=false;
+    bool m_startupEngineFailed=false;
+    bool m_startupBusy=false;
     QLabel* m_zoomLabel;
     QSlider* m_zoom;
     shell::TopBar* m_top = nullptr;

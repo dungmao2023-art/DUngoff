@@ -138,7 +138,7 @@ int main(int argc, char* argv[]) {
             w.raise();
             w.activateWindow();
         });
-        if (!files.isEmpty()) w.openFiles(files);
+        if (!files.isEmpty()) QTimer::singleShot(0,&w,[&w,files]{w.openFiles(files);});
 
         // Only the normal primary application observes an update attempt.
         // A visible, running event loop is weaker than full health acceptance.

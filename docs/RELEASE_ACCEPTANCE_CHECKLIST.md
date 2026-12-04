@@ -30,6 +30,7 @@ Phần này là thứ tự nghiệm thu của các ID hiện có, không tạo b
 ### Bằng chứng nghiệm thu bắt buộc cho mỗi ca
 - Ghi ID/ca, SHA ứng viên, run URL, OS/cấu hình/RAM/DPI, tệp fixture hoặc hash (không upload tài liệu riêng tư), thao tác, kết quả mong đợi/thực tế, log/ảnh hoặc số đo.
 - Trạng thái: TODO → code → CI PASS → runtime PASS → accepted. FAIL/BLOCKED phải ghi nguyên nhân và ca tái hiện; không tăng stage CSV chỉ vì thêm checklist.
+- Khởi động: hiển thị tiến độ thực 9 bước (engine + 8 công cụ), tên bước, bỏ qua nạp trước; ứng viên không nạp khi có thao tác/tài liệu, chưa kiểm p95 Windows. Lệnh native đồng bộ vẫn có thể chặn trong một bước; không tuyên bố async hoàn toàn.
 - Mốc hiệu năng đề xuất để đo và xác nhận với chủ dự án: input-to-paint p95 ≤ 100 ms khi gõ/chọn, không treo UI ≥ 500 ms trong chuỗi thao tác thường, preload không làm xấu p95; ghi cả cold/warm và peak RAM, không loại mẫu chậm. Đây là mục tiêu mới, chưa phải kết quả đo.
 - Không mua thêm SDK/API/VPS chỉ để nghiệm thu. File PPTX gốc và test tương tác Windows thực hiện cục bộ; dùng runner hiện có. Không tự phát hành tag, không bỏ qua kiểm thử hay dùng patch thay full installer.
 
