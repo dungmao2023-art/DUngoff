@@ -78,6 +78,8 @@ private:
     bool warmNextOfficeTool();
     void skipOfficePreload(bool all);
     void showNextOfficePreload();
+    bool startEngineForPreload();
+    void onEngineReady();
     bool warmOfficeTool(int step);
     void noteOfficeToolUsed(dung::DocKind kind);
     void insertCreativeImage(const QImage& image);
@@ -120,6 +122,7 @@ private:
     int m_officeWarmFailures=0;
     int m_officeWarmSkipped=0;
     bool m_preloadStopped=false;
+    bool m_engineReadyNotified=false;
     unsigned m_officeUsedMask=0;
     QLabel* m_zoomLabel;
     QSlider* m_zoom;

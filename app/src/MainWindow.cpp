@@ -470,30 +470,53 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     showHome();
     startCreativeWarmup();
 
-    // Khởi động engine sau khi cửa sổ đã hiện (màn hình Home xuất hiện ngay).
-    if (qEnvironmentVariableIsSet("DUNG_NO_ENGINE")) return; // chế độ chụp giao diện: không cần engine
-    m_home->setPreloadActions({},m_creativeWarmup!=nullptr);
-    m_home->setPreloadStatus(0,tr("Đang khởi động engine tài liệu…"));
-    QTimer::singleShot(50, this, [this] {
+    // Let Home paint and remain usable before any expensive native call.
+    if(qEnvironmentVariableIsSet("DUNG_NO_ENGINE"))return;
+    connect(&EngineHost::instance(),&EngineHost::started,this,&MainWindow::onEngineReady);
+    if(m_creativeWarmup){
+        m_home->setPreloadActions({},true);
+        m_home->setPreloadStatus(0,tr("Chuẩn bị engine khi rảnh · có thể dừng nạp trước."));
+        m_top->setReadyText(tr("Chờ nạp"));
+    }else{
+        // Preserve dedicated acceptance modes, which explicitly disable idle warmup.
+        m_home->setPreloadActions({},false);
         m_home->setPreloadStatus(0,tr("Đang khởi động engine tài liệu…"));
-        QApplication::setOverrideCursor(Qt::BusyCursor);
-        const bool ok = EngineHost::instance().start();
-        QApplication::restoreOverrideCursor();
-        m_home->setEngineStatus(ok ? EngineHost::instance().versionText() + tr(" — sẵn sàng")
-                                   : tr("Lỗi engine: ") + EngineHost::instance().lastError());
-        m_top->setReadyText(ok ? tr("Sẵn sàng") : tr("Engine lỗi"));
-        if(!ok){
-            m_home->setPreloadActions({},false);
-            m_home->setPreloadStatus(0,tr("Không khởi động được engine. Xem thông báo lỗi bên dưới."));
-        }else if(m_preloadStopped){
-            m_home->setPreloadActions({},false);
-            m_home->setPreloadStatus(1,tr("Đã dừng nạp trước · công cụ sẽ nạp khi mở."));
-        }else if(!m_creativeWarmup){
-            m_home->setPreloadActions({},false);
-            m_home->setPreloadStatus(1,tr("Engine sẵn sàng · chế độ không nạp trước."));
-        }else showNextOfficePreload();
-        if (ok) QTimer::singleShot(0, this, [this] { offerRecovery(); });
-    });
+        QTimer::singleShot(50,this,[this]{startEngineForPreload();});
+    }
+}
+
+bool MainWindow::startEngineForPreload(){
+    if(m_preloadStopped)return false;
+    auto& host=EngineHost::instance();
+    if(host.isReady()){onEngineReady();return true;}
+    m_home->setPreloadStatus(0,tr("Đang khởi động engine tài liệu…"));
+    QApplication::setOverrideCursor(Qt::BusyCursor);
+    const bool ok=host.start();
+    QApplication::restoreOverrideCursor();
+    if(ok)onEngineReady();
+    else{
+        m_home->setEngineStatus(tr("Lỗi engine: ")+host.lastError());
+        m_top->setReadyText(tr("Engine lỗi"));
+        m_home->setPreloadActions({},false);
+        m_home->setPreloadStatus(0,tr("Không khởi động được engine. Có thể thử mở tài liệu lại."));
+    }
+    return ok;
+}
+
+void MainWindow::onEngineReady(){
+    if(m_engineReadyNotified)return;
+    m_engineReadyNotified=true;
+    m_home->setEngineStatus(EngineHost::instance().versionText()+tr(" — sẵn sàng"));
+    m_top->setReadyText(tr("Sẵn sàng"));
+    if(m_preloadStopped){
+        m_home->setPreloadActions({},false);
+        m_home->setPreloadStatus(1+m_officeWarmStep,tr("Đã dừng nạp trước · công cụ sẽ nạp khi mở."));
+    }else if(!m_creativeWarmup){
+        m_home->setPreloadActions({},false);
+        m_home->setPreloadStatus(1,tr("Engine sẵn sàng · chế độ không nạp trước."));
+    }else showNextOfficePreload();
+    // Do not block Home or the user-initiated open action with a recovery dialog.
+    QTimer::singleShot(0,this,[this]{offerRecovery();});
 }
 
 void MainWindow::offerRecovery() {
@@ -1084,7 +1107,12 @@ void MainWindow::skipOfficePreload(bool all){
         m_preloadStopped=true;
         if(m_creativeWarmup)m_creativeWarmup->stop();
         m_home->setPreloadActions({},false);
-        m_home->setPreloadStatus((EngineHost::instance().isReady()?1:0)+m_officeWarmStep,
+        const bool ready=EngineHost::instance().isReady();
+        if(!ready){
+            m_top->setReadyText(tr("Nạp khi mở"));
+            m_home->setEngineStatus(tr("Engine sẽ khởi động khi mở tài liệu."));
+        }
+        m_home->setPreloadStatus((ready?1:0)+m_officeWarmStep,
             tr("Đã dừng nạp trước · công cụ sẽ nạp khi mở."));
         return;
     }
@@ -1185,7 +1213,23 @@ int MainWindow::checkOfficeWarmup(const QString& dir){
     if(!file.open(QIODevice::WriteOnly|QIODevice::Text))return 1;
     QTextStream log(&file);
     log<<"APP_VERSION "<<QCoreApplication::applicationVersion()<<'\n';log.flush();
+    // Before any engine initialization, stopping from the real Home button
+    // must prevent the scheduled native startup. The first explicit document
+    // creation must still be able to start the engine normally.
+    m_home->setPreloadActions({},true);
+    m_home->setPreloadStatus(0,tr("Chuẩn bị engine khi rảnh."));
+    auto* initialStop=m_home->findChild<QPushButton*>(QStringLiteral("OfficePreloadStop"));
+    if(initialStop)initialStop->click();
+    const bool coldStopped=initialStop&&m_preloadStopped&&!startEngineForPreload()&&!EngineHost::instance().isReady();
+    log<<(coldStopped?"PASS ":"FAIL ")<<"stop before engine startup\n";log.flush();
+    if(!coldStopped)return 1;
     QElapsedTimer elapsed;elapsed.start();
+    newDoc(DocKind::Text);
+    const bool coldOpened=EngineHost::instance().isReady()&&current()&&current()->kind()==DocKind::Text;
+    log<<(coldOpened?"PASS ":"FAIL ")<<"first document starts deferred engine\n";log.flush();
+    if(!coldOpened||!closeTab(m_tabs->currentIndex()))return 1;
+    m_preloadStopped=false;
+    m_officeUsedMask=0;
     if(!EngineHost::instance().start()){
         log<<"FAIL engine startup: "<<EngineHost::instance().lastError()<<'\n';log.flush();return 1;
     }
@@ -1255,6 +1299,9 @@ void MainWindow::startCreativeWarmup(){
         // Each idle tick performs at most one initialization. Skip document
         // warmup while a user tab exists, without touching its native view.
         if(m_preloadStopped)return true;
+        // Engine initialization is its own idle slice. A failed startup is
+        // not retried forever; normal open/create still has its own retry path.
+        if(!EngineHost::instance().isReady())return !startEngineForPreload();
         if(warmNextOfficeTool())return false;
         // Defer Basic workspaces until all four core phases have finished.
         if(m_officeWarmStep<4)return false;
