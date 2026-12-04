@@ -52,7 +52,7 @@ TemplatesPage::TemplatesPage(QWidget* parent) : QWidget(parent) {
     auto* row = new QHBoxLayout;
     m_search = new QLineEdit(this);
     m_search->setPlaceholderText(tr("Tìm mẫu: hợp đồng, đơn xin nghỉ, biên bản…"));
-    auto* use = new QPushButton(tr("Tạo bản làm việc từ mẫu"), this);
+    auto* use = new QPushButton(tr("Mở mẫu"), this);
     use->setStyleSheet(QStringLiteral("QPushButton{background:#275DD6;color:white;border:0;border-radius:8px;padding:8px 14px;font-weight:700;}"));
     auto* src = new QPushButton(tr("Nguồn chính thức"), this);
     auto* inst = new QPushButton(tr("Cài / cập nhật gói mẫu…"), this);
@@ -138,27 +138,13 @@ void TemplatesPage::useSelected() {
         return;
     }
     const QString rel = it->data(0, Qt::UserRole).toString();
-    const QString src = m_root + QLatin1Char('/') + rel;
-    const QString ext = QFileInfo(src).suffix();
-    const QString base = prettyName(QFileInfo(src).fileName());
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    QString dst = QFileDialog::getSaveFileName(this, tr("Lưu bản làm việc của mẫu"), dir + QLatin1Char('/') + base + QLatin1Char('.') + ext,
-                                               tr("Tài liệu (*.%1)").arg(ext));
-    if (dst.isEmpty()) return;
-    if (!dst.endsWith(QLatin1Char('.') + ext, Qt::CaseInsensitive)) dst += QLatin1Char('.') + ext;
-    QString err;
-    // Hộp thoại lưu đã hỏi người dùng về việc ghi đè; mẫu gốc không bao giờ bị sửa.
-    if (QFile::exists(dst)) {
-        QMessageBox::warning(this, tr("Thư viện mẫu"), tr("Tệp đã tồn tại. Dũng Office không ghi đè tệp có sẵn — hãy chọn tên khác."));
-        return;
-    }
     const auto current=tpl::installed();
-    bool listed=false;for(const auto& entry:tpl::entries(current))if(entry.relPath==rel)listed=true;
-    if(!current.valid||current.root!=m_root||!listed){
+    const auto src=current.root==m_root?tpl::listedTemplatePath(current,rel):QString();
+    if(src.isEmpty()){
         QMessageBox::warning(this,tr("Thư viện mẫu"),tr("Gói mẫu đã thay đổi hoặc tệp không còn hợp lệ. Hãy chọn lại mẫu."));reload();return;
     }
-    if (!tpl::makeWorkingCopy(src, dst, &err)) { QMessageBox::warning(this, tr("Thư viện mẫu"), err); return; }
-    emit openPath(dst);
+    emit openPath(src); // Open working document now; save later.
+
 }
 
 void TemplatesPage::installPackage() {

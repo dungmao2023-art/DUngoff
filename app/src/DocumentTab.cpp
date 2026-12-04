@@ -369,17 +369,18 @@ DocumentTab::DocumentTab(std::unique_ptr<dung::Document> doc, QWidget* parent)
     }
 
     // ---- Băng cảnh báo (chỉ đọc / định dạng có rủi ro) ----
-    if (m_doc->readOnly() || !m_doc->warnings().empty()) {
+    if (m_doc->readOnly()) {
         auto* banner = new QFrame(this);
         banner->setObjectName(QStringLiteral("Banner"));
         auto* bh = new QHBoxLayout(banner);
         bh->setContentsMargins(12, 6, 12, 6);
         QString text;
-        for (const auto& w : m_doc->warnings()) text += qs(w) + QLatin1Char(' ');
-        if (m_doc->readOnly()) text.prepend(tr("CHỈ ĐỌC — "));
+        text = tr("CHỈ ĐỌC");
         auto* lbl = new QLabel(text.trimmed(), banner);
         lbl->setObjectName(QStringLiteral("BannerText"));
         lbl->setWordWrap(true);
+        QString details;for(const auto& warning:m_doc->warnings())details+=qs(warning)+QLatin1Char('\n');
+        lbl->setToolTip(details.trimmed());
         bh->addWidget(lbl, 1);
         if (m_doc->readOnly() && m_doc->kind() != DocKind::Drawing) {
             auto* btn = new QPushButton(tr("Lưu thành bản có thể chỉnh sửa…"), banner);
@@ -533,7 +534,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         list->setWordWrap(true);
         list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         tv->addWidget(list, 1);
-        auto* hint = new QLabel(tr("Mẫu tham khảo. Tạo tệp mới, không thay tài liệu đang mở."), templates);
+        auto* hint = new QLabel(tr("Mở mẫu để chỉnh sửa ngay. Khi lưu, chọn tệp mới; không ghi đè mẫu."), templates);
         hint->setWordWrap(true);
         hint->setObjectName(QStringLiteral("SectionNote"));
         const bool presentation=ext==QLatin1String("pptx");
@@ -543,7 +544,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
         sourceNote->setWordWrap(true);sourceNote->setOpenExternalLinks(!presentation);
         sourceNote->setTextFormat(presentation?Qt::PlainText:Qt::RichText);
         tv->addWidget(hint);tv->addWidget(sourceNote);
-        auto* use = new QPushButton(tr("Tạo từ mẫu"), templates);
+        auto* use = new QPushButton(tr("Mở mẫu"), templates);
         use->setEnabled(false);
         tv->addWidget(use);
         auto reload = [=] {
@@ -566,7 +567,7 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                     item->setToolTip(e.relPath + QStringLiteral(" · ") + e.status);
                 }
             }
-            hint->setText(list->count() ? tr("%1 mẫu tham khảo · tạo tệp mới").arg(list->count())
+            hint->setText(list->count() ? tr("%1 mẫu tham khảo · mở và sửa ngay").arg(list->count())
                                         : tr("Không có mẫu phù hợp. Kiểm tra gói mẫu tại Kho mẫu."));
         };
         auto create = [=] {
@@ -583,16 +584,9 @@ QWidget#DocumentTemplates QPushButton:disabled { background:#E8EDF5; color:#6B7A
                 QMessageBox::warning(this, tr("Kho mẫu"), tr("Mẫu không còn hợp lệ. Hãy mở lại danh sách."));
                 reload(); return;
             }
-            QString dst = QFileDialog::getSaveFileName(this, tr("Lưu bản làm việc từ mẫu"),
-                QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(fi.fileName()),
-                tr("Tài liệu (*.%1)").arg(ext));
-            if (dst.isEmpty()) return;
-            if (!dst.endsWith(QLatin1Char('.') + ext, Qt::CaseInsensitive)) dst += QLatin1Char('.') + ext;
-            QString error;
-            if (!tpl::makeWorkingCopy(src, dst, &error)) {
-                QMessageBox::warning(this, tr("Kho mẫu"), error); return;
-            }
-            emit templateCopyRequested(dst);
+            const auto listed=tpl::listedTemplatePath(lib,rel);
+            if(listed.isEmpty()){reload();return;}
+            emit templateCopyRequested(listed);
         };
         connect(search, &QLineEdit::textChanged, this, reload);
         connect(list, &QListWidget::currentItemChanged, this, [=](QListWidgetItem* item, QListWidgetItem*) {
@@ -2647,13 +2641,7 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
                file.suffix().compare(QLatin1String("docx"),Qt::CaseInsensitive)!=0){
                 QMessageBox::warning(this,tr("Bố cục Word"),tr("Bố cục không còn hợp lệ."));loadLayouts();return;
             }
-            QString dst=QFileDialog::getSaveFileName(this,tr("Tạo tài liệu theo bố cục"),
-                QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(file.fileName()),tr("Word (*.docx)"));
-            if(dst.isEmpty())return;
-            if(!dst.endsWith(QLatin1String(".docx"),Qt::CaseInsensitive))dst+=QStringLiteral(".docx");
-            QString error;
-            if(!tpl::makeWorkingCopy(src,dst,&error)){QMessageBox::warning(this,tr("Bố cục Word"),error);return;}
-            emit templateCopyRequested(dst);
+            emit templateCopyRequested(src);
         };
         connect(layouts,&QListWidget::currentItemChanged,this,[=](QListWidgetItem* item,QListWidgetItem*){useLayout->setEnabled(item!=nullptr);});
         connect(useLayout,&QPushButton::clicked,this,createLayout);
@@ -2733,10 +2721,29 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
         m_sheets->setShape(QTabBar::RoundedSouth);
         m_sheets->setDrawBase(false);
         m_sheets->setExpanding(false);
+        m_sheets->setUsesScrollButtons(true);
+        m_sheets->setElideMode(Qt::ElideRight);
         auto* sh = new QHBoxLayout;
-        sh->setContentsMargins(52, 0, 0, 0);
-        sh->addWidget(m_sheets);
-        sh->addStretch(1);
+        sh->setContentsMargins(8, 4, 8, 4);sh->setSpacing(6);
+        auto* list=new QPushButton(tr("Danh sách sheet"),this);
+        list->setObjectName(QStringLiteral("ExcelSheetList"));
+        list->setToolTip(tr("Chuyển nhanh đến sheet trong sổ làm việc"));
+        connect(list,&QPushButton::clicked,this,[this,list]{
+            QMenu menu(this);
+            for(int i=0;i<m_sheets->count();++i){
+                auto* a=menu.addAction(m_sheets->tabText(i));a->setCheckable(true);a->setChecked(i==m_sheets->currentIndex());
+                connect(a,&QAction::triggered,this,[this,i]{if(i<m_sheets->count())m_sheets->setCurrentIndex(i);});
+            }
+            menu.exec(list->mapToGlobal(QPoint(0,list->height())));
+        });
+        sh->addWidget(list);
+        sh->addWidget(m_sheets,1);
+        auto* add=new QPushButton(tr("+ Sheet"),this);
+        add->setObjectName(QStringLiteral("ExcelAddSheet"));add->setEnabled(!readOnly());
+        add->setToolTip(tr("Thêm sheet vào sổ làm việc"));add->setAccessibleName(tr("Thêm sheet"));
+        add->setStyleSheet(QStringLiteral("QPushButton{background:#E5F3EA;color:#16734B;border:1px solid #B9DCC8;border-radius:6px;padding:5px 12px;font-weight:600;} QPushButton:hover{background:#D4EBDD;} QPushButton:disabled{color:#909A96;background:#F2F4F3;}"));
+        connect(add,&QPushButton::clicked,this,[this]{excelAction(QStringLiteral("xl:sheetAdd"));});
+        sh->addWidget(add);
         v->addLayout(sh);
         m_sheets->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(m_sheets, &QTabBar::customContextMenuRequested, this, [this](const QPoint& p) { excelSheetMenu(p); });
@@ -3785,6 +3792,10 @@ static bool samePathUi(const QString& a, const QString& b) {
 }
 
 bool DocumentTab::checkSaveConflict(const QString& path) {
+    if(tpl::isProtectedPath(path)){
+        QMessageBox::warning(this,tr("Bảo vệ mẫu gốc"),tr("Không lưu vào thư mục mẫu. Hãy chọn Lưu thành ở thư mục tài liệu của bạn; mẫu gốc không bị thay đổi."));
+        return false;
+    }
     if (!m_saveConflictCheck || !m_saveConflictCheck(path)) return true;
     QMessageBox::warning(this,tr("Tệp đang mở"),
         tr("Tệp đích đang được mở ở tab khác. Hãy lưu sang tên khác hoặc đóng tab đó trước. Chưa ghi đè dữ liệu."));
@@ -3931,6 +3942,12 @@ bool DocumentTab::saveAs() {
         if(name.endsWith(QLatin1String(".pptx"),Qt::CaseInsensitive))name.chop(5);
         suggested=QDir(dir.isEmpty()?QDir::homePath():dir).filePath(name+QStringLiteral(".pptx"));
     }
+    if(m_savedPath.isEmpty()&&(tpl::isProtectedPath(fromPath(m_doc->originalPath()))||tpl::isProtectedPath(m_recOrigin))){
+        const auto origin=QFileInfo(tpl::isProtectedPath(m_recOrigin)?m_recOrigin:fromPath(m_doc->originalPath()));
+        auto dir=QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+        if(dir.isEmpty())dir=QDir::homePath();
+        suggested=QDir(dir).filePath(origin.completeBaseName()+tr(" - bản làm việc")+QLatin1Char('.')+origin.suffix());
+    }
     QString selected = filters.first();
     const QString picked = QFileDialog::getSaveFileName(this, tr("Lưu thành"), suggested,
         filters.join(QStringLiteral(";;")), &selected, QFileDialog::DontConfirmOverwrite);
@@ -3957,6 +3974,11 @@ bool DocumentTab::exportPdf() {
     QString base = m_savedPath.isEmpty() ? fromPath(m_doc->suggestSaveAsPath("pdf"))
                                          : QFileInfo(m_savedPath).absolutePath() + QLatin1Char('/') +
                                                QFileInfo(m_savedPath).completeBaseName() + QStringLiteral(".pdf");
+    if(tpl::isProtectedPath(base)){
+        auto dir=QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+        if(dir.isEmpty())dir=QDir::homePath();
+        base=QDir(dir).filePath(QFileInfo(base).completeBaseName()+QStringLiteral(".pdf"));
+    }
     const QString picked = QFileDialog::getSaveFileName(this, tr("Xuất PDF"), base,
         tr("PDF (*.pdf)"), nullptr, QFileDialog::DontConfirmOverwrite);
     if (picked.isEmpty()) return false;

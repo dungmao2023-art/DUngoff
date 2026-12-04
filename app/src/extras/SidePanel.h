@@ -45,6 +45,8 @@ private:
     QComboBox* m_projectPicker = nullptr;
     QLineEdit* m_taskSearch = nullptr;
     QComboBox* m_taskPersonFilter = nullptr;
+    QComboBox* m_taskDueFilter = nullptr;
+    QLabel* m_taskSummary = nullptr;
     QPushButton* m_editProject = nullptr;
     QTabWidget* m_workViews = nullptr;
     QListWidget* m_board[4]{};
@@ -77,6 +79,9 @@ private:
     QJsonArray m_notes;
     QListWidget* m_noteList = nullptr;
     QPlainTextEdit* m_noteText = nullptr;
+    QLineEdit* m_noteSearch = nullptr;
+    QLabel* m_noteMeta = nullptr;
+    void filterNotes();
     int m_noteRow = -1;
 
     // Lịch

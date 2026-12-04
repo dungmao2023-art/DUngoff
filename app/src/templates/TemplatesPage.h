@@ -15,7 +15,7 @@ public:
     void reload();
 
 signals:
-    void openPath(const QString& path); // mở bản làm việc vừa tạo
+    void openPath(const QString& path); // mở mẫu, chỉ hỏi lưu thành khi lưu
 
 private:
     void applyFilter();
