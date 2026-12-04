@@ -1,6 +1,7 @@
 // Dũng Office — điểm vào ứng dụng.
 // SPDX-License-Identifier: MPL-2.0
 #include "MainWindow.h"
+#include "toolbox/tools/ConvertTool.h"
 #include "EngineHost.h"
 #include "ExitTrace.h"
 #include "recovery/RecoveryStore.h"
@@ -68,6 +69,9 @@ int main(int argc, char* argv[]) {
         return 6;
     }
 #endif
+
+    if(QApplication::arguments().value(1)==QLatin1String("--convert-copy"))
+        return runOfficeConversionWorker(QApplication::arguments().mid(2));
 
     // Integrated creative workspace QA uses synthetic files and never starts the engine.
     if(qEnvironmentVariableIsSet("DUNG_CREATIVE_TEST_DIR")){
