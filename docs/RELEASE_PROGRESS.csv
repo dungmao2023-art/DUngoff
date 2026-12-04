@@ -45,5 +45,5 @@ id,priority,group,weight,stage,remaining_low_hours,remaining_high_hours,evidence
 "E02","P0","Tiện ích","5","partial","8","24","8 official original PDFs pack 47227732136 PASS; real ZIP import and staged SHA256 47232675311 PASS Linux; current legal validity/replacements not verified; final integrated GUI pending"
 "E03","P0","Tiện ích","5","partial","6","18","#19; nhắc lịch/backup"
 "E04","P0","Tiện ích","2","integrated","1","4","#29; cần email công khai và thử gửi"
-"E05","P0","Tiện ích","5","partial","6","18","Audit các dependency/tool thực tế"
+"E05","P0","Tiện ích","5","partial","6","18","PR #270 CI 47335097317 PASS core screenshot/mailmerge/filesearch/filetools/toolbox; registered tool GUI audit and shared screenshot insertion candidate not yet verified; physical DPI/hotkey and all action/output tests remain"
 "E06","P0","Tiện ích","5","partial","6","18","Hướng dẫn Windows/bộ cài; macOS ngoài ước lượng"

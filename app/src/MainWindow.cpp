@@ -27,6 +27,8 @@
 #include "templates/TemplateLibrary.h"
 #include "templates/TemplatesPage.h"
 #include "toolbox/ToolboxPage.h"
+#include "toolbox/ToolRegistry.h"
+#include "tools/screenshot/ScreenshotWidget.h"
 #include "DataAssistWidgets.h"
 #include "ExcelBridge.h"
 #include "Ribbon.h"
@@ -246,6 +248,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     m_stack->addWidget(m_templates);
     connect(m_templates, &TemplatesPage::openPath, this, &MainWindow::openPath);
     m_toolbox = new ToolboxPage(m_stack);
+    m_toolbox->setScreenshotInsertHandler([this](const QImage& image){return insertOfficeImage(image);});
     m_stack->addWidget(m_toolbox);
     m_feedback = buildFeedbackPage();
     m_stack->addWidget(m_feedback);
@@ -962,9 +965,12 @@ QWidget* MainWindow::ensureCreativePage(int index){
     return page;
 }
 void MainWindow::insertCreativeImage(const QImage& image){
-    if(image.isNull()||qint64(image.width())*image.height()>16000000){
-        QMessageBox::warning(this,tr("Chèn sang Office"),tr("Ảnh không hợp lệ hoặc quá lớn."));return;
-    }
+    const auto result=insertOfficeImage(image);
+    if(!result.isEmpty()&&result!=tr("Đã hủy thao tác."))QMessageBox::warning(this,tr("Chèn sang Office"),result);
+}
+QString MainWindow::insertOfficeImage(const QImage& image){
+    if(image.isNull()||qint64(image.width())*image.height()>16000000)
+        return tr("Ảnh không hợp lệ hoặc quá lớn.");
     QList<QPointer<DocumentTab>> targets;QStringList labels;
     for(int i=0;i<m_tabs->count();++i){
         auto* tab=qobject_cast<DocumentTab*>(m_tabs->widget(i));
@@ -972,28 +978,28 @@ void MainWindow::insertCreativeImage(const QImage& image){
            tab->pptMasterMode()||tab->pptNotesMode()||tab->hasPendingNativeTextDrafts()||tab->hasPendingNativeTimingDrafts())continue;
         targets.append(QPointer<DocumentTab>(tab));labels.append(tr("%1 · %2").arg(i+1).arg(tab->title()));
     }
-    if(targets.isEmpty()){
-        QMessageBox::information(this,tr("Chèn sang Office"),tr("Mở một tài liệu Word, Excel hoặc PowerPoint có thể chỉnh sửa trước. Với PowerPoint, hãy chọn slide thường và áp dụng các chỉnh sửa đang chờ."));return;
-    }
+    if(targets.isEmpty())return tr("Mở một tài liệu Word, Excel hoặc PowerPoint có thể chỉnh sửa trước. Với PowerPoint, hãy chọn slide thường và áp dụng các chỉnh sửa đang chờ.");
     bool confirmed=false;
     const auto label=QInputDialog::getItem(this,tr("Chèn sang Office"),tr("Chèn ảnh vào vị trí hiện tại của tài liệu:"),labels,0,false,&confirmed);
-    if(!confirmed)return;
-    const int index=labels.indexOf(label);if(index<0||!targets[index])return;
+    if(!confirmed)return tr("Đã hủy thao tác.");
+    const int index=labels.indexOf(label);
+    if(index<0||!targets[index])return tr("Tài liệu đích không còn mở.");
     auto* tab=targets[index].data();
-    if(tab->readOnly()||tab->pptMasterMode()||tab->pptNotesMode()||tab->hasPendingNativeTextDrafts()||tab->hasPendingNativeTimingDrafts())return;
+    if(tab->readOnly()||tab->pptMasterMode()||tab->pptNotesMode()||tab->hasPendingNativeTextDrafts()||tab->hasPendingNativeTimingDrafts())
+        return tr("Tài liệu đích không còn ở trạng thái chỉnh sửa.");
     QByteArray png;QBuffer buffer(&png);
-    if(!buffer.open(QIODevice::WriteOnly)||!image.save(&buffer,"PNG")||png.size()>64LL*1024*1024){
-        QMessageBox::warning(this,tr("Chèn sang Office"),tr("Không mã hóa được ảnh PNG."));return;
-    }
+    if(!buffer.open(QIODevice::WriteOnly)||!image.save(&buffer,"PNG")||png.size()>64LL*1024*1024)
+        return tr("Không mã hóa được ảnh PNG.");
     auto* previous=m_stack->currentWidget();
     m_tabs->setCurrentWidget(tab);showDocuments();
-    tab->document()->waitInputIdle();
+    tab->document()->waitInputIdle(); // existing shared image insertion path
     const bool pasted=tab->document()->paste("image/png",std::string(png.constData(),size_t(png.size())));
     if(!pasted){
         m_stack->setCurrentWidget(previous);refreshStatus();
-        QMessageBox::warning(this,tr("Chèn sang Office"),tr("Engine chưa xác nhận chèn ảnh. Không tự động thử lại để tránh chèn trùng."));return;
+        return tr("Engine chưa xác nhận chèn ảnh. Không tự động thử lại để tránh chèn trùng.");
     }
     tab->focusEditor();refreshStatus();
+    return {};
 }
 void MainWindow::noteOfficeToolUsed(DocKind kind){
     // PDF opening alone may not initialize the separate PDFium editor;
@@ -2398,6 +2404,34 @@ int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QStrin
     }
     showHome();pump(80);
     for(int i=0;i<3;++i){auto* open=findChild<QPushButton*>(QStringLiteral("HomeOpenFile%1").arg(i));check(open&&open->isVisible(),QStringLiteral("Home file-open button %1").arg(i));}
+    // Every registered built-in must be reachable through its real card, not just a mock factory.
+    showToolbox();pump(100);
+    const auto registered=toolbox::tools();
+    const QStringList requiredTools{"dong_ho","dien_ten_hang_loat","chup_man_hinh","tim_trong_thu_muc",
+        "doi_ten_hang_loat","tim_file_trung","so_sanh_thu_muc","dung_luong_thu_muc","lam_sach_link",
+        "sap_xep_tep","duong_dan_tep","quet_lien_ket","fx_toi_muon","cong_cu_vung","xuat_theo_mau","kho_luat"};
+    auto openToolCard=[&](const QString& id){
+        for(auto* card:m_toolbox->findChildren<QWidget*>(QStringLiteral("ToolCard"))){
+            if(card->property("toolId").toString()!=id||!card->isVisible())continue;
+            QKeyEvent key(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+            QApplication::sendEvent(card,&key);pump(60);
+            return m_toolbox->property("activeToolId").toString()==id;
+        }
+        return false;
+    };
+    for(const auto& id:requiredTools)check(toolbox::find(id),QStringLiteral("Registered auxiliary tool ")+id);
+    for(const auto& info:registered){
+        check(openToolCard(info.id),QStringLiteral("Open actual toolbox card ")+info.id);
+        if(info.id==QLatin1String("chup_man_hinh")){
+            auto* insert=m_toolbox->findChild<QPushButton*>(QStringLiteral("insertBtn"));
+            check(insert&&insert->isVisible()&&!insert->isEnabled(),QStringLiteral("Screenshot insertion visible but disabled before capture"));
+        }
+        auto* back=m_toolbox->findChild<QPushButton*>(QStringLiteral("ToolboxBack"));
+        if(back&&back->isVisible())back->click();
+        pump(40);
+        check(m_toolbox->property("activeToolId").toString().isEmpty(),QStringLiteral("Return safely from ")+info.id);
+    }
+    showHome();pump(80);
     for(int i=0;i<fixtures.size();++i){
         const auto before=digest(fixtures[i]);
         if(before.size()!=32){check(false,names[i]+" fixture fingerprint");continue;}
@@ -2494,6 +2528,43 @@ int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QStrin
         check(!panel->isVisible(),names[i]+" right panel closes");
         handle->click();pump(450);
         check(panel->isVisible(),names[i]+" right panel reopens");
+        if(i==0){
+            showToolbox();pump(80);
+            const bool routed=openToolCard(QStringLiteral("chup_man_hinh"));
+            auto* insert=m_toolbox->findChild<QPushButton*>(QStringLiteral("insertBtn"));
+            // Use the actual screenshot widget and its installed handler.
+            auto* canvas=m_toolbox->findChild<QWidget*>(QStringLiteral("canvas"));
+            auto* widget=canvas?canvas->parentWidget():nullptr;
+            // The canvas can be wrapped by a scroll area; walk to the owning tool.
+            while(widget&&widget!=m_toolbox&&!widget->findChild<QPushButton*>(QStringLiteral("insertBtn")))widget=widget->parentWidget();
+            if(insert){
+                widget=insert->parentWidget();
+                while(widget&&widget!=m_toolbox&&!widget->findChild<QWidget*>(QStringLiteral("canvas")))widget=widget->parentWidget();
+            }
+            QImage image(137,83,QImage::Format_RGB32);image.fill(QColor("#287C92"));
+            if(widget&&widget!=m_toolbox)screenshotWidgetLoadImage(widget,image);
+            check(routed&&insert&&insert->isEnabled(),QStringLiteral("Screenshot image ready for Office insertion"));
+            if(routed&&insert&&insert->isEnabled()){
+                QTimer choose;choose.setSingleShot(true);
+                connect(&choose,&QTimer::timeout,this,[]{
+                    if(auto* dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget()))dialog->accept();
+                });
+                choose.start(100);insert->click();choose.stop();pump(200);
+                check(current()==tab&&m_stack->currentWidget()==m_docArea,QStringLiteral("Screenshot action returns to chosen Word document"));
+                const auto path=QDir(dir).filePath(QStringLiteral("screenshot-in-word.docx"));
+                const auto saved=tab->document()->saveAs(toPath(path));
+                ft::ZipReader zip;QString error;bool imageFound=false;
+                if(saved.ok&&zip.open(path,&error))for(const auto& part:zip.entries()){
+                    if(!part.name.startsWith(QLatin1String("word/media/")))continue;
+                    QByteArray bytes;if(!zip.read(part,&bytes,&error,16LL*1024*1024))continue;
+                    const auto decoded=QImage::fromData(bytes);
+                    if(decoded.size()==image.size()&&decoded.pixelColor(0,0)==image.pixelColor(0,0))imageFound=true;
+                }
+                check(saved.ok&&imageFound,QStringLiteral("Word DOCX contains the screenshot pixels"));
+            }
+            showToolbox();auto* back=m_toolbox->findChild<QPushButton*>(QStringLiteral("ToolboxBack"));
+            if(back&&back->isVisible())back->click();showDocuments();pump(80);
+        }
         check(digest(fixtures[i])==before,names[i]+" fixture unchanged");
     }
     // Verify switching back to earlier tabs keeps the original document

@@ -177,6 +177,34 @@ X11/X12/X13 (M, VBA, macro), P06 (chỉ phần hiệu ứng nâng cao chưa hỗ
 - [ ] E06 Hướng dẫn tiếng Việt, onboarding, lỗi rõ, hỗ trợ update, bộ cài ổn định; macOS sau Windows.
 
 
+## Cổng nghiệm thu công cụ phụ (E01–E06, X08–X10, A05/A09)
+
+Yêu cầu chủ dự án: rà tất cả công cụ phụ từ giao diện đến đầu ra, không chỉ kiểm thử lõi. Các dòng dưới là ca con của các ID hiện có, không tạo bảng tiến độ thứ hai. Baseline PR #270 CI 47335097317 Windows/Linux PASS; các ca chưa kiểm đầu-cuối giữ nguyên [ ]. Không dùng tệp riêng tư trong fixture công khai.
+
+| Ca | Nhóm | Tiêu chí nghiệm thu | Trạng thái / blocker |
+|---|---|---|---|
+| E05.1 | Hộp công cụ | Mở tất cả 16 tool tích hợp bằng thẻ thật, quay lại, tìm không dấu, ghim, resize/DPI; mọi nút có đường xử lý | Registry/core PASS; bổ sung test card thực, chờ CI |
+| E05.2 | Chụp màn hình | Chụp vùng/cửa sổ/full, nhiều màn hình/DPI, hotkey, crop/blur/mosaic, Undo, PNG/JPG/PDF, clipboard và chèn Word/Excel/PPT | Core/widget PASS; trước đây nút chèn ẩn, đã nối đường chèn ảnh dùng chung; test DOCX pixel đang chờ CI; Excel/PPT và màn hình thật còn mở |
+| E05.3 | Tệp và thư mục | Đổi tên, trùng lặp, so sánh, dung lượng, sắp xếp, đường dẫn, dọn/quét link; kiểm preview, hủy, Undo và lỗi quyền | Core PASS; GUI từng nút, đường dẫn dấu và .lnk thật còn mở |
+| E05.4 | Tìm tệp | Tên/nội dung, PDF/OOXML, không dấu, lọc, hủy, chỉ mục, không khóa UI; đo RAM | Core PASS; GUI/Windows Search thực tế còn mở |
+| E05.5 | Mail merge | Tạo trường, ghép dữ liệu, DOCX/PPTX/XLSX, xuất từng người/gộp Word, mở lại, không ghi đè; xuất PDF nếu hỗ trợ | Core và output PASS; PDF chưa nối, GUI và dữ liệu thật cần kiểm |
+| E05.6 | Đồng hồ | Bắt đầu/dừng/reset, countdown hết giờ, đóng/mở lại, báo đúng | Format/core PASS; thao tác thật và hết giờ còn mở |
+| E05.7 | Tool ngoài | Thiếu runtime báo rõ, xác nhận lần đầu/thay script, timeout/dừng; audit license/dependency | Core PASS; kiểm UI và runtime ngoài trên Windows |
+| E05.8 | Design/Diagram | Tạo từ mẫu, chỉnh chữ/hình/kết nối, kéo/resize, Undo, lưu .dungdesign, mở lại, xuất ảnh/PDF/chèn Office | Có creative QA riêng, chưa là cổng Windows chính |
+| E05.9 | Image | Mở ảnh, crop/rotate/resize/filter/Undo, export PNG/JPG, giữ nguồn, chèn Office | Có mã/QA riêng, cần full UI/runtime |
+| X08.2/X10.2 | Basic Data / tiện ích bảng | CSV/XLSX, ID số 0 đầu, lọc, tổng hợp, biểu đồ, xuất CSV/XLSX, gửi bảng/ảnh sang Office, đối chiếu số | Core PASS; toàn bộ UI, roundtrip báo cáo còn mở |
+| E03.1 | Ghi chú | Tạo/tìm/sửa/xóa, tự lưu, khởi động lại, không mất ghi chú khi lọc | Workspace PASS; restart/GUI đầy đủ còn mở |
+| E03.2 | Công việc | Dự án, thành viên, giao việc, kéo Kanban, lọc hạn, lưu/mở lại, backup/restore | Có mã; nghiệm thu kéo thả và dữ liệu thật còn mở |
+| E03.3 | Lịch/danh bạ | CRUD, nhắc lịch khi app chạy, tìm, backup/restore, restart | Persistence PASS; nhắc lịch/GUI thật còn mở |
+| E03.4 | Google Drive | Chọn thư mục đồng bộ, upload/download file và Kanban, mất mạng/hết quota, lỗi quyền, không ghi đè | Local sync adapter; không có API xác nhận cloud, cần Drive Desktop/account test |
+| E04.1 | Góp ý | Email nhận công khai do chủ dự án xác nhận, tạo mailto/copy, tự gửi qua mail client, không thu log/file | Chưa có email nhận xác nhận; không tự suy ra từ Git |
+| E01.1/X09.2 | Kho mẫu/KiotViet | 173 mẫu tùy chọn, 10 XLSX KiotViet bundled, chọn/mở/edit/Save As, giữ hash gốc, thử import thật | PR #270 CI PASS catalog/installer; mẫu KiotViet từ export, chưa nghiệm thu import; MISA ẩn |
+| E02.1 | Kho luật | Import ZIP riêng, tìm/mở PDF, link chính thức, hash, hiệu lực/thay thế | Gói 8 PDF đã test; hiệu lực/GUI mở thật còn thiếu |
+| A05.2/E06.1 | Convert và xuất | Word/Excel/PPT → PDF, PDF → format editable theo khả năng, ảnh/PDF tools, mở lại kết quả và cảnh báo mất fidelity | Core/fixture PASS từng phần; không coi mọi chuyển đổi đã đạt |
+| A09.2 | Phụ thuộc | Tất cả công cụ tích hợp chạy offline từ full setup, không đòi Python/AutoHotkey ngoài trường hợp tool.json tự cài; license/notice/checksum | Audit runtime và máy Windows sạch còn mở |
+
+Chỉ đánh dấu hoàn thành khi có log đúng SHA, dữ liệu kiểm tra đầu ra và thử nghiệm GUI phù hợp. Lỗi mất dữ liệu hoặc chặn thao tác ưu tiên trước; không tự phát hành. 
+
 ## Chiến lược tận dụng mã nguồn mở (chủ dự án đồng ý 26/11/2026)
 Ưu tiên thư viện miễn phí, giấy phép phù hợp, hoạt động offline, thay vì viết lại engine. Không có nghĩa được phép bỏ qua LICENSE, NOTICE, quyền phân phối font/dữ liệu hay dependency bắc cầu. Chỉ tích hợp bản release/commit ghim phiên bản và checksum; có inventory/SBOM, kiểm thử bảo toàn file, đo RAM/kích thước, phương án bỏ module nếu không đạt. Không tự tải/chạy binary khi người dùng mở tài liệu. Không dùng SDK trial, license thương mại bắt buộc hay API tính phí. Dùng engine LibreOffice hiện tại trước khi thêm engine khác.
 

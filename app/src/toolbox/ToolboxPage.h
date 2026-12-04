@@ -2,6 +2,8 @@
 // Trang "Công cụ": tìm kiếm, nhóm, thẻ công cụ. Mở công cụ ngay trong trang (có nút quay lại).
 #pragma once
 #include <QWidget>
+#include <functional>
+class QImage;
 
 class QLabel;
 class QLineEdit;
@@ -14,6 +16,7 @@ class ToolboxPage : public QWidget {
 public:
     explicit ToolboxPage(QWidget* parent = nullptr);
     void reload(); // quét lại tool ngoài và vẽ lại danh sách
+    void setScreenshotInsertHandler(std::function<QString(const QImage&)> handler) { m_screenshotInsert=std::move(handler); }
 
 private:
     void rebuild();
@@ -30,4 +33,5 @@ private:
     QLabel* m_toolTitle;
     QWidget* m_toolWidget = nullptr;
     QLabel* m_errors;
+    std::function<QString(const QImage&)> m_screenshotInsert;
 };
