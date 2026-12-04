@@ -2731,8 +2731,15 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
         connect(list,&QPushButton::clicked,this,[this,list]{
             QMenu menu(this);
             for(int i=0;i<m_sheets->count();++i){
+                if(!m_sheets->isTabVisible(i))continue;
                 auto* a=menu.addAction(m_sheets->tabText(i));a->setCheckable(true);a->setChecked(i==m_sheets->currentIndex());
                 connect(a,&QAction::triggered,this,[this,i]{if(i<m_sheets->count())m_sheets->setCurrentIndex(i);});
+            }
+            if(!readOnly()){
+                menu.addSeparator();
+                auto* show=menu.addAction(tr("Hiện sheet ẩn…"),this,[this]{excelAction(QStringLiteral("xl:sheetShow"));});
+                bool hidden=false;for(int i=0;i<m_sheets->count();++i)hidden|=!m_sheets->isTabVisible(i);
+                show->setEnabled(hidden);
             }
             menu.exec(list->mapToGlobal(QPoint(0,list->height())));
         });
@@ -3037,6 +3044,11 @@ void DocumentTab::rebuildParts() {
             if (i < m_sheets->count()) {
                 if(m_sheets->tabText(i)!=name)m_sheets->setTabText(i,name);
             } else m_sheets->addTab(name);
+            const auto info=QJsonDocument::fromJson(QByteArray::fromStdString(m_doc->partInfo(i))).object();
+            const auto visible=info.value(QStringLiteral("visible"));
+            const bool hidden=visible.isBool()?!visible.toBool():visible.isDouble()?visible.toInt()==0:
+                visible.isString()&&(visible.toString()==QLatin1String("0")||visible.toString()==QLatin1String("false"));
+            m_sheets->setTabVisible(i,!hidden||i==cur);
         }
         m_sheets->setCurrentIndex(cur);
     }
@@ -3582,6 +3594,16 @@ void DocumentTab::onEngineEvent(int type, const QString& payload) {
         m_states.insert(cmd, value);
         if (cmd == QLatin1String(".uno:ModifiedStatus")) emit titleChanged();
         emit commandStateChanged(cmd, value);
+        break;
+    }
+    case LOK_CALLBACK_UNO_COMMAND_RESULT: {
+        if(!m_sheets)break;
+        const auto name=QJsonDocument::fromJson(payload.toUtf8()).object().value(QStringLiteral("commandName")).toString();
+        if(name==QLatin1String(".uno:Hide")||name==QLatin1String(".uno:Show")||
+           name==QLatin1String(".uno:Undo")||name==QLatin1String(".uno:Redo")||
+           name==QLatin1String(".uno:RenameTable")||name==QLatin1String(".uno:Move")){
+            rebuildParts();emit statusChanged();
+        }
         break;
     }
     case LOK_CALLBACK_DOCUMENT_SIZE_CHANGED:

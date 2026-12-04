@@ -61,6 +61,8 @@ inline bool validSheetName(const std::string& n) {
     size_t chars = 0; for (unsigned char c : n) if ((c & 0xC0) != 0x80) ++chars;
     return chars <= 31;
 }
+// Collabora Calc dispatch: named sheet, no native dialog.
+inline std::string sheetShow(const std::string& name) { return "{"+strArg("aTableName",name)+"}"; }
 inline std::string sheetInsert(const std::string& name, long index1) {
     return "{" + strArg("Name", name) + "," + numArg("Index", "long", index1) + "}";
 }

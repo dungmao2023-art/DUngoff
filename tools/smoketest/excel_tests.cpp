@@ -289,6 +289,29 @@ int runExcelTests(const fs::path& program, const fs::path& xlsx, const fs::path&
     check(r.ok, "Lưu thành excel-ket-qua.xlsx: " + r.message);
     doc.reset();
 
+    // Separate roundtrip fixture: hide and restore a sheet without touching source.
+    step("ẩn/hiện sheet và lưu XLSX");
+    auto visibility=engine->open(src,&err);
+    check(bool(visibility),"Mở fixture ẩn hiện: "+err);
+    if(visibility){
+        visibility->setClientView(512,512,7680,7680,0,0,7680,7680);
+        visibility->setPart(1);visibility->waitInputIdle();
+        visibility->command(".uno:Hide");visibility->waitInputIdle();settle();
+        check(visibility->partCount()==2&&visibility->currentPart()==0,"Ẩn sheet không xóa dữ liệu và chuyển sang sheet còn lại");
+        auto hidden=visibility->saveAs(out/"excel-sheet-hidden.xlsx");
+        check(hidden.ok,"Lưu sheet ẩn: "+hidden.message);
+        visibility.reset();
+        visibility=engine->open(out/"excel-sheet-hidden.xlsx",&err);
+        check(bool(visibility),"Mở lại workbook có sheet ẩn");
+        if(visibility){
+            info("Hidden part metadata: "+visibility->partInfo(1));
+            visibility->command(".uno:Show",ex::sheetShow("Phụ"));visibility->waitInputIdle();settle();
+            auto shown=visibility->saveAs(out/"excel-sheet-shown.xlsx");
+            check(shown.ok,"Lưu sheet hiện lại: "+shown.message);
+        }
+    }
+    visibility.reset();
+
     // Measure the real callback contract before replacing synchronous UI
     // waits. Use a throwaway workbook, not the roundtrip result above.
     step("đo callback native khi nhập công thức Excel");

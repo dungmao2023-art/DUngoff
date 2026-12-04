@@ -161,6 +161,15 @@ def stress(orig, res):
 if __name__ == "__main__":
     basic(sys.argv[1])
     verify_delete_undo(sys.argv[1])
+    visibility_dir=Path(sys.argv[1]).parent
+    source=openpyxl.load_workbook(visibility_dir/"excel-co-ban-goc.xlsx")
+    for name,state in (("excel-sheet-hidden.xlsx","hidden"),("excel-sheet-shown.xlsx","visible")):
+        candidate=openpyxl.load_workbook(visibility_dir/name)
+        check(candidate.sheetnames==source.sheetnames and candidate["Phụ"].sheet_state==state,name+": sheet visibility persisted")
+        for sheet in source.sheetnames:
+            original={(c.coordinate,c.value) for row in source[sheet] for c in row if c.value is not None}
+            actual={(c.coordinate,c.value) for row in candidate[sheet] for c in row if c.value is not None}
+            check(original==actual,name+": "+sheet+" data and formulas preserved")
     from pathlib import Path
     fill_dir=Path(sys.argv[1]).parent
     for name, expected in (("excel-native-fill-input.xlsx", ["=A1*2",None,None,None]),

@@ -17,6 +17,8 @@
 #include <QFileDialog>
 #include <QImageReader>
 #include <QUrl>
+#include <QJsonDocument>
+#include <QJsonObject>
 #ifndef LOK_USE_UNSTABLE_API
 #define LOK_USE_UNSTABLE_API
 #endif
@@ -69,7 +71,12 @@ void DocumentTab::excelSheetMenu(const QPoint& pos) {
     if (i >= 0 && i != m_sheets->currentIndex()) m_sheets->setCurrentIndex(i);
     QMenu menu(this);
     menu.addAction(tr("Thêm sheet"), this, [this] { excelAction(QStringLiteral("xl:sheetAdd")); });
+    int visible=0;for(int k=0;k<m_sheets->count();++k)if(m_sheets->isTabVisible(k))++visible;
+    auto* show=menu.addAction(tr("Hiện sheet ẩn…"),this,[this]{excelAction(QStringLiteral("xl:sheetShow"));});
+    show->setEnabled(visible<m_sheets->count());
     if (i >= 0) {
+        auto* hide=menu.addAction(tr("Ẩn sheet"),this,[this]{excelAction(QStringLiteral("xl:sheetHide"));});
+        hide->setEnabled(visible>1);
         menu.addAction(tr("Đổi tên…"), this, [this] { excelAction(QStringLiteral("xl:sheetRename")); });
         menu.addAction(tr("Nhân đôi"), this, [this] { excelAction(QStringLiteral("xl:sheetDup")); });
         auto* left=menu.addAction(tr("Dời sang trái"),this,[this]{excelAction(QStringLiteral("xl:sheetMoveLeft"));});
@@ -501,6 +508,42 @@ void DocumentTab::excelAction(const QString& id) {
                 if (!m_doc->paste("text/plain;charset=utf-8", ss(result.text))) QMessageBox::warning(this, tr("Số → chữ"), tr("Engine chưa xác nhận chèn."));
             }
         }
+    } else if(a==QLatin1String("sheetHide")||a==QLatin1String("sheetShow")){
+        auto visibility=[this](int i){
+            const auto value=QJsonDocument::fromJson(QByteArray::fromStdString(m_doc->partInfo(i))).object().value(QStringLiteral("visible"));
+            if(value.isBool())return value.toBool()?1:0;
+            if(value.isDouble()&&(value.toInt()==0||value.toInt()==1))return value.toInt();
+            if(value.isString()){
+                if(value.toString()=="0"||value.toString()=="false")return 0;
+                if(value.toString()=="1"||value.toString()=="true")return 1;
+            }
+            return -1;
+        };
+        int visible=0;QStringList hidden;
+        for(int i=0;i<n;++i){
+            const int state=visibility(i);
+            if(state<0){QMessageBox::information(this,tr("Sheet"),tr("Engine chưa xác nhận trạng thái sheet. Không thay đổi sổ làm việc."));return;}
+            if(state==1)++visible;else hidden<<qs(m_doc->partName(i));
+        }
+        int target=cur;const bool hide=a==QLatin1String("sheetHide");
+        if(hide){
+            if(visible<=1||visibility(cur)!=1)return;
+            if(!sameSheet())return;
+            cmd(".uno:Hide");
+        }else{
+            if(hidden.isEmpty())return;
+            bool ok=false;const auto name=QInputDialog::getItem(this,tr("Hiện sheet ẩn"),tr("Chọn sheet cần hiện:"),hidden,0,false,&ok);
+            if(!ok||!sameSheet())return;
+            target=-1;
+            for(int i=0;i<n;++i)if(qs(m_doc->partName(i))==name&&visibility(i)==0){target=i;break;}
+            if(target<0)return;
+            cmd(".uno:Show",ex::sheetShow(ss(name)));
+        }
+        m_doc->waitInputIdle();
+        const bool applied=m_doc->partCount()==n&&visibility(target)==(hide?0:1);
+        if(applied&&!hide)m_doc->setPart(target);
+        rebuildParts();m_view->resetForPartChange();emit statusChanged();
+        if(!applied)QMessageBox::warning(this,tr("Sheet"),tr("Engine chưa xác nhận thay đổi trạng thái sheet. Hãy kiểm tra lại trước khi lưu."));
     } else if (a == QLatin1String("sheetAdd")) {
         QString name;
         if (!askName(this, tr("Thêm sheet"), tr("Sheet%1").arg(n + 1), &name, m_sheets, -1)) return;
