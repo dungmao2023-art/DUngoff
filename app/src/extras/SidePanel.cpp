@@ -386,7 +386,7 @@ void SidePanel::filterNotes(){
     }
     const int selected=m_noteList->currentRow();
     if(selected<0||(selected>=0&&m_noteList->item(selected)->isHidden()))m_noteList->setCurrentRow(first);
-    if(first<0){m_noteRow=-1;m_noteText->setEnabled(false);m_noteMeta->setText(tr("Không có ghi chú phù hợp"));}
+    if(first<0){m_noteRow=-1;QSignalBlocker blocker(m_noteText);m_noteText->clear();m_noteText->setEnabled(false);m_noteMeta->setText(tr("Không có ghi chú phù hợp"));}
     else if(m_noteRow>=0){
         const auto updated=QDateTime::fromString(field(m_notes[m_noteRow].toObject(),"updated"),Qt::ISODate);
         m_noteMeta->setText(updated.isValid()?tr("Cập nhật %1").arg(updated.toString("dd/MM/yyyy · HH:mm")):tr("Ghi chú của bạn"));

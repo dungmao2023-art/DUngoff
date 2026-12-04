@@ -2372,6 +2372,13 @@ int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QStrin
     };
     if(!EngineHost::instance().start()){check(false,QStringLiteral("engine startup"));return 7;}
     resize(1366,768);show();pump(250);
+    auto* globalOpen=findChild<QPushButton*>(QStringLiteral("GlobalOpenFile"));
+    check(globalOpen&&globalOpen->isVisible(),QStringLiteral("Global Open visible without document menu"));
+    showDonate();pump(80);
+    auto* donation=findChild<QLabel*>(QStringLiteral("DonationIntro"));
+    check(donation&&donation->openExternalLinks()&&donation->text().contains("https://sviet.id.vn")&&donation->text().contains("https://trend.id.vn"),QStringLiteral("Donation external links"));
+    showHome();pump(80);
+    for(int i=0;i<3;++i){auto* open=findChild<QPushButton*>(QStringLiteral("HomeOpenFile%1").arg(i));check(open&&open->isVisible(),QStringLiteral("Home file-open button %1").arg(i));}
     for(int i=0;i<fixtures.size();++i){
         const auto before=digest(fixtures[i]);
         if(before.size()!=32){check(false,names[i]+" fixture fingerprint");continue;}
@@ -2381,6 +2388,11 @@ int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QStrin
         auto* tab=current();
         if(!tab||tab->kind()!=kinds[i]){check(false,names[i]+" current document");continue;}
         if(i==3)check(tab->hasNativePdfReader(),names[i]+" native embedded reader");
+        if(i==1){
+            auto* addSheet=tab->findChild<QPushButton*>(QStringLiteral("ExcelAddSheet"));
+            auto* sheetList=tab->findChild<QPushButton*>(QStringLiteral("ExcelSheetList"));
+            check(addSheet&&addSheet->isVisible()&&addSheet->isEnabled()&&sheetList&&sheetList->isVisible(),QStringLiteral("Excel add-sheet and sheet navigation always visible"));
+        }
         auto* handle=tab->findChild<QPushButton*>(handles[i]);
         auto* panel=tab->findChild<QWidget*>(panels[i]);
         auto* utility=findChild<QToolButton*>(QStringLiteral("DocumentUtilityFloat"));

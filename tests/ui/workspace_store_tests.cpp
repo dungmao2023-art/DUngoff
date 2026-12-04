@@ -176,6 +176,32 @@ int main(int argc,char** argv) {
             }
         }
     }
+    if(!result){
+        auto data=workspace::load(QStringLiteral("workspace"));
+        data.insert("notes",QJsonArray{QJsonObject{{"id","a"},{"text","First note"}},QJsonObject{{"id","b"},{"text","Ghi chú tìm kiếm"}}});
+        if(!workspace::save(QStringLiteral("workspace"),data))result=34;
+        else {
+            SidePanel panel;
+            auto* search=panel.findChild<QLineEdit*>(QStringLiteral("WorkspaceNoteSearch"));
+            auto* list=panel.findChild<QListWidget*>(QStringLiteral("WorkspaceNoteList"));
+            auto* editor=panel.findChild<QPlainTextEdit*>(QStringLiteral("WorkspaceNoteEditor"));
+            if(!search||!list||!editor)result=35;
+            else {
+                search->setText(QStringLiteral("tìm kiếm"));
+                if(!list->item(0)->isHidden()||list->item(1)->isHidden()||editor->toPlainText()!=QStringLiteral("Ghi chú tìm kiếm"))result=36;
+                else {
+                    editor->setPlainText(QStringLiteral("Ghi chú tìm kiếm đã sửa"));
+                    if(!panel.flush())result=37;
+                    const auto saved=workspace::load(QStringLiteral("workspace")).value("notes").toArray();
+                    if(saved.at(0).toObject().value("text").toString()!=QStringLiteral("First note")||saved.at(1).toObject().value("text").toString()!=QStringLiteral("Ghi chú tìm kiếm đã sửa"))result=38;
+                    search->setText(QStringLiteral("không tồn tại"));
+                    if(editor->isEnabled())result=39;
+                    search->clear();
+                    if(!editor->isEnabled())result=40;
+                }
+            }
+        }
+    }
     QDir(dir).removeRecursively();
     if(result) std::fprintf(stderr,"WORKSPACE_STORE_FAIL %d\n",result);
     else std::puts("WORKSPACE_STORE_PASS Unicode, corrupt overwrite guard, two preserved backups, recovery save, unreadable target rejected, note retry preserves pending edits");

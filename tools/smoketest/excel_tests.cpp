@@ -275,6 +275,12 @@ int runExcelTests(const fs::path& program, const fs::path& xlsx, const fs::path&
         step("sắp xếp tăng dần bảng độc lập trên sheet Phụ");
         gotoCell(*doc,"K11");
         doc->command(".uno:SortAscending");doc->waitInputIdle();settle(800);
+        step("tham chiếu liên sheet trong Excel");
+        gotoCell(*doc,"Z100");
+        doc->typeText(u"='Dữ liệu'.B2");
+        doc->postKey(LOK_KEYEVENT_KEYINPUT,13,1280);
+        doc->postKey(LOK_KEYEVENT_KEYUP,13,1280);
+        doc->waitInputIdle();settle();
         doc->setPart(0);doc->waitInputIdle();
     }
 

@@ -58,6 +58,11 @@ def basic(path):
     check(ws.freeze_panes == "A2", f"Cố định hàng đầu: {ws.freeze_panes}")
     check(bool(ws.auto_filter.ref), f"Bộ lọc tự động: {ws.auto_filter.ref}")
     fill = wb["Phụ"]
+    cross = fill["Z100"].value
+    check(isinstance(cross,str) and cross.replace("$","").replace("'","")=="=Dữ liệu!B2",
+          f"Cross-sheet formula saved in Excel syntax: {cross!r}")
+    cross_value = openpyxl.load_workbook(path,data_only=True)["Phụ"]["Z100"].value
+    check(cross_value == ws["B2"].value, f"Cross-sheet cached value {cross_value!r} equals source {ws['B2'].value!r}")
     check([fill[f"E{r}"].value for r in (2,3,4)] == ["=A2+$B$2","=A3+$B$2","=A4+$B$2"],
           "FillDown dịch tham chiếu tương đối, giữ tuyệt đối và kiểu công thức")
     check([fill[f"{col}2"].value for col in ("G","H","I")] == ["=A2+$B$2","=B2+$B$2","=C2+$B$2"],
