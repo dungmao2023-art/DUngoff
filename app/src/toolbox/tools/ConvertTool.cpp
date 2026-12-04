@@ -21,6 +21,7 @@
 #include <QUrl>
 #include <QVBoxLayout>
 #include <memory>
+#include <cstdlib>
 #ifdef Q_OS_WIN
 #include <windows.h>
 #else
@@ -41,14 +42,23 @@ int runOfficeConversionWorker(const QStringList& args){
     auto finish=[&](int code,const QString& message){
         QFile report(resultPath);
         if(report.open(QIODevice::WriteOnly|QIODevice::NewOnly)){
-            report.write(message.toUtf8());report.close();
+            const auto bytes=message.toUtf8();
+            if(report.write(bytes)!=bytes.size()||!report.flush())code=3;
+            report.close();
+            if(report.error()!=QFileDevice::NoError)code=3;
         }else code=3;
+        // This disposable worker owns no user tabs or recovery state. Every
+        // LOK document has been closed, and the staged output and report are
+        // closed before exit. Avoid library-global destructor failures on both
+        // platforms (Linux LocaleDataWrapper teardown, Windows DLL detach).
+        // The parent removes the entire private directory after process exit.
+        if(dung::liveDocumentCount()==0){
 #ifdef Q_OS_WIN
-        // Match the application's existing exit policy, after the document has
-        // been closed. Some Windows LOK versions hang during DLL shutdown.
-        if(dung::liveDocumentCount()==0)TerminateProcess(GetCurrentProcess(),static_cast<UINT>(code));
+            TerminateProcess(GetCurrentProcess(),static_cast<UINT>(code));
 #endif
-        return code;
+            std::_Exit(code);
+        }
+        return 4;
     };
     if(target.exists()||target.isSymLink()||!QFileInfo(source).isFile())
         return finish(2,QObject::tr("Tệp nguồn hoặc tệp đích không hợp lệ."));
@@ -59,6 +69,8 @@ int runOfficeConversionWorker(const QStringList& args){
        (pdf&&input->kind==dung::DocKind::Drawing)||
        input->ext==output->ext)
         return finish(2,QObject::tr("Cặp định dạng không hỗ trợ chuyển đổi."));
+    if(!accepted&&(pdf||input->fidelity==dung::Fidelity::ReadOnly))
+        return finish(2,QObject::tr("Cần xác nhận giới hạn chuyển đổi trước khi xuất."));
     QTemporaryDir isolated(target.dir().filePath(QStringLiteral("engine-XXXXXX")));
     if(!isolated.isValid())return finish(2,QObject::tr("Không tạo được thư mục engine riêng."));
     const auto runtime=EngineHost::findRuntime();
@@ -73,6 +85,9 @@ int runOfficeConversionWorker(const QStringList& args){
     opts.allowFeatureLoss=accepted;
     const auto result=doc->saveAs(toPath(out),opts);
     doc.reset();
+    // Keep the isolated profile until process exit; its parent owns cleanup.
+    // Do not destroy a runtime profile while native background threads live.
+    isolated.setAutoRemove(false);
     // Parent publishes only after a successful process exit and valid staging file.
     return finish(result.ok?0:2,qs(result.message));
 }
