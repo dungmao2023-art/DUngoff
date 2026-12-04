@@ -301,7 +301,16 @@ int main(int argc,char** argv){
     check(batchFixture.save(batchSource),"create batch source image");
     QFile batchOriginal(batchSource);batchOriginal.open(QIODevice::ReadOnly);const auto batchBytes=batchOriginal.readAll();batchOriginal.close();
     BatchOptions batchOpt;batchOpt.format="png";batchOpt.limit=QSize(100,100);
+    const auto occupiedPath=batchDir.filePath("batch-input-edited.png");
+    QFile occupied(occupiedPath);
+    const QByteArray existingBytes("existing unrelated file");
+    check(occupied.open(QIODevice::WriteOnly|QIODevice::NewOnly),"create pre-existing batch destination");
+    check(occupied.write(existingBytes)==existingBytes.size(),"write existing destination sentinel");
+    occupied.close();
     const auto firstBatch=convertBatchPhoto(batchSource,batchDir,batchOpt);
+    check(firstBatch.output!=occupiedPath,"batch never chooses occupied destination");
+    check(occupied.open(QIODevice::ReadOnly)&&occupied.readAll()==existingBytes,"batch leaves occupied destination unchanged");
+    occupied.close();
     check(firstBatch.error.isEmpty()&&firstBatch.size==QSize(100,50)&&QImage(firstBatch.output).size()==QSize(100,50),"batch preserves aspect ratio inside size limit");
     const auto secondBatch=convertBatchPhoto(batchSource,batchDir,batchOpt);
     check(secondBatch.error.isEmpty()&&secondBatch.output!=firstBatch.output&&QFileInfo::exists(firstBatch.output),"batch collision creates separate file");
