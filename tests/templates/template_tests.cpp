@@ -81,6 +81,12 @@ int main(int argc, char** argv) {
                                 {sub + QStringLiteral("001_Mẫu cũ A.docx"), sub + QStringLiteral("002_Mẫu bị thay thế.docx")});
     CHECK(tpl::installed().valid == false, "ban đầu chưa có gói");
     auto r1 = tpl::installFromDir(v1);
+    CHECK(tpl::isProtectedPath(r1.info.root+"/01_Doanh_nghiep/001_Mẫu cũ A.docx"),"Installed original protected");
+    CHECK(tpl::isProtectedPath(r1.info.root+"/new/sub/file.docx"),"New file inside template tree protected");
+    CHECK(!tpl::isProtectedPath(tmp.filePath("ordinary.docx")),"Ordinary document save allowed");
+    CHECK(!tpl::isProtectedPath(tpl::installedRoot()+"-outside/file.docx"),"Sibling folder is not library");
+    CHECK(!tpl::listedTemplatePath(tpl::installed(),sub+QStringLiteral("001_Mẫu cũ A.docx")).isEmpty(),"Resolve listed template without creating user file");
+    CHECK(tpl::listedTemplatePath(tpl::installed(),QStringLiteral("../outside.docx")).isEmpty(),"Reject invalid template selection");
     CHECK(r1.ok && !r1.replaced && r1.info.version == QStringLiteral("2025.1"), "cài gói v2025.1");
     CHECK(tpl::entries(tpl::installed()).size() == 2, "danh mục đọc đúng 2 mẫu (CSV có BOM, ngoặc kép)");
     CHECK(tpl::entries(tpl::installed()).first().status == QStringLiteral("Mẫu, tham khảo"), "trường CSV có dấu phẩy đọc đúng");

@@ -39,6 +39,8 @@ struct InstallResult {
 
 // Thư mục chứa các gói đã cài: <dữ liệu người dùng>/templates
 QString installedRoot();
+bool isProtectedPath(const QString& path);
+QString listedTemplatePath(const LibInfo& lib, const QString& relativePath);
 // Tìm thư mục gốc gói trong `dir` (chính nó hoặc thư mục con cấp 1-2 có DANH_MUC_TAP_TIN.csv hoặc manifest.json).
 bool findLibraryRoot(const QString& dir, QString* root);
 LibInfo readInfo(const QString& root);

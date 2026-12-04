@@ -144,7 +144,7 @@ Có công cụ **Đồng hồ** (bấm giờ, đếm ngược). Bạn có thể 
 
 Áp dụng cho ứng viên tích hợp kho dữ liệu tùy chọn sau khi qua CI. Bộ cài chính vẫn gồm bốn công cụ và engine; kho biểu mẫu chung là tệp ZIP riêng. Các mẫu bố cục cốt lõi vẫn đi kèm ứng dụng.
 
-- Kho biểu mẫu: tải `thu-vien-bieu-mau.zip` từ trang [Releases](https://github.com/dungmao2023-art/DUngoff/releases) khi bản tương ứng được phát hành. Mở Thư viện mẫu → Cài / cập nhật gói mẫu → chọn ZIP bên trong gói tải về. Tạo bản làm việc thay vì sửa bản gốc.
+- Kho biểu mẫu: tải `thu-vien-bieu-mau.zip` từ trang [Releases](https://github.com/dungmao2023-art/DUngoff/releases) khi bản tương ứng được phát hành. Mở Thư viện mẫu → Cài / cập nhật gói mẫu → chọn ZIP bên trong gói tải về. Mở mẫu để chỉnh sửa ngay. Khi bấm Lưu lần đầu, chọn Lưu thành ở thư mục tài liệu của bạn; không được ghi vào thư mục mẫu.
 - Kho luật: mở Hộp công cụ → Kho luật → Nhập gói luật ZIP, chọn `kho-luat-offline.zip`. Chọn văn bản và bấm Đọc PDF offline. Kiểm tra văn bản sửa đổi, thay thế và hiệu lực tại nguồn chính thức; bản PDF lưu trữ không phải bảo đảm hiệu lực hiện hành.
 - MISA/KiotViet: mở Xuất Excel theo mẫu riêng, chọn đúng phần mềm đích, chọn XLSX gốc hoặc Nhập gói mẫu ZIP rồi Chọn mẫu đã cài. Chọn dữ liệu nguồn, sheet và ghép cột; kiểm tra trước khi xuất tệp mới. Chưa có bộ mẫu gốc nhà cung cấp được xác minh hoặc nghiệm thu import thật; không gọi các mẫu tham khảo là mẫu chính thức.
 - Cài lại gói cùng mã không ảnh hưởng tài liệu làm việc. Không giải nén thủ công vào thư mục ứng dụng. Gói không hợp lệ bị từ chối.

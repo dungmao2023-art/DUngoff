@@ -4,6 +4,8 @@
 #include "../extras/WorkspaceStore.h"
 
 #include <QDir>
+#include <QCoreApplication>
+#include "../SavePathPolicy.h"
 #include <QSet>
 #include <QDirIterator>
 #include <QFile>
@@ -138,6 +140,37 @@ QString installedRoot() {
     const QString d = workspace::dataDir() + QStringLiteral("/templates");
     QDir().mkpath(d);
     return d;
+}
+
+bool isProtectedPath(const QString& path) {
+    if(path.isEmpty())return false;
+    const auto absolute=QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+    const QStringList roots{installedRoot(),QDir(QCoreApplication::applicationDirPath()).filePath("templates")};
+    QString resolved=absolute,tail;
+    while(QFileInfo(resolved).canonicalFilePath().isEmpty()){
+        const QFileInfo info(resolved);const auto parent=info.absolutePath();
+        if(parent==resolved||info.isSymLink())break;
+        tail=QLatin1Char('/')+info.fileName()+tail;resolved=parent;
+    }
+    const auto canonical=QFileInfo(resolved).canonicalFilePath();
+    const auto under=[](const QString& p,const QString& root){
+        if(root.isEmpty())return false;
+        const auto r=QDir::cleanPath(root),a=QDir::cleanPath(p);
+        return savepath::samePathText(a,r)||savepath::samePathText(a.left(r.size()+1),r+QLatin1Char('/'));
+    };
+    for(const auto& root:roots){
+        const auto realRoot=QFileInfo(root).canonicalFilePath();
+        if(under(absolute,root)||under(absolute,realRoot)||
+           (!canonical.isEmpty()&&(under(canonical+tail,root)||under(canonical+tail,realRoot))))return true;
+    }
+    return false;
+}
+
+QString listedTemplatePath(const LibInfo& lib,const QString& relativePath) {
+    if(!lib.valid||!safeFile(lib.root,relativePath))return {};
+    for(const auto& entry:entries(lib))
+        if(entry.relPath==relativePath)return QFileInfo(QDir(lib.root).filePath(relativePath)).canonicalFilePath();
+    return {};
 }
 
 bool findLibraryRoot(const QString& dir, QString* root) {

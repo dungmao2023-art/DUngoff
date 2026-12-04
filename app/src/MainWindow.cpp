@@ -1469,8 +1469,11 @@ void MainWindow::openPath(const QString& path) {
         return;
     }
     const auto kind=doc->kind();
-    addRecent(path);
-    addTab(new DocumentTab(std::move(doc)));
+    const bool templateSource=tpl::isProtectedPath(path);
+    if(!templateSource)addRecent(path);
+    auto* tab=new DocumentTab(std::move(doc));
+    if(templateSource)tab->setCopyOrigin(path);
+    addTab(tab);
     noteOfficeToolUsed(kind);
     qInfo().noquote()<<"OFFICE_OPEN"<<dung::kindName(kind)<<"engine_ms="<<engineMs
         <<"total_ms="<<openElapsed.elapsed(); // never log document names or contents
