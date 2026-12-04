@@ -524,10 +524,38 @@ public:
     explicit TemplateExportWidget(QWidget *p) : QWidget(p)
     {
         auto *lay = new QVBoxLayout(this);
-        lay->addWidget(new QLabel(QStringLiteral("<b>Xuất Excel theo mẫu riêng</b><br>Chọn tệp mẫu .xlsx chính thức bạn lấy từ phần mềm đích (MISA, FAST, KiotViet, Sapo…) và tệp dữ liệu. "
+        lay->addWidget(new QLabel(QStringLiteral("<b>Xuất Excel theo mẫu riêng</b><br>Chọn tệp mẫu .xlsx chính thức bạn lấy từ phần mềm đích (KiotViet, FAST, Sapo…) và tệp dữ liệu. "
                                                  "Ứng dụng ghép cột, ghi ra <b>tệp mới</b>; mẫu và dữ liệu gốc không đổi. Dữ liệu phải khớp cột bắt buộc của đúng phiên bản bạn dùng — ứng dụng không bảo đảm phần mềm đích chấp nhận tệp.")));
-        target_ = new QComboBox; target_->addItems({QStringLiteral("MISA AMIS"), QStringLiteral("MISA SME"), QStringLiteral("FAST Accounting"), QStringLiteral("KiotViet"), QStringLiteral("Sapo"), QStringLiteral("Mẫu XLSX khác")});
+        target_ = new QComboBox; target_->addItems({QStringLiteral("KiotViet"), QStringLiteral("FAST Accounting"), QStringLiteral("Sapo"), QStringLiteral("Mẫu XLSX khác")});
         lay->addWidget(target_);
+        auto* catalog=new QListWidget(this);catalog->setObjectName(QStringLiteral("KiotVietTemplateCatalog"));
+        auto* title=new QLabel(QStringLiteral("<b>Kho mẫu KiotViet</b> · Mở Excel, điền dữ liệu, Lưu thành. Mẫu dựa trên danh sách xuất, chưa kiểm chứng nhập ngược."),this);title->setWordWrap(true);
+        lay->addWidget(title);catalog->setMaximumHeight(210);lay->addWidget(catalog);
+        auto* open=new QPushButton(QStringLiteral("Mở mẫu trong Excel"),this);open->setEnabled(false);lay->addWidget(open);
+        auto refreshCatalog=[this,catalog,title,open]{
+            catalog->clear();const bool active=vendorPackId()==QLatin1String("mau-nhap-kiotviet");
+            title->setVisible(active);catalog->setVisible(active);open->setVisible(active);open->setEnabled(false);
+            if(!active)return;
+            const auto lib=tpl::installed(vendorPackId());
+            for(const auto& entry:tpl::entries(lib)){
+                if(entry.format.compare(QLatin1String("XLSX"),Qt::CaseInsensitive)!=0)continue;
+                auto* item=new QListWidgetItem(QFileInfo(entry.relPath).completeBaseName(),catalog);
+                item->setData(Qt::UserRole,entry.relPath);item->setToolTip(entry.status);
+            }
+            if(!catalog->count())title->setText(QStringLiteral("<b>Kho mẫu KiotViet</b> · Chưa cài gói mẫu."));
+            else title->setText(QStringLiteral("<b>Kho mẫu KiotViet</b> · %1 mẫu trống, mở trực tiếp trong Excel.").arg(catalog->count()));
+        };
+        auto openSelected=[this,catalog]{
+            const auto* item=catalog->currentItem();if(!item)return;
+            const auto path=tpl::listedTemplatePath(tpl::installed(vendorPackId()),item->data(Qt::UserRole).toString());
+            if(path.isEmpty()){QMessageBox::warning(this,QStringLiteral("Kho KiotViet"),QStringLiteral("Mẫu không còn hợp lệ hoặc đã thay đổi."));return;}
+            if(dataassist::hooks().openDocument)dataassist::hooks().openDocument(path);
+        };
+        connect(catalog,&QListWidget::currentItemChanged,this,[open](QListWidgetItem* item,QListWidgetItem*){open->setEnabled(item!=nullptr);});
+        connect(open,&QPushButton::clicked,this,openSelected);
+        connect(catalog,&QListWidget::itemDoubleClicked,this,[openSelected](QListWidgetItem*){openSelected();});
+        connect(target_,&QComboBox::currentIndexChanged,this,refreshCatalog);
+        refreshCatalog();
         auto* packRow = new QHBoxLayout;
         auto* fromPack = new QPushButton(QStringLiteral("Chọn mẫu đã cài…"));
         auto* installPack = new QPushButton(QStringLiteral("Nhập gói mẫu ZIP…"));
@@ -539,7 +567,7 @@ public:
         refreshPackActions();
         connect(target_, &QComboBox::currentIndexChanged, this, refreshPackActions);
         connect(fromPack, &QPushButton::clicked, this, [this] { pickInstalledTemplate(); });
-        connect(installPack, &QPushButton::clicked, this, [this] { installVendorPack(); });
+        connect(installPack, &QPushButton::clicked, this, [this,refreshCatalog] { installVendorPack();refreshCatalog(); });
         auto* headerForm = new QFormLayout;
         headerRow_ = new QSpinBox; headerRow_->setRange(0, 1048576); headerRow_->setSpecialValueText(QStringLiteral("Tự nhận diện")); headerRow_->setKeyboardTracking(false);
         headerForm->addRow(QStringLiteral("Dòng tiêu đề mẫu đích"), headerRow_);
@@ -603,9 +631,7 @@ private:
     QString vendorPackId() const
     {
         switch (target_->currentIndex()) {
-        case 0: return QStringLiteral("mau-nhap-misa-amis");
-        case 1: return QStringLiteral("mau-nhap-misa-sme");
-        case 3: return QStringLiteral("mau-nhap-kiotviet");
+        case 0: return QStringLiteral("mau-nhap-kiotviet");
         default: return {};
         }
     }

@@ -12,6 +12,7 @@ struct Hooks {
     std::function<bool(const QString &formula, QString *resultText, QString *message)> insertFormula;
     std::function<bool(const QString &target, const QString &formula, QString *resultText, QString *message)> insertFormulaAt;
     std::function<QString()> selectedCellAddress;                  // địa chỉ một ô do engine báo
+    std::function<void(const QString&)> openDocument;
     std::function<QString()> selectedRangeText;                    // vùng ô đang chọn dạng TSV (selectionAs text/plain)
 };
 Hooks &hooks();

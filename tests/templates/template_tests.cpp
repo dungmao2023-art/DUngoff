@@ -184,6 +184,14 @@ int main(int argc, char** argv) {
         const auto vendor=tpl::installed("mau-nhap-kiotviet");
         CHECK(vendor.valid && tpl::entries(vendor).size()==1 && tpl::entries(vendor).first().format=="XLSX" && tpl::installed().version=="2027.1","Vendor package does not replace general templates");
         if (vendor.valid && !vendor.root.isEmpty()) {
+            CHECK(tpl::listedTemplatePath(vendor,QString::fromUtf8(vendorName)).isEmpty(),"Vendor direct open requires provenance metadata");
+            const QByteArray fixture="synthetic bytes for library test only";
+            const auto hash=QCryptographicHash::hash(fixture,QCryptographicHash::Sha256).toHex();
+            write(vendor.root+"/"+QString::fromUtf8(cat),QByteArray("Duong_dan,Tinh_trang,Nguon_goc,URL,Dinh_dang\n")+vendorName+",Fixture,KiotViet,https://www.kiotviet.vn/test,XLSX\n");
+            write(vendor.root+"/sources.json",QByteArray("[{\"path\":\"")+vendorName+"\",\"source_url\":\"https://www.kiotviet.vn/test\",\"product_version\":\"synthetic-test\",\"sha256\":\""+hash+"\"}]");
+            CHECK(!tpl::listedTemplatePath(vendor,QString::fromUtf8(vendorName)).isEmpty(),"Vendor direct open validates listed source and hash");
+            write(vendor.root+"/"+QString::fromUtf8(vendorName),"changed");
+            CHECK(tpl::listedTemplatePath(vendor,QString::fromUtf8(vendorName)).isEmpty(),"Vendor direct open rejects changed workbook");
             write(vendor.root+"/manifest.json","{\"id\":\"mau-nhap-misa-amis\",\"version\":\"1.0\"}");
             CHECK(!tpl::installed("mau-nhap-kiotviet").valid,"Reject installed package with mismatched manifest identity");
             QDir(vendor.root).removeRecursively();

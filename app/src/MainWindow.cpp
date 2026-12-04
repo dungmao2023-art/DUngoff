@@ -250,6 +250,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     m_feedback = buildFeedbackPage();
     m_stack->addWidget(m_feedback);
     // Nối tiện ích dữ liệu (Hộp công cụ) với tab Excel đang mở. Ghi đè ô có dữ liệu phải được xác nhận; engine hoàn tác được (Ctrl+Z).
+    dataassist::hooks().openDocument = [this](const QString& path){openPath(path);};
     dataassist::hooks().selectedRangeText = [this]() -> QString {
         DocumentTab* t = current();
         if (!t || t->kind() != dung::DocKind::Spreadsheet) return {};
@@ -2380,6 +2381,21 @@ int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QStrin
     showDonate();pump(80);
     auto* donation=findChild<QLabel*>(QStringLiteral("DonationIntro"));
     check(donation&&donation->openExternalLinks()&&donation->text().contains("https://sviet.id.vn")&&donation->text().contains("https://trend.id.vn"),QStringLiteral("Donation external links"));
+    showTemplates();pump(80);
+    auto* libraryPicker=m_templates->findChild<QComboBox*>(QStringLiteral("TemplateLibraryPicker"));
+    check(libraryPicker&&libraryPicker->count()==2&&libraryPicker->findData(QStringLiteral("mau-nhap-misa-amis"))<0,QStringLiteral("MISA hidden; general and KiotViet library available"));
+    const auto bundledKiotViet=QDir(QCoreApplication::applicationDirPath()).filePath("templates/mau-nhap-kiotviet");
+    if(QFileInfo(bundledKiotViet).isDir()){
+        const auto lib=tpl::installed(QStringLiteral("mau-nhap-kiotviet"));
+        const auto entries=tpl::entries(lib);
+        bool allVerified=entries.size()==10;
+        for(const auto& item:entries)allVerified=allVerified&&!tpl::listedTemplatePath(lib,item.relPath).isEmpty();
+        check(allVerified,QStringLiteral("Ten bundled KiotViet templates seeded and verified"));
+        auto* connection=createTemplateExportWidget(this);
+        auto* catalog=connection->findChild<QListWidget*>(QStringLiteral("KiotVietTemplateCatalog"));
+        check(catalog&&catalog->count()==10,QStringLiteral("KiotViet connection catalog has ten files"));
+        delete connection;
+    }
     showHome();pump(80);
     for(int i=0;i<3;++i){auto* open=findChild<QPushButton*>(QStringLiteral("HomeOpenFile%1").arg(i));check(open&&open->isVisible(),QStringLiteral("Home file-open button %1").arg(i));}
     for(int i=0;i<fixtures.size();++i){
