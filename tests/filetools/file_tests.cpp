@@ -201,6 +201,8 @@ int main(int argc, char** argv)
         auto r = applyRename(plan, J);
         CHECK(r.ok && get(d + "/1.txt") == "hai" && get(d + "/2.txt") == "một" && !hasTmp(d), "hoán đổi 1.txt ↔ 2.txt an toàn (2 pha)");
         CHECK(undoJournal(r.journalPath).ok && get(d + "/1.txt") == "một", "hoàn tác hoán đổi");
+        const auto first=get(d+"/1.txt"),second=get(d+"/2.txt");
+        CHECK(!undoJournal(r.journalPath).ok&&get(d+"/1.txt")==first&&get(d+"/2.txt")==second,"Reject replay of completed swap undo; preserve restored files");
         // lập kế hoạch thật: đánh số lại 1→2, 2→3 (tên mới trùng tên cũ của mục khác)
         RenameOptions o; o.pattern = "{n}"; o.start = 2; o.pad = 0;
         auto p2 = planRename({d + "/1.txt", d + "/2.txt"}, o);
@@ -280,6 +282,13 @@ int main(int argc, char** argv)
         auto stale = moveDuplicates(r, {all[1]}, d + "/_to_delete", J);
         CHECK(!stale.ok && QFileInfo::exists(all[1]), "tệp đổi sau khi quét → từ chối, yêu cầu quét lại");
         put(all[1], big);
+        put(all[1],QByteArray(big.size(),'X'));
+        CHECK(!moveDuplicates(r,{all[1]},d+"/_to_delete",J).ok&&get(all[1])==QByteArray(big.size(),'X'),"Reject same-size modified selected duplicate");
+        put(all[1],big);put(all[0],QByteArray(big.size(),'Y'));
+        CHECK(!moveDuplicates(r,{all[1]},d+"/_to_delete",J).ok&&get(all[1])==big,"Reject changed retained copy even when selected duplicate is unchanged");
+        put(all[0],big);QFile::remove(all[0]);
+        CHECK(!moveDuplicates(r,{all[1]},d+"/_to_delete",J).ok&&get(all[1])==big,"Reject missing retained copy");
+        put(all[0],big);
         // trùng tên đích: hai tệp cùng tên khác thư mục
         put(d + "/X/same.dat", "S"); put(d + "/Y/same.dat", "S"); put(d + "/Z/same.dat", "S");
         auto r3 = findDuplicates({d + "/X", d + "/Y", d + "/Z"}, {});

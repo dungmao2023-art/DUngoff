@@ -257,8 +257,10 @@ QWidget* createDuplicateFinderWidget(QWidget* parent)
 
     auto result = std::make_shared<ft::DupResult>();
     auto lastJournal = std::make_shared<QString>();
-    QObject::connect(bAdd, &QPushButton::clicked, w, [=]() { const QString d = QFileDialog::getExistingDirectory(w, QObject::tr("Chọn thư mục")); if (!d.isEmpty()) roots->addItem(d); });
-    QObject::connect(bRm, &QPushButton::clicked, w, [=]() { qDeleteAll(roots->selectedItems()); });
+    auto invalidate=[=]{*result=ft::DupResult{};tree->clear();bMove->setEnabled(false);summary->setText(QObject::tr("Danh sách hoặc điều kiện đã đổi — hãy quét lại."));};
+    QObject::connect(bAdd, &QPushButton::clicked, w, [=]() { const QString d = QFileDialog::getExistingDirectory(w, QObject::tr("Chọn thư mục")); if (!d.isEmpty()){roots->addItem(d);invalidate();} });
+    QObject::connect(bRm, &QPushButton::clicked, w, [=]() { qDeleteAll(roots->selectedItems());invalidate(); });
+    QObject::connect(minKb,qOverload<int>(&QSpinBox::valueChanged),w,invalidate);
     QObject::connect(bScan, &QPushButton::clicked, w, [=]() {
         QStringList rs; for (int i = 0; i < roots->count(); ++i) rs << roots->item(i)->text();
         if (rs.isEmpty()) { QMessageBox::information(w, QObject::tr("Tìm tệp trùng"), QObject::tr("Hãy thêm ít nhất một thư mục.")); return; }
@@ -266,7 +268,7 @@ QWidget* createDuplicateFinderWidget(QWidget* parent)
         ft::DupOptions o; o.minSize = qMax<qint64>(1, qint64(minKb->value()) * 1024);
         *result = ft::findDuplicates(rs, o, pu.cb());
         pu.dlg.close();
-        tree->clear();
+        tree->clear();bMove->setEnabled(false);
         if (result->cancelled) { summary->setText(QObject::tr("Đã huỷ.")); return; }
         int gi = 0;
         for (const auto& g : result->groups) {
@@ -554,6 +556,11 @@ QWidget* createOrganizeWidget(QWidget* parent)
 
     auto plan = std::make_shared<ft::OrganizePlan>();
     auto lastJournal = std::make_shared<QString>();
+    auto invalidate=[=]{*plan=ft::OrganizePlan{};table->setRowCount(0);bApply->setEnabled(false);summary->setText(QObject::tr("Cấu hình đã đổi — hãy xem trước lại."));};
+    QObject::connect(src,&QLineEdit::textChanged,w,invalidate);
+    QObject::connect(dst,&QLineEdit::textChanged,w,invalidate);
+    QObject::connect(mode,qOverload<int>(&QComboBox::currentIndexChanged),w,invalidate);
+    QObject::connect(rec,&QCheckBox::toggled,w,invalidate);
     QObject::connect(bPrev, &QPushButton::clicked, w, [=]() {
         if (src->text().trimmed().isEmpty() || !QFileInfo(src->text()).isDir()) { QMessageBox::warning(w, QObject::tr("Sắp xếp tệp"), QObject::tr("Hãy chọn thư mục nguồn hợp lệ.")); return; }
         *plan = ft::planOrganize(src->text().trimmed(), rec->isChecked(), ft::OrganizeMode(mode->currentData().toInt()), dst->text().trimmed());
@@ -570,7 +577,7 @@ QWidget* createOrganizeWidget(QWidget* parent)
     QObject::connect(bApply, &QPushButton::clicked, w, [=]() {
         if (QMessageBox::question(w, QObject::tr("Chuyển tệp"), QObject::tr("Chuyển %1 tệp theo bảng xem trước? Có thể hoàn tác bằng nút “Hoàn tác”.").arg(plan->items.size())) != QMessageBox::Yes) return;
         const auto r = ft::applyOrganize(*plan, journalDir());
-        if (!r.ok) { QMessageBox::critical(w, QObject::tr("Sắp xếp tệp"), r.error + (r.warnings.isEmpty() ? QString() : QStringLiteral("\n") + r.warnings.join(QLatin1Char('\n')))); return; }
+        if (!r.ok) { QMessageBox::critical(w, QObject::tr("Sắp xếp tệp"), r.error + (r.warnings.isEmpty() ? QString() : QStringLiteral("\n") + r.warnings.join(QLatin1Char('\n')))); invalidate();return; }
         *lastJournal = r.journalPath;
         bUndo->setEnabled(!r.journalPath.isEmpty());
         bApply->setEnabled(false);
@@ -580,7 +587,7 @@ QWidget* createOrganizeWidget(QWidget* parent)
     auto doUndo = [=](const QString& jp) {
         const auto r = ft::undoJournal(jp);
         QMessageBox::information(w, QObject::tr("Hoàn tác"), r.ok ? QObject::tr("Đã đưa %1 tệp về chỗ cũ.").arg(r.done) : r.error + QStringLiteral("\n") + r.warnings.join(QLatin1Char('\n')));
-        if (r.ok) bUndo->setEnabled(false);
+        if(jp==*lastJournal)bUndo->setEnabled(false); // partial undo requires manual inspection; never replay blindly
     };
     QObject::connect(bUndo, &QPushButton::clicked, w, [=]() { if (!lastJournal->isEmpty()) doUndo(*lastJournal); });
     QObject::connect(bUndoFile, &QPushButton::clicked, w, [=]() {

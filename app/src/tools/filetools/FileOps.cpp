@@ -97,11 +97,20 @@ OpResult undoJournal(const QString& journalPath)
     const auto doc = QJsonDocument::fromJson(jf.readAll(), &pe);
     jf.close();
     if (pe.error != QJsonParseError::NoError || !doc.isObject()) { r.error = QObject::tr("Nhật ký hỏng, không hoàn tác được."); return r; }
+    const auto meta=doc.object();
+    if(meta.value("version").toInt()!=1||meta.value("state").toString()!=QLatin1String("done")){
+        r.error=QObject::tr("Nhật ký không ở trạng thái hoàn tất hoặc đã được hoàn tác. Không chạy lại để tránh di chuyển nhầm tệp.");return r;
+    }
     QVector<JournalEntry> es;
     for (const auto& v : doc.object().value("entries").toArray()) es.push_back({v.toObject().value("from").toString(), v.toObject().value("to").toString()});
     if (es.isEmpty()) { r.error = QObject::tr("Nhật ký không có mục nào."); return r; }
     // Hoàn tác 2 pha (giống lúc áp dụng) để hoán đổi/chuỗi đổi tên vẫn đúng: đưa tất cả `to` ra tên tạm,
     // rồi đặt về `from`. Mục nào `to` không còn hoặc `from` đã bị tệp khác chiếm thì bỏ qua và BÁO, không ghi đè.
+    // Mark before touching files. A failed/interrupted undo must never be replayed blindly.
+    QString stateError;
+    if(!writeJournal(journalPath,meta.value("kind").toString(),"undoing",es,stateError)){
+        r.error=QObject::tr("Không cập nhật được nhật ký — chưa di chuyển tệp nào: %1").arg(stateError);return r;
+    }
     int skipped = 0;
     struct Step { int idx; QString tmp; };
     QVector<Step> held;
@@ -134,7 +143,9 @@ OpResult undoJournal(const QString& journalPath)
     r.ok = skipped == 0;
     if (!r.ok) r.error = QObject::tr("Hoàn tác chưa đầy đủ: %1 mục bị bỏ qua.").arg(skipped);
     QString e2;
-    writeJournal(journalPath, doc.object().value("kind").toString(), r.ok ? "undone" : "undone-partial", es, e2);
+    if(!writeJournal(journalPath,meta.value("kind").toString(),r.ok?"undone":"undone-partial",es,e2)){
+        r.ok=false;r.error=QObject::tr("Đã xử lý %1 mục nhưng không cập nhật được nhật ký: %2. Không chạy lại; kiểm tra tệp và nhật ký.").arg(r.done).arg(e2);
+    }
     r.journalPath = journalPath;
     return r;
 }
@@ -390,10 +401,22 @@ OpResult moveDuplicates(const DupResult& r, const QStringList& selected, const Q
         if (c == g.files.size()) { res.error = QObject::tr("Không thể chuyển TẤT CẢ các bản của một nhóm (phải giữ lại ít nhất một): %1").arg(g.files.value(0)); return res; }
     }
     for (const QString& s : sel) if (!known.contains(s)) { res.error = QObject::tr("'%1' không nằm trong kết quả quét.").arg(s); return res; }
-    // kiểm tra tệp chưa đổi từ lúc quét
-    for (const auto& g : r.groups) for (const QString& f : g.files) if (sel.contains(f)) {
-        const QFileInfo fi(f);
-        if (!fi.exists() || fi.size() != g.size) { res.error = QObject::tr("Tệp đã thay đổi từ lúc quét: %1 — hãy quét lại.").arg(f); return res; }
+    // Revalidate every member of an affected group, including the retained copy.
+    // Size alone cannot detect overwritten content or a replaced keeper.
+    if(r.cancelled){res.error=QObject::tr("Kết quả quét đã bị hủy — hãy quét lại.");return res;}
+    for(const auto& g:r.groups){
+        bool affected=false;
+        for(const auto& f:g.files)if(sel.contains(f)){affected=true;break;}
+        if(!affected)continue;
+        for(const auto& f:g.files){
+            const QFileInfo fi(f);
+            QByteArray hash;QString error;qint64 read=0;
+            if(!fi.isFile()||fi.isSymLink()||fi.size()!=g.size||
+               !hashFile(f,hash,error,read,[]{return true;})||
+               QString::fromLatin1(hash)!=g.sha256){
+                res.error=QObject::tr("Tệp đã thay đổi hoặc không đọc được từ lúc quét: %1 — hãy quét lại.").arg(f);return res;
+            }
+        }
     }
     if (!QDir().mkpath(destDir)) { res.error = QObject::tr("Không tạo được thư mục đích: %1").arg(destDir); return res; }
     QVector<JournalEntry> es;
