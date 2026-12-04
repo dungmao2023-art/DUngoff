@@ -1180,7 +1180,7 @@ jobs:
           $zip = "$PWD/installer/Optional/thu-vien-bieu-mau.zip"
           python scripts/package-general-templates.py $general $zip
           if ($LASTEXITCODE) { throw "General template pack failed" }
-          python scripts/make_sha256sums.py -o installer/Optional/SHA256SUMS.txt $zip
+          python scripts/make_sha256sums.py -o installer/Optional/SHA256SUMS-templates.txt $zip
           if ($LASTEXITCODE) { throw "General template pack checksum failed" }
           # Move only the generated general library, not core Word/PPT layouts or user data.
           Move-Item -LiteralPath $general -Destination $optional -ErrorAction Stop
@@ -1329,6 +1329,7 @@ jobs:
             installer/Output/*.zip
             installer/Output/SHA256SUMS.txt
             installer/Optional/thu-vien-bieu-mau.zip
+            installer/Optional/SHA256SUMS-templates.txt
           fail_on_unmatched_files: false
           prerelease: ${{ contains(inputs.release_tag != '' && inputs.release_tag || github.ref_name, '-') }}
           body: |
