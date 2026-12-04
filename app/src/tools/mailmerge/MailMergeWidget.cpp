@@ -20,6 +20,11 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QProgressDialog>
+#include <QDialog>
+#include <QProgressBar>
+#include <QThread>
+#include <QTimer>
+#include <atomic>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScrollArea>
@@ -66,6 +71,7 @@ struct MailMergeWidget::Impl {
     QPushButton *btnOpenFolder = nullptr, *btnRun = nullptr, *btnCheck = nullptr, *btnPreview = nullptr;
     QLabel *dataStatus = nullptr;
     bool dataLoaded = false;
+    bool exporting = false;
     void invalidateData();
     void updateActions();
 
@@ -97,7 +103,7 @@ void MailMergeWidget::Impl::showReport(const QStringList &errors, const QStringL
 }
 
 void MailMergeWidget::Impl::updateActions(){
-    const bool ready=dataLoaded&&table.ok()&&!table.rows.isEmpty()&&scan.ok&&!scan.fields.isEmpty();
+    const bool ready=!exporting&&dataLoaded&&table.ok()&&!table.rows.isEmpty()&&scan.ok&&!scan.fields.isEmpty()&&tplEdit->text().trimmed()==tplPath;
     btnRun->setEnabled(ready);btnCheck->setEnabled(ready);btnPreview->setEnabled(ready);
 }
 void MailMergeWidget::Impl::invalidateData(){
@@ -234,7 +240,7 @@ void MailMergeWidget::Impl::doMakeField()
 
 void MailMergeWidget::Impl::doRun()
 {
-    if (!doCheck(false)) return;
+    if (exporting||!doCheck(false)) return;
     const auto recs = buildRecords(scan.fields, table, currentMapping());
     if (recs.isEmpty()) return;
 
@@ -246,6 +252,53 @@ void MailMergeWidget::Impl::doRun()
 
     QStringList warn, failures;
     int ok = 0;
+    // Snapshot all input before dispatch. The OOXML core is independent of
+    // the Office engine and now has thread-local dialect state.
+    if(!rbPdf->isChecked()){
+        const bool merged=rbMerged->isChecked();
+        const QString source=tplPath;
+        const auto names=merged?planFileNames({Values()},QFileInfo(source).completeBaseName()+QStringLiteral(" - gộp"),dotExt(source),dir,&warn)
+                               :planFileNames(recs,pattern->text(),dotExt(source),dir,&warn);
+        const int total=merged?1:int(recs.size());
+        if(names.size()!=total){showReport({QObject::tr("Không lập được tên tệp kết quả.")},warn,{});return;}
+        struct Progress final:QDialog{
+            using QDialog::QDialog;
+            std::function<void()> stop;
+            void reject() override{if(stop)stop();}
+        };
+        Progress progress(w);
+        progress.setWindowTitle(QObject::tr("Đang trộn thư"));
+        progress.setWindowModality(Qt::ApplicationModal);
+        auto* layout=new QVBoxLayout(&progress);
+        auto* label=new QLabel(QObject::tr("Đang tạo tài liệu…"),&progress);label->setWordWrap(true);layout->addWidget(label);
+        auto* bar=new QProgressBar(&progress);bar->setRange(0,total);layout->addWidget(bar);
+        auto* stop=new QPushButton(QObject::tr("Dừng sau tệp hiện tại"),&progress);layout->addWidget(stop);
+        std::atomic_bool cancelled{false};
+        int attempted=0;
+        progress.stop=[&]{cancelled.store(true);stop->setEnabled(false);label->setText(QObject::tr("Đang hoàn tất tệp hiện tại trước khi dừng…"));};
+        QObject::connect(stop,&QPushButton::clicked,&progress,[&]{progress.stop();});
+        exporting=true;updateActions();
+        auto* worker=QThread::create([&]{
+            for(int n=0;n<total&&!cancelled.load();++n){
+                const auto r=merged?renderMerged(source,names[n],recs):renderOne(source,names[n],recs[n]);
+                if(r.ok){++ok;if(n==0)warn<<r.warnings;}
+                else failures<<QStringLiteral("%1: %2").arg(QFileInfo(names[n]).fileName(),r.error);
+                ++attempted;
+                QMetaObject::invokeMethod(bar,[bar,n]{bar->setValue(n+1);},Qt::QueuedConnection);
+            }
+        });
+        QObject::connect(worker,&QThread::finished,&progress,&QDialog::accept,Qt::QueuedConnection);
+        QTimer::singleShot(0,&progress,[worker]{worker->start();});
+        progress.exec();cancelled.store(true);worker->wait();delete worker;
+        exporting=false;updateActions();
+        const bool stopped=attempted<total;
+        if(stopped)warn<<QObject::tr("Đã dừng sau %1/%2 tệp; các tệp đã tạo được giữ nguyên.").arg(attempted).arg(total);
+        runStatus->setText(QObject::tr("Đã tạo %1/%2 tệp · chưa xử lý %3 · lỗi %4").arg(ok).arg(total).arg(total-attempted).arg(failures.size()));
+        btnOpenFolder->setEnabled(true);warn.removeDuplicates();
+        showReport(failures,warn,stopped?QObject::tr("Đã dừng."):QObject::tr("Hoàn tất: %1 tệp. Mẫu gốc không bị sửa.").arg(ok));
+        return;
+    }
+    // PDF export still uses the engine callback on its owning GUI thread.
     if (rbMerged->isChecked()) {
         const QString base = QFileInfo(tplPath).completeBaseName() + QStringLiteral(" - gộp");
         const QString out = planFileNames({Values()}, base, dotExt(tplPath), dir, &warn).value(0);
@@ -283,7 +336,7 @@ void MailMergeWidget::Impl::doRun()
                 else failures << QStringLiteral("%1: %2").arg(QFileInfo(names[i]).fileName(), r.error);
             }
         }
-        prog.setValue(recs.size());
+        if(!prog.wasCanceled())prog.setValue(recs.size());
         runStatus->setText(QObject::tr("Đã tạo %1/%2 tệp trong: %3").arg(ok).arg(recs.size()).arg(dir) + (failures.isEmpty() ? QString() : QObject::tr("  — %1 lỗi").arg(failures.size())));
     }
     btnOpenFolder->setEnabled(true);
@@ -367,7 +420,7 @@ MailMergeWidget::MailMergeWidget(QWidget *parent) : QWidget(parent), d(new Impl)
     }
     {
         auto *t = new QWidget; auto *v = new QVBoxLayout(t); auto *h = new QHBoxLayout;
-        d->xlsxEdit = new QLineEdit; auto *b = mkBtn(tr("Chọn Excel…"), t);
+        d->xlsxEdit = new QLineEdit; d->xlsxEdit->setReadOnly(true);d->xlsxEdit->setPlaceholderText(tr("Chọn tệp để đọc danh sách sheet"));auto *b = mkBtn(tr("Chọn Excel…"), t);
         h->addWidget(d->xlsxEdit, 1); h->addWidget(b);
         d->sheetCombo = new QComboBox;
         d->xlsxHeader = new QCheckBox(tr("Dòng đầu là tiêu đề cột")); d->xlsxHeader->setChecked(true);
@@ -451,6 +504,8 @@ MailMergeWidget::MailMergeWidget(QWidget *parent) : QWidget(parent), d(new Impl)
         const QString p = QFileDialog::getOpenFileName(this, tr("Chọn mẫu"), QString(), kFilter);
         if (!p.isEmpty()) setTemplatePath(p);
     });
+    connect(d->tplEdit,&QLineEdit::textChanged,this,[this]{d->previewText->clear();d->report->clear();d->updateActions();});
+    connect(d->recNo,qOverload<int>(&QSpinBox::valueChanged),this,[this]{d->previewText->clear();});
     connect(d->tplEdit, &QLineEdit::editingFinished, this, [this]() {
         const QString p = d->tplEdit->text().trimmed();
         if (p != d->tplPath) setTemplatePath(p);

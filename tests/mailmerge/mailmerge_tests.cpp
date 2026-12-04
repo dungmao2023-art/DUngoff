@@ -45,7 +45,12 @@ int main(int argc, char **argv)
 
     Values v; v["Họ tên"] = QStringLiteral("Nguyễn Văn <An> & Co\x01"); v["Chức vụ"] = "Giám đốc"; v["Đơn vị"] = "Phòng A"; v["Ghi chú"] = "d1\nd2";
     const QString o1 = out + "/docx-1.docx";
+    QFile existingTemp(o1+QStringLiteral(".dang-ghi"));
+    const QByteArray sentinel("unrelated user file");
+    CHECK(existingTemp.open(QIODevice::WriteOnly|QIODevice::NewOnly),"create unrelated old temporary-name file");
+    existingTemp.write(sentinel);existingTemp.close();
     OpResult r1 = renderOne(docx, o1, v);
+    CHECK(bytes(existingTemp.fileName())==sentinel,"merge never deletes unrelated file at legacy temporary path");
     CHECK(r1.ok && r1.replaced == 5, QString("docx: renderOne thay 5 chỗ (thực tế %1) %2").arg(r1.replaced).arg(r1.error));
     CHECK(anyContains(r1.warnings, "Thiếu"), "docx: trường thiếu dữ liệu có cảnh báo");
     const QString x1 = entry(o1, "word/document.xml");

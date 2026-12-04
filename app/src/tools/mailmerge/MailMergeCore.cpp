@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QTemporaryDir>
 #include <QHash>
 #include <QObject>
 #include <QRegularExpression>
@@ -182,8 +183,9 @@ bool writePackage(const QString &dst, const Package &pkg, QString *err)
 {
     if (QFileInfo::exists(dst)) { *err = QObject::tr("Tệp đã tồn tại, không ghi đè: %1").arg(dst); return false; }
     QDir().mkpath(QFileInfo(dst).absolutePath());
-    const QString tmp = dst + QStringLiteral(".dang-ghi");
-    QFile::remove(tmp);
+    QTemporaryDir staging(QFileInfo(dst).absoluteDir().filePath(QStringLiteral(".dung-merge-XXXXXX")));
+    if(!staging.isValid()){*err=QObject::tr("Không tạo được thư mục xuất tạm.");return false;}
+    const QString tmp=staging.filePath(QStringLiteral("document.zip"));
     {
         QZipWriter zw(tmp);
         if (zw.status() != QZipWriter::NoError) { *err = QObject::tr("Không tạo được tệp: %1").arg(dst); return false; }
@@ -258,7 +260,7 @@ const Dialect &dialectFor(Kind k)
 
 // Dùng một "phương ngữ" cho cả lần gọi API hiện tại (giao diện gọi tuần tự, không đa luồng).
 struct Ctx { const Dialect *d = &dialectFor(Kind::Docx); int flattened = 0; };
-Ctx *g_ctx = nullptr;
+thread_local Ctx *g_ctx = nullptr;
 struct ScopedCtx {
     Ctx c; Ctx *prev;
     explicit ScopedCtx(Kind k) { c.d = &dialectFor(k); prev = g_ctx; g_ctx = &c; }
@@ -881,6 +883,7 @@ Table finishTable(QVector<QStringList> rows, bool firstRowIsHeader, int *dropped
     if (droppedBlank) *droppedBlank = dropped;
     if (kept.isEmpty()) { t.error = QObject::tr("Không có dữ liệu."); return t; }
     int cols = 0; for (const auto &r : kept) cols = qMax(cols, int(r.size()));
+    if(cols>1024||qint64(cols)*kept.size()>2000000){t.error=QObject::tr("Dữ liệu vượt 1024 cột hoặc 2 triệu ô; hãy chia nhỏ danh sách.");return t;}
     int ragged = 0;
     for (auto &r : kept) { if (r.size() != cols) ++ragged; while (r.size() < cols) r << QString(); }
     if (ragged) t.warnings << QObject::tr("%1 dòng có số cột khác nhau; các ô thiếu được coi là trống.").arg(ragged);
@@ -908,6 +911,7 @@ Table finishTable(QVector<QStringList> rows, bool firstRowIsHeader, int *dropped
 
 Table parsePasted(const QString &textIn, Delim delim, bool firstRowIsHeader)
 {
+    if(textIn.size()>16*1024*1024){Table t;t.error=QObject::tr("Dữ liệu dán quá lớn; hãy chia nhỏ danh sách.");return t;}
     QString text = textIn;
     if (text.startsWith(QChar(0xFEFF))) text.remove(0, 1);
     QChar d = QLatin1Char('\t'); bool none = false;
@@ -942,7 +946,10 @@ Table readCsvFile(const QString &path, bool firstRowIsHeader)
     Table t;
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) { t.error = QObject::tr("Không mở được tệp: %1").arg(path); return t; }
-    const QByteArray raw = f.readAll();
+    constexpr qint64 limit=32LL*1024*1024;
+    if(f.size()>limit){t.error=QObject::tr("CSV vượt 32 MiB; hãy chia nhỏ danh sách.");return t;}
+    const QByteArray raw=f.read(limit+1);
+    if(raw.size()>limit||!f.atEnd()||f.error()!=QFileDevice::NoError){t.error=QObject::tr("Không đọc được CSV hoặc vượt giới hạn.");return t;}
     QString text;
     if (raw.startsWith("\xEF\xBB\xBF")) {
         text = QString::fromUtf8(raw.mid(3));
