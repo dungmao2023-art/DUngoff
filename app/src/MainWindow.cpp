@@ -383,6 +383,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(m_home, &HomePage::openPath, this, &MainWindow::openPath);
     connect(m_home, &HomePage::openTemplates, this, &MainWindow::showTemplates);
     connect(m_home, &HomePage::openToolbox, this, &MainWindow::showToolbox);
+    connect(m_home, &HomePage::skipPreloadTool, this, [this]{skipOfficePreload(false);});
+    connect(m_home, &HomePage::stopPreload, this, [this]{skipOfficePreload(true);});
     connect(m_top, &shell::TopBar::tabClicked, this, &MainWindow::activateKind);
     connect(m_top, &shell::TopBar::searchRequested, this, &MainWindow::showPalette);
     connect(m_top, &shell::TopBar::quickLinkClicked, this, &MainWindow::runCommand);
@@ -453,6 +455,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     // Khởi động engine sau khi cửa sổ đã hiện (màn hình Home xuất hiện ngay).
     if (qEnvironmentVariableIsSet("DUNG_NO_ENGINE")) return; // chế độ chụp giao diện: không cần engine
+    m_home->setPreloadActions({},m_creativeWarmup!=nullptr);
     m_home->setPreloadStatus(0,tr("Đang khởi động engine tài liệu…"));
     QTimer::singleShot(50, this, [this] {
         m_home->setPreloadStatus(0,tr("Đang khởi động engine tài liệu…"));
@@ -462,9 +465,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         m_home->setEngineStatus(ok ? EngineHost::instance().versionText() + tr(" — sẵn sàng")
                                    : tr("Lỗi engine: ") + EngineHost::instance().lastError());
         m_top->setReadyText(ok ? tr("Sẵn sàng") : tr("Engine lỗi"));
-        if(!ok)m_home->setPreloadStatus(0,tr("Không khởi động được engine. Xem thông báo lỗi bên dưới."));
-        else if(!m_creativeWarmup)m_home->setPreloadStatus(1,tr("Engine sẵn sàng · chế độ không nạp trước."));
-        else m_home->setPreloadStatus(1,tr("Engine sẵn sàng · sẽ chuẩn bị Word, Excel, PowerPoint và PDF khi rảnh."));
+        if(!ok){
+            m_home->setPreloadActions({},false);
+            m_home->setPreloadStatus(0,tr("Không khởi động được engine. Xem thông báo lỗi bên dưới."));
+        }else if(m_preloadStopped){
+            m_home->setPreloadActions({},false);
+            m_home->setPreloadStatus(1,tr("Đã dừng nạp trước · công cụ sẽ nạp khi mở."));
+        }else if(!m_creativeWarmup){
+            m_home->setPreloadActions({},false);
+            m_home->setPreloadStatus(1,tr("Engine sẵn sàng · chế độ không nạp trước."));
+        }else showNextOfficePreload();
         if (ok) QTimer::singleShot(0, this, [this] { offerRecovery(); });
     });
 }
@@ -1012,22 +1022,50 @@ void MainWindow::noteOfficeToolUsed(DocKind kind){
     }
 }
 
-bool MainWindow::warmNextOfficeTool(){
-    auto& host=EngineHost::instance();
-    if(!host.isReady()||m_officeWarmStep>=4)return false;
-    if(m_tabs->count()!=0){
-        m_home->setPreloadStatus(1+m_officeWarmStep,tr("Tạm hoãn nạp trước vì đang có tài liệu mở."));
-        return false;
-    }
+void MainWindow::showNextOfficePreload(){
+    if(m_preloadStopped)return;
     const char* names[]={"Word","Excel","PowerPoint","PDF"};
     while(m_officeWarmStep<4&&(m_officeUsedMask&(1u<<m_officeWarmStep)))++m_officeWarmStep;
-    const auto showCompleted=[this]{
-        m_home->setPreloadStatus(5,m_officeWarmFailures==0
-            ? tr("Đã chuẩn bị Word, Excel, PowerPoint và PDF.")
-            : tr("Đã kết thúc chuẩn bị · %1 công cụ chưa nạp trước, vẫn có thể thử mở.").arg(m_officeWarmFailures));
-    };
-    if(m_officeWarmStep>=4){showCompleted();return false;}
+    if(m_officeWarmStep>=4){
+        m_home->setPreloadActions({},false);
+        if(m_officeWarmFailures||m_officeWarmSkipped)
+            m_home->setPreloadStatus(5,tr("Đã kết thúc chuẩn bị · bỏ qua %1, chưa nạp được %2. Các công cụ sẽ nạp khi mở.").arg(m_officeWarmSkipped).arg(m_officeWarmFailures));
+        else m_home->setPreloadStatus(5,tr("Đã chuẩn bị Word, Excel, PowerPoint và PDF."));
+        return;
+    }
+    const auto next=QString::fromLatin1(names[m_officeWarmStep]);
+    m_home->setPreloadActions(next,true);
+    m_home->setPreloadStatus(1+m_officeWarmStep,m_tabs->count()!=0
+        ?tr("Tạm hoãn nạp trước %1 vì đang có tài liệu mở.").arg(next)
+        :tr("Tiếp theo: %1 · có thể bỏ qua và nạp khi mở.").arg(next));
+}
+
+void MainWindow::skipOfficePreload(bool all){
+    if(m_preloadStopped||m_officeWarmStep>=4)return;
+    if(all){
+        m_preloadStopped=true;
+        if(m_creativeWarmup)m_creativeWarmup->stop();
+        m_home->setPreloadActions({},false);
+        m_home->setPreloadStatus((EngineHost::instance().isReady()?1:0)+m_officeWarmStep,
+            tr("Đã dừng nạp trước · công cụ sẽ nạp khi mở."));
+        return;
+    }
+    if(!EngineHost::instance().isReady())return;
+    ++m_officeWarmSkipped;
+    ++m_officeWarmStep;
+    showNextOfficePreload();
+}
+
+bool MainWindow::warmNextOfficeTool(){
+    auto& host=EngineHost::instance();
+    if(m_preloadStopped||!host.isReady()||m_officeWarmStep>=4)return false;
+    showNextOfficePreload();
+    if(m_officeWarmStep>=4||m_tabs->count()!=0)return false;
+    const char* names[]={"Word","Excel","PowerPoint","PDF"};
     const int step=m_officeWarmStep;
+    // Native calls are synchronous and must not be aborted by destroying LOK.
+    // Only queued phases can be skipped; stop cancels remaining optional phases.
+    m_home->setPreloadActions({},true);
     m_home->setPreloadStatus(1+step,tr("Đang chuẩn bị %1…").arg(QString::fromLatin1(names[step])));
     bool ok=false;
     try{
@@ -1039,10 +1077,7 @@ bool MainWindow::warmNextOfficeTool(){
     }
     if(!ok)++m_officeWarmFailures;
     ++m_officeWarmStep;
-    if(m_officeWarmStep>=4)showCompleted();
-    else m_home->setPreloadStatus(1+m_officeWarmStep,
-        ok?tr("Đã chuẩn bị %1 · chờ lượt tiếp theo.").arg(QString::fromLatin1(names[step]))
-          :tr("Chưa nạp trước được %1 · sẽ tiếp tục với công cụ khác.").arg(QString::fromLatin1(names[step])));
+    showNextOfficePreload();
     return true;
 }
 
@@ -1145,6 +1180,29 @@ int MainWindow::checkOfficeWarmup(const QString& dir){
     const bool complete=progress&&progress->value()==5;
     log<<(complete?"PASS ":"FAIL ")<<"startup progress completed state\n";log.flush();
     if(!complete)++failures;
+    // Click the actual controls. Skipping one phase must not mark it used;
+    // stopping all must cancel future idle work, without disabling Office.
+    m_officeWarmStep=0;
+    m_officeWarmFailures=0;
+    m_officeWarmSkipped=0;
+    m_officeUsedMask=0;
+    m_preloadStopped=false;
+    showNextOfficePreload();
+    auto* skip=m_home->findChild<QPushButton*>(QStringLiteral("OfficePreloadSkipTool"));
+    auto* stop=m_home->findChild<QPushButton*>(QStringLiteral("OfficePreloadStop"));
+    if(skip)skip->click();
+    const bool skipped=skip&&m_officeWarmStep==1&&m_officeWarmSkipped==1&&m_officeUsedMask==0&&progress&&progress->value()==2;
+    log<<(skipped?"PASS ":"FAIL ")<<"skip individual optional tool\n";log.flush();
+    if(!skipped)++failures;
+    if(stop)stop->click();
+    const bool stopped=stop&&m_preloadStopped&&!warmNextOfficeTool()&&m_officeWarmStep==1&&(!m_creativeWarmup||m_creativeWarmup->finished())&&progress&&progress->value()==2;
+    log<<(stopped?"PASS ":"FAIL ")<<"stop optional preload without false completion\n";log.flush();
+    if(!stopped)++failures;
+    newDoc(DocKind::Text);
+    const bool opened=current()&&current()->kind()==DocKind::Text&&m_tabs->count()==1;
+    log<<(opened?"PASS ":"FAIL ")<<"open skipped Word through actual document action\n";log.flush();
+    if(!opened)++failures;
+    if(opened&&!closeTab(m_tabs->currentIndex()))++failures;
     return failures?1:0;
 }
 
@@ -1158,6 +1216,7 @@ void MainWindow::startCreativeWarmup(){
         // Follow with the already-existing creative workspace preload.
         // Each idle tick performs at most one initialization. Skip document
         // warmup while a user tab exists, without touching its native view.
+        if(m_preloadStopped)return true;
         if(warmNextOfficeTool())return false;
         // Defer Basic workspaces until all four core phases have finished.
         if(m_officeWarmStep<4)return false;
