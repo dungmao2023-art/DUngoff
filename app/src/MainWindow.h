@@ -81,6 +81,7 @@ private:
     bool warmOfficeTool(int step);
     void noteOfficeToolUsed(dung::DocKind kind);
     void insertCreativeImage(const QImage& image);
+    QString insertOfficeImage(const QImage& image);
     void onCurrentTabChanged();
     void selectDocumentTab(int index);
     void onAppAction(const QString& id);

@@ -103,6 +103,15 @@ jobs:
           cd da-out && soffice --headless --convert-to csv:"Text - txt - csv (StarCalc)":44,34,76 --outdir csv ket-qua-xuat.xlsx 2>&1 | tee -a ../report/linux-dataassist-lo.log
           cat csv/ket-qua-xuat.csv | tee -a ../report/linux-dataassist-lo.log
           grep -q "00123" csv/ket-qua-xuat.csv && grep -q "Bút bi <xanh> & đỏ" csv/ket-qua-xuat.csv && grep -q "MẪU NHẬP HÀNG" csv/ket-qua-xuat.csv
+      - name: Basic Design, Diagram, Image, Data — kiểm thử đầu ra thật (Linux)
+        timeout-minutes: 3
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          set -o pipefail
+          python3 tests/data/make_xlsx_fixture.py report/basic-data-fixture.xlsx
+          ./build/dung-designtest 2>&1 | tee report/linux-design-image.log
+          ./build/dung-datatest report/basic-data-fixture.xlsx 2>&1 | tee report/linux-basic-data.log
       - name: Kiểm thử tiện ích bảng tính (dòng trùng, so sánh, làm sạch)
         run: |
           set -o pipefail
@@ -346,6 +355,16 @@ jobs:
             test -s "report/ui/ui-sidebar-expanded-$size.png" || exit 1
           done
           grep -q 'BASIC_UI_PASS TODAY no parameters' report/ui/ui-check.log
+      - name: Basic workspaces — kiểm điều hướng và giữ trạng thái ứng dụng thật (Linux)
+        timeout-minutes: 2
+        env:
+          QT_QPA_PLATFORM: offscreen
+          DUNG_CREATIVE_TEST_DIR: ${{ github.workspace }}/report/creative-workspace
+          XDG_CONFIG_HOME: ${{ runner.temp }}/creative-config
+          XDG_DATA_HOME: ${{ runner.temp }}/creative-data
+        run: |
+          ./build/app/DungOffice
+          cat report/creative-workspace/creative-integration.log
       - name: FloatMenu — vòng đời thu nhỏ/ẩn/khôi phục (Linux)
         timeout-minutes: 2
         run: |
@@ -650,6 +669,20 @@ jobs:
           python -m pip install --quiet openpyxl
           if ($LASTEXITCODE) { exit 1 }
           python tests/dataassist/verify_group_chart.py da-out/group-chart.xlsx
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Basic Design, Diagram, Image, Data — kiểm thử đầu ra thật (Windows)
+        timeout-minutes: 3
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $design = Get-ChildItem build/out -Recurse -Filter dung-designtest.exe | Select-Object -First 1
+          $data = Get-ChildItem build/out -Recurse -Filter dung-datatest.exe | Select-Object -First 1
+          if (-not $design -or -not $data) { throw "Missing Basic workspace test executables" }
+          python tests/data/make_xlsx_fixture.py report/basic-data-fixture.xlsx
+          if ($LASTEXITCODE) { exit 1 }
+          & $design.FullName *>&1 | Tee-Object report/windows-design-image.log
+          if ($LASTEXITCODE) { exit 1 }
+          & $data.FullName report/basic-data-fixture.xlsx *>&1 | Tee-Object report/windows-basic-data.log
           if ($LASTEXITCODE) { exit 1 }
       - name: Kiểm thử công cụ tìm tệp trên Windows
         run: |
@@ -1160,6 +1193,21 @@ jobs:
           if (-not $p.WaitForExit(120000)) { Stop-Process $p -Force; throw "PPT workspace test timeout" }
           Get-Content report/ppt-workspace/ppt-workspace-check.log
           if ($p.ExitCode -ne 0) { throw "PPT workspace acceptance failed" }
+      - name: Basic workspaces — kiểm ứng dụng đóng gói (Windows)
+        if: steps.full.outcome == 'success'
+        timeout-minutes: 3
+        run: |
+          New-Item -ItemType Directory -Force report/creative-workspace | Out-Null
+          $env:DUNG_CREATIVE_TEST_DIR = (Resolve-Path report/creative-workspace).Path
+          $env:QT_QPA_PLATFORM = "windows"
+          try {
+            $p = Start-Process build/dist/DungOffice/DungOffice.exe -PassThru
+            if (-not $p.WaitForExit(120000)) { Stop-Process $p -Force; throw "Creative workspace acceptance timeout" }
+            Get-Content report/creative-workspace/creative-integration.log
+            if ($p.ExitCode -ne 0) { throw "Creative workspace acceptance failed" }
+          } finally {
+            Remove-Item Env:DUNG_CREATIVE_TEST_DIR -ErrorAction SilentlyContinue
+          }
       - name: Giao diện thật — Ribbon, tab phải và FloatMenu của bốn công cụ
         if: steps.full.outcome == 'success'
         timeout-minutes: 5

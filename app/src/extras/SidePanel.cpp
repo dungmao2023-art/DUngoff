@@ -33,6 +33,7 @@
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QDateEdit>
+#include <QTimeEdit>
 #include <QCheckBox>
 #include <QDrag>
 #include <QMimeData>
@@ -203,6 +204,11 @@ QWidget#WorkContent QCalendarWidget QAbstractItemView { selection-background-col
     m_saveTimer->setInterval(800);
     connect(m_saveTimer, &QTimer::timeout, this, &SidePanel::saveNow);
     load();
+    auto* reminders=new QTimer(this);
+    reminders->setInterval(15000);
+    connect(reminders,&QTimer::timeout,this,&SidePanel::checkReminders);
+    reminders->start();
+    QTimer::singleShot(0,this,&SidePanel::checkReminders);
     if(!m_readable) {
         m_tabs->setEnabled(false);
         m_saveStatus->setText(tr("Chỉ đọc"));
@@ -643,7 +649,7 @@ void SidePanel::moveTask(const QString& id,int status) {
 QWidget* SidePanel::buildCalendar() {
     auto* w = new QWidget(this);
     auto* v = new QVBoxLayout(w);
-    m_cal = new QCalendarWidget(w);
+    m_cal = new QCalendarWidget(w);m_cal->setObjectName(QStringLiteral("WorkspaceCalendar"));
     m_cal->setGridVisible(true);
     m_cal->setFirstDayOfWeek(Qt::Monday);
     m_cal->setLocale(QLocale(QLocale::Vietnamese,QLocale::Vietnam));
@@ -661,7 +667,7 @@ QWidget* SidePanel::buildCalendar() {
     connect(today,&QPushButton::clicked,this,[this]{m_cal->setSelectedDate(QDate::currentDate());});
     detail->addWidget(today,0,Qt::AlignLeft);
     detail->addWidget(new QLabel(tr("Ghi chú ngày đang chọn"),details));
-    m_dayNote = new QPlainTextEdit(w);
+    m_dayNote = new QPlainTextEdit(w);m_dayNote->setObjectName(QStringLiteral("WorkspaceDayNote"));
     m_dayNote->setPlaceholderText(tr("Ghi chú riêng cho ngày này…"));
     m_dayNote->setMaximumHeight(100);
     detail->addWidget(m_dayNote);
@@ -672,18 +678,42 @@ QWidget* SidePanel::buildCalendar() {
         markCalendar(); scheduleSave();
     });
     auto* row = new QHBoxLayout;
-    m_eventTitle = new QLineEdit(w);
+    m_eventTitle = new QLineEdit(w);m_eventTitle->setObjectName(QStringLiteral("WorkspaceEventTitle"));
     m_eventTitle->setPlaceholderText(tr("Thêm việc cá nhân cho ngày đang chọn"));
     auto* add = new QPushButton(tr("Thêm"), w);
-    add->setObjectName(QStringLiteral("WorkPrimary"));
+    add->setObjectName(QStringLiteral("WorkspaceEventAdd"));
     row->addWidget(m_eventTitle, 1);
     row->addWidget(add);
     detail->addLayout(row);
+    auto* reminderRow=new QHBoxLayout;
+    m_eventReminder=new QCheckBox(tr("Nhắc lúc"),details);
+    m_eventReminder->setObjectName(QStringLiteral("WorkspaceReminderEnabled"));
+    m_eventTime=new QTimeEdit(QTime::currentTime().addSecs(60),details);
+    m_eventTime->setObjectName(QStringLiteral("WorkspaceReminderTime"));
+    m_eventTime->setDisplayFormat(QStringLiteral("HH:mm"));
+    m_eventTime->setEnabled(false);
+    connect(m_eventReminder,&QCheckBox::toggled,m_eventTime,&QTimeEdit::setEnabled);
+    reminderRow->addWidget(m_eventReminder);reminderRow->addWidget(m_eventTime);reminderRow->addStretch();
+    detail->addLayout(reminderRow);
     m_eventList = new QListWidget(details);m_eventList->setObjectName(QStringLiteral("WorkCalendarEvents"));
     detail->addWidget(m_eventList,1);
-    auto* del = new QPushButton(tr("Xoá mục đang chọn"), w);
+    auto* del = new QPushButton(tr("Xoá mục đang chọn"), w);del->setObjectName(QStringLiteral("WorkspaceEventDelete"));
     detail->addWidget(del);
-    auto* hint = new QLabel(tr("Lịch gồm việc cá nhân và hạn chót của dự án đang chọn. Nhấp đúp để sửa việc dự án hoặc đánh dấu việc cá nhân."), details);
+    auto* changeReminder=new QPushButton(tr("Đổi / bỏ giờ nhắc của việc đã chọn"),details);
+    changeReminder->setObjectName(QStringLiteral("WorkspaceReminderApply"));
+    detail->addWidget(changeReminder);
+    connect(changeReminder,&QPushButton::clicked,this,[this]{
+        const auto* item=m_eventList->currentItem();
+        if(!item||item->data(Qt::UserRole+1).isValid())return;
+        const int idx=item->data(Qt::UserRole).toInt();
+        if(idx<0||idx>=m_events.size())return;
+        auto e=m_events[idx].toObject();
+        if(m_eventReminder->isChecked())e.insert("remindTime",m_eventTime->time().toString("HH:mm"));
+        else e.remove("remindTime");
+        e.remove("reminded");
+        m_events[idx]=e;refreshEvents();scheduleSave();checkReminders();
+    });
+    auto* hint = new QLabel(tr("Lịch gồm việc cá nhân và hạn chót của dự án đang chọn. Nhấp đúp để đánh dấu việc cá nhân hoặc sửa việc dự án. Nhắc giờ chỉ hoạt động khi Dũng Office đang chạy; việc chưa hoàn thành quá giờ sẽ được nhắc khi mở lại."), details);
     hint->setStyleSheet(QStringLiteral("color:#697992;font-size:11px;"));
     hint->setWordWrap(true);
     detail->addWidget(hint);
@@ -697,11 +727,13 @@ QWidget* SidePanel::buildCalendar() {
         e.insert(QStringLiteral("date"), m_cal->selectedDate().toString(Qt::ISODate));
         e.insert(QStringLiteral("title"), t);
         e.insert(QStringLiteral("done"), false);
+        if(m_eventReminder->isChecked())e.insert("remindTime",m_eventTime->time().toString("HH:mm"));
         m_events.append(e);
         m_eventTitle->clear();
         refreshEvents();
         markCalendar();
         scheduleSave();
+        checkReminders();
     };
     connect(add, &QPushButton::clicked, this, addEvent);
     connect(m_eventTitle, &QLineEdit::returnPressed, this, addEvent);
@@ -743,7 +775,9 @@ void SidePanel::refreshEvents() {
         const QJsonObject e = m_events[i].toObject();
         if (e.value(QStringLiteral("date")).toString() != day) continue;
         const bool done = e.value(QStringLiteral("done")).toBool();
-        auto* it = new QListWidgetItem((done ? QStringLiteral("☑ ") : QStringLiteral("☐ ")) + e.value(QStringLiteral("title")).toString());
+        const auto reminder=QTime::fromString(e.value("remindTime").toString(),"HH:mm");
+        const auto suffix=reminder.isValid()?tr(" · Nhắc %1%2").arg(reminder.toString("HH:mm"),e.value("reminded").toBool()?tr(" (đã nhắc)"):QString()):QString();
+        auto* it = new QListWidgetItem((done ? QStringLiteral("☑ ") : QStringLiteral("☐ ")) + e.value(QStringLiteral("title")).toString()+suffix);
         it->setData(Qt::UserRole, i);
         if (done) {
             QFont f = it->font();
@@ -761,6 +795,28 @@ void SidePanel::refreshEvents() {
         auto* it=new QListWidgetItem(QStringLiteral("[%1] %2 — %3").arg(kWorkStatus[st],field(task,"title"),personName(p,field(task,"person")).isEmpty()?tr("Chưa giao"):personName(p,field(task,"person"))));
         it->setData(Qt::UserRole+1,field(task,"id"));m_eventList->addItem(it);
     }
+}
+
+void SidePanel::checkReminders() {
+    if(!m_readable||m_loading)return;
+    const auto now=QDateTime::currentDateTime();
+    QStringList due;
+    for(int i=0;i<m_events.size();++i){
+        auto e=m_events[i].toObject();
+        if(e.value("done").toBool()||e.value("reminded").toBool())continue;
+        const auto date=QDate::fromString(e.value("date").toString(),Qt::ISODate);
+        const auto time=QTime::fromString(e.value("remindTime").toString(),"HH:mm");
+        if(!date.isValid()||!time.isValid())continue;
+        const QDateTime when(date,time);
+        if(!when.isValid()||when>now)continue;
+        const auto title=e.value("title").toString().trimmed();
+        if(title.isEmpty())continue;
+        e.insert("reminded",true);m_events[i]=e;
+        due<<title;
+    }
+    if(due.isEmpty())return;
+    refreshEvents();scheduleSave();
+    emit remindersDue(due);
 }
 
 void SidePanel::markCalendar() {
@@ -787,14 +843,14 @@ QWidget* SidePanel::buildContacts() {
     auto* w = new QWidget(this);
     auto* v = new QVBoxLayout(w);
     auto* top = new QHBoxLayout;
-    m_search = new QLineEdit(w);
+    m_search = new QLineEdit(w);m_search->setObjectName(QStringLiteral("WorkspaceContactSearch"));m_search->setClearButtonEnabled(true);
     m_search->setPlaceholderText(tr("Tìm tên, số điện thoại, email…"));
-    m_filter = new QComboBox(w);
+    m_filter = new QComboBox(w);m_filter->setObjectName(QStringLiteral("WorkspaceContactFilter"));
     m_filter->addItem(tr("Mọi trạng thái"));
     m_filter->addItems(kStatuses);
     top->addWidget(m_search, 1);top->addWidget(m_filter);
     v->addLayout(top);
-    m_table = new QTableWidget(0, 4, w);
+    m_table = new QTableWidget(0, 4, w);m_table->setObjectName(QStringLiteral("WorkspaceContactTable"));
     m_table->setHorizontalHeaderLabels({tr("Tên"), tr("Điện thoại"), tr("Email"), tr("Trạng thái")});
     m_table->horizontalHeader()->setSectionResizeMode(0,QHeaderView::Stretch);
     m_table->horizontalHeader()->setSectionResizeMode(1,QHeaderView::ResizeToContents);
@@ -808,8 +864,8 @@ QWidget* SidePanel::buildContacts() {
     v->addWidget(m_table, 1);
     auto* row = new QHBoxLayout;
     auto* add = new QPushButton(tr("+ Liên hệ"), w);
-    add->setObjectName(QStringLiteral("WorkPrimary"));
-    auto* del = new QPushButton(tr("Xoá"), w);
+    add->setObjectName(QStringLiteral("WorkspaceContactAdd"));
+    auto* del = new QPushButton(tr("Xoá"), w);del->setObjectName(QStringLiteral("WorkspaceContactDelete"));
     row->addWidget(add);
     row->addWidget(del);
     v->addLayout(row);
@@ -891,6 +947,8 @@ void SidePanel::refreshContacts() {
             c.insert(QStringLiteral("status"), kStatuses.value(s));
             m_contacts[i] = c;
             scheduleSave();
+            // Rebuild after the combo signal returns; deleting its sender synchronously is unsafe.
+            QTimer::singleShot(0,this,[this]{refreshContacts();});
         });
         ++shown;
     }

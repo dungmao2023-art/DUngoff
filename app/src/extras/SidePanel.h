@@ -18,6 +18,9 @@ class QPushButton;
 class QLabel;
 class QTimer;
 class QTabWidget;
+class QCheckBox;
+class QTimeEdit;
+#include <QStringList>
 
 class SidePanel : public QWidget {
     Q_OBJECT
@@ -28,6 +31,12 @@ public:
     QJsonObject exportWorkProject() const;
     bool importWorkProject(const QJsonObject& snapshot);
     bool flush(); // ghi ngay các thay đổi đang chờ (gọi khi đóng ứng dụng)
+
+signals:
+    void remindersDue(const QStringList& titles);
+
+private slots:
+    void checkReminders();
 
 private:
     QWidget* buildNotes();
@@ -92,6 +101,8 @@ private:
     QLabel* m_dateTitle = nullptr;
     QListWidget* m_eventList = nullptr;
     QLineEdit* m_eventTitle = nullptr;
+    QCheckBox* m_eventReminder = nullptr;
+    QTimeEdit* m_eventTime = nullptr;
 
     // Liên hệ
     QJsonArray m_contacts;

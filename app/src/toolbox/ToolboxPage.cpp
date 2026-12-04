@@ -6,6 +6,7 @@
 #include "ExternalTool.h"
 #include "ExternalToolWidget.h"
 #include "ToolRegistry.h"
+#include "../tools/screenshot/ScreenshotWidget.h"
 
 #include <QDesktopServices>
 #include <QFileInfo>
@@ -101,6 +102,7 @@ ToolboxPage::ToolboxPage(QWidget* parent) : QWidget(parent) {
     m_toolLayout->setContentsMargins(0, 0, 0, 0);
     auto* top = new QHBoxLayout();
     auto* back = new QPushButton(tr("← Công cụ"), m_toolPage);
+    back->setObjectName(QStringLiteral("ToolboxBack"));
     m_toolTitle = new QLabel(m_toolPage);
     m_toolTitle->setStyleSheet(QStringLiteral("font-size:20px;font-weight:700;color:#1C2940;"));
     top->addWidget(back);
@@ -170,6 +172,7 @@ void ToolboxPage::rebuild() {
         wl->setContentsMargins(0, 0, 0, 0);
         const QString id = t.id;
         auto* card = new ToolCard(wrap);  // khung bấm được: tên + mô tả tự xuống dòng, không bị cắt chữ
+        card->setProperty("toolId",id);
         card->onClick = [this, id] { openTool(id); };
         auto* cl = new QVBoxLayout(card);
         cl->setContentsMargins(14, 10, 34, 10);
@@ -256,20 +259,28 @@ void ToolboxPage::openTool(const QString& id) {
     } else {
         toolbox::ToolInfo ti;
         if (!toolbox::find(id, &ti) || !ti.create) return;
-        w = ti.create(m_toolPage);
+        if(id==QLatin1String("dong_ho")){
+            if(!m_timerWidget)m_timerWidget=ti.create(m_toolPage);
+            w=m_timerWidget;
+        }else w=ti.create(m_toolPage);
         name = ti.name;
     }
     if (!w) return;
+    if(id==QLatin1String("chup_man_hinh"))screenshotWidgetSetInsertHandler(w,m_screenshotInsert);
+    setProperty("activeToolId",id);
     m_toolWidget = w;
     m_toolTitle->setText(name);
     m_toolLayout->addWidget(w, 1);
+    w->show();
     m_stack->setCurrentWidget(m_toolPage);
 }
 
 void ToolboxPage::closeTool() {
+    setProperty("activeToolId",QString());
     if (m_toolWidget) {
         m_toolLayout->removeWidget(m_toolWidget);
-        delete m_toolWidget; // huỷ widget: ToolRunner của tool ngoài tự dừng tiến trình đang chạy
+        if(m_toolWidget==m_timerWidget)m_toolWidget->hide();
+        else delete m_toolWidget; // ToolRunner của tool ngoài tự dừng tiến trình đang chạy
         m_toolWidget = nullptr;
     }
     m_stack->setCurrentWidget(m_listPage);

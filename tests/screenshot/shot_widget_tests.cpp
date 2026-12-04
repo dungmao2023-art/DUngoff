@@ -71,12 +71,14 @@ int main(int argc, char** argv) {
         check(ins && !ins->isVisibleTo(w), "chưa đăng ký hàm chèn: nút Chèn vào tài liệu bị ẩn");
         QImage got; int calls = 0;
         screenshotWidgetSetInsertHandler(w, [&](const QImage& i) { got = i; ++calls; return QString(); });
-        check(ins && ins->isVisibleTo(w), "đăng ký hàm chèn: nút hiện");
+        check(ins && ins->isVisibleTo(w) && ins->isEnabled(), "đăng ký hàm chèn: nút hiện và bật khi có ảnh");
         if (ins) ins->click();
         check(calls == 1 && diffCount(got, screenshotWidgetRender(w)) == 0, "bấm Chèn: hàm nhận đúng ảnh kết quả (đã cắt)");
         screenshotWidgetSetInsertHandler(w, [&](const QImage&) { return QStringLiteral("không có tài liệu"); });
         if (ins) ins->click();
         check(calls == 1, "hàm chèn báo lỗi: không chèn lặp");
+        screenshotWidgetSetInsertHandler(w, {});
+        check(ins && !ins->isVisibleTo(w) && !ins->isEnabled(), "ngắt hàm chèn: nút ẩn và tắt");
     }
     // chụp toàn màn hình qua nền offscreen
     QWidget* w2 = createScreenshotWidget(nullptr); w2->resize(900, 700); w2->show(); wait(50);

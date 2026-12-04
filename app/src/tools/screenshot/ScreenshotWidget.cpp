@@ -414,7 +414,7 @@ public:
     }
     QImage render() const { return m_doc ? m_doc->render() : QImage(); }
     // Nơi nhúng đăng ký hàm chèn ảnh vào tài liệu đang mở; trả về chuỗi lỗi (rỗng = thành công).
-    void setInsertHandler(std::function<QString(const QImage&)> h) { m_insertFn = std::move(h); m_insert->setVisible(bool(m_insertFn)); }
+    void setInsertHandler(std::function<QString(const QImage&)> h) { m_insertFn = std::move(h); m_insert->setVisible(bool(m_insertFn)); refresh(); }
 
 private:
     void setBtnColor(const QColor& c) {
@@ -425,6 +425,7 @@ private:
         m_undo->setEnabled(m_doc && m_doc->canUndo()); m_redo->setEnabled(m_doc && m_doc->canRedo());
         const bool has = bool(m_doc);
         m_copy->setEnabled(has); m_save->setEnabled(has); m_saveAs->setEnabled(has);
+        m_insert->setEnabled(has&&bool(m_insertFn));
     }
     void restoreHost() { QWidget* top = window(); top->show(); top->raise(); top->activateWindow(); }
     void closeOverlays() { for (auto* o : m_overlays) { o->hide(); o->deleteLater(); } m_overlays.clear(); }
