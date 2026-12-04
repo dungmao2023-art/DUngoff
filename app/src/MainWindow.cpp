@@ -1216,11 +1216,23 @@ int MainWindow::checkOfficeWarmup(const QString& dir){
     // Before any engine initialization, stopping from the real Home button
     // must prevent the scheduled native startup. The first explicit document
     // creation must still be able to start the engine normally.
+    int scheduledSteps=0;
+    m_creativeWarmup=new shell::IdleWarmup(this,[]{return true;},[&scheduledSteps]{
+        ++scheduledSteps;
+        return true;
+    },10,10);
     m_home->setPreloadActions({},true);
     m_home->setPreloadStatus(0,tr("Chuẩn bị engine khi rảnh."));
     auto* initialStop=m_home->findChild<QPushButton*>(QStringLiteral("OfficePreloadStop"));
     if(initialStop)initialStop->click();
-    const bool coldStopped=initialStop&&m_preloadStopped&&!startEngineForPreload()&&!EngineHost::instance().isReady();
+    // Pump only in QA, long enough for the scheduled idle timer to fire
+    // if cancellation failed. No production nested event loops.
+    QEventLoop stopProbe;
+    QTimer::singleShot(100,&stopProbe,&QEventLoop::quit);
+    stopProbe.exec();
+    const bool coldStopped=initialStop&&m_preloadStopped&&m_creativeWarmup->finished()&&scheduledSteps==0&&!startEngineForPreload()&&!EngineHost::instance().isReady();
+    delete m_creativeWarmup;
+    m_creativeWarmup=nullptr;
     log<<(coldStopped?"PASS ":"FAIL ")<<"stop before engine startup\n";log.flush();
     if(!coldStopped)return 1;
     QElapsedTimer elapsed;elapsed.start();
@@ -1286,6 +1298,30 @@ int MainWindow::checkOfficeWarmup(const QString& dir){
     log<<(opened?"PASS ":"FAIL ")<<"open skipped Word through actual document action\n";log.flush();
     if(!opened)++failures;
     if(opened&&!closeTab(m_tabs->currentIndex()))++failures;
+    // Every remaining core tool must retain its normal open/create route.
+    for(const auto kind:{DocKind::Spreadsheet,DocKind::Presentation}){
+        newDoc(kind);
+        const bool ready=current()&&current()->kind()==kind&&m_tabs->count()==1;
+        log<<(ready?"PASS ":"FAIL ")<<dung::kindName(kind)<<" opens after stop\n";log.flush();
+        if(!ready||!closeTab(m_tabs->currentIndex())){++failures;break;}
+    }
+    if(m_tabs->count()==0){
+        QTemporaryDir pdfDir;
+        const auto path=pdfDir.filePath(QStringLiteral("lazy-open.pdf"));
+        bool written=false;
+        if(pdfDir.isValid()){
+            QPdfWriter writer(path);
+            QPainter painter(&writer);
+            if(painter.isActive()){
+                painter.drawText(40,60,QStringLiteral("DungOffice PDF after skip"));
+                written=painter.end();
+            }
+        }
+        if(written)openPath(path);
+        const bool pdfOpened=written&&current()&&current()->kind()==DocKind::Drawing&&m_tabs->count()==1;
+        log<<(pdfOpened?"PASS ":"FAIL ")<<"PDF opens after stop\n";log.flush();
+        if(!pdfOpened||!closeTab(m_tabs->currentIndex()))++failures;
+    }else ++failures;
     return failures?1:0;
 }
 
@@ -1300,6 +1336,7 @@ void MainWindow::startCreativeWarmup(){
         // Each idle tick performs at most one initialization. Skip document
         // warmup while a user tab exists, without touching its native view.
         if(m_preloadStopped)return true;
+        if(m_tabs->count()!=0)return false;
         // Engine initialization is its own idle slice. A failed startup is
         // not retried forever; normal open/create still has its own retry path.
         if(!EngineHost::instance().isReady())return !startEngineForPreload();
