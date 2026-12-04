@@ -56,7 +56,8 @@ public:
         intro->setWordWrap(true);
         lay->addWidget(intro);
         auto *top = new QVBoxLayout;
-        search_ = new QLineEdit; search_->setPlaceholderText(QStringLiteral("Tôi muốn…"));
+        search_ = new QLineEdit; search_->setPlaceholderText(QStringLiteral("Tìm hàm theo việc cần làm…"));
+        search_->setClearButtonEnabled(true);search_->setAccessibleName(QStringLiteral("Tìm hàm Excel"));
         cat_ = new QComboBox; cat_->addItem(QStringLiteral("Tất cả nhóm"), -1);
         for (Category c : allCategories()) cat_->addItem(categoryName(c), int(c));
         top->addWidget(search_); top->addWidget(cat_);
@@ -140,6 +141,7 @@ public:
         });
         auto *btns = new QVBoxLayout;
         insert_ = new QPushButton(QStringLiteral("Chèn vào ô kết quả"));
+        insert_->setStyleSheet(QStringLiteral("QPushButton:enabled{background:#2864BA;color:white;border-radius:6px;padding:7px;}"));
         copy_ = new QPushButton(QStringLiteral("Sao chép công thức"));
         btns->addWidget(insert_); btns->addWidget(copy_); btns->addStretch();
         outLay->addLayout(btns); lay->addWidget(output_); output_->hide();
@@ -344,7 +346,8 @@ public:
     explicit RangeTools(QWidget *p, std::function<QString()> readSelection = {}, std::function<bool()> inputIdle = {}) : QWidget(p), readSelection_(std::move(readSelection)), inputIdle_(std::move(inputIdle))
     {
         auto *lay = new QVBoxLayout(this);
-        lay->addWidget(new QLabel(QStringLiteral("<b>Công cụ vùng dữ liệu</b><br>Dán vùng ô (từ Excel) hoặc mở CSV/XLSX. Chỉ đọc — dữ liệu gốc không bị sửa.")));
+        auto* intro=new QLabel(QStringLiteral("<b>Công cụ vùng dữ liệu</b><br>Dán vùng ô (từ Excel) hoặc mở CSV/XLSX. Chỉ đọc — dữ liệu gốc không bị sửa."));
+        intro->setWordWrap(true);lay->addWidget(intro);
         input_ = new QPlainTextEdit; input_->setPlaceholderText(QStringLiteral("Dán vùng ô tại đây (các ô cách nhau bằng Tab)"));
         lay->addWidget(input_, 1);
         auto *row = new QHBoxLayout;
@@ -524,8 +527,8 @@ public:
     explicit TemplateExportWidget(QWidget *p) : QWidget(p)
     {
         auto *lay = new QVBoxLayout(this);
-        lay->addWidget(new QLabel(QStringLiteral("<b>Xuất Excel theo mẫu riêng</b><br>Chọn tệp mẫu .xlsx chính thức bạn lấy từ phần mềm đích (KiotViet, FAST, Sapo…) và tệp dữ liệu. "
-                                                 "Ứng dụng ghép cột, ghi ra <b>tệp mới</b>; mẫu và dữ liệu gốc không đổi. Dữ liệu phải khớp cột bắt buộc của đúng phiên bản bạn dùng — ứng dụng không bảo đảm phần mềm đích chấp nhận tệp.")));
+        auto* intro=new QLabel(QStringLiteral("<b>Xuất Excel theo mẫu riêng</b><br>Chọn mẫu XLSX từ phần mềm đích và dữ liệu nguồn. Kết quả là tệp mới; không bảo đảm phần mềm đích chấp nhận khi chưa đối chiếu mẫu nhập chính thức."));
+        intro->setWordWrap(true);lay->addWidget(intro);
         target_ = new QComboBox; target_->addItems({QStringLiteral("KiotViet"), QStringLiteral("FAST Accounting"), QStringLiteral("Sapo"), QStringLiteral("Mẫu XLSX khác")});
         lay->addWidget(target_);
         auto* catalog=new QListWidget(this);catalog->setObjectName(QStringLiteral("KiotVietTemplateCatalog"));
@@ -581,10 +584,14 @@ public:
         info_ = new QLabel(QStringLiteral("Chưa chọn mẫu đích.")); info_->setWordWrap(true); info_->setTextFormat(Qt::PlainText); lay->addWidget(info_);
         sourceInfo_ = new QLabel(QStringLiteral("Chưa chọn dữ liệu nguồn.")); sourceInfo_->setWordWrap(true); sourceInfo_->setTextFormat(Qt::PlainText); lay->addWidget(sourceInfo_);
         map_ = new QTableWidget(0, 3); map_->setHorizontalHeaderLabels({QStringLiteral("Cột của mẫu"), QStringLiteral("Lấy từ cột nguồn"), QStringLiteral("Kiểu")});
-        map_->horizontalHeader()->setStretchLastSection(true); lay->addWidget(map_, 1);
+        map_->setAlternatingRowColors(true);
+        map_->horizontalHeader()->setSectionResizeMode(0,QHeaderView::Stretch);
+        map_->horizontalHeader()->setSectionResizeMode(1,QHeaderView::Stretch);
+        map_->horizontalHeader()->setSectionResizeMode(2,QHeaderView::ResizeToContents);lay->addWidget(map_, 1);
         auto *r2 = new QHBoxLayout;
         auto *chk = new QPushButton(QStringLiteral("Kiểm tra")), *exp = new QPushButton(QStringLiteral("Xuất bản mới…"));
-        r2->addWidget(chk); r2->addWidget(exp); r2->addStretch(); lay->addLayout(r2);
+        exp->setStyleSheet(QStringLiteral("QPushButton:enabled{background:#2864BA;color:white;border-radius:6px;padding:7px 14px;}"));
+        r2->addWidget(chk); r2->addStretch();r2->addWidget(exp);lay->addLayout(r2);
         auto* profiles = new QHBoxLayout;
         auto* saveProfile = new QPushButton(QStringLiteral("Lưu cấu hình ghép cột…"));
         auto* loadProfile = new QPushButton(QStringLiteral("Nạp cấu hình…"));
@@ -832,20 +839,20 @@ public:
         auto* lay = new QVBoxLayout(this);
         auto* notice = new QLabel(QStringLiteral("<b>Kho luật và nguồn chính thức</b><br>PDF lưu offline là bản văn đã công bố tại thời điểm ban hành, không tự động phản ánh sửa đổi hoặc hết hiệu lực. Luôn đối chiếu văn bản hiện hành tại nguồn."));
         notice->setWordWrap(true); lay->addWidget(notice);
-        auto* search = new QLineEdit; search->setPlaceholderText(QStringLiteral("Tìm số hiệu, tên luật, chủ đề…")); lay->addWidget(search);
+        auto* search = new QLineEdit; search->setPlaceholderText(QStringLiteral("Tìm số hiệu, tên luật, chủ đề…"));search->setClearButtonEnabled(true); lay->addWidget(search);
         auto* group = new QComboBox; lay->addWidget(group);
         auto* tree = new QTreeWidget; tree->setColumnCount(4); tree->setHeaderLabels({QStringLiteral("Lĩnh vực"), QStringLiteral("Văn bản / nguồn"), QStringLiteral("Hướng dẫn"), QStringLiteral("Offline")});
-        tree->header()->setSectionResizeMode(1, QHeaderView::Stretch); tree->setRootIsDecorated(false); lay->addWidget(tree, 1);
+        tree->header()->setSectionResizeMode(1, QHeaderView::Stretch); tree->setRootIsDecorated(false);tree->setAlternatingRowColors(true); lay->addWidget(tree, 1);
         auto* status = new QLabel; status->setWordWrap(true); lay->addWidget(status);
         auto* buttons = new QHBoxLayout;
         auto* open = new QPushButton(QStringLiteral("Mở nguồn chính thức"));
         auto* local = new QPushButton(QStringLiteral("Đọc PDF offline"));
         auto* install = new QPushButton(QStringLiteral("Nhập gói luật ZIP…"));
         buttons->addWidget(open); buttons->addWidget(local); buttons->addWidget(install); lay->addLayout(buttons);
-        local->setEnabled(false);
+        local->setEnabled(false);open->setEnabled(false);
         const auto id=QStringLiteral("kho-luat-offline");
         auto fill = [=] {
-            tree->clear(); local->setEnabled(false);
+            tree->clear(); local->setEnabled(false);open->setEnabled(false);
             const QString q = foldVietnamese(search->text().trimmed());
             auto add = [&](const QString& area,const QString& name,const QString& guide,const QString& url,const QString& rel){
                 if(group->currentIndex()>0&&area!=group->currentText())return;
@@ -893,7 +900,7 @@ public:
         };
         connect(search, &QLineEdit::textChanged, this, fill);
         connect(group, &QComboBox::currentIndexChanged, this, fill);
-        connect(tree,&QTreeWidget::currentItemChanged,this,[=](QTreeWidgetItem* row,QTreeWidgetItem*){local->setEnabled(row&&!row->data(0,Qt::UserRole+1).toString().isEmpty());});
+        connect(tree,&QTreeWidget::currentItemChanged,this,[=](QTreeWidgetItem* row,QTreeWidgetItem*){local->setEnabled(row&&!row->data(0,Qt::UserRole+1).toString().isEmpty());open->setEnabled(row!=nullptr);});
         connect(open, &QPushButton::clicked, this, launch);
         connect(local,&QPushButton::clicked,this,launchLocal);
         connect(tree,&QTreeWidget::itemDoubleClicked,this,[=](QTreeWidgetItem* row,int){if(row&&!row->data(0,Qt::UserRole+1).toString().isEmpty())launchLocal();else launch();});

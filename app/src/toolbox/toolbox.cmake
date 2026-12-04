@@ -11,6 +11,7 @@ target_sources(DungOffice PRIVATE
 # ==== DANH SÁCH CÔNG CỤ — thêm công cụ mới = thêm 1 dòng vào đây ====
 # (Liệt kê ở target_sources của DungOffice nên trình liên kết không bỏ sót tệp tự đăng ký.)
 target_sources(DungOffice PRIVATE
+  ${DUNG_TB_DIR}/tools/ConvertTool.cpp ${DUNG_TB_DIR}/tools/ConvertTool.h
   ${DUNG_TB_DIR}/tools/TimerTool.cpp         # Đồng hồ (công cụ mẫu)
   # Các công cụ do nhánh khác viết — mỗi công cụ cung cấp  QWidget* create<Ten>Widget(QWidget* parent)
   # và tự đăng ký bằng DUNG_REGISTER_TOOL trong tệp .cpp của nó. Bỏ dấu # khi tệp đã có trong repo:

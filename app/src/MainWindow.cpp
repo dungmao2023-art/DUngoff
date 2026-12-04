@@ -96,6 +96,7 @@
 #include <exception>
 #include "tableutil/TableToolsDialog.h"
 #include <QTabWidget>
+#include <QTableWidget>
 #include <QTimer>
 #include <QStyle>
 #include <QToolButton>
@@ -2627,9 +2628,33 @@ int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QStrin
     // Every registered built-in must be reachable through its real card, not just a mock factory.
     showToolbox();pump(100);
     const auto registered=toolbox::tools();
+    const bool wasPinned=toolbox::isPinned(QStringLiteral("dong_ho"));
+    toolbox::setPinned(QStringLiteral("dong_ho"),true);
+    m_toolbox->reload();pump(150);
+    int timerCards=0;
+    for(auto* card:m_toolbox->findChildren<QWidget*>(QStringLiteral("ToolCard")))
+        if(card->property("toolId").toString()==QLatin1String("dong_ho"))++timerCards;
+    check(timerCards==1,QStringLiteral("Pinned tool appears exactly once"));
+    toolbox::setPinned(QStringLiteral("dong_ho"),wasPinned);
+    m_toolbox->reload();pump(150);
+    auto* toolboxSearch=m_toolbox->findChild<QLineEdit*>(QStringLiteral("ToolboxSearch"));
+    if(toolboxSearch){
+        toolboxSearch->setText(QStringLiteral("chup man hinh"));pump(100);
+        check(m_toolbox->property("toolboxResultCount").toInt()>=1,QStringLiteral("Toolbox accent-insensitive search"));
+        toolboxSearch->setText(QStringLiteral("zzzz_not_a_tool_zzzz"));pump(100);
+        check(m_toolbox->property("toolboxResultCount").toInt()==0,QStringLiteral("Toolbox no-match state"));
+        toolboxSearch->clear();pump(100);
+    }else check(false,QStringLiteral("Toolbox search control"));
+    const auto originalSize=size();
+    resize(1100,700);pump(250);
+    const int narrowColumns=m_toolbox->property("toolboxColumns").toInt();
+    resize(1500,800);pump(250);
+    const int wideColumns=m_toolbox->property("toolboxColumns").toInt();
+    check(narrowColumns>=1&&wideColumns>=narrowColumns&&wideColumns<=4,QStringLiteral("Responsive toolbox columns"));
+    resize(originalSize);pump(250);
     const QStringList requiredTools{"dong_ho","dien_ten_hang_loat","chup_man_hinh","tim_trong_thu_muc",
         "doi_ten_hang_loat","tim_file_trung","so_sanh_thu_muc","dung_luong_thu_muc","lam_sach_link",
-        "sap_xep_tep","duong_dan_tep","quet_lien_ket","fx_toi_muon","cong_cu_vung","xuat_theo_mau","kho_luat"};
+        "sap_xep_tep","duong_dan_tep","quet_lien_ket","fx_toi_muon","cong_cu_vung","xuat_theo_mau","kho_luat","chuyen_doi_tep"};
     auto openToolCard=[&](const QString& id){
         for(auto* card:m_toolbox->findChildren<QWidget*>(QStringLiteral("ToolCard"))){
             if(card->property("toolId").toString()!=id||!card->isVisible())continue;
@@ -2642,6 +2667,20 @@ int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QStrin
     for(const auto& id:requiredTools)check(toolbox::find(id),QStringLiteral("Registered auxiliary tool ")+id);
     for(const auto& info:registered){
         check(openToolCard(info.id),QStringLiteral("Open actual toolbox card ")+info.id);
+        if(info.id==QLatin1String("dien_ten_hang_loat")){
+            auto* paste=m_toolbox->findChild<QPlainTextEdit*>(QStringLiteral("MailMergePaste"));
+            auto* load=m_toolbox->findChild<QPushButton*>(QStringLiteral("MailMergeLoad"));
+            auto* run=m_toolbox->findChild<QPushButton*>(QStringLiteral("MailMergeRun"));
+            auto* preview=m_toolbox->findChild<QTableWidget*>(QStringLiteral("MailMergeDataPreview"));
+            check(paste&&load&&run&&preview&&!run->isEnabled(),QStringLiteral("Mail merge export disabled before input"));
+            if(paste&&load&&run&&preview){
+                paste->setPlainText(QStringLiteral("Nguyen Van A\nTran Van B"));load->click();
+                check(preview->rowCount()==2,QStringLiteral("Mail merge loads real pasted rows"));
+                paste->setPlainText(QStringLiteral("Le Van C"));
+                check(preview->rowCount()==0&&!run->isEnabled(),QStringLiteral("Changed mail merge source invalidates old records"));
+                load->click();check(preview->rowCount()==1,QStringLiteral("Mail merge reload reads replacement source"));
+            }
+        }
         if(info.id==QLatin1String("chup_man_hinh")){
             auto* insert=m_toolbox->findChild<QPushButton*>(QStringLiteral("insertBtn"));
             check(insert&&insert->isVisible()&&!insert->isEnabled(),QStringLiteral("Screenshot insertion visible but disabled before capture"));
@@ -2662,6 +2701,9 @@ int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QStrin
         auto* back=m_toolbox->findChild<QPushButton*>(QStringLiteral("ToolboxBack"));
         check(input&&count&&toggle&&reset&&display&&status&&back,QStringLiteral("Timer real controls available"));
         if(input&&count&&toggle&&reset&&display&&status&&back){
+            auto* preset=m_toolbox->findChild<QPushButton*>(QStringLiteral("OfficeTimerPreset25"));
+            check(preset!=nullptr,QStringLiteral("Timer quick preset available"));
+            if(preset){preset->click();check(input->text()==QLatin1String("25"),QStringLiteral("Timer preset fills duration without starting"));}
             input->setText(QStringLiteral("0:00"));count->click();
             check(display->text()==QLatin1String("00:00:00.0")&&toggle->isEnabled(),QStringLiteral("Reject zero-duration countdown"));
             input->setText(QStringLiteral("0:01"));count->click();

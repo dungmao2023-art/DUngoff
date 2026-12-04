@@ -209,6 +209,13 @@ jobs:
             --sheet fixtures/mau-doanh-thu.xls --sheet fixtures/mau-doanh-thu.ods \
             --out smoke 2>&1 | tee report/linux-smoketest.log
           python3 -c 'from zipfile import ZipFile; from xml.etree import ElementTree as E; import sys; root=E.fromstring(ZipFile(sys.argv[1]).read("content.xml")); assert "PDF EDIT TEST" in "".join(root.itertext()), "Missing inserted text in saved ODG"; print("PASS saved ODG text")' smoke/pdf-edited-persist.odg
+      - name: Office converter — real output and source integrity (Linux)
+        timeout-minutes: 5
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          set -o pipefail
+          python3 tests/conversion/check_conversion.py --app build/app/DungOffice --fixtures fixtures --out report/conversion 2>&1 | tee report/linux-conversion.log
       - name: Kiểm thử engine ở chế độ một luồng engine (unipoll, như trên Windows)
         run: |
           set -o pipefail
@@ -1253,6 +1260,14 @@ jobs:
           } finally {
             Remove-Item Env:DUNG_OFFICE_WARMUP_TEST_DIR -ErrorAction SilentlyContinue
           }
+      - name: Office converter — packaged binary and source integrity (Windows)
+        if: steps.full.outcome == 'success'
+        timeout-minutes: 5
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python tests/conversion/check_conversion.py --app build/dist/DungOffice/DungOffice.exe --fixtures fixtures --out report/conversion 2>&1 | Tee-Object report/windows-conversion.log
+          if ($LASTEXITCODE -ne 0) { throw "Office conversion acceptance failed" }
       - name: Tách kho biểu mẫu chung thành ZIP tùy chọn trước khi đóng bộ cài
         if: success() && steps.full.outcome == 'success'
         shell: pwsh

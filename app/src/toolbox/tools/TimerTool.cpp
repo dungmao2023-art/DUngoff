@@ -6,6 +6,8 @@
 #include <QApplication>
 #include <QElapsedTimer>
 #include <QHBoxLayout>
+#include <QFrame>
+#include <QProgressBar>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -19,17 +21,43 @@ public:
     explicit TimerWidget(QWidget* parent) : QWidget(parent) {
         m_clock.start();
         auto* v = new QVBoxLayout(this);
-        v->setContentsMargins(0, 0, 0, 0);
+        v->setContentsMargins(0, 8, 0, 0);
+        v->setSpacing(14);
+        auto* panel=new QFrame(this);
+        panel->setObjectName(QStringLiteral("TimerPanel"));
+        panel->setStyleSheet(QStringLiteral("QFrame#TimerPanel{background:#F4F7FC;border:1px solid #DCE5F2;border-radius:14px;}"));
+        auto* pv=new QVBoxLayout(panel);
+        pv->setContentsMargins(20,18,20,18);
+        auto* heading=new QLabel(tr("ĐỒNG HỒ LÀM VIỆC"),panel);
+        heading->setAlignment(Qt::AlignCenter);
+        heading->setStyleSheet(QStringLiteral("color:#62738D;font-weight:600;"));
+        pv->addWidget(heading);
         m_time = new QLabel(QStringLiteral("00:00:00.0"), this);m_time->setObjectName(QStringLiteral("OfficeTimerDisplay"));
         m_time->setAlignment(Qt::AlignCenter);
         m_time->setStyleSheet(QStringLiteral("font-size:56px;font-weight:700;color:#1C2940;padding:18px;"));
-        v->addWidget(m_time);
+        pv->addWidget(m_time);
+        m_progress=new QProgressBar(panel);
+        m_progress->setObjectName(QStringLiteral("OfficeTimerProgress"));
+        m_progress->setRange(0,1000);
+        m_progress->setTextVisible(false);
+        m_progress->setFixedHeight(7);
+        m_progress->hide();
+        pv->addWidget(m_progress);
+        v->addWidget(panel);
         m_info = new QLabel(tr("Bấm giờ: chạy từ 0. Đếm ngược: nhập số phút (90), phút:giây (5:30) hoặc giờ:phút:giây."), this);
         m_info->setObjectName(QStringLiteral("OfficeTimerStatus"));
         m_info->setWordWrap(true);
         m_info->setStyleSheet(QStringLiteral("color:#697992;"));
         v->addWidget(m_info);
 
+        auto* presets = new QHBoxLayout;
+        for(int minutes:{5,15,25,60}){
+            auto* preset=new QPushButton(tr("%1 phút").arg(minutes),this);
+            preset->setObjectName(QStringLiteral("OfficeTimerPreset%1").arg(minutes));
+            connect(preset,&QPushButton::clicked,this,[this,minutes]{m_input->setText(QString::number(minutes));});
+            presets->addWidget(preset);
+        }
+        presets->addStretch(1);
         auto* row = new QHBoxLayout();
         m_input = new QLineEdit(this);m_input->setObjectName(QStringLiteral("OfficeTimerInput"));
         m_input->setPlaceholderText(tr("Thời gian đếm ngược, ví dụ 5:30"));
@@ -39,7 +67,10 @@ public:
         m_toggle->setObjectName(QStringLiteral("OfficeTimerToggle"));
         m_count->setObjectName(QStringLiteral("OfficeTimerCountdown"));
         m_reset->setObjectName(QStringLiteral("OfficeTimerReset"));
-        row->addWidget(m_input, 1);
+        m_input->setMinimumHeight(36);
+        v->addWidget(m_input);
+        v->addLayout(presets);
+        row->addStretch(1);
         row->addWidget(m_toggle);
         row->addWidget(m_count);
         row->addWidget(m_reset);
@@ -89,6 +120,8 @@ private:
         m_tick->start();
         m_info->setText(tr("Đang đếm ngược…"));
         m_toggle->setEnabled(false);
+        m_progress->setValue(1000);
+        m_progress->show();
         refresh();
     }
 
@@ -97,6 +130,7 @@ private:
         m_mode = Mode::Idle;
         m_acc = 0;
         m_total = 0;
+        m_progress->hide();
         m_toggle->setEnabled(true);
         m_toggle->setText(tr("Bấm giờ ▶"));
         m_info->setText(tr("Sẵn sàng. Đếm ngược vẫn chạy khi chuyển công cụ, cho đến khi đặt lại hoặc thoát ứng dụng."));
@@ -115,16 +149,19 @@ private:
                 m_time->setText(QStringLiteral("00:00:00.0"));
                 m_time->setStyleSheet(QStringLiteral("font-size:56px;font-weight:700;color:#C62828;padding:18px;"));
                 m_info->setText(tr("Hết giờ!"));
+                m_progress->setValue(0);
                 m_toggle->setEnabled(true);
                 QApplication::beep();
                 QApplication::alert(window(),5000);
             } else {
                 m_time->setText(toolbox::formatDuration(left, true));
+                m_progress->setValue(int(1000.0*double(left)/double(m_total)));
             }
         }
     }
 
     QLabel* m_time;
+    QProgressBar* m_progress;
     QLabel* m_info;
     QLineEdit* m_input;
     QPushButton *m_toggle, *m_count, *m_reset;

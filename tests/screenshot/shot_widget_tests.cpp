@@ -7,6 +7,7 @@
 #include <QMouseEvent>
 #include <QRandomGenerator>
 #include <QWidget>
+#include <QLabel>
 #include <cstdio>
 
 static int g_fail = 0, g_pass = 0, g_warn = 0;
@@ -39,6 +40,7 @@ int main(int argc, char** argv) {
     for (const char* n : {"capRegion", "capFull", "capWindow", "undoBtn", "redoBtn", "saveBtn", "tool_rect", "tool_mosaic", "tool_blur", "tool_crop"})
         if (!w->findChild<QAbstractButton*>(n)) { printf("[LỖI]  thiếu nút %s\n", n); ++g_fail; }
     check(!w->findChild<QAbstractButton*>("undoBtn")->isEnabled(), "chưa có ảnh: nút Hoàn tác tắt");
+    check(!w->findChild<QAbstractButton*>("tool_mosaic")->isEnabled(), "chưa có ảnh: công cụ chú thích tắt");
     check(!w->findChild<QAbstractButton*>("saveBtn")->isEnabled(), "chưa có ảnh: nút Lưu tắt (không lưu ảnh rỗng)");
     if (!canvas) return 1;
 
@@ -48,6 +50,9 @@ int main(int argc, char** argv) {
     canvas->grab();      // ép vẽ để khung vẽ tính xong toạ độ
     check(diffCount(screenshotWidgetRender(w), base) == 0, "nạp ảnh: ảnh ra giống hệt ảnh nạp vào");
     check(w->findChild<QAbstractButton*>("saveBtn")->isEnabled(), "có ảnh: nút Lưu bật");
+    check(w->findChild<QAbstractButton*>("tool_mosaic")->isEnabled(), "có ảnh: công cụ chú thích bật");
+    auto* sizeLabel=w->findChild<QLabel*>("ScreenshotImageSize");
+    check(sizeLabel&&sizeLabel->text().contains(QStringLiteral("500"))&&sizeLabel->text().contains(QStringLiteral("300")), "kích thước ảnh thật được hiển thị");
 
     const QPointF c(canvas->width() / 2.0, canvas->height() / 2.0);
     w->findChild<QAbstractButton*>("tool_mosaic")->click();
@@ -65,6 +70,9 @@ int main(int argc, char** argv) {
     const QImage cropped = screenshotWidgetRender(w);
     check(cropped.width() < base.width() && cropped.height() < base.height(), "công cụ Cắt: ảnh nhỏ hơn sau khi kéo chọn");
 
+    check(sizeLabel&&sizeLabel->text().contains(QString::number(cropped.width()))&&sizeLabel->text().contains(QString::number(cropped.height())), "kích thước cập nhật sau khi cắt");
+    w->resize(760,620);wait(80);
+    check(w->width()<=800,"giao diện chụp không ép cửa sổ quá rộng");
     // nút chèn vào tài liệu: ẩn khi chưa đăng ký; có hàm chèn thì nhận đúng ảnh kết quả
     {
         auto* ins = w->findChild<QAbstractButton*>("insertBtn");

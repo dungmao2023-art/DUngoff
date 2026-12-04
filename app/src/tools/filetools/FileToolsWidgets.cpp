@@ -47,7 +47,14 @@ QString journalDir()
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/filetools");
 }
 
-QPushButton* btn(const QString& t, QWidget* p = nullptr) { return new QPushButton(t, p); }
+QPushButton* btn(const QString& t, QWidget* p = nullptr) { auto* b=new QPushButton(t,p);b->setMinimumHeight(30);return b; }
+
+QWidget* fileToolPage(QWidget* parent){
+    auto* w=new QWidget(parent);
+    w->setObjectName(QStringLiteral("FileToolWorkspace"));
+    w->setStyleSheet(QStringLiteral("QWidget#FileToolWorkspace QGroupBox{border:1px solid #DCE5F2;border-radius:9px;margin-top:12px;padding:10px 6px 6px;} QWidget#FileToolWorkspace QGroupBox::title{subcontrol-origin:margin;left:10px;padding:0 4px;color:#253D60;font-weight:600;} QWidget#FileToolWorkspace QHeaderView::section{background:#F0F4FA;padding:6px;border:0;border-bottom:1px solid #DCE5F2;color:#253D60;}"));
+    return w;
+}
 
 // Hộp tiến trình dùng chung cho các việc quét lâu; trả về callback Progress (false = người dùng huỷ).
 struct ProgressUi {
@@ -99,7 +106,7 @@ QWidget* pathRow(QLineEdit*& edit, const QString& placeholder, QWidget* parent)
 // =====================================================================================
 QWidget* createBatchRenameWidget(QWidget* parent)
 {
-    auto* w = new QWidget(parent);
+    auto* w = fileToolPage(parent);
     auto* root = new QVBoxLayout(w);
     auto* hint = new QLabel(QObject::tr("Thêm tệp/thư mục, đặt mẫu tên, xem trước. Không có gì bị đổi cho tới khi bạn bấm “Đổi tên”. Có thể hoàn tác."), w);
     hint->setWordWrap(true);
@@ -139,6 +146,7 @@ QWidget* createBatchRenameWidget(QWidget* parent)
     form->addRow(QObject::tr("Kiểu chữ:"), cm);
 
     auto* table = new QTableWidget(0, 3, w);
+    table->setAlternatingRowColors(true);
     table->setHorizontalHeaderLabels({QObject::tr("Tên cũ"), QObject::tr("Tên mới"), QObject::tr("Trạng thái")});
     table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -230,7 +238,7 @@ QWidget* createBatchRenameWidget(QWidget* parent)
 // =====================================================================================
 QWidget* createDuplicateFinderWidget(QWidget* parent)
 {
-    auto* w = new QWidget(parent);
+    auto* w = fileToolPage(parent);
     auto* root = new QVBoxLayout(w);
     auto* hint = new QLabel(QObject::tr("Quét theo kích thước rồi so nội dung (SHA-256). Công cụ KHÔNG xoá tệp: tệp chọn chỉ được chuyển vào thư mục “_to_delete” và có thể hoàn tác. Luôn giữ lại ít nhất một bản mỗi nhóm."), w);
     hint->setWordWrap(true);
@@ -243,6 +251,7 @@ QWidget* createDuplicateFinderWidget(QWidget* parent)
     auto* bScan = btn(QObject::tr("Quét"), w);
     rr->addWidget(bAdd); rr->addWidget(bRm); rr->addWidget(new QLabel(QObject::tr("Bỏ qua tệp nhỏ hơn:"))); rr->addWidget(minKb); rr->addStretch(1); rr->addWidget(bScan);
     auto* tree = new QTreeWidget(w);
+    tree->setAlternatingRowColors(true);
     tree->setHeaderLabels({QObject::tr("Tệp"), QObject::tr("Kích thước"), QObject::tr("Sửa lần cuối")});
     tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     auto* summary = new QLabel(w);
@@ -315,7 +324,7 @@ QWidget* createDuplicateFinderWidget(QWidget* parent)
 // =====================================================================================
 QWidget* createFolderCompareWidget(QWidget* parent)
 {
-    auto* w = new QWidget(parent);
+    auto* w = fileToolPage(parent);
     auto* root = new QVBoxLayout(w);
     QLineEdit *ea = nullptr, *eb = nullptr;
     auto* form = new QFormLayout;
@@ -328,6 +337,7 @@ QWidget* createFolderCompareWidget(QWidget* parent)
     auto* bExport = btn(QObject::tr("Xuất báo cáo CSV…"), w); bExport->setEnabled(false);
     auto* row = new QHBoxLayout; row->addWidget(filter); row->addStretch(1); row->addWidget(bGo); row->addWidget(bExport);
     auto* table = new QTableWidget(0, 5, w);
+    table->setAlternatingRowColors(true);
     table->setHorizontalHeaderLabels({QObject::tr("Đường dẫn"), QObject::tr("Trạng thái"), QObject::tr("Kích thước A"), QObject::tr("Kích thước B"), QObject::tr("Sửa A / B")});
     table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -380,7 +390,7 @@ QWidget* createFolderCompareWidget(QWidget* parent)
 // =====================================================================================
 QWidget* createDiskUsageWidget(QWidget* parent)
 {
-    auto* w = new QWidget(parent);
+    auto* w = fileToolPage(parent);
     auto* root = new QVBoxLayout(w);
     QLineEdit* ep = nullptr;
     auto* row = new QHBoxLayout;
@@ -389,10 +399,12 @@ QWidget* createDiskUsageWidget(QWidget* parent)
     row->addWidget(pr, 1); row->addWidget(bGo);
     auto* tabs = new QTabWidget(w);
     auto* t1 = new QTableWidget(0, 4, tabs);
+    t1->setAlternatingRowColors(true);
     t1->setHorizontalHeaderLabels({QObject::tr("Mục"), QObject::tr("Dung lượng"), QObject::tr("Số tệp"), QObject::tr("Tỷ lệ")});
     t1->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     t1->setEditTriggers(QAbstractItemView::NoEditTriggers);
     auto* t2 = new QTableWidget(0, 3, tabs);
+    t2->setAlternatingRowColors(true);
     t2->setHorizontalHeaderLabels({QObject::tr("Tệp lớn"), QObject::tr("Dung lượng"), QObject::tr("Thư mục chứa")});
     t2->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     t2->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -437,7 +449,7 @@ QWidget* createDiskUsageWidget(QWidget* parent)
 // =====================================================================================
 QWidget* createLinkToolsWidget(QWidget* parent)
 {
-    auto* w = new QWidget(parent);
+    auto* w = fileToolPage(parent);
     auto* root = new QVBoxLayout(w);
     auto* hint = new QLabel(QObject::tr("Dán văn bản hoặc danh sách liên kết. Công cụ gom link, bỏ tham số theo dõi (utm_*, fbclid, gclid…), bỏ trùng. Chỉ khi bạn bấm “Kiểm tra sống/chết” thì máy mới gửi yêu cầu mạng tới các trang đó."), w);
     hint->setWordWrap(true);
@@ -447,6 +459,7 @@ QWidget* createLinkToolsWidget(QWidget* parent)
     auto* bClean = btn(QObject::tr("Gom && làm sạch"), w);
     auto* opts = new QHBoxLayout; opts->addWidget(strip); opts->addWidget(frag); opts->addStretch(1); opts->addWidget(bClean);
     auto* table = new QTableWidget(0, 2, w);
+    table->setAlternatingRowColors(true);
     table->setHorizontalHeaderLabels({QObject::tr("Liên kết"), QObject::tr("Kết quả kiểm tra")});
     table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -526,7 +539,7 @@ QWidget* createLinkToolsWidget(QWidget* parent)
 // =====================================================================================
 QWidget* createOrganizeWidget(QWidget* parent)
 {
-    auto* w = new QWidget(parent);
+    auto* w = fileToolPage(parent);
     auto* root = new QVBoxLayout(w);
     auto* hint = new QLabel(QObject::tr("Chuyển tệp vào các thư mục con theo loại, đuôi, năm hoặc tháng. Luôn XEM TRƯỚC trước khi chuyển; không ghi đè (trùng tên thì thêm số); có nhật ký để HOÀN TÁC."), w);
     hint->setWordWrap(true);
@@ -542,6 +555,7 @@ QWidget* createOrganizeWidget(QWidget* parent)
     auto* bPrev = btn(QObject::tr("Xem trước"), w);
     auto* opts = new QHBoxLayout; opts->addWidget(mode, 1); opts->addWidget(rec); opts->addWidget(bPrev);
     auto* table = new QTableWidget(0, 3, w);
+    table->setAlternatingRowColors(true);
     table->setHorizontalHeaderLabels({QObject::tr("Từ"), QObject::tr("Đến"), QObject::tr("Ghi chú")});
     table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
@@ -595,7 +609,7 @@ QWidget* createOrganizeWidget(QWidget* parent)
 // =====================================================================================
 QWidget* createPathToolsWidget(QWidget* parent)
 {
-    auto* w = new QWidget(parent);
+    auto* w = fileToolPage(parent);
     auto* root = new QVBoxLayout(w);
     auto* hint = new QLabel(QObject::tr("Chọn tệp/thư mục để sao chép đường dẫn ở nhiều dạng. Windows cũ lỗi với đường dẫn từ 260 ký tự trở lên — công cụ cảnh báo và có thể dò cả thư mục."), w);
     hint->setWordWrap(true);
@@ -662,7 +676,7 @@ QWidget* createPathToolsWidget(QWidget* parent)
 // =====================================================================================
 QWidget* createLinkScanWidget(QWidget* parent)
 {
-    auto* w = new QWidget(parent);
+    auto* w = fileToolPage(parent);
     auto* root = new QVBoxLayout(w);
     auto* hint = new QLabel(QObject::tr("Quét lối tắt (.url, .lnk) và liên kết ngoài trong Word/Excel/PowerPoint (docx, xlsx, pptx…) để tìm liên kết tới tệp đã mất. Chỉ ĐỌC, không sửa tệp nào. Liên kết web chỉ được kiểm tra khi bạn bấm nút riêng. Chưa đọc: công thức HYPERLINK() của Excel, tệp .doc/.xls/.ppt cũ."), w);
     hint->setWordWrap(true);
@@ -674,6 +688,7 @@ QWidget* createLinkScanWidget(QWidget* parent)
     auto* bScan = btn(QObject::tr("Quét"), w);
     auto* opts = new QHBoxLayout; opts->addWidget(rec); opts->addWidget(net); opts->addWidget(onlyBad); opts->addStretch(1); opts->addWidget(bScan);
     auto* table = new QTableWidget(0, 6, w);
+    table->setAlternatingRowColors(true);
     table->setHorizontalHeaderLabels({QObject::tr("Tệp"), QObject::tr("Phần"), QObject::tr("Loại"), QObject::tr("Đích"), QObject::tr("Trạng thái"), QObject::tr("Ghi chú")});
     table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     table->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
