@@ -41,6 +41,21 @@ int main(int argc,char** argv){
     check(!decode(QByteArray("{\"format\":\"dung-design\",\"version\":99}"),&reopened),"reject unknown format");
     DesignPage page;page.resize(1100,700);page.show();app.processEvents();
     auto* view=page.findChild<QGraphicsView*>();check(view&&view->scene(),"real canvas initialized");
+    auto* insertPanel=page.findChild<QScrollArea*>("DesignInsertPanel");
+    auto* inspectorPanel=page.findChild<QScrollArea*>("DesignInspectorPanel");
+    auto* insertToggle=page.findChild<QPushButton*>("DesignToggleInsert");
+    auto* inspectorToggle=page.findChild<QPushButton*>("DesignToggleInspector");
+    check(insertPanel&&inspectorPanel&&insertToggle&&inspectorToggle,"workspace panel controls");
+    if(view&&insertPanel&&inspectorPanel&&insertToggle&&inspectorToggle){
+        auto* canvasScene=view->scene();const auto initialWidth=view->width();
+        insertToggle->click();inspectorToggle->click();app.processEvents();
+        check(!insertPanel->isVisible()&&!inspectorPanel->isVisible()&&view->width()>initialWidth,
+              "collapsed panels expand the real canvas");
+        check(view->scene()==canvasScene,"panel collapse retains scene");
+        insertToggle->click();inspectorToggle->click();app.processEvents();
+        check(insertPanel->isVisible()&&inspectorPanel->isVisible()&&view->scene()==canvasScene,
+              "restore both working panels");
+    }
     auto click=[&](const QString& label){for(auto* b:page.findChildren<QPushButton*>())if(b->text()==label){b->click();app.processEvents();return true;}return false;};
     check(click(QString::fromUtf8("Văn bản")),"insert text through visible action");
     check(view&&view->scene()->items().size()==2,"text rendered as retained canvas item");
