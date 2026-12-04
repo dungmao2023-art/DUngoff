@@ -32,6 +32,7 @@ private:
     QVBoxLayout* m_toolLayout;
     QLabel* m_toolTitle;
     QWidget* m_toolWidget = nullptr;
+    QWidget* m_timerWidget = nullptr; // preserve stopwatch/countdown while navigating
     QLabel* m_errors;
     std::function<QString(const QImage&)> m_screenshotInsert;
 };

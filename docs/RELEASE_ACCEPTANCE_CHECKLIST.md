@@ -188,7 +188,7 @@ Yêu cầu chủ dự án: rà tất cả công cụ phụ từ giao diện đ�
 | E05.3 | Tệp và thư mục | Đổi tên, trùng lặp, so sánh, dung lượng, sắp xếp, đường dẫn, dọn/quét link; kiểm preview, hủy, Undo và lỗi quyền | Core PASS; GUI từng nút, đường dẫn dấu và .lnk thật còn mở |
 | E05.4 | Tìm tệp | Tên/nội dung, PDF/OOXML, không dấu, lọc, hủy, chỉ mục, không khóa UI; đo RAM | Core PASS; GUI/Windows Search thực tế còn mở |
 | E05.5 | Mail merge | Tạo trường, ghép dữ liệu, DOCX/PPTX/XLSX, xuất từng người/gộp Word, mở lại, không ghi đè; xuất PDF nếu hỗ trợ | Core và output PASS; PDF chưa nối, GUI và dữ liệu thật cần kiểm |
-| E05.6 | Đồng hồ | Bắt đầu/dừng/reset, countdown hết giờ, đóng/mở lại, báo đúng | Format/core PASS; thao tác thật và hết giờ còn mở |
+| E05.6 | Đồng hồ | Bắt đầu/dừng/reset, countdown hết giờ, đóng/mở lại, báo đúng | Format/core PASS; đã sửa đồng hồ monotonic, giữ thời gian khi chuyển trang, reset/thông báo; test thao tác countdown, pause/resume và chuyển trang chưa CI |
 | E05.7 | Tool ngoài | Thiếu runtime báo rõ, xác nhận lần đầu/thay script, timeout/dừng; audit license/dependency | Core PASS; kiểm UI và runtime ngoài trên Windows |
 | E05.8 | Design/Diagram | Tạo từ mẫu, chỉnh chữ/hình/kết nối, kéo/resize, Undo, lưu .dungdesign, mở lại, xuất ảnh/PDF/chèn Office | Có creative QA riêng, chưa là cổng Windows chính |
 | E05.9 | Image | Mở ảnh, crop/rotate/resize/filter/Undo, export PNG/JPG, giữ nguồn, chèn Office | Có mã/QA riêng, cần full UI/runtime |

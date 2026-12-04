@@ -2444,6 +2444,34 @@ int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QStrin
         pump(40);
         check(m_toolbox->property("activeToolId").toString().isEmpty(),QStringLiteral("Return safely from ")+info.id);
     }
+    // Exercise the actual countdown and stopwatch UI, including navigation.
+    if(openToolCard(QStringLiteral("dong_ho"))){
+        auto* input=m_toolbox->findChild<QLineEdit*>(QStringLiteral("OfficeTimerInput"));
+        auto* count=m_toolbox->findChild<QPushButton*>(QStringLiteral("OfficeTimerCountdown"));
+        auto* toggle=m_toolbox->findChild<QPushButton*>(QStringLiteral("OfficeTimerToggle"));
+        auto* reset=m_toolbox->findChild<QPushButton*>(QStringLiteral("OfficeTimerReset"));
+        auto* display=m_toolbox->findChild<QLabel*>(QStringLiteral("OfficeTimerDisplay"));
+        auto* status=m_toolbox->findChild<QLabel*>(QStringLiteral("OfficeTimerStatus"));
+        auto* back=m_toolbox->findChild<QPushButton*>(QStringLiteral("ToolboxBack"));
+        check(input&&count&&toggle&&reset&&display&&status&&back,QStringLiteral("Timer real controls available"));
+        if(input&&count&&toggle&&reset&&display&&status&&back){
+            input->setText(QStringLiteral("0:00"));count->click();
+            check(display->text()==QLatin1String("00:00:00.0")&&toggle->isEnabled(),QStringLiteral("Reject zero-duration countdown"));
+            input->setText(QStringLiteral("0:01"));count->click();
+            check(!toggle->isEnabled(),QStringLiteral("Countdown disables conflicting stopwatch"));
+            back->click();showHome();pump(1250);showToolbox();pump(60);
+            const bool reopened=openToolCard(QStringLiteral("dong_ho"));
+            check(reopened&&m_toolbox->findChild<QLabel*>(QStringLiteral("OfficeTimerDisplay"))==display&&display->text()==QLatin1String("00:00:00.0")&&toggle->isEnabled()&&status->text().contains(tr("Hết giờ")),QStringLiteral("Countdown finishes once while away from toolbox"));
+            reset->click();toggle->click();pump(350);toggle->click();
+            const auto paused=display->text();pump(250);
+            check(paused!=QLatin1String("00:00:00.0")&&display->text()==paused,QStringLiteral("Stopwatch pauses without elapsed drift"));
+            toggle->click();pump(250);toggle->click();
+            check(display->text()!=paused,QStringLiteral("Stopwatch resumes from previous elapsed time"));
+            reset->click();
+            check(display->text()==QLatin1String("00:00:00.0")&&toggle->isEnabled()&&!status->text().contains(tr("Hết giờ")),QStringLiteral("Timer reset clears completion state"));
+        }
+        if(back&&back->isVisible())back->click();
+    }else check(false,QStringLiteral("Open timer for functional test"));
     showHome();pump(80);
     for(int i=0;i<fixtures.size();++i){
         const auto before=digest(fixtures[i]);
