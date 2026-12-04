@@ -6,6 +6,7 @@ class QListWidget;
 class QLabel;
 class QGridLayout;
 class QFrame;
+class QProgressBar;
 
 class HomePage : public QWidget {
     Q_OBJECT
@@ -13,6 +14,7 @@ public:
     explicit HomePage(QWidget* parent = nullptr);
     void setRecent(const QStringList& files);
     void setEngineStatus(const QString& text);
+    void setPreloadStatus(int completed, const QString& text);
 
 signals:
     void newWorkbook();
@@ -34,6 +36,9 @@ private:
     void relayout();
     QListWidget* m_recent = nullptr;
     QLabel* m_status = nullptr;
+    QLabel* m_preloadLabel = nullptr;
+    QProgressBar* m_preloadProgress = nullptr;
+    QFrame* m_preloadFrame = nullptr;
     QGridLayout* m_featGrid = nullptr;
     QGridLayout* m_quickGrid = nullptr;
     QList<QWidget*> m_feat;
