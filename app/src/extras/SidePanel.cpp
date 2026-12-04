@@ -188,7 +188,9 @@ QWidget#WorkContent QPlainTextEdit, QWidget#WorkContent QListWidget, QWidget#Wor
 QWidget#WorkContent QPlainTextEdit:focus, QWidget#WorkContent QLineEdit:focus { border-color: #2864BA; }
 QWidget#WorkContent QListWidget::item { padding: 6px; border-radius: 4px; }
 QWidget#WorkContent QHeaderView::section { background: #EEF4FF; border: none; padding: 6px; font-weight: 600; color: #4A5A7C; }
-QWidget#WorkContent QComboBox { background: white; border: 1px solid #DCE5F2; border-radius: 6px; padding: 4px; }
+QWidget#WorkContent QComboBox, QWidget#WorkContent QLineEdit { background: white; border: 1px solid #DCE5F2; border-radius: 8px; padding: 7px; }
+QListWidget#WorkspaceNoteList::item {background:#F7F9FD;border:1px solid #E2E8F0;border-radius:8px;padding:10px;color:#263B52;}
+QListWidget#WorkspaceNoteList::item:selected {background:#E5EEFF;border-color:#7296DE;color:#17294D;}
 QWidget#WorkContent QCalendarWidget { background: white; border: 1px solid #DCE5F2; border-radius: 8px; }
 QWidget#WorkContent QCalendarWidget QToolButton { color: #1B4A90; background: #EEF4FF; border: none; padding: 3px; }
 QWidget#WorkContent QCalendarWidget QWidget#qt_calendar_navigationbar { background: #EEF4FF; }
@@ -279,24 +281,34 @@ void SidePanel::load() {
 QWidget* SidePanel::buildNotes() {
     auto* w = new QWidget(this);
     auto* v = new QVBoxLayout(w);
+    v->setContentsMargins(0,0,0,0);v->setSpacing(12);
     auto* row = new QHBoxLayout;
+    m_noteSearch=new QLineEdit(w);m_noteSearch->setObjectName(QStringLiteral("WorkspaceNoteSearch"));
+    m_noteSearch->setPlaceholderText(tr("Tìm trong ghi chú…"));m_noteSearch->setClearButtonEnabled(true);
+    row->addWidget(m_noteSearch,1);
     auto* add = new QPushButton(tr("+ Ghi chú mới"), w);
     add->setObjectName(QStringLiteral("WorkPrimary"));
     auto* del = new QPushButton(tr("Xoá"), w);
     row->addWidget(add);
     row->addWidget(del);
     v->addLayout(row);
-    m_noteList = new QListWidget(w);
+    m_noteList = new QListWidget(w);m_noteList->setObjectName(QStringLiteral("WorkspaceNoteList"));m_noteList->setSpacing(5);m_noteList->setWordWrap(true);
     auto* split=new QSplitter(Qt::Horizontal,w);
     m_noteList->setMinimumWidth(160);
     split->addWidget(m_noteList);
     m_noteText = new QPlainTextEdit(w);
     m_noteText->setObjectName(QStringLiteral("WorkspaceNoteEditor"));
     m_noteText->setPlaceholderText(tr("Gõ ghi chú ở đây. Dùng \"[ ] việc cần làm\" và \"[x] việc đã xong\" để lập danh sách việc."));
-    split->addWidget(m_noteText);split->setStretchFactor(1,1);split->setSizes({220,700});
+    auto* editorPanel=new QWidget(split);auto* editorLayout=new QVBoxLayout(editorPanel);editorLayout->setContentsMargins(10,0,0,0);
+    m_noteMeta=new QLabel(tr("Chọn ghi chú"),editorPanel);m_noteMeta->setObjectName(QStringLiteral("WorkHint"));
+    editorLayout->addWidget(m_noteMeta);editorLayout->addWidget(m_noteText,1);
+    m_noteText->setStyleSheet(QStringLiteral("QPlainTextEdit{padding:18px;font-size:14px;line-height:1.4;}"));
+    split->addWidget(editorPanel);split->setStretchFactor(1,1);split->setSizes({245,700});
     v->addWidget(split,1);
 
+    connect(m_noteSearch,&QLineEdit::textChanged,this,[this]{filterNotes();});
     connect(add, &QPushButton::clicked, this, [this] {
+        m_noteSearch->clear();
         QJsonObject n;
         n.insert(QStringLiteral("id"), QString::number(QDateTime::currentMSecsSinceEpoch()));
         n.insert(QStringLiteral("text"), QString());
@@ -320,7 +332,9 @@ QWidget* SidePanel::buildNotes() {
         m_noteRow = r;
         QSignalBlocker b(m_noteText);
         m_noteText->setPlainText(r >= 0 && r < m_notes.size() ? m_notes[r].toObject().value(QStringLiteral("text")).toString() : QString());
-        m_noteText->setEnabled(r >= 0);
+        m_noteText->setEnabled(r >= 0 && r < m_notes.size());
+        const auto updated=r>=0&&r<m_notes.size()?QDateTime::fromString(field(m_notes[r].toObject(),"updated"),Qt::ISODate):QDateTime{};
+        m_noteMeta->setText(updated.isValid()?tr("Cập nhật %1").arg(updated.toString("dd/MM/yyyy · HH:mm")):tr("Ghi chú của bạn"));
     });
     connect(m_noteText, &QPlainTextEdit::textChanged, this, [this] {
         if (m_noteRow < 0 || m_noteRow >= m_notes.size()) return;
@@ -330,7 +344,9 @@ QWidget* SidePanel::buildNotes() {
         m_notes[m_noteRow] = n;
         if (auto* it = m_noteList->item(m_noteRow)) {
             const QString first = m_noteText->toPlainText().section(QLatin1Char('\n'), 0, 0).trimmed();
-            it->setText(first.isEmpty() ? tr("(ghi chú trống)") : first.left(40));
+            it->setText(first.isEmpty() ? tr("(ghi chú trống)") : first.left(60));
+            it->setToolTip(m_noteText->toPlainText().left(200).toHtmlEscaped());
+            m_noteMeta->setText(tr("Cập nhật %1").arg(QDateTime::currentDateTime().toString("dd/MM/yyyy · HH:mm")));
         }
         scheduleSave();
     });
@@ -342,7 +358,8 @@ void SidePanel::refreshNoteList() {
     m_noteList->clear();
     for (const QJsonValue& v : m_notes) {
         const QString first = v.toObject().value(QStringLiteral("text")).toString().section(QLatin1Char('\n'), 0, 0).trimmed();
-        m_noteList->addItem(first.isEmpty() ? tr("(ghi chú trống)") : first.left(40));
+        auto* item=new QListWidgetItem(first.isEmpty() ? tr("(ghi chú trống)") : first.left(60),m_noteList);
+        item->setSizeHint(QSize(180,54));item->setToolTip(field(v.toObject(),"text").left(200).toHtmlEscaped());
     }
     m_noteRow = -1;
     m_noteText->setEnabled(false);
@@ -356,6 +373,23 @@ void SidePanel::refreshNoteList() {
         m_noteText->setEnabled(true);
         QSignalBlocker bt(m_noteText);
         m_noteText->setPlainText(m_notes[0].toObject().value(QStringLiteral("text")).toString());
+    }
+    b.unblock();filterNotes();
+}
+
+void SidePanel::filterNotes(){
+    const auto query=m_noteSearch->text().trimmed();
+    int first=-1;
+    for(int i=0;i<m_noteList->count();++i){
+        const bool match=query.isEmpty()||field(m_notes[i].toObject(),"text").contains(query,Qt::CaseInsensitive);
+        m_noteList->item(i)->setHidden(!match);if(match&&first<0)first=i;
+    }
+    const int selected=m_noteList->currentRow();
+    if(selected<0||(selected>=0&&m_noteList->item(selected)->isHidden()))m_noteList->setCurrentRow(first);
+    if(first<0){m_noteRow=-1;m_noteText->setEnabled(false);m_noteMeta->setText(tr("Không có ghi chú phù hợp"));}
+    else if(m_noteRow>=0){
+        const auto updated=QDateTime::fromString(field(m_notes[m_noteRow].toObject(),"updated"),Qt::ISODate);
+        m_noteMeta->setText(updated.isValid()?tr("Cập nhật %1").arg(updated.toString("dd/MM/yyyy · HH:mm")):tr("Ghi chú của bạn"));
     }
 }
 
@@ -375,12 +409,12 @@ int SidePanel::taskIndex(const QString& id) const {
     return -1;
 }
 QWidget* SidePanel::buildWorkManager() {
-    auto* w=new QWidget(this);auto* v=new QVBoxLayout(w);
+    auto* w=new QWidget(this);auto* v=new QVBoxLayout(w);v->setContentsMargins(0,0,0,0);v->setSpacing(12);
     auto* row=new QHBoxLayout;
     row->addWidget(new QLabel(tr("Dự án"),w));
     m_projectPicker=new QComboBox(w);m_projectPicker->setObjectName(QStringLiteral("WorkProjectPicker"));
     row->addWidget(m_projectPicker,1);
-    auto* add=new QPushButton(tr("+ Dự án"),w);add->setObjectName(QStringLiteral("WorkAddProject"));row->addWidget(add);
+    auto* add=new QPushButton(tr("+ Dự án"),w);add->setObjectName(QStringLiteral("WorkAddProject"));add->setStyleSheet(QStringLiteral("background:#2864BA;color:white;border-radius:8px;padding:8px 14px;font-weight:600;"));row->addWidget(add);
     m_editProject=new QPushButton(tr("Sửa dự án / Thành viên"),w);m_editProject->setObjectName(QStringLiteral("WorkEditProject"));row->addWidget(m_editProject);
     v->addLayout(row);
     m_workViews=new QTabWidget(w);m_workViews->setObjectName(QStringLiteral("WorkViews"));
@@ -389,8 +423,13 @@ QWidget* SidePanel::buildWorkManager() {
     auto* filters=new QHBoxLayout;m_taskSearch=new QLineEdit(boardPage);m_taskSearch->setPlaceholderText(tr("Tìm công việc, nhóm, nội dung…"));m_taskSearch->setClearButtonEnabled(true);m_taskSearch->setObjectName(QStringLiteral("WorkTaskSearch"));
     m_taskPersonFilter=new QComboBox(boardPage);m_taskPersonFilter->setObjectName(QStringLiteral("WorkPersonFilter"));filters->addWidget(m_taskSearch,1);filters->addWidget(m_taskPersonFilter);bv->addLayout(filters);
     connect(m_taskSearch,&QLineEdit::textChanged,this,[this]{refreshBoard();});connect(m_taskPersonFilter,&QComboBox::currentIndexChanged,this,[this]{refreshBoard();});
-    auto* hint=new QLabel(tr("Kéo thẻ sang cột khác để đổi trạng thái. Nhấp đúp để sửa, chọn người phụ trách và hạn chót."),boardPage);
-    hint->setWordWrap(true);bv->addWidget(hint);
+    m_taskDueFilter=new QComboBox(boardPage);m_taskDueFilter->setObjectName(QStringLiteral("WorkDueFilter"));
+    m_taskDueFilter->addItems({tr("Mọi thời hạn"),tr("Hôm nay"),tr("Quá hạn"),tr("Hoàn thành")});
+    filters->addWidget(m_taskDueFilter);
+    connect(m_taskDueFilter,&QComboBox::currentIndexChanged,this,[this]{refreshBoard();});
+    m_taskSummary=new QLabel(boardPage);m_taskSummary->setObjectName(QStringLiteral("WorkTaskSummary"));
+    m_taskSummary->setWordWrap(true);m_taskSummary->setStyleSheet(QStringLiteral("background:white;border:1px solid #DCE5F2;border-radius:10px;padding:10px;color:#263B52;font-weight:600;"));
+    bv->addWidget(m_taskSummary);
     auto* sc=new QScrollArea(boardPage);sc->setWidgetResizable(true);sc->setFrameShape(QFrame::NoFrame);
     auto* columns=new QWidget;auto* ch=new QHBoxLayout(columns);ch->setContentsMargins(0,0,0,0);
     const QStringList colors{QStringLiteral("#58697F"),QStringLiteral("#365CB5"),QStringLiteral("#A36B13"),QStringLiteral("#20795F")};
@@ -437,6 +476,7 @@ void SidePanel::refreshBoard() {
         const auto person=x.toObject();m_taskPersonFilter->addItem(field(person,"name"),field(person,"id"));}
     m_taskPersonFilter->setCurrentIndex(qMax(0,m_taskPersonFilter->findData(previous)));}
     const auto personFilter=m_taskPersonFilter->currentData().toString(),search=m_taskSearch->text().trimmed();
+    int total=0,done=0,late=0,today=0;
     for(int i=0;i<4;++i){m_board[i]->clear();m_addTask[i]->setEnabled(pi>=0);}
     if(pi>=0){
         const auto p=m_workProjects[pi].toObject();
@@ -445,11 +485,15 @@ void SidePanel::refreshBoard() {
             const int state=qBound(0,task.value(QStringLiteral("status")).toInt(),3);
             const int priority=qBound(0,task.value(QStringLiteral("priority")).toInt(1),2);
             const auto who=personName(p,field(task,"person")),group=field(task,"group");
+            const auto date=QDate::fromString(field(task,"due"),Qt::ISODate);
+            const bool overdue=state!=3&&date.isValid()&&date<QDate::currentDate();
+            const bool dueToday=state!=3&&date==QDate::currentDate();
+            ++total;if(state==3)++done;if(overdue)++late;if(dueToday)++today;
+            const int dueFilter=m_taskDueFilter->currentIndex();
+            if((dueFilter==1&&!dueToday)||(dueFilter==2&&!overdue)||(dueFilter==3&&state!=3))continue;
             if(!personFilter.isEmpty()&&(personFilter==QStringLiteral("@unassigned")?!who.isEmpty():field(task,"person")!=personFilter))continue;
             if(!search.isEmpty()&&!(field(task,"title")+QLatin1Char(' ')+group+QLatin1Char(' ')+field(task,"description")+QLatin1Char(' ')+who).contains(search,Qt::CaseInsensitive))continue;
-            const auto date=QDate::fromString(field(task,"due"),Qt::ISODate);
             const QString due=date.isValid()?date.toString(QStringLiteral("dd/MM/yyyy")):tr("Chưa đặt hạn");
-            const bool overdue=state!=3&&date.isValid()&&date<QDate::currentDate();
             auto* it=new QListWidgetItem(QStringLiteral("%1\n%2: %3\n%4%5   •   %6")
                 .arg(field(task,"title"),tr("Ưu tiên"),kPriority[priority],overdue?tr("Quá hạn: "):QString(),due,who.isEmpty()?tr("Chưa giao"):who));
             it->setData(Qt::UserRole,field(task,"id"));
@@ -459,6 +503,7 @@ void SidePanel::refreshBoard() {
             m_board[state]->addItem(it);
         }
     }
+    m_taskSummary->setText(pi<0?tr("Chọn hoặc tạo dự án để bắt đầu"):tr("Tổng %1  ·  Hoàn thành %2  ·  Hôm nay %3  ·  Quá hạn %4").arg(total).arg(done).arg(today).arg(late));
     for(int i=0;i<4;++i)m_columnTitles[i]->setText(QStringLiteral("%1  %2").arg(kWorkStatus[i]).arg(m_board[i]->count()));
 }
 void SidePanel::editProject(bool create) {

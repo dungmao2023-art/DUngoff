@@ -369,17 +369,18 @@ DocumentTab::DocumentTab(std::unique_ptr<dung::Document> doc, QWidget* parent)
     }
 
     // ---- Băng cảnh báo (chỉ đọc / định dạng có rủi ro) ----
-    if (m_doc->readOnly() || !m_doc->warnings().empty()) {
+    if (m_doc->readOnly()) {
         auto* banner = new QFrame(this);
         banner->setObjectName(QStringLiteral("Banner"));
         auto* bh = new QHBoxLayout(banner);
         bh->setContentsMargins(12, 6, 12, 6);
         QString text;
-        for (const auto& w : m_doc->warnings()) text += qs(w) + QLatin1Char(' ');
-        if (m_doc->readOnly()) text.prepend(tr("CHỈ ĐỌC — "));
+        text = tr("CHỈ ĐỌC");
         auto* lbl = new QLabel(text.trimmed(), banner);
         lbl->setObjectName(QStringLiteral("BannerText"));
         lbl->setWordWrap(true);
+        QString details;for(const auto& warning:m_doc->warnings())details+=qs(warning)+QLatin1Char('\n');
+        lbl->setToolTip(details.trimmed());
         bh->addWidget(lbl, 1);
         if (m_doc->readOnly() && m_doc->kind() != DocKind::Drawing) {
             auto* btn = new QPushButton(tr("Lưu thành bản có thể chỉnh sửa…"), banner);
@@ -2733,10 +2734,29 @@ QLabel#AssistantGroup { color:#6B7A99; font-size:11px; font-weight:700; padding-
         m_sheets->setShape(QTabBar::RoundedSouth);
         m_sheets->setDrawBase(false);
         m_sheets->setExpanding(false);
+        m_sheets->setUsesScrollButtons(true);
+        m_sheets->setElideMode(Qt::ElideRight);
         auto* sh = new QHBoxLayout;
-        sh->setContentsMargins(52, 0, 0, 0);
-        sh->addWidget(m_sheets);
-        sh->addStretch(1);
+        sh->setContentsMargins(8, 4, 8, 4);sh->setSpacing(6);
+        auto* list=new QPushButton(tr("Danh sách sheet"),this);
+        list->setObjectName(QStringLiteral("ExcelSheetList"));
+        list->setToolTip(tr("Chuyển nhanh đến sheet trong sổ làm việc"));
+        connect(list,&QPushButton::clicked,this,[this,list]{
+            QMenu menu(this);
+            for(int i=0;i<m_sheets->count();++i){
+                auto* a=menu.addAction(m_sheets->tabText(i));a->setCheckable(true);a->setChecked(i==m_sheets->currentIndex());
+                connect(a,&QAction::triggered,this,[this,i]{if(i<m_sheets->count())m_sheets->setCurrentIndex(i);});
+            }
+            menu.exec(list->mapToGlobal(QPoint(0,list->height())));
+        });
+        sh->addWidget(list);
+        sh->addWidget(m_sheets,1);
+        auto* add=new QPushButton(tr("+ Sheet"),this);
+        add->setObjectName(QStringLiteral("ExcelAddSheet"));add->setEnabled(!readOnly());
+        add->setToolTip(tr("Thêm sheet vào sổ làm việc"));add->setAccessibleName(tr("Thêm sheet"));
+        add->setStyleSheet(QStringLiteral("QPushButton{background:#E5F3EA;color:#16734B;border:1px solid #B9DCC8;border-radius:6px;padding:5px 12px;font-weight:600;} QPushButton:hover{background:#D4EBDD;} QPushButton:disabled{color:#909A96;background:#F2F4F3;}"));
+        connect(add,&QPushButton::clicked,this,[this]{excelAction(QStringLiteral("xl:sheetAdd"));});
+        sh->addWidget(add);
         v->addLayout(sh);
         m_sheets->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(m_sheets, &QTabBar::customContextMenuRequested, this, [this](const QPoint& p) { excelSheetMenu(p); });

@@ -375,6 +375,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(m_home, &HomePage::newPresentation, this, [this] { newDoc(DocKind::Presentation); });
     connect(m_home, &HomePage::openPdf, this, [this] { openDialog(QStringLiteral("PDF (*.pdf)")); });
     connect(m_home, &HomePage::openFile, this, [this] { openDialog(); });
+    connect(m_home, &HomePage::openWord, this, [this] { openDialog(tr("Word (*.docx *.doc *.odt *.rtf *.txt)")); });
+    connect(m_home, &HomePage::openExcel, this, [this] { openDialog(tr("Excel (*.xlsx *.xls *.ods *.csv)")); });
+    connect(m_home, &HomePage::openPowerPoint, this, [this] { openDialog(tr("PowerPoint (*.pptx *.ppt *.odp)")); });
     connect(m_home, &HomePage::openPath, this, &MainWindow::openPath);
     connect(m_home, &HomePage::openTemplates, this, &MainWindow::showTemplates);
     connect(m_home, &HomePage::openToolbox, this, &MainWindow::showToolbox);
@@ -1271,7 +1274,8 @@ QWidget* MainWindow::buildDonatePage() {
     v->setContentsMargins(24,20,24,20);v->setSpacing(12);
     auto* heading=new QLabel(tr("Ủng hộ Dũng Office"),body);
     heading->setStyleSheet(QStringLiteral("font-size:26px;font-weight:700;color:#17294D;"));heading->setWordWrap(true);v->addWidget(heading);
-    auto* intro=new QLabel(tr("Dũng Office miễn phí và cập nhật trọn đời. Nếu bạn muốn góp phần duy trì và phát triển phần mềm, bạn có thể ủng hộ tự nguyện. Không ủng hộ vẫn sử dụng đầy đủ các chức năng miễn phí."),body);intro->setWordWrap(true);v->addWidget(intro);
+    auto* intro=new QLabel(tr("Dũng Office sử dụng và update miễn phí trọn đời. Bạn có thể ủng hộ cho mình thông qua số tài khoản bên dưới. Ngoài ra có thể truy cập <a style='color:#1763C6;text-decoration:underline' href='https://sviet.id.vn'>sviet.id.vn</a> để chơi dự án game 2D về sử Việt của mình, hoặc truy cập <a style='color:#1763C6;text-decoration:underline' href='https://trend.id.vn'>trend.id.vn</a> để có lịch trình các sự kiện hay của 1 số nghệ sĩ nổi bật."),body);
+    intro->setObjectName(QStringLiteral("DonationIntro"));intro->setTextFormat(Qt::RichText);intro->setTextInteractionFlags(Qt::TextBrowserInteraction);intro->setOpenExternalLinks(true);intro->setWordWrap(true);v->addWidget(intro);
     auto* card=new QFrame(body);card->setStyleSheet(QStringLiteral("QFrame{background:white;border:1px solid #DCE5F2;border-radius:10px;} QLabel{border:0;}"));
     auto* cv=new QVBoxLayout(card);cv->setContentsMargins(18,14,18,18);
     auto* qrTitle=new QLabel(tr("VietQR · Chuyển khoản tự nguyện"),card);qrTitle->setAlignment(Qt::AlignCenter);qrTitle->setStyleSheet(QStringLiteral("font-size:17px;font-weight:700;color:#267B69;"));cv->addWidget(qrTitle);
@@ -1281,7 +1285,6 @@ QWidget* MainWindow::buildDonatePage() {
     auto* copy=new QPushButton(tr("Sao chép số tài khoản"),card);cv->addWidget(copy,0,Qt::AlignHCenter);
     auto* status=new QLabel(card);status->setAlignment(Qt::AlignCenter);cv->addWidget(status);
     connect(copy,&QPushButton::clicked,card,[status]{QApplication::clipboard()->setText(donate::account());status->setText(QObject::tr("Đã sao chép số tài khoản."));});
-    auto* hint=new QLabel(tr("Mở ứng dụng ngân hàng, quét QR, tự nhập số tiền và kiểm tra đúng tên người nhận trước khi xác nhận. Mã không chứa số tiền cố định."),card);hint->setWordWrap(true);hint->setAlignment(Qt::AlignCenter);cv->addWidget(hint);
     v->addWidget(card);v->addStretch(1);return scroll;
 }
 

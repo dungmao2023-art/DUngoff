@@ -205,7 +205,7 @@ HomePage::HomePage(QWidget* parent) : QWidget(parent) {
                 tr("Viết và định dạng văn bản, mở và lưu DOCX, xuất PDF."), tr("Soạn thảo ngay"),
                 [this] { emit newDocument(); }, body)
            << makeFeatureCard(QStringLiteral("X"), theme::kExcel, QColor(0xDC, 0xF2, 0xE6), tr("Excel"),
-                tr("Nhiều sheet, công thức, bảng tính lớn mở mượt."), tr("Mở bảng tính"),
+                tr("Nhiều sheet, công thức, bảng tính lớn mở mượt."), tr("Tạo bảng tính"),
                 [this] { emit newWorkbook(); }, body)
            << makeFeatureCard(QStringLiteral("P"), theme::kPowerPoint, QColor(0xFD, 0xEA, 0xE2), tr("PowerPoint"),
                 tr("Thiết kế slide, chọn bố cục và trình chiếu trực tiếp."), tr("Tạo bài trình chiếu"),
@@ -213,6 +213,15 @@ HomePage::HomePage(QWidget* parent) : QWidget(parent) {
            << makeFeatureCard(QStringLiteral("PDF"), theme::kPdf, QColor(0xFB, 0xE3, 0xE5), tr("PDF"),
                 tr("Xem PDF, ghép, tách, xoay và đánh số trang."), tr("Mở tệp PDF"),
                 [this] { emit openPdf(); }, body);
+    // Explicit file-open buttons on the cards; creating a blank document is a separate action.
+    const QList<QString> openNames{tr("Mở Word"),tr("Mở Excel"),tr("Mở PowerPoint")};
+    for(int i=0;i<3;++i){
+        auto* b=new QPushButton(openNames[i],m_feat[i]);
+        b->setObjectName(QStringLiteral("HomeOpenFile%1").arg(i));
+        b->setStyleSheet(QStringLiteral("QPushButton{background:white;border:1px solid #D3DDEA;border-radius:7px;padding:6px;color:#235AA7;font-weight:600;} QPushButton:hover{background:#EAF2FF;}"));
+        connect(b,&QPushButton::clicked,this,[this,i]{if(i==0)emit openWord();else if(i==1)emit openExcel();else emit openPowerPoint();});
+        m_feat[i]->layout()->addWidget(b);
+    }
     v->addLayout(m_featGrid);
 
     // ---- 6 thẻ nhanh ----

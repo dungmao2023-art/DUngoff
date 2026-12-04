@@ -30,6 +30,14 @@ TopBar::TopBar(QWidget* parent) : QWidget(parent) {
     auto* h = new QHBoxLayout(row1);
     h->setContentsMargins(10, 0, 10, 0);
     h->setSpacing(3);
+    auto* open=new QPushButton(tr("Mở tệp"),row1);
+    open->setObjectName(QStringLiteral("GlobalOpenFile"));
+    open->setIcon(icon(symbol(QStringLiteral("open"),theme::kBlue,QColor(0,0,0,0),19,devicePixelRatioF())));
+    open->setToolTip(tr("Mở tệp Word, Excel, PowerPoint hoặc PDF (Ctrl+O)"));
+    open->setAccessibleName(open->toolTip());open->setCursor(Qt::PointingHandCursor);
+    open->setStyleSheet(QStringLiteral("QPushButton#GlobalOpenFile{background:white;color:#235AA7;border:1px solid #C8D8EE;border-radius:7px;padding:5px 10px;font-weight:600;} QPushButton#GlobalOpenFile:hover{background:#E6F0FF;}"));
+    connect(open,&QPushButton::clicked,this,[this]{emit quickLinkClicked(QStringLiteral("open"));});
+    h->addWidget(open);
     h->addStretch(1);
     const QString names[5] = {tr("Trang chủ"), QStringLiteral("Word"), QStringLiteral("Excel"),
                               QStringLiteral("PowerPoint"), QStringLiteral("PDF")};

@@ -19,6 +19,9 @@ signals:
     void newDocument();
     void newPresentation();
     void openPdf();
+    void openWord();
+    void openExcel();
+    void openPowerPoint();
     void openFile();
     void openPath(const QString& path);
     void openTemplates();
