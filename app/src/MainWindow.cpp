@@ -1130,6 +1130,13 @@ bool MainWindow::warmNextOfficeTool(){
     if(m_officeWarmStep>=4||m_tabs->count()!=0)return false;
     const char* names[]={"Word","Excel","PowerPoint","PDF"};
     const int step=m_officeWarmStep;
+    // PDF's native reader is independent from LOK. Do not repeatedly import
+    // synthetic PDFs through Draw merely to warm an optional tool.
+    if(step==3&&!pdfedit::available()){
+        ++m_officeWarmSkipped;++m_officeWarmStep;
+        showNextOfficePreload();
+        return true;
+    }
     // Native calls are synchronous and must not be aborted by destroying LOK.
     // Only queued phases can be skipped; stop cancels remaining optional phases.
     m_home->setPreloadActions({},true);
@@ -1179,27 +1186,21 @@ bool MainWindow::warmOfficeTool(int step){
                 }
             }
             if(written){
-                auto scratch=host.open(path,&error);
-                if(scratch&&scratch->kind()==DocKind::Drawing){
-                    std::vector<unsigned char> tile(128*128*4);
-                    scratch->setClientView(128,128,1920,1920,0,0,1920,1920);
-                    scratch->paintTile(tile.data(),128,128,0,0,1920,1920);
-                    ok=true;
-                }
+                // Only exercise PDFium here. Importing a PDF twice through
+                // the shared LOK Draw instance caused an application abort
+                // on Linux CI. Leave any fallback PDF import to explicit open.
                 if(pdfedit::available()){
                     QFile source(path);
                     pdfedit::PreviewSource preview;
                     if(source.open(QIODevice::ReadOnly)){
                         const auto digest=QCryptographicHash::hash(source.readAll(),QCryptographicHash::Sha256);
                         source.close();
-                        // PDF editor uses one-based page numbers, unlike LOK
-                        // part indices. Exercise the actual first page.
                         const bool loaded=preview.load(path,digest,&error);
                         const auto rendered=loaded?preview.render({},1,QSize(128,128)):pdfedit::TextPreview{};
                         if(loaded&&!rendered.error.isEmpty())error=rendered.error;
-                        ok=loaded&&!rendered.image.isNull()&&ok;
-                    }else ok=false;
-                }
+                        ok=loaded&&rendered.error.isEmpty()&&!rendered.image.isNull();
+                    }
+                }else error=tr("Không có PDFium; PDF sẽ nạp khi người dùng mở.");
             }
         }
     }
@@ -1264,7 +1265,17 @@ int MainWindow::checkOfficeWarmup(const QString& dir){
         const bool phaseCorrect=progress&&phase&&progress->value()==1+step&&phase->text().contains(QString::fromLatin1(names[step]));
         if(!phaseCorrect)++failures;
         log<<(phaseCorrect?"PASS ":"FAIL ")<<names[step]<<" progress phase\n";log.flush();
+        if(step==3&&!pdfedit::available()){
+            // Exercise the real scheduling path; explicitly report a skipped
+            // optional native warmup, never count it as a successful render.
+            m_officeWarmStep=3;m_officeWarmSkipped=0;m_officeUsedMask=0;
+            const bool deferred=warmNextOfficeTool()&&m_officeWarmStep==4&&m_officeWarmSkipped==1;
+            log<<(deferred?"PASS ":"FAIL ")<<"PDF preload deferred without PDFium\n";log.flush();
+            if(!deferred)++failures;
+            continue;
+        }
         elapsed.restart();const bool first=warmOfficeTool(step);const auto cold=elapsed.elapsed();
+        log<<(first?"PASS ":"FAIL ")<<names[step]<<" first native warmup returned\n";log.flush();
         elapsed.restart();const bool second=warmOfficeTool(step);const auto warm=elapsed.elapsed();
         const bool unchanged=m_tabs->count()==0&&m_stack->currentWidget()==initial&&dung::liveDocumentCount()==live;
         const bool ok=first&&second&&unchanged;
@@ -1312,6 +1323,7 @@ int MainWindow::checkOfficeWarmup(const QString& dir){
         bool written=false;
         if(pdfDir.isValid()){
             QPdfWriter writer(path);
+            writer.setResolution(72);
             QPainter painter(&writer);
             if(painter.isActive()){
                 painter.drawText(40,60,QStringLiteral("DungOffice PDF after skip"));
