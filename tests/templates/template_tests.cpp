@@ -187,10 +187,13 @@ int main(int argc, char** argv) {
     {
         const auto path=tmp.filePath("law.zip");
         const QByteArray cat="00_HUONG_DAN_VA_DANH_MUC/DANH_MUC_TAP_TIN.csv";
+        const QByteArray fixture="%PDF-1.4\nsynthetic header fixture only\n";
+        const auto digest=QCryptographicHash::hash(fixture,QCryptographicHash::Sha256).toHex();
         const QList<QPair<QByteArray,QByteArray>> law={
             {"manifest.json","{\"id\":\"kho-luat-offline\",\"version\":\"1.0\"}"},
             {cat,"Duong_dan,Tinh_trang,Nguon_goc,URL,Dinh_dang\n30-2020.pdf,Ban goc; chua xac minh hieu luc,Van thu,https://vanban.chinhphu.vn/?docid=199378,PDF\n"},
-            {"30-2020.pdf","%PDF-1.4\nsynthetic header fixture only\n"}};
+            {"30-2020.pdf",fixture},
+            {"sources.json",QByteArray("[{\"path\":\"30-2020.pdf\",\"source_page\":\"https://vanban.chinhphu.vn/?docid=199378\",\"download_url\":\"https://datafiles.chinhphu.vn/test.pdf\",\"sha256\":\"")+digest+"\"}]"}};
         write(path,storedZip(law));
         CHECK(!tpl::installFromZip(path,false,"thu-vien-bieu-mau").ok,"Law ZIP cannot replace office templates");
         CHECK(tpl::installFromZip(path,false,"kho-luat-offline").ok,"Install separate offline law ZIP");
@@ -200,6 +203,13 @@ int main(int argc, char** argv) {
         CHECK(!tpl::installFromZip(path,false,"kho-luat-offline").ok&&tpl::installed("kho-luat-offline").valid,"Reject non-PDF and preserve previous package");
         wrong=law;wrong[1].second.replace("https://vanban.chinhphu.vn","https://example.org");write(path,storedZip(wrong));
         CHECK(!tpl::installFromZip(path,false,"kho-luat-offline").ok,"Reject non-government source");
+        wrong=law;wrong[2].second="%PDF-1.4\nmodified bytes, valid ZIP CRC\n";write(path,storedZip(wrong));
+        CHECK(!tpl::installFromZip(path,false,"kho-luat-offline").ok,"Reject PDF with modified bytes despite valid ZIP CRC");
+        wrong=law;wrong.removeLast();write(path,storedZip(wrong));
+        CHECK(!tpl::installFromZip(path,false,"kho-luat-offline").ok,"Reject law ZIP without provenance");
+        QFile preserved(QDir(old.root).filePath("30-2020.pdf"));
+        CHECK(old.valid&&preserved.open(QIODevice::ReadOnly)&&preserved.readAll()==fixture,"Rejected updates preserve installed original");
+        preserved.close();
         if(old.valid&&!old.root.isEmpty())QDir(old.root).removeRecursively();
     }
     // Gói thật (tệp .zip do CI tạo từ thư mục templates/): kiểm tra bộ đọc ZIP tích hợp.

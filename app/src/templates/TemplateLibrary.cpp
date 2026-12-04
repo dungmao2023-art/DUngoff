@@ -10,6 +10,9 @@
 #include <QFileInfo>
 #include <QUrl>
 #include <QJsonDocument>
+#include <QJsonArray>
+#include <QHash>
+#include <QCryptographicHash>
 #include <QJsonObject>
 #include <QProcess>
 #include <QRegularExpression>
@@ -218,6 +221,46 @@ LibInfo installed(const QString& id) {
     return info.id == id ? info : LibInfo{};
 }
 
+// Verify the downloaded bytes on the staged copy, before replacing any installed
+// library. This is integrity checking, not authentication of the source or legal validity.
+static bool verifyLawProvenance(const LibInfo& lib) {
+    if(lib.id!=QLatin1String("kho-luat-offline"))return true;
+    const QString metadata=QStringLiteral("sources.json");
+    if(!safeFile(lib.root,metadata))return false;
+    QFile f(QDir(lib.root).filePath(metadata));
+    if(!f.open(QIODevice::ReadOnly)||f.size()>4LL*1024*1024)return false;
+    const auto raw=f.read(4LL*1024*1024+1);
+    QJsonParseError error;
+    const auto doc=QJsonDocument::fromJson(raw,&error);
+    if(f.error()!=QFileDevice::NoError||!f.atEnd()||raw.size()>4LL*1024*1024||
+       error.error!=QJsonParseError::NoError||!doc.isArray())return false;
+    const auto records=doc.array();
+    const auto list=entries(lib);
+    if(list.size()!=lib.count||records.size()!=list.size())return false;
+    QHash<QString,QJsonObject> byPath;
+    static const QRegularExpression sha(QStringLiteral("\\A[0-9a-f]{64}\\z"));
+    for(const auto& v:records){
+        if(!v.isObject())return false;
+        const auto o=v.toObject();
+        const auto path=o.value("path").toString();
+        if(!safeRel(path)||byPath.contains(path)||!sha.match(o.value("sha256").toString()).hasMatch())return false;
+        byPath.insert(path,o);
+    }
+    for(const auto& entry:list){
+        const auto o=byPath.value(entry.relPath);
+        if(o.isEmpty()||o.value("source_page").toString()!=entry.url)return false;
+        const QUrl url(o.value("download_url").toString(),QUrl::StrictMode);
+        if(!url.isValid()||url.scheme()!=QLatin1String("https")||!url.userInfo().isEmpty()||
+           !(url.host()==QLatin1String("chinhphu.vn")||url.host().endsWith(QLatin1String(".chinhphu.vn"))||
+             url.host()==QLatin1String("vbpl.vn")||url.host().endsWith(QLatin1String(".vbpl.vn"))))return false;
+        QFile pdf(QDir(lib.root).filePath(entry.relPath));
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        if(!pdf.open(QIODevice::ReadOnly)||pdf.size()>kEntryBytes||!hash.addData(&pdf)||
+           hash.result().toHex()!=o.value("sha256").toString().toLatin1())return false;
+    }
+    return true;
+}
+
 int compareVersion(const QString& a, const QString& b) {
     return QVersionNumber::compare(QVersionNumber::fromString(a), QVersionNumber::fromString(b));
 }
@@ -260,6 +303,9 @@ InstallResult installFromDir(const QString& dir, bool allowOlder, const QString&
     const auto verified=readInfo(tmpNew);
     if(!verified.valid||verified.id!=incoming.id||verified.version!=incoming.version||verified.count!=incoming.count){
         r.message=QObject::tr("Bản chép không khớp danh mục; gói cũ giữ nguyên.");return r;
+    }
+    if(!verifyLawProvenance(verified)){
+        r.message=QObject::tr("Gói luật thiếu nguồn hoặc sai SHA-256; gói đang cài giữ nguyên.");return r;
     }
     const bool hadOld=targetInfo.exists();
     if(hadOld&&!QDir().rename(target,tmpOld)){r.message=QObject::tr("Không chuyển được gói cũ; gói cũ giữ nguyên.");return r;}
