@@ -63,7 +63,11 @@ struct MailMergeWidget::Impl {
     QLineEdit *outDir = nullptr, *pattern = nullptr;
     QRadioButton *rbDocx = nullptr, *rbPdf = nullptr, *rbMerged = nullptr;
     QLabel *runStatus = nullptr;
-    QPushButton *btnOpenFolder = nullptr;
+    QPushButton *btnOpenFolder = nullptr, *btnRun = nullptr, *btnCheck = nullptr, *btnPreview = nullptr;
+    QLabel *dataStatus = nullptr;
+    bool dataLoaded = false;
+    void invalidateData();
+    void updateActions();
 
     void rescan();
     void loadData();
@@ -92,9 +96,20 @@ void MailMergeWidget::Impl::showReport(const QStringList &errors, const QStringL
     report->setPlainText(s);
 }
 
+void MailMergeWidget::Impl::updateActions(){
+    const bool ready=dataLoaded&&table.ok()&&!table.rows.isEmpty()&&scan.ok&&!scan.fields.isEmpty();
+    btnRun->setEnabled(ready);btnCheck->setEnabled(ready);btnPreview->setEnabled(ready);
+}
+void MailMergeWidget::Impl::invalidateData(){
+    dataLoaded=false;table=Table();preview->clear();preview->setRowCount(0);preview->setColumnCount(0);
+    previewText->clear();report->clear();recNo->setRange(1,1);
+    dataStatus->setText(QObject::tr("Nguồn đã thay đổi · bấm Đọc dữ liệu trước khi xuất."));
+    rebuildMapping();
+}
 void MailMergeWidget::Impl::rescan()
 {
     fieldList->clear();
+    previewText->clear();report->clear();
     scan = ScanResult();
     if (tplPath.isEmpty()) { tplStatus->setText(QObject::tr("Chưa chọn mẫu.")); rebuildMapping(); return; }
     scan = scanTemplate(tplPath);
@@ -122,7 +137,8 @@ void MailMergeWidget::Impl::rebuildMapping()
     // xoá form cũ
     while (mapForm->rowCount() > 0) mapForm->removeRow(0);
     mapCombos.clear();
-    if (!scan.ok || scan.fields.isEmpty() || !table.ok() || table.header.isEmpty()) return;
+    updateActions();
+    if (!dataLoaded || !scan.ok || scan.fields.isEmpty() || !table.ok() || table.header.isEmpty()) return;
     const Mapping auto_ = autoMap(scan.fields, table);
     for (const auto &f : scan.fields) {
         auto *cb = new QComboBox(mapHost);
@@ -132,6 +148,7 @@ void MailMergeWidget::Impl::rebuildMapping()
         cb->setCurrentIndex(idx + 1);
         mapForm->addRow(QObject::tr("Trường «%1» lấy từ cột:").arg(f.name), cb);
         mapCombos << cb;
+        QObject::connect(cb,&QComboBox::currentIndexChanged,w,[this]{previewText->clear();report->clear();});
     }
 }
 
@@ -153,7 +170,10 @@ void MailMergeWidget::Impl::loadData()
     } else {
         table = readXlsxFile(xlsxEdit->text(), qMax(0, sheetCombo->currentIndex()), xlsxHeader->isChecked());
     }
-    preview->clear();
+    preview->clear();previewText->clear();
+    dataLoaded=table.ok();
+    recNo->setRange(1,qMax(1,int(table.rows.size())));
+    dataStatus->setText(dataLoaded?QObject::tr("Đã đọc %1 dòng · xem trước tối đa 30 dòng.").arg(table.rows.size()):QObject::tr("Chưa đọc được dữ liệu."));
     if (!table.ok()) {
         preview->setRowCount(0); preview->setColumnCount(0);
         showReport({table.error}, {}, QString());
@@ -171,6 +191,8 @@ void MailMergeWidget::Impl::loadData()
 
 bool MailMergeWidget::Impl::doCheck(bool quiet)
 {
+    if(!dataLoaded){showReport({QObject::tr("Nguồn đã thay đổi. Hãy đọc lại dữ liệu.")},{},QString());return false;}
+    if (tplEdit->text().trimmed()!=tplPath) {showReport({QObject::tr("Đường dẫn mẫu đã thay đổi. Hãy xác nhận mẫu mới.")},{},QString());return false;}
     if (tplPath.isEmpty() || !scan.ok) { showReport({QObject::tr("Chưa có mẫu hợp lệ.")}, {}, QString()); return false; }
     const Check c = validate(scan.fields, table, currentMapping());
     QStringList warn = c.warnings;
@@ -273,7 +295,10 @@ void MailMergeWidget::Impl::doRun()
 MailMergeWidget::MailMergeWidget(QWidget *parent) : QWidget(parent), d(new Impl)
 {
     d->w = this;
+    setObjectName(QStringLiteral("MailMergeWorkspace"));
+    setStyleSheet(QStringLiteral("QWidget#MailMergeWorkspace QGroupBox{border:1px solid #DCE5F2;border-radius:10px;margin-top:14px;padding:12px 8px 8px;} QWidget#MailMergeWorkspace QGroupBox::title{subcontrol-origin:margin;left:10px;padding:0 5px;color:#253D60;font-weight:600;}"));
     auto *outer = new QVBoxLayout(this);
+    outer->setContentsMargins(0,0,0,0);
     auto *scroll = new QScrollArea(this);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
@@ -359,10 +384,15 @@ MailMergeWidget::MailMergeWidget(QWidget *parent) : QWidget(parent), d(new Impl)
         connect(d->sheetCombo, qOverload<int>(&QComboBox::activated), this, [this](int) { d->loadData(); });
     }
     l2->addWidget(d->dataTabs);
-    auto *bLoad = mkBtn(tr("Đọc dữ liệu"), g2);
+    auto *bLoad = mkBtn(tr("Đọc dữ liệu"), g2);bLoad->setObjectName(QStringLiteral("MailMergeLoad"));
     l2->addWidget(bLoad);
+    d->dataStatus=new QLabel(tr("Chưa đọc dữ liệu."));d->dataStatus->setWordWrap(true);l2->addWidget(d->dataStatus);
+    d->dataTabs->setObjectName(QStringLiteral("MailMergeSources"));
+    d->pasteEdit->setObjectName(QStringLiteral("MailMergePaste"));
     d->preview = new QTableWidget; d->preview->setMaximumHeight(150);
     d->preview->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    d->preview->setAlternatingRowColors(true);
+    d->preview->setObjectName(QStringLiteral("MailMergeDataPreview"));
     l2->addWidget(d->preview);
     d->mapHost = new QWidget; d->mapForm = new QFormLayout(d->mapHost);
     l2->addWidget(d->mapHost);
@@ -372,9 +402,9 @@ MailMergeWidget::MailMergeWidget(QWidget *parent) : QWidget(parent), d(new Impl)
     auto *g3 = new QGroupBox(tr("3. Kiểm tra và xem trước"));
     auto *l3 = new QVBoxLayout(g3);
     auto *r3 = new QHBoxLayout;
-    auto *bCheck = mkBtn(tr("Kiểm tra"), g3);
+    auto *bCheck = d->btnCheck = mkBtn(tr("Kiểm tra"), g3);
     d->recNo = new QSpinBox; d->recNo->setRange(1, 1000000); d->recNo->setPrefix(tr("Bản ghi số "));
-    auto *bPrev = mkBtn(tr("Xem trước"), g3);
+    auto *bPrev = d->btnPreview = mkBtn(tr("Xem trước"), g3);
     r3->addWidget(bCheck); r3->addStretch(1); r3->addWidget(d->recNo); r3->addWidget(bPrev);
     l3->addLayout(r3);
     d->report = new QPlainTextEdit; d->report->setReadOnly(true); d->report->setMinimumHeight(90);
@@ -400,7 +430,9 @@ MailMergeWidget::MailMergeWidget(QWidget *parent) : QWidget(parent), d(new Impl)
     f4->addRow(tr("Thư mục kết quả:"), rowDir);
     l4->addLayout(f4);
     auto *r4 = new QHBoxLayout;
-    auto *bRun = mkBtn(tr("Tạo tệp"), g4); bRun->setDefault(false);
+    auto *bRun = d->btnRun = mkBtn(tr("Tạo tệp"), g4); bRun->setDefault(false);
+    bRun->setObjectName(QStringLiteral("MailMergeRun"));
+    bRun->setStyleSheet(QStringLiteral("QPushButton:enabled{background:#2864BA;color:white;border-radius:6px;padding:8px 16px;}"));
     d->btnOpenFolder = mkBtn(tr("Mở thư mục kết quả"), g4); d->btnOpenFolder->setEnabled(false);
     r4->addWidget(bRun); r4->addWidget(d->btnOpenFolder); r4->addStretch(1);
     l4->addLayout(r4);
@@ -409,7 +441,12 @@ MailMergeWidget::MailMergeWidget(QWidget *parent) : QWidget(parent), d(new Impl)
     lay->addWidget(g4);
     lay->addStretch(1);
 
+    d->updateActions();
     // ---- nối tín hiệu
+    connect(d->dataTabs,&QTabWidget::currentChanged,this,[this]{d->invalidateData();});
+    connect(d->pasteEdit,&QPlainTextEdit::textChanged,this,[this]{d->invalidateData();});
+    connect(d->csvEdit,&QLineEdit::textChanged,this,[this]{d->invalidateData();});
+    connect(d->xlsxEdit,&QLineEdit::textChanged,this,[this]{d->invalidateData();});
     connect(bBrowse, &QPushButton::clicked, this, [this]() {
         const QString p = QFileDialog::getOpenFileName(this, tr("Chọn mẫu"), QString(), kFilter);
         if (!p.isEmpty()) setTemplatePath(p);
