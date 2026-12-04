@@ -17,6 +17,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QProgressBar>
 #include <QResizeEvent>
 #include <QScrollArea>
 #include <QVBoxLayout>
@@ -157,6 +158,27 @@ HomePage::HomePage(QWidget* parent) : QWidget(parent) {
     auto* v = new QVBoxLayout(body);
     v->setContentsMargins(32, 26, 32, 24);
     v->setSpacing(14);
+
+    // Visible before the hero and above the scroll fold. No fake time-based progress.
+    m_preloadFrame = new QFrame(body);
+    m_preloadFrame->setObjectName(QStringLiteral("OfficePreload"));
+    m_preloadFrame->setStyleSheet(QStringLiteral("QFrame#OfficePreload{background:#F4F7FC;border:1px solid #D7E2F1;border-radius:9px;} QLabel#OfficePreloadLabel{color:#253D60;font-weight:600;} QProgressBar#OfficePreloadProgress{border:0;background:#E1E8F3;border-radius:4px;text-align:center;color:#253D60;} QProgressBar#OfficePreloadProgress::chunk{background:#4682D5;border-radius:4px;}"));
+    auto* preloadLayout = new QVBoxLayout(m_preloadFrame);
+    preloadLayout->setContentsMargins(14,9,14,9);
+    preloadLayout->setSpacing(5);
+    m_preloadLabel = new QLabel(m_preloadFrame);
+    m_preloadLabel->setObjectName(QStringLiteral("OfficePreloadLabel"));
+    m_preloadLabel->setWordWrap(true);
+    m_preloadProgress = new QProgressBar(m_preloadFrame);
+    m_preloadProgress->setObjectName(QStringLiteral("OfficePreloadProgress"));
+    m_preloadProgress->setAccessibleName(tr("Tiến độ chuẩn bị Office"));
+    m_preloadProgress->setRange(0,5);
+    m_preloadProgress->setFormat(QStringLiteral("%v / %m"));
+    m_preloadProgress->setFixedHeight(16);
+    preloadLayout->addWidget(m_preloadLabel);
+    preloadLayout->addWidget(m_preloadProgress);
+    v->addWidget(m_preloadFrame);
+    m_preloadFrame->hide();
 
     // ---- Băng chào ----
     auto* hero = new QFrame(body);
@@ -340,4 +362,15 @@ void HomePage::setRecent(const QStringList& files) {
 
 void HomePage::setEngineStatus(const QString& text) {
     m_status->setText(text);
+}
+
+void HomePage::setPreloadStatus(int completed, const QString& text) {
+    m_preloadLabel->setText(text);
+    m_preloadProgress->setValue(qBound(0,completed,5));
+    m_preloadFrame->show();
+    // Paint the current phase before a synchronous native engine call.
+    // Do not dispatch input events or enter a nested event loop.
+    m_preloadFrame->repaint();
+    m_preloadLabel->repaint();
+    m_preloadProgress->repaint();
 }
