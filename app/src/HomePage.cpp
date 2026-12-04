@@ -175,7 +175,20 @@ HomePage::HomePage(QWidget* parent) : QWidget(parent) {
     m_preloadProgress->setRange(0,5);
     m_preloadProgress->setFormat(QStringLiteral("%v / %m"));
     m_preloadProgress->setFixedHeight(16);
-    preloadLayout->addWidget(m_preloadLabel);
+    auto* phaseRow = new QHBoxLayout;
+    phaseRow->addWidget(m_preloadLabel,1);
+    m_skipPreloadTool = new QPushButton(tr("Bỏ qua công cụ này"),m_preloadFrame);
+    m_skipPreloadTool->setObjectName(QStringLiteral("OfficePreloadSkipTool"));
+    m_stopPreload = new QPushButton(tr("Dừng nạp trước"),m_preloadFrame);
+    m_stopPreload->setObjectName(QStringLiteral("OfficePreloadStop"));
+    m_stopPreload->setToolTip(tr("Dừng các lượt nạp trước còn lại trong phiên này. Công cụ vẫn mở bình thường khi cần."));
+    connect(m_skipPreloadTool,&QPushButton::clicked,this,&HomePage::skipPreloadTool);
+    connect(m_stopPreload,&QPushButton::clicked,this,&HomePage::stopPreload);
+    phaseRow->addWidget(m_skipPreloadTool);
+    phaseRow->addWidget(m_stopPreload);
+    m_skipPreloadTool->hide();
+    m_stopPreload->hide();
+    preloadLayout->addLayout(phaseRow);
     preloadLayout->addWidget(m_preloadProgress);
     v->addWidget(m_preloadFrame);
     m_preloadFrame->hide();
@@ -373,4 +386,11 @@ void HomePage::setPreloadStatus(int completed, const QString& text) {
     m_preloadFrame->repaint();
     m_preloadLabel->repaint();
     m_preloadProgress->repaint();
+}
+
+void HomePage::setPreloadActions(const QString& nextTool, bool canStop) {
+    m_skipPreloadTool->setVisible(canStop&&!nextTool.isEmpty());
+    if(!nextTool.isEmpty())
+        m_skipPreloadTool->setText(tr("Bỏ qua %1").arg(nextTool));
+    m_stopPreload->setVisible(canStop);
 }
