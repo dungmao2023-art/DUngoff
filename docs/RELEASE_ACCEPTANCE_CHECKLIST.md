@@ -30,7 +30,7 @@ Phần này là thứ tự nghiệm thu của các ID hiện có, không tạo b
 ### Bằng chứng nghiệm thu bắt buộc cho mỗi ca
 - Ghi ID/ca, SHA ứng viên, run URL, OS/cấu hình/RAM/DPI, tệp fixture hoặc hash (không upload tài liệu riêng tư), thao tác, kết quả mong đợi/thực tế, log/ảnh hoặc số đo.
 - Trạng thái: TODO → code → CI PASS → runtime PASS → accepted. FAIL/BLOCKED phải ghi nguyên nhân và ca tái hiện; không tăng stage CSV chỉ vì thêm checklist.
-- Khởi động: hiển thị tiến độ thực 9 bước (engine + 8 công cụ), tên bước, bỏ qua nạp trước; ứng viên không nạp khi có thao tác/tài liệu, chưa kiểm p95 Windows. Lệnh native đồng bộ vẫn có thể chặn trong một bước; không tuyên bố async hoàn toàn.
+- Khởi động: hiển thị tiến độ thực 5 bước (engine + 4 Office); Basic chỉ tạo khi mở, thông báo nạp riêng, tên bước, bỏ qua nạp trước; ứng viên không nạp khi có thao tác/tài liệu, chưa kiểm p95 Windows. Lệnh native đồng bộ vẫn có thể chặn trong một bước; không tuyên bố async hoàn toàn.
 - Mốc hiệu năng đề xuất để đo và xác nhận với chủ dự án: input-to-paint p95 ≤ 100 ms khi gõ/chọn, không treo UI ≥ 500 ms trong chuỗi thao tác thường, preload không làm xấu p95; ghi cả cold/warm và peak RAM, không loại mẫu chậm. Đây là mục tiêu mới, chưa phải kết quả đo.
 - Không mua thêm SDK/API/VPS chỉ để nghiệm thu. File PPTX gốc và test tương tác Windows thực hiện cục bộ; dùng runner hiện có. Không tự phát hành tag, không bỏ qua kiểm thử hay dùng patch thay full installer.
 
@@ -191,7 +191,7 @@ Yêu cầu chủ dự án: rà tất cả công cụ phụ từ giao diện đ�
 | E05.5 | Mail merge | Tạo trường, ghép dữ liệu, DOCX/PPTX/XLSX, xuất từng người/gộp Word, mở lại, không ghi đè; xuất PDF nếu hỗ trợ | Core và output PASS; ứng viên kế tiếp nối xuất PDF từng người bằng engine sẵn có, kiểm GUI tạo 2 PDF và hash mẫu gốc, chưa CI; fidelity và máy thật còn mở |
 | E05.6 | Đồng hồ | Bắt đầu/dừng/reset, countdown hết giờ, đóng/mở lại, báo đúng | Format/core PASS; đã sửa đồng hồ monotonic, giữ thời gian khi chuyển trang, reset/thông báo; test thao tác countdown, pause/resume và chuyển trang chưa CI |
 | E05.7 | Tool ngoài | Thiếu runtime báo rõ, xác nhận lần đầu/thay script, timeout/dừng; audit license/dependency | Core PASS; kiểm UI và runtime ngoài trên Windows |
-| E05.8 | Design/Diagram | Tạo từ mẫu, chỉnh chữ/hình/kết nối, kéo/resize, Undo, lưu .dungdesign, mở lại, xuất ảnh/PDF/chèn Office | Có creative QA riêng; đã thêm test Design/Diagram và điều hướng app đóng gói vào full CI Windows/Linux, chưa chạy xong |
+| E05.8 | Design/Diagram | Tạo từ mẫu, chỉnh chữ/hình/kết nối, kéo/resize, Undo, lưu .dungdesign, mở lại, xuất ảnh/PDF/chèn Office | Có creative QA riêng; ứng viên làm mới shell, nhóm thao tác, panel cuộn, giữ nguyên hành vi và cổng CI; cần kiểm ảnh UI Windows và thao tác |
 | E05.9 | Image | Mở ảnh, crop/rotate/resize/filter/Undo, export PNG/JPG, giữ nguồn, chèn Office | Có test ảnh thật, crop/rotate/Undo và xuất PNG/JPEG giữ nguồn; đã đưa vào cổng full CI, chưa có kết quả |
 | X08.2/X10.2 | Basic Data / tiện ích bảng | CSV/XLSX, ID số 0 đầu, lọc, tổng hợp, biểu đồ, xuất CSV/XLSX, gửi bảng/ảnh sang Office, đối chiếu số | Core PASS; đã đưa test Basic Data CSV/XLSX, lọc, tổng hợp, biểu đồ, PDF và bảng HTML vào full CI, còn chèn sang Excel thật và nghiệm thu máy người dùng |
 | E03.1 | Ghi chú | Tạo/tìm/sửa/xóa, tự lưu, khởi động lại, không mất ghi chú khi lọc | Workspace PASS; restart/GUI đầy đủ còn mở |

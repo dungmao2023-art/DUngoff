@@ -3,6 +3,7 @@
 #include "DesignDocument.h"
 #include "DesignTemplates.h"
 #include "DiagramLayout.h"
+#include "../shell/CreativeStyle.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QMimeData>
@@ -356,7 +357,7 @@ protected:
 class DesignPage final:public QWidget {
 public:
     explicit DesignPage(QWidget* parent=nullptr):QWidget(parent){
-        setObjectName("DungDesignPage");
+        setObjectName("DungDesignPage");dung::creativeui::style(this);
         auto* root=new QVBoxLayout(this);root->setContentsMargins(12,10,12,10);root->setSpacing(8);
         auto* heading=new QHBoxLayout;
         title=new QLabel(this);title->setStyleSheet("font-size:19px;font-weight:700;color:#24344C;");
@@ -370,16 +371,18 @@ public:
         button(bar,tr("Mới"),[this]{newDocument(history.document().diagram);});
         button(bar,tr("Mẫu"),[this]{chooseTemplate();});
         button(bar,tr("Mở"),[this]{const auto p=QFileDialog::getOpenFileName(this,tr("Mở thiết kế"),{},tr("Basic Design (*.dungdesign)"));if(!p.isEmpty())openFile(p);});
-        button(bar,tr("Lưu"),[this]{saveFile();});
-        button(bar,tr("Xuất PNG"),[this]{exportPng();});
-        auto* send=button(bar,tr("Sang Office"),[this]{if(officeImageTarget)officeImageTarget(renderForOffice());});send->setObjectName("DesignSendOffice");send->setToolTip(tr("Chèn thiết kế hiện tại dưới dạng ảnh vào tài liệu Office đang mở"));send->setEnabled(false);
-        button(bar,tr("Xuất PDF"),[this]{exportPdf();});
+        dung::creativeui::primary(button(bar,tr("Lưu"),[this]{saveFile();}));
+        auto* outputs=new QHBoxLayout;outputs->setSpacing(6);
+        button(outputs,tr("Xuất PNG"),[this]{exportPng();});
+        auto* send=button(outputs,tr("Sang Office"),[this]{if(officeImageTarget)officeImageTarget(renderForOffice());});send->setObjectName("DesignSendOffice");send->setToolTip(tr("Chèn thiết kế hiện tại dưới dạng ảnh vào tài liệu Office đang mở"));send->setEnabled(false);
+        button(outputs,tr("Xuất PDF"),[this]{exportPdf();});
         undoButton=button(bar,tr("↶"),[this]{undo();});undoButton->setToolTip(tr("Hoàn tác"));
         redoButton=button(bar,tr("↷"),[this]{redo();});redoButton->setToolTip(tr("Làm lại"));
         snapCheck=new QCheckBox(tr("Căn thông minh"),this);snapCheck->setChecked(true);bar->addWidget(snapCheck);
         bar->addStretch();button(bar,tr("Vừa khít"),[this]{view->fitPage();});root->addLayout(bar);
+        outputs->insertWidget(0,dung::creativeui::section(tr("XUẤT THIẾT KẾ"),this));outputs->addStretch();root->addLayout(outputs);
         auto* body=new QHBoxLayout;body->setSpacing(8);root->addLayout(body,1);
-        auto* insert=new QVBoxLayout;insert->addWidget(new QLabel(tr("THÊM ĐỐI TƯỢNG"),this));
+        auto* insert=new QVBoxLayout;insert->setContentsMargins(10,8,10,8);insert->setSpacing(5);insert->addWidget(dung::creativeui::section(tr("THÊM ĐỐI TƯỢNG"),this));
         button(insert,tr("Văn bản"),[this]{add("text");});
         button(insert,tr("Hình chữ nhật"),[this]{add("rect");});
         button(insert,tr("Hình tròn"),[this]{add("ellipse");});
@@ -387,28 +390,29 @@ public:
         button(insert,tr("Mũi tên"),[this]{add("arrow");});
         button(insert,tr("Hình ảnh"),[this]{insertImage();});
         auto* pasteImage=button(insert,tr("Dán ảnh"),[this]{if(!pasteClipboardImage())QMessageBox::information(this,tr("Dán ảnh"),tr("Clipboard chưa có ảnh hợp lệ hoặc thiết kế đã đạt giới hạn."));});pasteImage->setObjectName("DesignPasteImage");
+        insert->addWidget(dung::creativeui::section(tr("ĐƯỜNG NỐI"),this));
         linkButton=button(insert,tr("Nối hai khối"),[this]{connectSelected();});
         unlinkButton=button(insert,tr("Bỏ đường nối"),[this]{disconnectSelected();});
         routeStyle=new QComboBox(this);routeStyle->addItems({tr("Nối thẳng"),tr("Gấp khúc"),tr("Đường cong")});routeStyle->setCurrentIndex(1);insert->addWidget(routeStyle);
         routeButton=button(insert,tr("Đổi kiểu đường nối"),[this]{changeLinkRoute();});
         autoLayoutBtn=button(insert,tr("Tự bố trí sơ đồ"),[this]{autoLayout();});
         linkButton->setToolTip(tr("Chọn hai khối bằng Ctrl; nối theo thứ tự trái sang phải, hoặc trên xuống dưới."));
-        insert->addSpacing(10);
+        insert->addWidget(dung::creativeui::section(tr("TRANG THIẾT KẾ"),this));
         button(insert,tr("Màu nền"),[this]{
             auto d=history.document();const auto color=QColorDialog::getColor(d.background,this,tr("Màu nền"));
             if(color.isValid()){d.background=color;apply(std::move(d));}
         });
         button(insert,tr("Khổ thiết kế"),[this]{changePage();});insert->addStretch();
-        auto* left=new QWidget(this);left->setLayout(insert);left->setMaximumWidth(160);body->addWidget(left);
-        scene=new QGraphicsScene(this);view=new Canvas(scene,this);view->setBackgroundBrush(QColor("#DCE2EB"));
+        auto* left=dung::creativeui::panel(this);left->setLayout(insert);auto* leftScroll=new QScrollArea(this);leftScroll->setWidgetResizable(true);leftScroll->setWidget(left);leftScroll->setFixedWidth(176);body->addWidget(leftScroll);
+        scene=new QGraphicsScene(this);view=new Canvas(scene,this);view->setBackgroundBrush(QColor("#E8EDF5"));view->setStyleSheet("border:1px solid #D7E0ED;border-radius:8px;");
         view->setRenderHints(QPainter::Antialiasing|QPainter::SmoothPixmapTransform);
         view->setDragMode(QGraphicsView::RubberBandDrag);view->setViewportUpdateMode(QGraphicsView::MinimalViewportUpdate);
         view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);view->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         view->committed=[this]{commitMovement();};
         view->expandGroups=[this]{expandGroupSelection();};
         view->editText=[this](int id){editCanvasText(id);};body->addWidget(view,1);
-        auto* inspector=new QWidget(this);inspector->setMinimumWidth(190);inspector->setMaximumWidth(235);
-        auto* panel=new QVBoxLayout(inspector);panel->setContentsMargins(5,0,5,0);
+        auto* inspector=dung::creativeui::panel(this);inspector->setMinimumWidth(200);
+        auto* panel=new QVBoxLayout(inspector);panel->setContentsMargins(10,8,10,8);panel->setSpacing(6);panel->addWidget(dung::creativeui::section(tr("THUỘC TÍNH"),inspector));
         selection=new QLabel(tr("Chọn đối tượng"),inspector);selection->setWordWrap(true);panel->addWidget(selection);
         properties=new QWidget(inspector);auto* form=new QFormLayout(properties);form->setContentsMargins(0,0,0,0);
         text=new QTextEdit(properties);text->setMaximumHeight(80);text->setAcceptRichText(false);form->addRow(tr("Nội dung"),text);
@@ -432,7 +436,7 @@ public:
         objectOpacity=new QSpinBox(properties);objectOpacity->setObjectName("DesignObjectOpacity");objectOpacity->setRange(0,100);objectOpacity->setSuffix("%");form->addRow(tr("Độ đậm"),objectOpacity);
         rotation=spin(tr("Xoay"),-360,360);rotation->setSuffix(QString::fromUtf8("°"));
         panel->addWidget(properties);editTools=new QWidget(inspector);auto* edit=new QVBoxLayout(editTools);edit->setContentsMargins(0,0,0,0);
-        button(edit,tr("Áp dụng thuộc tính"),[this]{applyProperties();});
+        dung::creativeui::primary(button(edit,tr("Áp dụng thuộc tính"),[this]{applyProperties();}));
         imageEdit=button(edit,tr("Chỉnh ảnh…"),[this]{editPicture();});
         fillEdit=button(edit,tr("Màu hình"),[this]{changeColor(0);});strokeEdit=button(edit,tr("Màu viền"),[this]{changeColor(1);});
         shapeEdit=button(edit,tr("Hiệu ứng hình…"),[this]{editShape();});
@@ -450,7 +454,7 @@ public:
         ungroupBtn=button(multi,tr("Bỏ nhóm"),[this]{ungroupSelected();});
         button(multi,tr("Xóa các đối tượng"),[this]{removeSelected();});
         panel->addWidget(multiTools);
-        panel->addWidget(new QLabel(tr("LAYER · TRÊN XUỐNG DƯỚI"),inspector));
+        panel->addWidget(dung::creativeui::section(tr("LỚP · TRÊN XUỐNG DƯỚI"),inspector));
         layerSearch=new QLineEdit(inspector);layerSearch->setObjectName("DesignLayerSearch");layerSearch->setPlaceholderText(tr("Tìm layer…"));panel->addWidget(layerSearch);
         layers=new QListWidget(inspector);layers->setObjectName("DesignLayers");layers->setMinimumHeight(100);layers->setMaximumHeight(180);
         layers->setSelectionMode(QAbstractItemView::SingleSelection);panel->addWidget(layers);
@@ -465,7 +469,7 @@ public:
             if(row){if(auto* i=items.value(row->data(Qt::UserRole).toInt());i&&!i->node.locked&&!i->node.hidden){i->setSelected(true);expandGroupSelection();}}
             rebuilding=false;refreshInspector();updateLockButton();
         });
-        auto* scroll=new QScrollArea(this);scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);scroll->setWidget(inspector);scroll->setFixedWidth(240);body->addWidget(scroll);
+        auto* scroll=new QScrollArea(this);scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);scroll->setWidget(inspector);scroll->setFixedWidth(270);body->addWidget(scroll);
         connect(scene,&QGraphicsScene::selectionChanged,this,[this]{if(!rebuilding)refreshInspector();});
         auto shortcut=[this](const QKeySequence& key,std::function<void()> fn){auto* s=new QShortcut(key,this);s->setContext(Qt::WidgetWithChildrenShortcut);connect(s,&QShortcut::activated,this,[fn=std::move(fn)]{fn();});};
         // The main window routes Ctrl+S to the currently visible workspace.

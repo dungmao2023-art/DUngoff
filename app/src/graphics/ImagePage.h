@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 #include "ImagePixels.h"
+#include "../shell/CreativeStyle.h"
+#include <QTabWidget>
 #include <QWidget>
 #include <QApplication>
 #include <QClipboard>
@@ -223,7 +225,7 @@ private:
 class ImagePage final:public QWidget {
 public:
     explicit ImagePage(QWidget* parent=nullptr):QWidget(parent){
-        setObjectName("DungImagePage");
+        setObjectName("DungImagePage");dung::creativeui::style(this);
         auto* root=new QVBoxLayout(this);root->setContentsMargins(14,12,14,12);root->setSpacing(8);
         auto* header=new QHBoxLayout;auto* title=new QLabel(tr("Basic Image"),this);title->setStyleSheet("font-size:21px;font-weight:700;");
         header->addWidget(title);header->addStretch();status=new QLabel(this);status->setTextFormat(Qt::PlainText);header->addWidget(status);root->addLayout(header);
@@ -237,28 +239,31 @@ public:
         button(bar,tr("Xử lý hàng loạt"),[this]{batchDialog();});
         undoBtn=button(bar,tr("Hoàn tác"),[this]{undo();});redoBtn=button(bar,tr("Làm lại"),[this]{redo();});
         resetBtn=button(bar,tr("Khôi phục"),[this]{apply(PhotoSettings{});});
-        cropBtn=button(bar,tr("Cắt bằng chuột"),[this]{cropDialog();});
-        watermarkBtn=button(bar,tr("Watermark"),[this]{watermarkDialog();});
-        original=new QCheckBox(tr("Xem ảnh gốc"),this);bar->addWidget(original);bar->addStretch();
-        exportBtn=button(bar,tr("Xuất ảnh"),[this]{exportDialog();});
-        sendOffice=button(bar,tr("Sang Office"),[this]{if(officeImageTarget)officeImageTarget(renderForOffice());});sendOffice->setObjectName("ImageSendOffice");sendOffice->setToolTip(tr("Chèn ảnh đã chỉnh sửa vào tài liệu Office đang mở"));root->addLayout(bar);
+        auto* imageTools=new QHBoxLayout;imageTools->setSpacing(6);imageTools->addWidget(dung::creativeui::section(tr("CHỈNH ẢNH"),this));
+        cropBtn=button(imageTools,tr("Cắt bằng chuột"),[this]{cropDialog();});
+        watermarkBtn=button(imageTools,tr("Watermark"),[this]{watermarkDialog();});
+        original=new QCheckBox(tr("Xem ảnh gốc"),this);imageTools->addWidget(original);imageTools->addStretch();bar->addStretch();
+        exportBtn=button(bar,tr("Xuất ảnh"),[this]{exportDialog();});dung::creativeui::primary(exportBtn);
+        sendOffice=button(bar,tr("Sang Office"),[this]{if(officeImageTarget)officeImageTarget(renderForOffice());});sendOffice->setObjectName("ImageSendOffice");sendOffice->setToolTip(tr("Chèn ảnh đã chỉnh sửa vào tài liệu Office đang mở"));root->addLayout(bar);root->addLayout(imageTools);
         auto* body=new QHBoxLayout;root->addLayout(body,1);
         preview=new QLabel(tr("Mở ảnh để bắt đầu chỉnh sửa"),this);preview->setObjectName("ImagePreview");
         preview->setAlignment(Qt::AlignCenter);preview->setMinimumSize(180,160);preview->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
         preview->setStyleSheet("background:#E4E9F0;border:1px solid #CED7E4;border-radius:8px;");body->addWidget(preview,1);
-        auto* controls=new QWidget(this);auto* form=new QFormLayout(controls);form->setContentsMargins(10,10,10,10);
+        auto* controls=dung::creativeui::panel(this);auto* controlLayout=new QVBoxLayout(controls);controlLayout->setContentsMargins(10,10,10,10);controlLayout->addWidget(dung::creativeui::section(tr("CHỈNH SỬA ẢNH"),controls));auto* tabs=new QTabWidget(controls);tabs->setObjectName("CreativeImageTabs");controlLayout->addWidget(tabs);auto* colorPage=new QWidget(tabs);auto* geometryPage=new QWidget(tabs);tabs->addTab(colorPage,tr("Màu sắc"));tabs->addTab(geometryPage,tr("Hình học"));auto* form=new QFormLayout(colorPage);form->setContentsMargins(10,10,10,10);
         auto spin=[&](const QString& label,int lo,int hi,int value){
             auto* s=new QSpinBox(controls);s->setRange(lo,hi);s->setValue(value);s->setSuffix("%");form->addRow(label,s);return s;
         };
         brightness=spin(tr("Độ sáng"),-100,100,0);contrast=spin(tr("Tương phản"),-100,100,0);
         saturation=spin(tr("Bão hòa"),-100,100,0);opacity=spin(tr("Độ đậm"),0,100,100);
+        gray=new QCheckBox(tr("Đen trắng"),controls);form->addRow(gray);
+        form=new QFormLayout(geometryPage);form->setContentsMargins(10,10,10,10);
         left=spin(tr("Cắt trái"),0,99,0);top=spin(tr("Cắt trên"),0,99,0);right=spin(tr("Cắt phải"),0,99,0);bottom=spin(tr("Cắt dưới"),0,99,0);
-        gray=new QCheckBox(tr("Đen trắng"),controls);flipH=new QCheckBox(tr("Lật ngang"),controls);flipV=new QCheckBox(tr("Lật dọc"),controls);
-        form->addRow(gray);form->addRow(flipH);form->addRow(flipV);
+        flipH=new QCheckBox(tr("Lật ngang"),controls);flipV=new QCheckBox(tr("Lật dọc"),controls);
+        form->addRow(flipH);form->addRow(flipV);
         rotation=new QComboBox(controls);rotation->addItems({"0°","90°","180°","270°"});form->addRow(tr("Xoay ảnh"),rotation);
-        applyBtn=new QPushButton(tr("Áp dụng chỉnh sửa"),controls);form->addRow(applyBtn);
-        auto* note=new QLabel(tr("Ảnh gốc không bị thay đổi. Xuất sang một tệp mới khi hoàn tất."),controls);note->setWordWrap(true);form->addRow(note);
-        panel=new QScrollArea(this);panel->setWidgetResizable(true);panel->setWidget(controls);panel->setFixedWidth(268);body->addWidget(panel);
+        applyBtn=new QPushButton(tr("Áp dụng chỉnh sửa"),controls);dung::creativeui::primary(applyBtn);controlLayout->addWidget(applyBtn);
+        auto* note=new QLabel(tr("Ảnh gốc không bị thay đổi. Xuất sang một tệp mới khi hoàn tất."),controls);note->setWordWrap(true);controlLayout->addWidget(note);controlLayout->addStretch();
+        panel=new QScrollArea(this);panel->setWidgetResizable(true);panel->setWidget(controls);panel->setFixedWidth(290);body->addWidget(panel);
         timer=new QTimer(this);timer->setSingleShot(true);timer->setInterval(60);
         connect(timer,&QTimer::timeout,this,[this]{refreshPreview();});
         auto schedule=[this]{if(!syncing)timer->start();};

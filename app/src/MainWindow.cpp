@@ -226,7 +226,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     m_startupDetail=new QLabel(tr("Đang chuẩn bị khởi động…"),m_startupProgress);
     m_startupDetail->setObjectName(QStringLiteral("StartupDetail"));m_startupDetail->setWordWrap(true);
     m_startupBar=new QProgressBar(m_startupProgress);m_startupBar->setObjectName(QStringLiteral("StartupProgressBar"));
-    m_startupBar->setRange(0,9);m_startupBar->setValue(0);m_startupBar->setFormat(QStringLiteral("%v/%m · %p%"));
+    m_startupBar->setRange(0,5);m_startupBar->setValue(0);m_startupBar->setFormat(QStringLiteral("%v/%m · %p%"));
     m_startupBar->setAccessibleName(tr("Tiến trình khởi tạo công cụ"));m_startupBar->setMinimumWidth(104);m_startupBar->setMaximumWidth(250);m_startupBar->setFixedHeight(19);
     m_startupSkip=new QPushButton(tr("Bỏ qua nạp trước"),m_startupProgress);
     m_startupSkip->setObjectName(QStringLiteral("StartupSkip"));
@@ -980,6 +980,16 @@ void MainWindow::showTemplates() {
 
 QWidget* MainWindow::ensureCreativePage(int index){
     QWidget* page=nullptr;bool created=false;QElapsedTimer elapsed;elapsed.start();
+    const bool cold=index==0?!m_design:index==1?!m_diagram:index==2?!m_image:index==3?!m_data:false;
+    QLabel loading(this);
+    if(cold&&isVisible()){
+        const QStringList names{"Basic Design","Basic Diagram","Basic Image","Basic Data"};
+        loading.setText(tr("Đang mở %1…").arg(names.value(index)));
+        loading.setStyleSheet("background:#FFFFFF;border:1px solid #CBD8EC;border-radius:10px;padding:16px;color:#2459A0;font-weight:600;");
+        loading.setAlignment(Qt::AlignCenter);loading.adjustSize();
+        loading.move((width()-loading.width())/2,(height()-loading.height())/2);
+        loading.show();loading.raise();loading.repaint();
+    }
     if(index==0||index==1){
         auto*& design=index==1?m_diagram:m_design;
         if(!design){design=new dung::design::DesignPage(m_stack);m_stack->addWidget(design);
@@ -1199,19 +1209,18 @@ int MainWindow::checkOfficeWarmup(const QString& dir){
 
 void MainWindow::updateStartupProgress(const QString& detail){
     if(!m_startupProgress)return;
-    const int creative=int(m_design!=nullptr)+int(m_diagram!=nullptr)+int(m_image!=nullptr)+int(m_data!=nullptr);
     int office=0;
     for(int i=0;i<4;++i)if(i<m_officeWarmStep||(m_officeUsedMask&(1u<<i)))++office;
-    const int processed=(m_startupEngineDone?1:0)+office+creative;
+    const int processed=(m_startupEngineDone?1:0)+office;
     m_startupBar->setValue(processed);
-    const bool finished=processed==9;
+    const bool finished=processed==5;
     QString text=detail;
     if(text.isEmpty()){
-        if(finished)text=m_officeWarmFailedMask?tr("Đã kiểm tra 8 công cụ · Một số công cụ sẽ nạp lại khi mở."):tr("Đã nạp trước 8 công cụ.");
+        if(finished)text=m_officeWarmFailedMask?tr("Đã kiểm tra 4 công cụ Office · Một số công cụ sẽ nạp lại khi mở."):tr("Đã nạp trước 4 công cụ Office.");
         else if(m_startupSkipped)text=tr("Đã bỏ qua nạp trước · Công cụ sẽ nạp khi mở.");
         else if(!m_startupEngineDone)text=tr("Đang chuẩn bị engine tài liệu…");
         else if(m_stack->currentWidget()!=m_home||m_tabs->count()!=0)text=tr("Tạm dừng nạp trước · Ưu tiên công việc của bạn.");
-        else text=tr("Đã xử lý %1/8 công cụ · Sẽ tiếp tục khi bạn rảnh.").arg(office+creative);
+        else text=tr("Đã xử lý %1/4 công cụ Office · Sẽ tiếp tục khi bạn rảnh.").arg(office);
     }
     m_startupDetail->setText(text);
     m_startupSkip->setEnabled(!m_startupBusy&&!m_startupSkipped&&!finished&&!m_startupEngineFailed);
@@ -1237,19 +1246,10 @@ void MainWindow::startCreativeWarmup(){
             QApplication::mouseButtons()==Qt::NoButton&&!QApplication::activeModalWidget()&&
             !QApplication::activePopupWidget()&&!QApplication::overrideCursor();
     },[this]{
-        // Follow with the already-existing creative workspace preload.
-        // Each idle tick performs at most one initialization. Skip document
-        // warmup while a user tab exists, without touching its native view.
+        // Basic workspaces are lazy-created only when opened.
         if(warmNextOfficeTool())return false;
-        int next=!m_design?0:!m_diagram?1:!m_image?2:!m_data?3:-1;
-        if(next>=0){
-            const QStringList names{"Basic Design","Basic Diagram","Basic Image","Basic Data"};
-            m_startupBusy=true;updateStartupProgress(tr("Đang nạp trước %1…").arg(names[next]));
-            ensureCreativePage(next);
-            m_startupBusy=false;updateStartupProgress();
-        }
-        const bool done=m_design&&m_diagram&&m_image&&m_data&&m_officeWarmStep>=4;
-        if(done)updateStartupProgress(m_officeWarmFailedMask?tr("Hoàn tất các bước nạp trước · Có công cụ cần nạp lại khi mở."):tr("Đã nạp trước 8 công cụ."));
+        const bool done=m_officeWarmStep>=4;
+        if(done)updateStartupProgress(m_officeWarmFailedMask?tr("Hoàn tất nạp trước · Có công cụ cần nạp lại khi mở."):tr("Đã nạp trước Word, Excel, PowerPoint và PDF."));
         return done;
     });
 }
@@ -2453,9 +2453,9 @@ int MainWindow::captureCreativeWorkspace(const QString& dir){
     // Verify the real startup UI without launching the engine a second time.
     m_startupEngineDone=true;m_officeWarmStep=2;
     updateStartupProgress(tr("Đang nạp trước PowerPoint…"));QApplication::processEvents();
-    check(m_startupProgress->isVisible()&&m_startupBar->maximum()==9&&m_startupBar->value()==7&&m_startupDetail->text().contains("PowerPoint"),"Startup progress counts only completed steps");
+    check(m_startupProgress->isVisible()&&m_startupBar->maximum()==5&&m_startupBar->value()==3&&m_startupDetail->text().contains("PowerPoint"),"Startup progress counts only completed steps");
     check(grab().save(QDir(dir).filePath("startup-progress.png")),"Capture real startup progress banner");
-    m_startupSkip->click();check(m_startupSkipped&&m_startupBar->value()==7&&!m_startupSkip->isEnabled(),"Skip preserves real progress and disables further preload");
+    m_startupSkip->click();check(m_startupSkipped&&m_startupBar->value()==3&&!m_startupSkip->isEnabled(),"Skip preserves real progress and disables further preload");
     m_startupProgress->hide();
     check(m_design->useTemplate("banner")&&m_diagram->useTemplate("flow"),"Populate independent editable templates");
     dung::data::Table sample;QString reason;

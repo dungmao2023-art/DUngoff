@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 #include "CsvModel.h"
+#include "../shell/CreativeStyle.h"
+#include <QTabWidget>
 #include "../tableutil/XlsxSource.h"
 #include <QInputDialog>
 #include <QWidget>
@@ -173,15 +175,16 @@ private:
 class DataPage final:public QWidget {
 public:
     explicit DataPage(QWidget* parent=nullptr):QWidget(parent){
-        setObjectName("DungDataPage");
+        setObjectName("DungDataPage");dung::creativeui::style(this);
         auto* root=new QVBoxLayout(this);root->setContentsMargins(14,12,14,12);root->setSpacing(8);
         auto* heading=new QLabel(QStringLiteral("Basic Data · Phân tích dữ liệu"),this);heading->setStyleSheet("font-size:21px;font-weight:700;");root->addWidget(heading);
         auto* top=new QHBoxLayout;
-        auto* open=new QPushButton(QStringLiteral("Mở XLSX / CSV"),this);top->addWidget(open);
+        auto* open=new QPushButton(QStringLiteral("Mở XLSX / CSV"),this);dung::creativeui::primary(open);top->addWidget(open);
         delimiter=new QComboBox(this);delimiter->addItem(QStringLiteral("Dấu phẩy (,)"),",");delimiter->addItem(QStringLiteral("Chấm phẩy (;)"),";");delimiter->addItem("Tab","\t");top->addWidget(delimiter);
         auto* sample=new QPushButton(QStringLiteral("Dữ liệu mẫu"),this);top->addWidget(sample);
         excelBtn=new QPushButton(QStringLiteral("Vùng Excel đang chọn"),this);excelBtn->hide();top->addWidget(excelBtn);top->addStretch();
         fileLabel=new QLabel(QStringLiteral("Chưa mở dữ liệu"),this);fileLabel->setTextFormat(Qt::PlainText);top->addWidget(fileLabel);root->addLayout(top);
+        root->addWidget(dung::creativeui::section(QStringLiteral("PHÂN TÍCH & LỌC"),this));
         auto* filters=new QHBoxLayout;
         filters->addWidget(new QLabel(QStringLiteral("Nhóm theo"),this));group=new QComboBox(this);filters->addWidget(group,1);
         filters->addWidget(new QLabel(QStringLiteral("Chỉ tiêu"),this));number=new QComboBox(this);filters->addWidget(number,1);
@@ -190,11 +193,13 @@ public:
         filter=new QLineEdit(this);filter->setPlaceholderText(QStringLiteral("Lọc theo nội dung"));filters->addWidget(filter,1);root->addLayout(filters);
         auto* stats=new QHBoxLayout;
         for(auto** label:{&rowsLabel,&groupsLabel,&sumLabel,&skippedLabel}){
-            *label=new QLabel(this);(*label)->setStyleSheet("background:#EEF4FA;border-radius:6px;padding:10px;font-weight:600;");
+            *label=new QLabel(this);(*label)->setStyleSheet("background:#FFFFFF;border:1px solid #DFE6F0;border-radius:9px;padding:12px;color:#264F84;font-weight:700;");
             (*label)->setTextFormat(Qt::PlainText);stats->addWidget(*label,1);
         }
         root->addLayout(stats);
         warning=new QLabel(this);warning->setWordWrap(true);warning->setTextFormat(Qt::PlainText);root->addWidget(warning);
+        auto* resultTabs=new QTabWidget(this);resultTabs->setObjectName("CreativeDataResults");
+        auto* chartPage=new QWidget(resultTabs);auto* chartLayout=new QVBoxLayout(chartPage);chartLayout->setContentsMargins(8,8,8,8);
         auto* dashboardTools=new QHBoxLayout;
         dualChart=new QCheckBox(QStringLiteral("Hai biểu đồ"),this);dualChart->setChecked(true);dashboardTools->addWidget(dualChart);
         secondMetric=new QComboBox(this);secondMetric->setObjectName("DataSecondMetric");
@@ -207,7 +212,7 @@ public:
         dashboardTools->addStretch();
         auto* saveConfig=new QPushButton(QStringLiteral("Lưu cấu hình"),this);dashboardTools->addWidget(saveConfig);
         auto* loadConfig=new QPushButton(QStringLiteral("Mở cấu hình"),this);dashboardTools->addWidget(loadConfig);
-        root->addLayout(dashboardTools);
+        chartLayout->addLayout(dashboardTools);
         connect(saveConfig,&QPushButton::clicked,this,[this]{
             auto path=QFileDialog::getSaveFileName(this,QStringLiteral("Lưu cấu hình phân tích"),{},QStringLiteral("Basic Data (*.dungdata)"));
             if(path.isEmpty())return;if(!path.endsWith(".dungdata",Qt::CaseInsensitive))path+=".dungdata";
@@ -222,22 +227,22 @@ public:
         auto* charts=new QHBoxLayout(dashboard);charts->setContentsMargins(0,0,0,0);charts->setSpacing(8);
         chart=new Bars(dashboard);chart->setObjectName("DataPrimaryChart");charts->addWidget(chart,1);
         secondChart=new Bars(dashboard);secondChart->setObjectName("DataSecondaryChart");charts->addWidget(secondChart,1);
-        root->addWidget(dashboard,1);
+        chartLayout->addWidget(dashboard,1);resultTabs->addTab(chartPage,QStringLiteral("Biểu đồ"));
         model=new GroupModel(this);auto* table=new QTableView(this);
         auto* sorted=new QSortFilterProxyModel(this);sorted->setSourceModel(model);sorted->setSortRole(Qt::UserRole);
         sorted->setSortCaseSensitivity(Qt::CaseInsensitive);table->setModel(sorted);table->setAlternatingRowColors(true);
         table->setSortingEnabled(true);table->sortByColumn(-1,Qt::AscendingOrder);
         table->setSelectionBehavior(QAbstractItemView::SelectRows);table->setEditTriggers(QAbstractItemView::NoEditTriggers);
         table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);table->horizontalHeader()->setStretchLastSection(true);
-        root->addWidget(table,1);
+        resultTabs->addTab(table,QStringLiteral("Bảng tổng hợp"));root->addWidget(resultTabs,1);
         auto* footer=new QHBoxLayout;auto* info=new QLabel(QStringLiteral("Chỉ đọc dữ liệu nguồn · Không chạy công thức trong CSV"),this);footer->addWidget(info);footer->addStretch();
-        chartExport=new QPushButton(QStringLiteral("Xuất dashboard PNG"),this);footer->addWidget(chartExport);
+        chartExport=new QPushButton(QStringLiteral("Xuất PNG"),this);footer->addWidget(chartExport);
         pdfExport=new QPushButton(QStringLiteral("Xuất PDF"),this);footer->addWidget(pdfExport);
         sendOffice=new QPushButton(QStringLiteral("Sang Office"),this);sendOffice->setObjectName("DataSendOffice");sendOffice->setToolTip(QStringLiteral("Chèn biểu đồ hiện tại vào tài liệu Office"));footer->addWidget(sendOffice);
         connect(sendOffice,&QPushButton::clicked,this,[this]{if(officeImageTarget)officeImageTarget(renderForOffice());});
         sendTable=new QPushButton(QStringLiteral("Bảng → Excel"),this);sendTable->setObjectName("DataSendTable");sendTable->setToolTip(QStringLiteral("Tạo bảng tính mới chứa bảng tổng hợp có thể chỉnh sửa"));footer->addWidget(sendTable);
         connect(sendTable,&QPushButton::clicked,this,[this]{if(officeTableTarget)officeTableTarget(summaryHtml());});
-        exportBtn=new QPushButton(QStringLiteral("Xuất bảng tổng hợp CSV"),this);footer->addWidget(exportBtn);root->addLayout(footer);
+        exportBtn=new QPushButton(QStringLiteral("Xuất CSV"),this);dung::creativeui::primary(exportBtn);footer->addWidget(exportBtn);root->addLayout(footer);
         timer=new QTimer(this);timer->setSingleShot(true);timer->setInterval(180);
         connect(timer,&QTimer::timeout,this,[this]{refresh();});
         connect(filter,&QLineEdit::textChanged,this,[this]{timer->start();});
