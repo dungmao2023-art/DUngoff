@@ -63,4 +63,4 @@ An toàn (đã có kiểm thử):
 ## Chưa làm
 
 - Ghim **lên thanh ribbon** của từng ứng dụng: hiện chỉ ghim ở đầu trang Công cụ.
-- Chưa kiểm tra giao diện trên máy thật; CI chỉ chạy bộ kiểm thử không giao diện và biên dịch.
+- Chưa kiểm tra đầy đủ giao diện trên máy thật. Cổng công cụ phụ trong RELEASE_ACCEPTANCE_CHECKLIST.md theo dõi kiểm thử thẻ thật và đầu ra. Chụp màn hình dùng chung luồng chọn tài liệu Word/Excel/PPT và chèn ảnh của Design/Image; chưa nghiệm thu trên cả ba ứng dụng.
