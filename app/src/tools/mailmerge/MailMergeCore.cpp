@@ -51,12 +51,26 @@ bool readPackage(const QString &path, Package &pkg, QString *err, const QString 
             }
         }
     }
+    constexpr qint64 maxPart=128LL*1024*1024,maxTotal=256LL*1024*1024;
+    if(fi.size()>maxTotal){*err=QObject::tr("Tệp Office vượt 256 MiB; hãy chia nhỏ dữ liệu.");return false;}
     QZipReader zr(path);
     if (!zr.isReadable()) { *err = QObject::tr("Không đọc được tệp (không phải .docx/.xlsx hợp lệ hoặc tệp hỏng)."); return false; }
     const auto infos = zr.fileInfoList();
-    for (const auto &e : infos) {
-        if (e.isDir) continue;
-        pkg.entries.append({e.filePath, zr.fileData(e.filePath)});
+    if(infos.size()>20000){*err=QObject::tr("Gói Office có quá nhiều thành phần.");return false;}
+    qint64 declared=0;
+    QSet<QString> names;
+    for(const auto &e:infos){
+        if(e.isDir)continue;
+        if(e.size<0||e.size>maxPart||declared>maxTotal-e.size||names.contains(e.filePath)){
+            *err=QObject::tr("Gói Office quá lớn hoặc có thành phần trùng lặp.");return false;
+        }
+        names.insert(e.filePath);declared+=e.size;
+    }
+    for(const auto &e:infos){
+        if(e.isDir)continue;
+        auto data=zr.fileData(e.filePath);
+        if(data.size()!=e.size){*err=QObject::tr("Không đọc đủ thành phần %1.").arg(e.filePath);return false;}
+        pkg.entries.append({e.filePath,std::move(data)});
     }
     if (!requiredEntry.isEmpty() && pkg.indexOf(requiredEntry) < 0) {
         *err = QObject::tr("Tệp không đúng định dạng (thiếu %1).").arg(requiredEntry);
@@ -1087,7 +1101,7 @@ Table readXlsxFile(const QString &path, int sheetIndex, bool firstRowIsHeader)
             if (r.readNext() != QXmlStreamReader::StartElement) continue;
             if (r.name() == QLatin1String("row")) {
                 rowNum = r.attributes().hasAttribute(QLatin1String("r")) ? r.attributes().value(QLatin1String("r")).toInt() - 1 : rowNum + 1;
-                if (++rowCount > kMaxRows) { t.warnings << QObject::tr("Chỉ đọc %1 dòng đầu của sheet.").arg(kMaxRows); break; }
+                if(++rowCount>kMaxRows){t.error=QObject::tr("Sheet vượt %1 dòng; hãy chia nhỏ dữ liệu. Không xuất từ danh sách bị cắt.").arg(kMaxRows);return t;}
             } else if (r.name() == QLatin1String("c")) {
                 const QString ref = r.attributes().value(QLatin1String("r")).toString();
                 const QString type = r.attributes().value(QLatin1String("t")).toString();
@@ -1109,6 +1123,9 @@ Table readXlsxFile(const QString &path, int sheetIndex, bool firstRowIsHeader)
                     }
                 }
                 if (!hasV) continue;
+                if(rowNum<0||rowNum>=1048576||col<0||col>=1024){
+                    t.error=QObject::tr("Vị trí ô không hợp lệ hoặc vượt 1024 cột.");return t;
+                }
                 QString out;
                 if (type == QLatin1String("s")) { const int i = v.toInt(); out = (i >= 0 && i < shared.size()) ? shared[i] : QString(); }
                 else if (type == QLatin1String("b")) out = (v == QLatin1String("1")) ? QStringLiteral("TRUE") : QStringLiteral("FALSE");
@@ -1135,6 +1152,9 @@ Table readXlsxFile(const QString &path, int sheetIndex, bool firstRowIsHeader)
     }
     if (cells.isEmpty()) { t.error = QObject::tr("Sheet không có dữ liệu."); return t; }
     int maxCol = 0; for (auto it = cells.begin(); it != cells.end(); ++it) maxCol = qMax(maxCol, it.value().isEmpty() ? 0 : it.value().lastKey());
+    if(qint64(maxCol+1)*cells.size()>2000000){
+        t.error=QObject::tr("Sheet vượt 2 triệu ô; hãy chia nhỏ danh sách.");return t;
+    }
     QVector<QStringList> rows;
     const int firstRow = cells.firstKey();
     for (auto it = cells.begin(); it != cells.end(); ++it) {

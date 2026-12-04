@@ -9,6 +9,7 @@
 #include <QTemporaryDir>
 #include <iostream>
 #include <private/qzipreader_p.h>
+#include <private/qzipwriter_p.h>
 
 using namespace mailmerge;
 static int g_fail = 0, g_pass = 0;
@@ -133,6 +134,24 @@ int main(int argc, char **argv)
     CHECK(back.ok() && back.rows.size() >= 2 && back.rows[0].value(0) == "Kính gửi Lê Văn Cường", "xlsx: đọc lại tệp xuất ra đúng nội dung");
     CHECK(bytes(xlsxT) == xlsxBefore, "xlsx: mẫu gốc không đổi");
     CHECK(!renderOne(xlsxT, out + "/x.xlsm", xv).ok, "xlsx: xuất đổi đuôi khác loại bị từ chối");
+
+    // Create a real OOXML copy with an oversized worksheet. A partial table
+    // must never be usable for generation of recipient documents.
+    const QString tooMany=out+"/too-many-rows.xlsx";
+    {
+        QZipReader src(fx+"/danh-sach.xlsx");
+        QZipWriter dst(tooMany);
+        QByteArray sheet("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>");
+        sheet+="<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>Header</t></is></c></row>";
+        for(int n=2;n<=50001;++n)sheet+="<row r=\""+QByteArray::number(n)+"\"/>";
+        sheet+="</sheetData></worksheet>";
+        for(const auto &e:src.fileInfoList())if(!e.isDir)
+            dst.addFile(e.filePath,e.filePath==QStringLiteral("xl/worksheets/sheet1.xml")?sheet:src.fileData(e.filePath));
+        dst.close();
+        CHECK(dst.status()==QZipWriter::NoError,"create oversized worksheet fixture");
+    }
+    const auto oversized=readXlsxFile(tooMany,0,true);
+    CHECK(!oversized.ok()&&oversized.rows.isEmpty()&&oversized.error.contains("50000"),"xlsx rejects truncated recipient list instead of exporting partial records");
 
     // ================= Loại tệp không hỗ trợ =================
     QFile(out + "/macro.xlsm").open(QIODevice::WriteOnly);
