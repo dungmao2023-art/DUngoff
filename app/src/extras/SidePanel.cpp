@@ -643,7 +643,7 @@ void SidePanel::moveTask(const QString& id,int status) {
 QWidget* SidePanel::buildCalendar() {
     auto* w = new QWidget(this);
     auto* v = new QVBoxLayout(w);
-    m_cal = new QCalendarWidget(w);
+    m_cal = new QCalendarWidget(w);m_cal->setObjectName(QStringLiteral("WorkspaceCalendar"));
     m_cal->setGridVisible(true);
     m_cal->setFirstDayOfWeek(Qt::Monday);
     m_cal->setLocale(QLocale(QLocale::Vietnamese,QLocale::Vietnam));
@@ -661,7 +661,7 @@ QWidget* SidePanel::buildCalendar() {
     connect(today,&QPushButton::clicked,this,[this]{m_cal->setSelectedDate(QDate::currentDate());});
     detail->addWidget(today,0,Qt::AlignLeft);
     detail->addWidget(new QLabel(tr("Ghi chú ngày đang chọn"),details));
-    m_dayNote = new QPlainTextEdit(w);
+    m_dayNote = new QPlainTextEdit(w);m_dayNote->setObjectName(QStringLiteral("WorkspaceDayNote"));
     m_dayNote->setPlaceholderText(tr("Ghi chú riêng cho ngày này…"));
     m_dayNote->setMaximumHeight(100);
     detail->addWidget(m_dayNote);
@@ -672,16 +672,16 @@ QWidget* SidePanel::buildCalendar() {
         markCalendar(); scheduleSave();
     });
     auto* row = new QHBoxLayout;
-    m_eventTitle = new QLineEdit(w);
+    m_eventTitle = new QLineEdit(w);m_eventTitle->setObjectName(QStringLiteral("WorkspaceEventTitle"));
     m_eventTitle->setPlaceholderText(tr("Thêm việc cá nhân cho ngày đang chọn"));
     auto* add = new QPushButton(tr("Thêm"), w);
-    add->setObjectName(QStringLiteral("WorkPrimary"));
+    add->setObjectName(QStringLiteral("WorkspaceEventAdd"));
     row->addWidget(m_eventTitle, 1);
     row->addWidget(add);
     detail->addLayout(row);
     m_eventList = new QListWidget(details);m_eventList->setObjectName(QStringLiteral("WorkCalendarEvents"));
     detail->addWidget(m_eventList,1);
-    auto* del = new QPushButton(tr("Xoá mục đang chọn"), w);
+    auto* del = new QPushButton(tr("Xoá mục đang chọn"), w);del->setObjectName(QStringLiteral("WorkspaceEventDelete"));
     detail->addWidget(del);
     auto* hint = new QLabel(tr("Lịch gồm việc cá nhân và hạn chót của dự án đang chọn. Nhấp đúp để sửa việc dự án hoặc đánh dấu việc cá nhân."), details);
     hint->setStyleSheet(QStringLiteral("color:#697992;font-size:11px;"));
@@ -787,14 +787,14 @@ QWidget* SidePanel::buildContacts() {
     auto* w = new QWidget(this);
     auto* v = new QVBoxLayout(w);
     auto* top = new QHBoxLayout;
-    m_search = new QLineEdit(w);
+    m_search = new QLineEdit(w);m_search->setObjectName(QStringLiteral("WorkspaceContactSearch"));m_search->setClearButtonEnabled(true);
     m_search->setPlaceholderText(tr("Tìm tên, số điện thoại, email…"));
-    m_filter = new QComboBox(w);
+    m_filter = new QComboBox(w);m_filter->setObjectName(QStringLiteral("WorkspaceContactFilter"));
     m_filter->addItem(tr("Mọi trạng thái"));
     m_filter->addItems(kStatuses);
     top->addWidget(m_search, 1);top->addWidget(m_filter);
     v->addLayout(top);
-    m_table = new QTableWidget(0, 4, w);
+    m_table = new QTableWidget(0, 4, w);m_table->setObjectName(QStringLiteral("WorkspaceContactTable"));
     m_table->setHorizontalHeaderLabels({tr("Tên"), tr("Điện thoại"), tr("Email"), tr("Trạng thái")});
     m_table->horizontalHeader()->setSectionResizeMode(0,QHeaderView::Stretch);
     m_table->horizontalHeader()->setSectionResizeMode(1,QHeaderView::ResizeToContents);
@@ -808,8 +808,8 @@ QWidget* SidePanel::buildContacts() {
     v->addWidget(m_table, 1);
     auto* row = new QHBoxLayout;
     auto* add = new QPushButton(tr("+ Liên hệ"), w);
-    add->setObjectName(QStringLiteral("WorkPrimary"));
-    auto* del = new QPushButton(tr("Xoá"), w);
+    add->setObjectName(QStringLiteral("WorkspaceContactAdd"));
+    auto* del = new QPushButton(tr("Xoá"), w);del->setObjectName(QStringLiteral("WorkspaceContactDelete"));
     row->addWidget(add);
     row->addWidget(del);
     v->addLayout(row);
@@ -891,6 +891,8 @@ void SidePanel::refreshContacts() {
             c.insert(QStringLiteral("status"), kStatuses.value(s));
             m_contacts[i] = c;
             scheduleSave();
+            // Rebuild after the combo signal returns; deleting its sender synchronously is unsafe.
+            QTimer::singleShot(0,this,[this]{refreshContacts();});
         });
         ++shown;
     }

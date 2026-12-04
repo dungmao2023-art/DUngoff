@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "../../app/src/extras/WorkspaceStore.h"
 #include <QApplication>
+#include <QCalendarWidget>
+#include <QMessageBox>
+#include <QEventLoop>
 #include <QLabel>
 #include <QComboBox>
 #include <QListWidget>
@@ -202,8 +205,109 @@ int main(int argc,char** argv) {
             }
         }
     }
+    if(!result){
+        // Test real add/filter/edit controls and reconstruct the workspace from disk.
+        const QDate day=QDate::currentDate().addDays(2);
+        auto data=workspace::load(QStringLiteral("workspace"));
+        data.insert("contacts",QJsonArray{QJsonObject{{"name","Existing"},{"phone","00123"},{"email",""},{"status",""}}});
+        data.insert("events",QJsonArray{});data.insert("dayNotes",QJsonObject{});
+        if(!workspace::save(QStringLiteral("workspace"),data))result=41;
+        else {
+            {
+                SidePanel panel;panel.showPage(2);
+                auto* table=panel.findChild<QTableWidget*>(QStringLiteral("WorkspaceContactTable"));
+                auto* filter=panel.findChild<QComboBox*>(QStringLiteral("WorkspaceContactFilter"));
+                auto* search=panel.findChild<QLineEdit*>(QStringLiteral("WorkspaceContactSearch"));
+                auto* add=panel.findChild<QPushButton*>(QStringLiteral("WorkspaceContactAdd"));
+                if(!table||!filter||!search||!add||table->rowCount()!=1)result=42;
+                else{
+                    add->click();
+                    if(table->rowCount()!=2)result=43;
+                    else{
+                        table->item(1,0)->setText(QStringLiteral("Liên hệ thử"));
+                        table->item(1,1)->setText(QStringLiteral("0900000000"));
+                        table->item(1,2)->setText(QStringLiteral("fixture@example.invalid"));
+                        search->setText(QStringLiteral("Liên hệ thử"));
+                        if(table->rowCount()!=1||table->item(0,1)->text()!=QStringLiteral("0900000000"))result=44;
+                        else{
+                            auto* status=qobject_cast<QComboBox*>(table->cellWidget(0,3));
+                            if(!status||status->count()<2)result=45;
+                            else{
+                                filter->setCurrentIndex(status->currentIndex()+1);
+                                status=qobject_cast<QComboBox*>(table->cellWidget(0,3));
+                                if(!status)result=46;
+                                else{
+                                    const int target=(status->currentIndex()+1)%status->count();
+                                    status->setCurrentIndex(target);
+                                    QEventLoop loop;QTimer::singleShot(20,&loop,&QEventLoop::quit);loop.exec();
+                                    if(table->rowCount()!=0)result=47;
+                                    filter->setCurrentIndex(target+1);
+                                    if(table->rowCount()!=1)result=48;
+                                }
+                            }
+                        }
+                    }
+                }
+                panel.showPage(1);
+                auto* cal=panel.findChild<QCalendarWidget*>(QStringLiteral("WorkspaceCalendar"));
+                auto* note=panel.findChild<QPlainTextEdit*>(QStringLiteral("WorkspaceDayNote"));
+                auto* title=panel.findChild<QLineEdit*>(QStringLiteral("WorkspaceEventTitle"));
+                auto* addEvent=panel.findChild<QPushButton*>(QStringLiteral("WorkspaceEventAdd"));
+                auto* events=panel.findChild<QListWidget*>(QStringLiteral("WorkCalendarEvents"));
+                if(!result&&(!cal||!note||!title||!addEvent||!events))result=49;
+                if(!result){
+                    cal->setSelectedDate(day);note->setPlainText(QStringLiteral("Ghi chú ngày thử"));
+                    title->setText(QStringLiteral("Lịch thử"));addEvent->click();
+                    if(!events->count()||!events->item(0)->text().contains(QStringLiteral("Lịch thử")))result=50;
+                    else {
+                        events->itemDoubleClicked(events->item(0));
+                        if(!events->item(0)->font().strikeOut())result=51;
+                    }
+                    cal->setSelectedDate(day.addDays(1));
+                    if(!note->toPlainText().isEmpty())result=52;
+                    cal->setSelectedDate(day);
+                    if(note->toPlainText()!=QStringLiteral("Ghi chú ngày thử")||!panel.flush())result=53;
+                }
+            }
+            if(!result){
+                SidePanel reopened;
+                reopened.showPage(2);
+                auto* table=reopened.findChild<QTableWidget*>(QStringLiteral("WorkspaceContactTable"));
+                auto* search=reopened.findChild<QLineEdit*>(QStringLiteral("WorkspaceContactSearch"));
+                auto* remove=reopened.findChild<QPushButton*>(QStringLiteral("WorkspaceContactDelete"));
+                if(!table||!search||!remove||table->rowCount()!=2)result=54;
+                else{
+                    search->setText(QStringLiteral("Liên hệ thử"));
+                    if(table->rowCount()!=1||table->item(0,1)->text()!=QStringLiteral("0900000000"))result=55;
+                    else {
+                        table->selectRow(0);
+                        QTimer::singleShot(0,&reopened,[]{
+                            if(auto* msg=qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                                if(auto* yes=msg->button(QMessageBox::Yes))yes->click();
+                        });
+                        remove->click();search->clear();
+                        if(table->rowCount()!=1||table->item(0,1)->text()!=QStringLiteral("00123"))result=56;
+                    }
+                }
+                reopened.showPage(1);
+                auto* cal=reopened.findChild<QCalendarWidget*>(QStringLiteral("WorkspaceCalendar"));
+                auto* note=reopened.findChild<QPlainTextEdit*>(QStringLiteral("WorkspaceDayNote"));
+                auto* events=reopened.findChild<QListWidget*>(QStringLiteral("WorkCalendarEvents"));
+                auto* removeEvent=reopened.findChild<QPushButton*>(QStringLiteral("WorkspaceEventDelete"));
+                if(!result&&(!cal||!note||!events||!removeEvent))result=57;
+                if(!result){
+                    cal->setSelectedDate(day);
+                    if(note->toPlainText()!=QStringLiteral("Ghi chú ngày thử")||!events->count()||!events->item(0)->font().strikeOut())result=58;
+                    else {
+                        events->setCurrentRow(0);removeEvent->click();
+                        if(!reopened.flush()||!workspace::load(QStringLiteral("workspace")).value("events").toArray().isEmpty())result=59;
+                    }
+                }
+            }
+        }
+    }
     QDir(dir).removeRecursively();
     if(result) std::fprintf(stderr,"WORKSPACE_STORE_FAIL %d\n",result);
-    else std::puts("WORKSPACE_STORE_PASS Unicode, corrupt overwrite guard, two preserved backups, recovery save, unreadable target rejected, note retry preserves pending edits");
+    else std::puts("WORKSPACE_STORE_PASS Unicode, corrupt overwrite guard, two preserved backups, recovery save, unreadable target rejected, note retry preserves pending edits; calendar and contact CRUD/filter/reopen");
     return result;
 }

@@ -195,7 +195,7 @@ Yêu cầu chủ dự án: rà tất cả công cụ phụ từ giao diện đ�
 | X08.2/X10.2 | Basic Data / tiện ích bảng | CSV/XLSX, ID số 0 đầu, lọc, tổng hợp, biểu đồ, xuất CSV/XLSX, gửi bảng/ảnh sang Office, đối chiếu số | Core PASS; toàn bộ UI, roundtrip báo cáo còn mở |
 | E03.1 | Ghi chú | Tạo/tìm/sửa/xóa, tự lưu, khởi động lại, không mất ghi chú khi lọc | Workspace PASS; restart/GUI đầy đủ còn mở |
 | E03.2 | Công việc | Dự án, thành viên, giao việc, kéo Kanban, lọc hạn, lưu/mở lại, backup/restore | Có mã; nghiệm thu kéo thả và dữ liệu thật còn mở |
-| E03.3 | Lịch/danh bạ | CRUD, nhắc lịch khi app chạy, tìm, backup/restore, restart | Persistence PASS; nhắc lịch/GUI thật còn mở |
+| E03.3 | Lịch/danh bạ | CRUD, nhắc lịch khi app chạy, tìm, backup/restore, restart | Persistence PASS; sửa cập nhật danh bạ theo trạng thái và thêm ca GUI CRUD/lọc/mở lại lịch/danh bạ trên nhánh kế tiếp, chưa CI; nhắc lịch còn mở |
 | E03.4 | Google Drive | Chọn thư mục đồng bộ, upload/download file và Kanban, mất mạng/hết quota, lỗi quyền, không ghi đè | Local sync adapter; không có API xác nhận cloud, cần Drive Desktop/account test |
 | E04.1 | Góp ý | Email nhận công khai do chủ dự án xác nhận, tạo mailto/copy, tự gửi qua mail client, không thu log/file | Chưa có email nhận xác nhận; không tự suy ra từ Git |
 | E01.1/X09.2 | Kho mẫu/KiotViet | 173 mẫu tùy chọn, 10 XLSX KiotViet bundled, chọn/mở/edit/Save As, giữ hash gốc, thử import thật | PR #270 CI PASS catalog/installer; mẫu KiotViet từ export, chưa nghiệm thu import; MISA ẩn |
