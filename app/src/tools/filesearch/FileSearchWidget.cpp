@@ -53,7 +53,7 @@ public:
         m_content = new QLineEdit;
         m_content->setPlaceholderText(tr("Từ khoá trong NỘI DUNG (tuỳ chọn): txt, csv, md, docx, xlsx, pptx, pdf"));
         m_folder = new QLineEdit(QDir::homePath());
-        auto *pick = new QPushButton(tr("Chọn thư mục…"));
+        auto *pick = m_pick = new QPushButton(tr("Chọn thư mục…"));
         m_folder->setClearButtonEnabled(true);
         m_folder->setAccessibleName(tr("Thư mục tìm kiếm"));
         m_name->setClearButtonEnabled(true);m_content->setClearButtonEnabled(true);
@@ -144,6 +144,10 @@ private:
 
     void setBusy(bool b)
     {
+        m_busy=b;
+        for(auto* field:{m_name,m_content,m_folder})field->setEnabled(!b);
+        for(auto* flag:{m_diac,m_hidden,m_useIdx})flag->setEnabled(!b);
+        m_pick->setEnabled(!b);
         m_go->setEnabled(!b);
         m_build->setEnabled(!b);
         m_drop->setEnabled(!b);
@@ -157,7 +161,7 @@ private:
 
     void startSearch()
     {
-        if (m_thread && m_thread->isRunning()) return;
+        if (m_busy || (m_thread && m_thread->isRunning())) return;
         waitOldThread();
         QStringList warnings;
         filesearch::Query q = filesearch::parseQuery(m_name->text(), &warnings);
@@ -169,23 +173,22 @@ private:
         m_skipped.clear();
         m_skipBtn->setVisible(false);
         if (!warnings.isEmpty()) QMessageBox::information(this, tr("Tìm tệp"), tr("Một số điều kiện không được hiểu và đã bị bỏ qua:\n\n%1").arg(warnings.join(QLatin1Char('\n'))));
-        auto idx = std::make_shared<filesearch::Index>();
-        bool haveIdx = false;
-        if (m_useIdx->isChecked()) {
-            QString err;
-            haveIdx = filesearch::loadIndex(q.root, indexDir(), idx.get(), &err);
-        }
+        const bool useIndex=m_useIdx->isChecked();
+        const QString cacheDir=indexDir();
         m_cancel = std::make_shared<std::atomic_bool>(false);
         auto cancel = m_cancel;
         m_status->setText(tr("Đang tìm…"));
         setBusy(true);
-        m_thread = QThread::create([this, q, idx, haveIdx, cancel] {
+        m_thread = QThread::create([this, q, useIndex, cacheDir, cancel] {
+            filesearch::Index idx;
+            QString indexError;
+            const bool haveIdx=useIndex&&!cancel->load()&&filesearch::loadIndex(q.root,cacheDir,&idx,&indexError,cancel.get());
             // Core serializes result callbacks. Batch row updates rather than
             // flooding the GUI event queue with one event per matching file.
             QVector<filesearch::Result> batch;
             batch.reserve(64);
             auto out = filesearch::search(
-                q, haveIdx ? idx.get() : nullptr, cancel.get(),
+                q, haveIdx ? &idx : nullptr, cancel.get(),
                 [this,&batch](const filesearch::Result &r) {
                     batch.append(r);
                     if(batch.size()<64)return;
@@ -259,7 +262,7 @@ private:
 
     void buildIndex()
     {
-        if (m_thread && m_thread->isRunning()) return;
+        if (m_busy || (m_thread && m_thread->isRunning())) return;
         waitOldThread();
         const QString root = m_folder->text().trimmed();
         if (!QFileInfo(root).isDir()) { m_status->setText(tr("Hãy chọn một thư mục tồn tại.")); return; }
@@ -296,7 +299,8 @@ private:
 
     QLineEdit *m_name, *m_content, *m_folder;
     QCheckBox *m_diac, *m_hidden, *m_useIdx;
-    QPushButton *m_go, *m_stop, *m_build, *m_drop, *m_skipBtn;
+    QPushButton *m_go, *m_stop, *m_build, *m_drop, *m_skipBtn, *m_pick;
+    bool m_busy=false;
     QTreeWidget *m_tree;
     QLabel *m_status;
     QProgressBar* m_progress;

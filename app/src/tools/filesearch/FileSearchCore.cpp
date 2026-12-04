@@ -20,6 +20,7 @@
 #include <QThread>
 #include <QThreadPool>
 #include <QXmlStreamReader>
+#include <QtEndian>
 #ifdef DUNG_HAVE_QTPDF
 #include <QPdfDocument>
 #include <QPdfSelection>
@@ -732,6 +733,10 @@ static void fillFolds(IndexEntry &e)
     e.foldedCase = foldText(name, false);
 }
 
+namespace {
+constexpr qint64 maxIndexBytes=64LL*1024*1024;
+constexpr qint32 maxIndexEntries=250000;
+}
 bool buildIndex(const QString &rootIn, const QString &indexDir, bool includeHidden, std::atomic_bool *cancel, QString *error, qint64 *count)
 {
     const QString root = cleanRoot(rootIn);
@@ -750,6 +755,7 @@ bool buildIndex(const QString &rootIn, const QString &indexDir, bool includeHidd
         e.rel = p.startsWith(prefix) ? p.mid(prefix.size()) : p;
         e.size = fi.size();
         e.mtimeMs = fi.lastModified().toMSecsSinceEpoch();
+        if(entries.size()>=maxIndexEntries){if(error)*error=QObject::tr("Chỉ mục vượt 250.000 tệp; hãy chọn thư mục nhỏ hơn.");return false;}
         entries.append(e);
     }
     QByteArray raw;
@@ -757,40 +763,59 @@ bool buildIndex(const QString &rootIn, const QString &indexDir, bool includeHidd
         QDataStream ds(&raw, QIODevice::WriteOnly);
         ds.setVersion(QDataStream::Qt_6_0);
         ds << root << qint64(QDateTime::currentMSecsSinceEpoch()) << includeHidden << qint32(entries.size());
-        for (const auto &e : entries) ds << e.rel << e.size << e.mtimeMs;
+        for (const auto &e : entries){
+            if(cancel&&cancel->load()){if(error)*error=QObject::tr("Đã huỷ.");return false;}
+            ds << e.rel << e.size << e.mtimeMs;
+            if(ds.status()!=QDataStream::Ok||raw.size()>maxIndexBytes){if(error)*error=QObject::tr("Chỉ mục quá lớn hoặc không ghi được.");return false;}
+        }
     }
     QSaveFile out(indexFilePath(root, indexDir));
     if (!out.open(QIODevice::WriteOnly)) { if (error) *error = QObject::tr("Không ghi được chỉ mục: %1").arg(out.errorString()); return false; }
-    out.write("DSIDX1\n");
-    out.write(qCompress(raw, 3));
+    const auto compressed=qCompress(raw,3);
+    if((cancel&&cancel->load())||compressed.isEmpty()||compressed.size()+7>maxIndexBytes||
+       out.write("DSIDX1\n")!=7||out.write(compressed)!=compressed.size()){
+        if(error)*error=QObject::tr("Đã huỷ hoặc không ghi được chỉ mục.");return false;
+    }
+    if(cancel&&cancel->load()){if(error)*error=QObject::tr("Đã huỷ.");return false;}
     if (!out.commit()) { if (error) *error = QObject::tr("Không lưu được chỉ mục."); return false; }
     if (count) *count = entries.size();
     return true;
 }
 
-bool loadIndex(const QString &rootIn, const QString &indexDir, Index *outIdx, QString *error)
+bool loadIndex(const QString &rootIn, const QString &indexDir, Index *outIdx, QString *error, std::atomic_bool *cancel)
 {
     const QString root = cleanRoot(rootIn);
     QFile f(indexFilePath(root, indexDir));
     if (!f.open(QIODevice::ReadOnly)) { if (error) *error = QObject::tr("Chưa có chỉ mục cho thư mục này."); return false; }
-    const QByteArray all = f.readAll();
-    if (!all.startsWith("DSIDX1\n")) { if (error) *error = QObject::tr("Chỉ mục hỏng hoặc không đúng phiên bản."); return false; }
+    if(!outIdx||f.size()<11||f.size()>maxIndexBytes||(cancel&&cancel->load())){
+        if(error)*error=QObject::tr("Chỉ mục không hợp lệ, quá lớn hoặc đã huỷ.");return false;
+    }
+    const QByteArray all=f.read(maxIndexBytes+1);
+    if(all.size()<11||all.size()>maxIndexBytes||!f.atEnd()||!all.startsWith("DSIDX1\n")){
+        if(error)*error=QObject::tr("Chỉ mục hỏng hoặc không đúng phiên bản.");return false;
+    }
+    const quint32 rawSize=qFromBigEndian<quint32>(reinterpret_cast<const uchar*>(all.constData()+7));
+    if(!rawSize||rawSize>maxIndexBytes||(cancel&&cancel->load())){
+        if(error)*error=QObject::tr("Chỉ mục giải nén quá lớn hoặc đã huỷ.");return false;
+    }
     const QByteArray raw = qUncompress(all.mid(7));
-    if (raw.isEmpty()) { if (error) *error = QObject::tr("Chỉ mục hỏng."); return false; }
+    if (raw.size()!=rawSize) { if (error) *error = QObject::tr("Chỉ mục hỏng."); return false; }
     QDataStream ds(raw);
     ds.setVersion(QDataStream::Qt_6_0);
     Index idx;
     qint32 n = 0;
     ds >> idx.root >> idx.builtMs >> idx.includeHidden >> n;
-    if (ds.status() != QDataStream::Ok || n < 0) { if (error) *error = QObject::tr("Chỉ mục hỏng."); return false; }
+    if (ds.status()!=QDataStream::Ok||idx.root!=root||n<0||n>maxIndexEntries||n>raw.size()/20) { if (error) *error = QObject::tr("Chỉ mục hỏng."); return false; }
     idx.entries.reserve(n);
     for (qint32 i = 0; i < n; ++i) {
+        if(cancel&&cancel->load()){if(error)*error=QObject::tr("Đã huỷ.");return false;}
         IndexEntry e;
         ds >> e.rel >> e.size >> e.mtimeMs;
         if (ds.status() != QDataStream::Ok) { if (error) *error = QObject::tr("Chỉ mục hỏng (cụt)."); return false; }
         fillFolds(e);
         idx.entries.append(std::move(e));
     }
+    if(!ds.atEnd()||(cancel&&cancel->load())){if(error)*error=QObject::tr("Chỉ mục hỏng hoặc đã huỷ.");return false;}
     *outIdx = std::move(idx);
     return true;
 }

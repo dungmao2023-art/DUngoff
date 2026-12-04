@@ -431,6 +431,13 @@ static void testIndex(const QString &root)
     q.includeHidden = true;
     const Output h = search(q, &ix); // chỉ mục lập không có tệp ẩn → phải tự duyệt trực tiếp
     check(hasName(h, "Báo cáo ẩn.txt"), "chỉ mục: yêu cầu tệp ẩn mà chỉ mục không có → tự duyệt trực tiếp, không bỏ sót");
+    std::atomic_bool cancelled{true};
+    Index stopped;
+    check(!loadIndex(d,idx,&stopped,&err,&cancelled)&&stopped.entries.isEmpty(),"index load respects cancellation");
+    QFile malformed(indexFilePath(d,idx));
+    const bool opened=malformed.open(QIODevice::WriteOnly|QIODevice::Truncate);
+    if(opened){malformed.write("DSIDX1\n");malformed.write(QByteArray::fromHex("ffffffff"));malformed.write("invalid");malformed.close();}
+    check(opened&&!loadIndex(d,idx,&stopped,&err),"index rejects oversized decompression header before allocation");
     check(removeIndex(d, idx) && !QFileInfo::exists(indexFilePath(d, idx)), "chỉ mục: xoá được");
     check(!loadIndex(d, idx, &ix, &err), "chỉ mục: sau khi xoá không còn tải được");
 }
