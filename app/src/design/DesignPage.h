@@ -363,6 +363,7 @@ public:
         status=new QLabel(this);status->setTextFormat(Qt::PlainText);
         heading->addWidget(title);heading->addStretch();heading->addWidget(status);root->addLayout(heading);
         auto* bar=new QHBoxLayout;bar->setSpacing(4);
+        auto* viewBar=new QHBoxLayout;viewBar->setSpacing(4);
         auto button=[this](QBoxLayout* row,const QString& label,std::function<void()> fn){
             auto* b=new QPushButton(label,this);b->setMinimumHeight(30);row->addWidget(b);
             connect(b,&QPushButton::clicked,this,[fn=std::move(fn)]{fn();});return b;
@@ -374,10 +375,18 @@ public:
         button(bar,tr("Xuất PNG"),[this]{exportPng();});
         auto* send=button(bar,tr("Sang Office"),[this]{if(officeImageTarget)officeImageTarget(renderForOffice());});send->setObjectName("DesignSendOffice");send->setToolTip(tr("Chèn thiết kế hiện tại dưới dạng ảnh vào tài liệu Office đang mở"));send->setEnabled(false);
         button(bar,tr("Xuất PDF"),[this]{exportPdf();});
-        undoButton=button(bar,tr("↶"),[this]{undo();});undoButton->setToolTip(tr("Hoàn tác"));
-        redoButton=button(bar,tr("↷"),[this]{redo();});redoButton->setToolTip(tr("Làm lại"));
-        snapCheck=new QCheckBox(tr("Căn thông minh"),this);snapCheck->setChecked(true);bar->addWidget(snapCheck);
-        bar->addStretch();button(bar,tr("Vừa khít"),[this]{view->fitPage();});root->addLayout(bar);
+        undoButton=button(viewBar,tr("↶"),[this]{undo();});undoButton->setToolTip(tr("Hoàn tác"));
+        redoButton=button(viewBar,tr("↷"),[this]{redo();});redoButton->setToolTip(tr("Làm lại"));
+        snapCheck=new QCheckBox(tr("Căn thông minh"),this);snapCheck->setChecked(true);viewBar->addWidget(snapCheck);
+        auto* showInsert=new QPushButton(tr("Đối tượng"),this);
+        showInsert->setObjectName(QStringLiteral("DesignToggleInsert"));showInsert->setCheckable(true);showInsert->setChecked(true);
+        showInsert->setToolTip(tr("Hiện hoặc thu gọn bảng thêm đối tượng"));
+        auto* showInspector=new QPushButton(tr("Thuộc tính"),this);
+        showInspector->setObjectName(QStringLiteral("DesignToggleInspector"));showInspector->setCheckable(true);showInspector->setChecked(true);
+        showInspector->setToolTip(tr("Hiện hoặc thu gọn bảng thuộc tính và layer"));
+        bar->addStretch();root->addLayout(bar);
+        viewBar->addStretch();viewBar->addWidget(showInsert);viewBar->addWidget(showInspector);
+        button(viewBar,tr("Vừa khít"),[this]{view->fitPage();});root->addLayout(viewBar);
         auto* body=new QHBoxLayout;body->setSpacing(8);root->addLayout(body,1);
         auto* insert=new QVBoxLayout;insert->addWidget(new QLabel(tr("THÊM ĐỐI TƯỢNG"),this));
         button(insert,tr("Văn bản"),[this]{add("text");});
@@ -399,7 +408,12 @@ public:
             if(color.isValid()){d.background=color;apply(std::move(d));}
         });
         button(insert,tr("Khổ thiết kế"),[this]{changePage();});insert->addStretch();
-        auto* left=new QWidget(this);left->setLayout(insert);left->setMaximumWidth(160);body->addWidget(left);
+        auto* left=new QWidget(this);left->setLayout(insert);
+        auto* insertScroll=new QScrollArea(this);
+        insertScroll->setObjectName(QStringLiteral("DesignInsertPanel"));
+        insertScroll->setWidgetResizable(true);insertScroll->setFrameShape(QFrame::NoFrame);
+        insertScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        insertScroll->setFixedWidth(176);insertScroll->setWidget(left);body->addWidget(insertScroll);
         scene=new QGraphicsScene(this);view=new Canvas(scene,this);view->setBackgroundBrush(QColor("#DCE2EB"));
         view->setRenderHints(QPainter::Antialiasing|QPainter::SmoothPixmapTransform);
         view->setDragMode(QGraphicsView::RubberBandDrag);view->setViewportUpdateMode(QGraphicsView::MinimalViewportUpdate);
@@ -465,7 +479,14 @@ public:
             if(row){if(auto* i=items.value(row->data(Qt::UserRole).toInt());i&&!i->node.locked&&!i->node.hidden){i->setSelected(true);expandGroupSelection();}}
             rebuilding=false;refreshInspector();updateLockButton();
         });
-        auto* scroll=new QScrollArea(this);scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);scroll->setWidget(inspector);scroll->setFixedWidth(240);body->addWidget(scroll);
+        auto* scroll=new QScrollArea(this);scroll->setObjectName(QStringLiteral("DesignInspectorPanel"));scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);scroll->setWidget(inspector);scroll->setFixedWidth(240);body->addWidget(scroll);
+        connect(showInsert,&QPushButton::toggled,insertScroll,&QWidget::setVisible);
+        connect(showInspector,&QPushButton::toggled,scroll,&QWidget::setVisible);
+        // Retain the canvas and document state; toggling side panels never
+        // rebuilds the scene, changes selection, or commits a model revision.
+        auto refit=[this](bool){QTimer::singleShot(0,this,[this]{view->fitPage();});};
+        connect(showInsert,&QPushButton::toggled,this,refit);
+        connect(showInspector,&QPushButton::toggled,this,refit);
         connect(scene,&QGraphicsScene::selectionChanged,this,[this]{if(!rebuilding)refreshInspector();});
         auto shortcut=[this](const QKeySequence& key,std::function<void()> fn){auto* s=new QShortcut(key,this);s->setContext(Qt::WidgetWithChildrenShortcut);connect(s,&QShortcut::activated,this,[fn=std::move(fn)]{fn();});};
         // The main window routes Ctrl+S to the currently visible workspace.

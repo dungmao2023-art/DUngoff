@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// Công cụ mẫu "Đồng hồ": bấm giờ và đếm ngược. Dùng để minh hoạ cách thêm một công cụ vào Hộp công cụ.
+// Đồng hồ làm việc: bấm giờ và đếm ngược, giữ trạng thái khi chuyển công cụ.
 #include "../ToolRegistry.h"
 #include "TimerFormat.h"
 
@@ -101,6 +101,7 @@ private:
             return;
         }
         if (m_mode == Mode::Countdown) return;
+        m_progress->hide(); // a completed countdown must not remain visible in stopwatch mode
         m_start = now();
         m_mode = Mode::Stopwatch;
         m_tick->start();

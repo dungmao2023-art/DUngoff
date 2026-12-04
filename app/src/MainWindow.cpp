@@ -2746,6 +2746,10 @@ int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QStrin
             back->click();showHome();pump(1250);showToolbox();pump(60);
             const bool reopened=openToolCard(QStringLiteral("dong_ho"));
             check(reopened&&m_toolbox->findChild<QLabel*>(QStringLiteral("OfficeTimerDisplay"))==display&&display->text()==QLatin1String("00:00:00.0")&&toggle->isEnabled()&&status->text().contains(tr("Hết giờ")),QStringLiteral("Countdown finishes once while away from toolbox"));
+            auto* timerProgress=m_toolbox->findChild<QProgressBar*>(QStringLiteral("OfficeTimerProgress"));
+            check(timerProgress&&timerProgress->isVisible()&&timerProgress->value()==0,QStringLiteral("Completed countdown shows empty progress"));
+            toggle->click();pump(150);
+            check(timerProgress&&!timerProgress->isVisible(),QStringLiteral("Stopwatch hides old countdown progress without reset"));
             reset->click();toggle->click();pump(350);toggle->click();
             const auto paused=display->text();pump(250);
             check(paused!=QLatin1String("00:00:00.0")&&display->text()==paused,QStringLiteral("Stopwatch pauses without elapsed drift"));
