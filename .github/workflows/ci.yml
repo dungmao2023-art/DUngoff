@@ -384,10 +384,11 @@ jobs:
           timeout 180s ./build/app/DungOffice
           result=$?
           set -e
-          cat report/office-warmup/office-warmup.log
+          cat report/office-warmup/office-warmup-detail.log
           test "$result" -eq 0 || exit "$result"
-          grep -Fq "PASS stop before engine startup" report/office-warmup/office-warmup.log
-          grep -Fq "PASS PDF opens after stop" report/office-warmup/office-warmup.log
+          grep -Fq "PASS stop before engine startup" report/office-warmup/office-warmup-detail.log
+          grep -Fq "PASS PDF opens after stop" report/office-warmup/office-warmup-detail.log
+          if test -f report/office-warmup/office-warmup.log; then cat report/office-warmup/office-warmup.log; fi
       - name: FloatMenu — vòng đời thu nhỏ/ẩn/khôi phục (Linux)
         timeout-minutes: 2
         run: |
@@ -1254,9 +1255,11 @@ jobs:
           try {
             $p = Start-Process build/dist/DungOffice/DungOffice.exe -PassThru
             if (-not $p.WaitForExit(180000)) { Stop-Process $p -Force; throw "Office preload test timeout" }
-            $log = Get-Content report/office-warmup/office-warmup.log -Raw
+            $log = Get-Content report/office-warmup/office-warmup-detail.log -Raw
             Write-Host $log
             if ($p.ExitCode -ne 0 -or $log -notmatch 'PASS stop before engine startup' -or $log -notmatch 'PASS PDF opens after stop') { throw "Office preload acceptance failed" }
+            if (-not (Test-Path report/office-warmup/office-warmup.log)) { throw "Strict recovery health report missing" }
+            Get-Content report/office-warmup/office-warmup.log
           } finally {
             Remove-Item Env:DUNG_OFFICE_WARMUP_TEST_DIR -ErrorAction SilentlyContinue
           }

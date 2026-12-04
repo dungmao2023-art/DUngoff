@@ -1211,9 +1211,16 @@ bool MainWindow::warmOfficeTool(int step){
 
 int MainWindow::checkOfficeWarmup(const QString& dir){
     if(!QDir().mkpath(dir))return 1;
-    QFile file(QDir(dir).filePath(QStringLiteral("office-warmup.log")));
+    const QDir reportDir(dir);
+    const auto protocolPath=reportDir.filePath(QStringLiteral("office-warmup.log"));
+    // Never retain a stale successful report after an interrupted probe.
+    if(QFileInfo::exists(protocolPath)&&!QFile::remove(protocolPath))return 1;
+    QFile file(reportDir.filePath(QStringLiteral("office-warmup-detail.log")));
     if(!file.open(QIODevice::WriteOnly|QIODevice::Text))return 1;
     QTextStream log(&file);
+    QString protocol;
+    QTextStream health(&protocol);
+    health<<"APP_VERSION "<<QCoreApplication::applicationVersion()<<'\n';
     log<<"APP_VERSION "<<QCoreApplication::applicationVersion()<<'\n';log.flush();
     // Before any engine initialization, stopping from the real Home button
     // must prevent the scheduled native startup. The first explicit document
@@ -1239,7 +1246,9 @@ int MainWindow::checkOfficeWarmup(const QString& dir){
     if(!coldStopped)return 1;
     QElapsedTimer elapsed;elapsed.start();
     newDoc(DocKind::Text);
-    log<<"COLD_FIRST_OPEN_MS "<<elapsed.elapsed()<<'\n';log.flush();
+    const auto coldFirstOpenMs=elapsed.elapsed();
+    log<<"COLD_FIRST_OPEN_MS "<<coldFirstOpenMs<<'\n';log.flush();
+    health<<"ENGINE_START_MS "<<coldFirstOpenMs<<'\n';
     const bool coldOpened=EngineHost::instance().isReady()&&current()&&current()->kind()==DocKind::Text;
     log<<(coldOpened?"PASS ":"FAIL ")<<"first document starts deferred engine\n";log.flush();
     if(!coldOpened||!closeTab(m_tabs->currentIndex()))return 1;
@@ -1252,6 +1261,7 @@ int MainWindow::checkOfficeWarmup(const QString& dir){
     const auto initial=m_stack->currentWidget();
     const int live=dung::liveDocumentCount();
     int failures=0;
+    bool allFourMeasured=true;
     // Assert the real Home widgets report stages, not elapsed time.
     auto* progress=m_home->findChild<QProgressBar*>(QStringLiteral("OfficePreloadProgress"));
     auto* phase=m_home->findChild<QLabel*>(QStringLiteral("OfficePreloadLabel"));
@@ -1266,6 +1276,7 @@ int MainWindow::checkOfficeWarmup(const QString& dir){
         if(!phaseCorrect)++failures;
         log<<(phaseCorrect?"PASS ":"FAIL ")<<names[step]<<" progress phase\n";log.flush();
         if(step==3&&!pdfedit::available()){
+            allFourMeasured=false;
             // Exercise the real scheduling path; explicitly report a skipped
             // optional native warmup, never count it as a successful render.
             m_officeWarmStep=3;m_officeWarmSkipped=0;m_officeUsedMask=0;
@@ -1281,7 +1292,9 @@ int MainWindow::checkOfficeWarmup(const QString& dir){
         const bool ok=first&&second&&unchanged;
         log<<(ok?"PASS ":"FAIL ")<<names[step]<<" first_ms="<<cold<<" repeat_ms="<<warm
            <<" no_hidden_documents="<<unchanged<<'\n';log.flush();
-        if(!ok)++failures;
+        if(ok)health<<"PASS "<<names[step]<<" first_ms="<<cold<<" repeat_ms="<<warm
+                    <<" no_hidden_documents=1\n";
+        else ++failures;
     }
     m_home->setPreloadStatus(5,tr("Đã kết thúc kiểm tra chuẩn bị."));
     const bool complete=progress&&progress->value()==5;
@@ -1335,6 +1348,16 @@ int MainWindow::checkOfficeWarmup(const QString& dir){
         log<<(pdfOpened?"PASS ":"FAIL ")<<"PDF opens after stop\n";log.flush();
         if(!pdfOpened||!closeTab(m_tabs->currentIndex()))++failures;
     }else ++failures;
+    // Protocol 1 must stay readable by old and new recovery supervisors.
+    // Only publish after every real tool measurement and action succeeds.
+    if(!failures&&allFourMeasured){
+        health.flush();
+        QSaveFile result(protocolPath);result.setDirectWriteFallback(false);
+        const auto bytes=protocol.toUtf8();
+        if(!result.open(QIODevice::WriteOnly)||result.write(bytes)!=bytes.size()||!result.commit()){
+            log<<"FAIL publish recovery health report\n";log.flush();++failures;
+        }else{log<<"PASS strict recovery health report published\n";log.flush();}
+    }
     return failures?1:0;
 }
 
