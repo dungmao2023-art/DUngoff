@@ -95,6 +95,7 @@
 #include <exception>
 #include "tableutil/TableToolsDialog.h"
 #include <QTabWidget>
+#include <QTableWidget>
 #include <QTimer>
 #include <QStyle>
 #include <QToolButton>
@@ -2454,6 +2455,20 @@ int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QStrin
     for(const auto& id:requiredTools)check(toolbox::find(id),QStringLiteral("Registered auxiliary tool ")+id);
     for(const auto& info:registered){
         check(openToolCard(info.id),QStringLiteral("Open actual toolbox card ")+info.id);
+        if(info.id==QLatin1String("dien_ten_hang_loat")){
+            auto* paste=m_toolbox->findChild<QPlainTextEdit*>(QStringLiteral("MailMergePaste"));
+            auto* load=m_toolbox->findChild<QPushButton*>(QStringLiteral("MailMergeLoad"));
+            auto* run=m_toolbox->findChild<QPushButton*>(QStringLiteral("MailMergeRun"));
+            auto* preview=m_toolbox->findChild<QTableWidget*>(QStringLiteral("MailMergeDataPreview"));
+            check(paste&&load&&run&&preview&&!run->isEnabled(),QStringLiteral("Mail merge export disabled before input"));
+            if(paste&&load&&run&&preview){
+                paste->setPlainText(QStringLiteral("Nguyen Van A\nTran Van B"));load->click();
+                check(preview->rowCount()==2,QStringLiteral("Mail merge loads real pasted rows"));
+                paste->setPlainText(QStringLiteral("Le Van C"));
+                check(preview->rowCount()==0&&!run->isEnabled(),QStringLiteral("Changed mail merge source invalidates old records"));
+                load->click();check(preview->rowCount()==1,QStringLiteral("Mail merge reload reads replacement source"));
+            }
+        }
         if(info.id==QLatin1String("chup_man_hinh")){
             auto* insert=m_toolbox->findChild<QPushButton*>(QStringLiteral("insertBtn"));
             check(insert&&insert->isVisible()&&!insert->isEnabled(),QStringLiteral("Screenshot insertion visible but disabled before capture"));
