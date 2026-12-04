@@ -250,6 +250,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     m_feedback = buildFeedbackPage();
     m_stack->addWidget(m_feedback);
     // Nối tiện ích dữ liệu (Hộp công cụ) với tab Excel đang mở. Ghi đè ô có dữ liệu phải được xác nhận; engine hoàn tác được (Ctrl+Z).
+    dataassist::hooks().openDocument = [this](const QString& path){openPath(path);};
     dataassist::hooks().selectedRangeText = [this]() -> QString {
         DocumentTab* t = current();
         if (!t || t->kind() != dung::DocKind::Spreadsheet) return {};

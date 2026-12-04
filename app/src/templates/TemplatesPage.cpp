@@ -41,8 +41,6 @@ TemplatesPage::TemplatesPage(QWidget* parent) : QWidget(parent) {
     m_library=new QComboBox(this);
     m_library->setObjectName(QStringLiteral("TemplateLibraryPicker"));
     m_library->addItem(tr("Biểu mẫu chung"),QStringLiteral("thu-vien-bieu-mau"));
-    m_library->addItem(tr("MISA AMIS"),QStringLiteral("mau-nhap-misa-amis"));
-    m_library->addItem(tr("MISA SME"),QStringLiteral("mau-nhap-misa-sme"));
     m_library->addItem(tr("KiotViet"),QStringLiteral("mau-nhap-kiotviet"));
     v->addWidget(m_library);
     auto* warn = m_notice = new QLabel(tr("<b>Lưu ý:</b> đây là mẫu soạn thảo tham khảo, không phải bản gốc do cơ quan nhà nước công bố. "
@@ -98,7 +96,7 @@ void TemplatesPage::reload() {
     m_tree->clear();m_open->setEnabled(false);
     const auto id=libraryId();
     const bool general=id==QLatin1String("thu-vien-bieu-mau");
-    m_notice->setText(general?m_generalNotice:tr("Mở file XLSX đã cài để điền trực tiếp; Ctrl+S lần đầu sẽ hỏi Lưu thành. Chỉ dùng mẫu đúng phiên bản nhà cung cấp. Chưa xác nhận nhập thành công vào phần mềm đích."));
+    m_notice->setText(general?m_generalNotice:tr("Mẫu KiotViet dựng từ cấu trúc danh sách xuất do người dùng cung cấp. Điền trực tiếp trong Excel, Ctrl+S lần đầu để Lưu thành. Chưa nghiệm thu nhập ngược vào KiotViet."));
     const tpl::LibInfo lib = tpl::installed(id);
     if (!lib.valid) {
         m_root.clear();
