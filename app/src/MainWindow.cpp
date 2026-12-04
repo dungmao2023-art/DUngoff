@@ -67,6 +67,7 @@
 #include <QHash>
 #include <QTabBar>
 #include <QTemporaryDir>
+#include <QProgressBar>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include "ppt/PptTransition.h"
@@ -1119,8 +1120,19 @@ int MainWindow::checkOfficeWarmup(const QString& dir){
     const auto initial=m_stack->currentWidget();
     const int live=dung::liveDocumentCount();
     int failures=0;
+    // Assert the real Home widgets report stages, not elapsed time.
+    auto* progress=m_home->findChild<QProgressBar*>(QStringLiteral("OfficePreloadProgress"));
+    auto* phase=m_home->findChild<QLabel*>(QStringLiteral("OfficePreloadLabel"));
+    m_home->setPreloadStatus(0,tr("Đang khởi động engine tài liệu…"));
+    const bool initialProgress=progress&&phase&&progress->minimum()==0&&progress->maximum()==5&&progress->value()==0&&!phase->text().isEmpty();
+    log<<(initialProgress?"PASS ":"FAIL ")<<"startup progress initial state\n";log.flush();
+    if(!initialProgress)++failures;
     const char* names[]={"Word","Excel","PowerPoint","PDF"};
     for(int step=0;step<4;++step){
+        m_home->setPreloadStatus(1+step,tr("Đang chuẩn bị %1…").arg(QString::fromLatin1(names[step])));
+        const bool phaseCorrect=progress&&phase&&progress->value()==1+step&&phase->text().contains(QString::fromLatin1(names[step]));
+        if(!phaseCorrect)++failures;
+        log<<(phaseCorrect?"PASS ":"FAIL ")<<names[step]<<" progress phase\n";log.flush();
         elapsed.restart();const bool first=warmOfficeTool(step);const auto cold=elapsed.elapsed();
         elapsed.restart();const bool second=warmOfficeTool(step);const auto warm=elapsed.elapsed();
         const bool unchanged=m_tabs->count()==0&&m_stack->currentWidget()==initial&&dung::liveDocumentCount()==live;
@@ -1129,6 +1141,10 @@ int MainWindow::checkOfficeWarmup(const QString& dir){
            <<" no_hidden_documents="<<unchanged<<'\n';log.flush();
         if(!ok)++failures;
     }
+    m_home->setPreloadStatus(5,tr("Đã kết thúc kiểm tra chuẩn bị."));
+    const bool complete=progress&&progress->value()==5;
+    log<<(complete?"PASS ":"FAIL ")<<"startup progress completed state\n";log.flush();
+    if(!complete)++failures;
     return failures?1:0;
 }
 
@@ -1143,6 +1159,8 @@ void MainWindow::startCreativeWarmup(){
         // Each idle tick performs at most one initialization. Skip document
         // warmup while a user tab exists, without touching its native view.
         if(warmNextOfficeTool())return false;
+        // Defer Basic workspaces until all four core phases have finished.
+        if(m_officeWarmStep<4)return false;
         if(!m_design)ensureCreativePage(0);
         else if(!m_diagram)ensureCreativePage(1);
         else if(!m_image)ensureCreativePage(2);
