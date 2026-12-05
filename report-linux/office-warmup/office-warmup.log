@@ -1,0 +1,6 @@
+APP_VERSION 0.1.0
+ENGINE_START_MS 275
+PASS Word first_ms=15 repeat_ms=15 no_hidden_documents=1
+PASS Excel first_ms=29 repeat_ms=14 no_hidden_documents=1
+PASS PowerPoint first_ms=35 repeat_ms=19 no_hidden_documents=1
+PASS PDF first_ms=2 repeat_ms=1 no_hidden_documents=1

@@ -1,0 +1,23 @@
+PASS extended masks and existing transition painter
+PASS isolated Fly/Zoom renderer and metadata
+No language allowlisted, turning off the language support.
+Fresh baseline shape count 2 : 
+Fresh PPT target 7 PlaceHolder 1
+Fresh PPT target 8 PlaceHolder 2
+Fresh PPT target 9 
+Fresh PPT metadata: 
+Fresh PPT XML: shapes=3 fadeCount=1 target=9
+Fresh PPT XML: shapes=3 fadeCount=1 target=8
+PASS create new unsaved presentation, add Animation and engine save/reopen with XML verification (no native metadata ABI)
+PASS native diagram render and editable shapes 0
+PASS native diagram render and editable shapes 2
+Native animation metadata: 
+PASS animation pane duration and target inventory
+PASS persistent animation timeline timing and unknown offset safety
+Native layer ABI: 0
+Render part=0 count=1 doc=14401x10801 window=960x600
+PASS presenter help overlay and unchanged slide
+Before click: 960x600 blue=25946 red=24986
+PASS laser overlay visible, click does not advance, toggle restores original pixels
+PASS temporary ink drawing, undo, clear and unchanged slide
+PASS static fallback on engine without native layer ABI

@@ -1,0 +1,200 @@
+[ĐẠT]  0.2.0 mới hơn 0.1.0
+[ĐẠT]  so sánh theo số: 0.10.0 mới hơn 0.9.0 (không theo chuỗi)
+[ĐẠT]  v1.0.0 bằng 1.0.0, không phải bản mới
+[ĐẠT]  1.0 bằng 1.0.0
+[ĐẠT]  bản cũ hơn không được coi là mới
+[ĐẠT]  bản thử nghiệm nhỏ hơn bản chính thức cùng số
+[ĐẠT]  bản chính thức mới hơn bản thử nghiệm của nó
+[ĐẠT]  beta.10 mới hơn beta.2 (so sánh số trong hậu tố)
+[ĐẠT]  alpha < beta
+[ĐẠT]  bỏ phần +build khi so sánh
+[ĐẠT]  phiên bản sai định dạng -> không kết luận 'mới' và có lý do
+[ĐẠT]  phiên bản rỗng bị từ chối
+[ĐẠT]  1.2.x không hợp lệ
+[ĐẠT]  1..2 không hợp lệ
+[ĐẠT]  hậu tố rỗng không hợp lệ
+[ĐẠT]  quá nhiều thành phần bị từ chối
+[ĐẠT]  số quá lớn bị từ chối
+[ĐẠT]  Journal recognizes completed target
+[ĐẠT]  Journal recognizes restored previous version
+[ĐẠT]  Journal cannot claim target success on old version
+[ĐẠT]  Journal cannot claim restoration on target version
+[ĐẠT]  Journal must match exact transaction versions
+[ĐẠT]  Do not report an in-progress transaction as complete
+[ĐẠT]  Report unresolved recovery explicitly
+[ĐẠT]  Reject malformed or oversized journal
+[ĐẠT]  Reject traversal in recorded transaction ID
+[ĐẠT]  Create interrupted recovery fixture
+[ĐẠT]  Staged transaction without claim is not a failed install
+[ĐẠT]  Durable claim without journal requires inspection
+[ĐẠT]  Abandoned installing journal is not an active transaction
+[ĐẠT]  Active transaction lock preserves in-progress state
+[ĐẠT]  Completed restored journal remains visible after lock release
+[ĐẠT]  Damaged journal with durable claim requires inspection
+[ĐẠT]  Create isolated helper staging fixture
+[ĐẠT]  Create BOM and Windows separator helper manifest
+[ĐẠT]  Stage verified helper independently without executing fixture
+[ĐẠT]  Reject staging with wrong installed version
+[ĐẠT]  Reject staging corrupted helper DLL
+[ĐẠT]  Reject traversal in helper inventory
+[ĐẠT]  Reject duplicate case-insensitive helper inventory entry
+[ĐẠT]  Legacy install without transaction directory may start
+[ĐẠT]  No active transaction permits startup
+[ĐẠT]  Acquire shared update transaction lock
+[ĐẠT]  Active supervisor blocks normal startup
+[ĐẠT]  Release lock permits startup
+[ĐẠT]  Create invalid gate root fixture
+[ĐẠT]  Reject non-directory gate root
+[ĐẠT]  Reject unknown gate root
+[ĐẠT]  Ordinary Office instances can share admission for command forwarding
+[ĐẠT]  Updater cannot enter while any Office lifetime admission is held
+[ĐẠT]  Updater acquires exclusive admission after Office closes
+[ĐẠT]  Exclusive updater admission denies new Office and other updater processes
+[ĐẠT]  Office admission available after updater exits
+[ĐẠT]  Create isolated supervisor transaction fixture
+[ĐẠT]  Create synthetic packages
+[ĐẠT]  Supervisor rejects missing consent
+[ĐẠT]  Supervisor validates exact package identities and isolated paths
+[ĐẠT]  Supervisor rejects same-version recovery transaction
+[ĐẠT]  Supervisor rejects mismatched package digest
+[ĐẠT]  Supervisor rejects install tree as transaction root
+[ĐẠT]  Supervisor rejects wrong installer name
+[ĐẠT]  Supervisor refuses synthetic installation without installed identity; never launches fixture
+[ĐẠT]  Refusal does not mark installation attempted
+[ĐẠT]  Persist one-shot Windows rollback claim
+[ĐẠT]  Reject duplicate persistent claim
+[ĐẠT]  Empty marker still consumes install claim
+[ĐẠT]  Write atomic transaction result
+[ĐẠT]  Read published transaction result
+[ĐẠT]  Setup exit 0 completed
+[ĐẠT]  Only fatal installation error authorizes recovery consideration
+[ĐẠT]  Setup cancellations are not fatal failures
+[ĐẠT]  Setup restart required blocks automatic recovery
+[ĐẠT]  Unknown or pre-installation failures never authorize recovery
+[ĐẠT]  Reject unknown installer without starting a process
+[ĐẠT]  Recovery health exact version and four successful tools
+[ĐẠT]  Recovery health rejects wrong version
+[ĐẠT]  New version report must contain version
+[ĐẠT]  Explicit legacy report allowance
+[ĐẠT]  Reject duplicate tool result
+[ĐẠT]  Reject missing PDF result
+[ĐẠT]  Reject failure even with four PASS lines
+[ĐẠT]  Reject unexpected open documents
+[ĐẠT]  Reject invalid timing
+[ĐẠT]  Reject unexpected report fields
+[ĐẠT]  Reject oversized health report
+[ĐẠT]  Accept Windows CRLF report
+[ĐẠT]  Create isolated installed identity fixture
+[ĐẠT]  Installed identity matches version and executable SHA
+[ĐẠT]  Installed identity rejects incorrect version
+[ĐẠT]  Older package identity valid but cannot authorize isolated recovery probe
+[ĐẠT]  Unknown probe protocol never launches ordinary application
+[ĐẠT]  Restore supported protocol fixture
+[ĐẠT]  Installed identity rejects changed executable
+[ĐẠT]  Readable executable hash mismatch is definite broken identity
+[ĐẠT]  Broken installed identity is failed health; invalid executable never launched
+[ĐẠT]  Readable wrong installed version is definite mismatch
+[ĐẠT]  Malformed metadata is inconclusive, not rollback authorization
+[ĐẠT]  Pending install does not trigger rollback
+[ĐẠT]  User cancellation never triggers rollback
+[ĐẠT]  Healthy startup completes update
+[ĐẠT]  Pending startup is not failure
+[ĐẠT]  Ambiguous startup must not trigger rollback
+[ĐẠT]  Confirmed startup failure permits verified rollback
+[ĐẠT]  Confirmed installer failure permits verified rollback
+[ĐẠT]  Rollback requires prior consent
+[ĐẠT]  Unverified rollback package rejected
+[ĐẠT]  Rollback only to exact previous release
+[ĐẠT]  Reject aliases for rollback package version
+[ĐẠT]  No rollback over running process
+[ĐẠT]  Prevent rollback loop
+[ĐẠT]  Same-version repair is not upgrade rollback
+[ĐẠT]  Reject downgrade attempt
+[ĐẠT]  Reject prerelease automatic recovery
+[ĐẠT]  Reject invalid release names
+[ĐẠT]  old version after update attempt is not success
+[ĐẠT]  observe target version after app startup
+[ĐẠT]  newer installed version is not a rollback
+[ĐẠT]  same version launch cannot prove repair succeeded
+[ĐẠT]  invalid or unauthorized downgrade attempt rejected
+[ĐẠT]  github.com https tin cậy
+[ĐẠT]  objects.githubusercontent.com tin cậy
+[ĐẠT]  api.github.com tin cậy
+[ĐẠT]  http (không mã hoá) bị từ chối
+[ĐẠT]  evilgithub.com bị từ chối
+[ĐẠT]  github.com.evil.com bị từ chối
+[ĐẠT]  user@host lừa đảo bị từ chối
+[ĐẠT]  URL có thông tin đăng nhập bị từ chối
+[ĐẠT]  file:// bị từ chối
+[ĐẠT]  ftp bị từ chối
+[ĐẠT]  URL rỗng bị từ chối
+[ĐẠT]  phân tích release hợp lệ
+[ĐẠT]  tìm đúng bộ cài x64
+[ĐẠT]  accept exact stable recovery release and repository assets
+[ĐẠT]  reject different version and numeric alias
+[ĐẠT]  reject recovery asset from another repository
+[ĐẠT]  reject prerelease as stable recovery package
+[ĐẠT]  reject missing recovery checksum
+[ĐẠT]  reject installer with version different from release tag
+[ĐẠT]  choose exact release installer rather than first executable
+[ĐẠT]  reject ambiguous duplicate installer assets
+[ĐẠT]  tìm đúng tệp checksum
+[ĐẠT]  ghi chú giữ nguyên chữ (hiển thị dạng văn bản thuần ở giao diện)
+[ĐẠT]  ưu tiên tệp .sha256 riêng của bộ cài
+[ĐẠT]  tệp có URL lạ/tên chứa đường dẫn/http đều bị loại
+[ĐẠT]  không có bộ cài tin cậy -> không chọn gì
+[ĐẠT]  JSON hỏng bị từ chối
+[ĐẠT]  JSON không phải đối tượng bị từ chối
+[ĐẠT]  thiếu tag_name bị từ chối
+[ĐẠT]  tag sai định dạng bị từ chối
+[ĐẠT]  release không có tệp đính kèm vẫn phân tích được
+[ĐẠT]  nhận biết bản nháp và bản thử nghiệm
+[ĐẠT]  đọc định dạng sha256sum, bỏ dòng rác/mã ngắn
+[ĐẠT]  mã chữ hoa được chuẩn hoá, dấu * (nhị phân) được chấp nhận
+[ĐẠT]  lấy đúng mã cho bộ cài (không phân biệt hoa/thường tên)
+[ĐẠT]  tên không có trong checksum -> từ chối
+[ĐẠT]  hai mã khác nhau cho cùng một tên -> từ chối
+[ĐẠT]  tệp .sha256 chỉ có một mã không kèm tên được chấp nhận
+[ĐẠT]  aggregate checksum without an explicit filename is rejected
+[ĐẠT]  aggregate checksum with matching filename is accepted
+[ĐẠT]  aggregate checksum conflict stays rejected
+[ĐẠT]  hai mã không kèm tên -> từ chối (mơ hồ)
+[ĐẠT]  tệp checksum rỗng -> từ chối
+[ĐẠT]  SHA-256 khớp -> chấp nhận
+[ĐẠT]  mã chữ hoa vẫn khớp
+[ĐẠT]  SHA-256 sai -> từ chối
+[ĐẠT]  mã rỗng -> từ chối
+[ĐẠT]  mã sai độ dài -> từ chối
+[ĐẠT]  mã không phải hex -> từ chối
+[ĐẠT]  thiếu tệp -> từ chối
+[ĐẠT]  tệp bị sửa 1 byte -> từ chối
+[ĐẠT]  reject unsafe build metadata
+[ĐẠT]  reject device name and alternate stream
+[ĐẠT]  safe version cache segment
+[ĐẠT]  create updater cache regression fixture
+[ĐẠT]  unknown installed version must not delete cached installers
+[ĐẠT]  cleanup only stale recognized downloads; keep previous usable candidate, equivalent and future versions and unrelated files
+[ĐẠT]  create cached installer fixtures
+[ĐẠT]  persist valid installer receipts
+[ĐẠT]  recheck cached installer SHA-256
+[ĐẠT]  reject tampered installer with unchanged receipt
+[ĐẠT]  create mismatched and future rollback fixtures
+[ĐẠT]  select verified older installer; skip corrupt, wrong version and future
+[ĐẠT]  no rollback for invalid version or no older installer
+[ĐẠT]  cleanup preserves actual verified rollback even when newer directory contains wrong installer
+[ĐẠT]  thông điệp hợp lệ giữ tệp thật (tên tiếng Việt)
+[ĐẠT]  thư mục, tệp không tồn tại, đường dẫn tương đối đều bị bỏ
+[ĐẠT]  thông điệp không có tệp vẫn là yêu cầu đưa cửa sổ lên
+[ĐẠT]  thông điệp không phải JSON bị bỏ
+[ĐẠT]  phiên bản giao thức lạ bị bỏ
+[ĐẠT]  thông điệp quá lớn bị bỏ
+[ĐẠT]  tối đa 50 tệp một lần
+[ĐẠT]  không có phiên đang chạy -> trả false (tiến trình mới tự chạy)
+[ĐẠT]  phiên chính mở được kênh lắng nghe
+[ĐẠT]  tiến trình thứ hai gửi tệp tới phiên chính và nhận xác nhận (mã thoát 0)
+[ĐẠT]  phiên chính nhận đúng đường dẫn tệp tiếng Việt
+[ĐẠT]  phiên chính được yêu cầu đưa cửa sổ lên
+[ĐẠT]  chạy lại không kèm tệp chỉ đưa cửa sổ lên
+[ĐẠT]  tệp không tồn tại bị lọc, tệp thật vẫn được mở
+
+KẾT QUẢ: TẤT CẢ ĐẠT (đạt 198, lỗi 0)

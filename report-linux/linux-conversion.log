@@ -1,0 +1,22 @@
+.docx -> .odt: exit=0 Đã lưu: output.odt
+.odt -> .docx: exit=0 Đã lưu: output.docx
+.docx -> .pdf: exit=0 Đã lưu: output.pdf
+PASS mau-van-ban.docx: bidirectional format pair, PDF, unchanged source
+.xlsx -> .ods: exit=0 Đã lưu: output.ods
+.ods -> .xlsx: exit=0 Đã lưu: output.xlsx
+.xlsx -> .pdf: exit=0 Đã lưu: output.pdf
+PASS mau-doanh-thu.xlsx: bidirectional format pair, PDF, unchanged source
+.pptx -> .odp: exit=0 Đã lưu: output.odp
+.odp -> .pptx: exit=0 Đã lưu: output.pptx
+.pptx -> .pdf: exit=0 Đã lưu: output.pdf
+PASS mau-trinh-chieu.pptx: bidirectional format pair, PDF, unchanged source
+.docx -> .pdf: exit=2 Tệp nguồn hoặc tệp đích không hợp lệ.
+
+PASS refuse existing output
+.docx -> .xlsx: exit=2 Cặp định dạng không hỗ trợ chuyển đổi.
+
+PASS reject unsupported cross-family conversion
+.docx -> .pdf: exit=2 Cần xác nhận giới hạn chuyển đổi trước khi xuất.
+
+PASS require explicit loss consent for PDF
+PASS office converter acceptance

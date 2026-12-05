@@ -1,0 +1,98 @@
+[+0ms] sự kiện 2: 
+[+0ms] sự kiện 6: EMPTY
+[+0ms] sự kiện 1: 2084, 2204, 0, 381
+[+0ms] focus: VÀO
+[+6ms] vẽ: con trỏ BẬT (có=1 hiện=1 pha=1 focus=1) viewRect=154,158,1,26
+[+533ms] vẽ: con trỏ tắt (có=1 hiện=1 pha=0 focus=1) viewRect=154,158,1,26
+[+1059ms] vẽ: con trỏ BẬT (có=1 hiện=1 pha=1 focus=1) viewRect=154,158,1,26
+[+1581ms] vẽ: con trỏ tắt (có=1 hiện=1 pha=0 focus=1) viewRect=139,153,1,28
+[+2106ms] vẽ: con trỏ BẬT (có=1 hiện=1 pha=1 focus=1) viewRect=154,158,1,26
+[+2165ms] sự kiện 1: 5333, 4614, 0, 300
+[+2572ms] sự kiện 1: 2084, 2204, 0, 381
+[+3090ms] vẽ: con trỏ tắt (có=1 hiện=1 pha=0 focus=1) viewRect=154,158,1,26
+[+3275ms] focus: RA
+[+3379ms] focus: VÀO
+[+3380ms] vẽ: con trỏ BẬT (có=1 hiện=1 pha=1 focus=1) viewRect=154,158,1,26
+[+3487ms] sự kiện 1: 2253, 2204, 0, 381
+[+3494ms] focus: RA
+[+3498ms] focus: VÀO
+[+4000ms] focus: RA
+[+4053ms] focus: VÀO
+[+4559ms] sự kiện 1: 2084, 2204, 0, 381
+[+4690ms] sự kiện 34: A1
+[+4690ms] sự kiện 17: 0, 0, 2254, 299, 0, 0
+[+4690ms] sự kiện 2: 
+[+4690ms] focus: VÀO
+[+4694ms] vẽ: con trỏ tắt (có=0 hiện=0 pha=1 focus=1) viewRect=0,0,0,0
+[+4695ms] sự kiện 17: 0, 0, 2264, 299, 0, 0
+[+4695ms] sự kiện 42: EMPTY
+[+4817ms] sự kiện 2: EMPTY
+[+4817ms] sự kiện 42: EMPTY
+[+6198ms] sự kiện 17: 0, 0, 2262, 299, 0, 0
+[+6198ms] sự kiện 2: 
+[+6198ms] sự kiện 42: EMPTY
+[+6297ms] sự kiện 17: 0, 0, 2264, 299, 0, 0
+[+6297ms] sự kiện 42: EMPTY
+[+6860ms] sự kiện 34: A2
+[+6860ms] sự kiện 17: 0, 300, 2264, 299, 0, 1
+[+8503ms] focus: RA
+[+8579ms] focus: VÀO
+[+8795ms] focus: RA
+[+8959ms] focus: VÀO
+[+9161ms] sự kiện 34: A3
+[+9161ms] sự kiện 17: 0, 600, 2264, 299, 0, 2
+[+9665ms] sự kiện 34: A2
+[+9665ms] sự kiện 17: 0, 300, 2264, 299, 0, 1
+[+11175ms] sự kiện 42: 0, 300, 2265, 300
+[+11175ms] sự kiện 34: A2:A3
+[+11175ms] sự kiện 42: 0, 300, 2265, 600
+[+11175ms] sự kiện 2: 0, 300, 2265, 600
+[+11175ms] sự kiện 34: A2:C6
+[+11175ms] sự kiện 42: 0, 300, 4425, 1500
+[+11175ms] sự kiện 2: 0, 300, 4425, 1500
+[+12696ms] sự kiện 6: EMPTY
+[+12825ms] sự kiện 42: 0, 300, 4410, 1485
+[+12825ms] sự kiện 2: 0, 300, 4410, 1485
+[+13328ms] sự kiện 42: 0, 300, 4410, 1485
+[+13731ms] sự kiện 42: 0, 300, 4410, 1485
+[+14135ms] sự kiện 42: EMPTY
+[+14135ms] sự kiện 2: 
+[+14135ms] sự kiện 34: A2
+[+14702ms] sự kiện 42: 0, 300, 2265, 300
+[+14702ms] sự kiện 34: A2:A4
+[+14702ms] sự kiện 42: 0, 300, 2265, 900
+[+14702ms] sự kiện 2: 0, 300, 2265, 900
+[+15208ms] sự kiện 42: EMPTY
+[+15208ms] sự kiện 2: 
+[+15208ms] sự kiện 34: A2
+[+15774ms] focus: RA
+[+15774ms] focus: VÀO
+[+16276ms] focus: RA
+[+16329ms] focus: VÀO
+[+16960ms] focus: VÀO
+[+31094ms] sự kiện 2: 
+[+31094ms] sự kiện 6: 1080, 3355, 12239, 2314, 0, {"id":"93912282871648","type":20, "handles":{"kinds":{"rectangle":{"1":[{"id":"2","kind":"1"
+[+31158ms] sự kiện 1: 9670, 3984, 0, 1055
+[+31158ms] sự kiện 1: 4729, 3984, 0, 1055
+[+31158ms] sự kiện 5: true
+[+31158ms] sự kiện 1: 9670, 3984, 0, 1055
+[+31158ms] vẽ: con trỏ BẬT (có=1 hiện=1 pha=1 focus=1) viewRect=592,243,1,62
+[+31673ms] vẽ: con trỏ tắt (có=1 hiện=1 pha=0 focus=1) viewRect=592,243,1,62
+[+31856ms] focus: RA
+[+31959ms] focus: VÀO
+[+31959ms] vẽ: con trỏ BẬT (có=1 hiện=1 pha=1 focus=1) viewRect=592,243,1,62
+[+32062ms] focus: RA
+[+32062ms] focus: VÀO
+[+32563ms] focus: RA
+[+32616ms] focus: VÀO
+[+33213ms] focus: VÀO
+[+33218ms] vẽ: con trỏ tắt (có=0 hiện=0 pha=1 focus=1) viewRect=0,0,0,0
+[+35137ms] sự kiện 2: 
+[+35137ms] sự kiện 6: 1440, 1440, 2879, 2879, 0, {"id":"93912304711744","type":33, "handles":{"kinds":{"rectangle":{"1":[{"id":"0","kind":"1",
+[+35972ms] sự kiện 6: 1440, 1440, 3240, 3240, 0, {"id":"93912304711744","type":33, "handles":{"kinds":{"rectangle":{"1":[{"id":"0","kind":"1",
+[+36204ms] sự kiện 6: 1440, 1440, 2879, 2879, 0, {"id":"93912304711744","type":33, "handles":{"kinds":{"rectangle":{"1":[{"id":"0","kind":"1",
+[+36249ms] focus: VÀO
+[+38408ms] focus: RA
+[+38409ms] focus: VÀO
+[+38910ms] focus: RA
+[+38963ms] focus: VÀO

@@ -1,0 +1,5 @@
+RECOVERY_QA_TRANSACTION C:/Users/runneradmin/AppData/Roaming/DungOffice/DungOffice/updates/transactions/rollback-qa-EnjuAh
+Fontconfig error: Cannot load default config file: No such file: (null)
+Fontconfig: Successfully opened file C:\Users\runneradmin\AppData\Local\Programs\DungOffice\engine\program\../share/fonts/truetype/fc_local.conf
+Fontconfig warning: using without calling FcInit()
+PASS failed target health restored actual full previous installer; second attempt refused

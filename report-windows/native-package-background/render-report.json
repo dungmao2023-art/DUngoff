@@ -1,0 +1,130 @@
+{
+    "allScheduledGroupsSampled": false,
+    "animationFrameSampling": false,
+    "captureSpace": "slide-pixels",
+    "completed": true,
+    "coverageComplete": true,
+    "elapsedMs": 118,
+    "mode": "rendered-snapshots-not-reference-comparison",
+    "omittedObjects": 0,
+    "sampledAnimationGroups": 0,
+    "slideCount": 2,
+    "slides": [
+        {
+            "animationGroups": 0,
+            "automaticEntrances": 0,
+            "frames": [
+                {
+                    "captureMs": 17,
+                    "file": "slide-001-entrance-start.png",
+                    "height": 565,
+                    "saved": true,
+                    "slideCropX": 12,
+                    "slideCropY": 92,
+                    "width": 1004,
+                    "windowHeight": 749,
+                    "windowWidth": 1028
+                },
+                {
+                    "captureMs": 14,
+                    "file": "slide-001-final.png",
+                    "height": 565,
+                    "saved": true,
+                    "slideCropX": 12,
+                    "slideCropY": 92,
+                    "width": 1004,
+                    "windowHeight": 749,
+                    "windowWidth": 1028
+                }
+            ],
+            "loadMs": 2,
+            "loaded": true,
+            "morphPairs": 0,
+            "omittedObjects": 0,
+            "playedEffects": 0,
+            "retainedObjects": 1,
+            "scheduledEffects": 0,
+            "slide": 1,
+            "totalMs": 35,
+            "transitionActive": false,
+            "warnings": [
+            ]
+        },
+        {
+            "animationGroups": 0,
+            "automaticEntrances": 0,
+            "frames": [
+                {
+                    "captureMs": 16,
+                    "file": "slide-002-transition-0.png",
+                    "height": 565,
+                    "saved": true,
+                    "slideCropX": 12,
+                    "slideCropY": 92,
+                    "width": 1004,
+                    "windowHeight": 749,
+                    "windowWidth": 1028
+                },
+                {
+                    "captureMs": 16,
+                    "file": "slide-002-transition-50.png",
+                    "height": 565,
+                    "saved": true,
+                    "slideCropX": 12,
+                    "slideCropY": 92,
+                    "width": 1004,
+                    "windowHeight": 749,
+                    "windowWidth": 1028
+                },
+                {
+                    "captureMs": 16,
+                    "file": "slide-002-transition-100.png",
+                    "height": 565,
+                    "saved": true,
+                    "slideCropX": 12,
+                    "slideCropY": 92,
+                    "width": 1004,
+                    "windowHeight": 749,
+                    "windowWidth": 1028
+                },
+                {
+                    "captureMs": 15,
+                    "file": "slide-002-entrance-start.png",
+                    "height": 565,
+                    "saved": true,
+                    "slideCropX": 12,
+                    "slideCropY": 92,
+                    "width": 1004,
+                    "windowHeight": 749,
+                    "windowWidth": 1028
+                },
+                {
+                    "captureMs": 14,
+                    "file": "slide-002-final.png",
+                    "height": 565,
+                    "saved": true,
+                    "slideCropX": 12,
+                    "slideCropY": 92,
+                    "width": 1004,
+                    "windowHeight": 749,
+                    "windowWidth": 1028
+                }
+            ],
+            "loadMs": 2,
+            "loaded": true,
+            "morphPairs": 1,
+            "omittedObjects": 0,
+            "playedEffects": 0,
+            "retainedObjects": 1,
+            "scheduledEffects": 0,
+            "slide": 2,
+            "totalMs": 83,
+            "transitionActive": true,
+            "warnings": [
+            ]
+        }
+    ],
+    "unsampledAnimationGroups": 0,
+    "visualReviewStillRequired": true,
+    "warningSlides": 0
+}

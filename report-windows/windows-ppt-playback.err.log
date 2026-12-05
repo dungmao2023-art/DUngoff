@@ -1,0 +1,78 @@
+Fontconfig error: Cannot load default config file: No such file: (null)
+Fontconfig: Successfully opened file D:\a\DUngoff\DUngoff\build\lo\engine\program\../share/fonts/truetype/fc_local.conf
+Fontconfig warning: using without calling FcInit()
+Render part=0 count=1 doc=14401x10801 window=960x600
+Entrance prepare part=0 image=799x600
+Native layers 799x599 rgba=0 count=6
+{ "group": "Background", "index": 0, "slideHash": "2490487617072", "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}} bytes=1914404
+{ "group": "MasterPage", "index": 0, "slideHash": "2490487617072", "isField": true, "type": "placeholder", "content": { "type": "DateTime", "hash": "869"}} bytes=0
+{ "group": "MasterPage", "index": 1, "slideHash": "2490487617072", "isField": true, "type": "placeholder", "content": { "type": "Footer", "hash": "870"}} bytes=0
+{ "group": "MasterPage", "index": 2, "slideHash": "2490487617072", "isField": true, "type": "placeholder", "content": { "type": "SlideNumber", "hash": "871"}} bytes=0
+{ "group": "DrawPage", "index": 0, "slideHash": "2490487617072", "type": "animated", "content": { "hash": "2490456825280", "initVisible": false, "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}, "bounds": { "x": 1369, "y": 1405, "width": 3021, "height": 3021}, "fillColor": "#235AB4", "lineColor": "#4A7EBB"}} bytes=1914404
+{ "group": "DrawPage", "index": 1, "slideHash": "2490487617072", "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}} bytes=1914404
+Render part=0 count=1 doc=14401x10801 window=960x600
+Entrance prepare part=0 image=799x600
+Native layers 799x599 rgba=0 count=6
+{ "group": "Background", "index": 0, "slideHash": "2490487617488", "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}} bytes=1914404
+{ "group": "MasterPage", "index": 0, "slideHash": "2490487617488", "isField": true, "type": "placeholder", "content": { "type": "DateTime", "hash": "1222"}} bytes=0
+{ "group": "MasterPage", "index": 1, "slideHash": "2490487617488", "isField": true, "type": "placeholder", "content": { "type": "Footer", "hash": "1223"}} bytes=0
+{ "group": "MasterPage", "index": 2, "slideHash": "2490487617488", "isField": true, "type": "placeholder", "content": { "type": "SlideNumber", "hash": "1224"}} bytes=0
+{ "group": "DrawPage", "index": 0, "slideHash": "2490487617488", "type": "animated", "content": { "hash": "2490494964304", "initVisible": false, "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}, "bounds": { "x": 1369, "y": 1405, "width": 3021, "height": 3021}, "fillColor": "#235AB4", "lineColor": "#4A7EBB"}} bytes=1914404
+{ "group": "DrawPage", "index": 1, "slideHash": "2490487617488", "type": "animated", "content": { "hash": "2490494964864", "initVisible": false, "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}, "bounds": { "x": 7129, "y": 1405, "width": 3021, "height": 3021}, "fillColor": "#B43C1E", "lineColor": "#4A7EBB"}} bytes=1914404
+Render part=0 count=1 doc=14401x10801 window=960x600
+Entrance prepare part=0 image=799x600
+Native layers 799x599 rgba=0 count=6
+{ "group": "Background", "index": 0, "slideHash": "2489767498400", "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}} bytes=1914404
+{ "group": "MasterPage", "index": 0, "slideHash": "2489767498400", "isField": true, "type": "placeholder", "content": { "type": "DateTime", "hash": "1400"}} bytes=0
+{ "group": "MasterPage", "index": 1, "slideHash": "2489767498400", "isField": true, "type": "placeholder", "content": { "type": "Footer", "hash": "1401"}} bytes=0
+{ "group": "MasterPage", "index": 2, "slideHash": "2489767498400", "isField": true, "type": "placeholder", "content": { "type": "SlideNumber", "hash": "1402"}} bytes=0
+{ "group": "DrawPage", "index": 0, "slideHash": "2489767498400", "type": "animated", "content": { "hash": "2490455489568", "initVisible": false, "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}, "bounds": { "x": 1369, "y": 1405, "width": 3021, "height": 3021}, "fillColor": "#235AB4", "lineColor": "#4A7EBB"}} bytes=1914404
+{ "group": "DrawPage", "index": 1, "slideHash": "2489767498400", "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}} bytes=1914404
+Render part=0 count=1 doc=14401x10801 window=960x600
+Entrance prepare part=0 image=799x600
+Native layers 799x599 rgba=0 count=6
+{ "group": "Background", "index": 0, "slideHash": "2489767498400", "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}} bytes=1914404
+{ "group": "MasterPage", "index": 0, "slideHash": "2489767498400", "isField": true, "type": "placeholder", "content": { "type": "DateTime", "hash": "1400"}} bytes=0
+{ "group": "MasterPage", "index": 1, "slideHash": "2489767498400", "isField": true, "type": "placeholder", "content": { "type": "Footer", "hash": "1401"}} bytes=0
+{ "group": "MasterPage", "index": 2, "slideHash": "2489767498400", "isField": true, "type": "placeholder", "content": { "type": "SlideNumber", "hash": "1402"}} bytes=0
+{ "group": "DrawPage", "index": 0, "slideHash": "2489767498400", "type": "animated", "content": { "hash": "2490455489568", "initVisible": false, "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}, "bounds": { "x": 1369, "y": 1405, "width": 3021, "height": 3021}, "fillColor": "#235AB4", "lineColor": "#4A7EBB"}} bytes=1914404
+{ "group": "DrawPage", "index": 1, "slideHash": "2489767498400", "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}} bytes=1914404
+Render part=0 count=1 doc=14401x10801 window=960x600
+Morph scene slide 1 ms=265 799x600
+Native PPTX automatic entrances slide 1 count=2
+Render part=0 count=1 doc=14401x10801 window=960x600
+Entrance prepare part=0 image=799x600
+Native layers 799x599 rgba=0 count=6
+{ "group": "Background", "index": 0, "slideHash": "2489767883312", "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}} bytes=1914404
+{ "group": "MasterPage", "index": 0, "slideHash": "2489767883312", "isField": true, "type": "placeholder", "content": { "type": "DateTime", "hash": "1934"}} bytes=0
+{ "group": "MasterPage", "index": 1, "slideHash": "2489767883312", "isField": true, "type": "placeholder", "content": { "type": "Footer", "hash": "1935"}} bytes=0
+{ "group": "MasterPage", "index": 2, "slideHash": "2489767883312", "isField": true, "type": "placeholder", "content": { "type": "SlideNumber", "hash": "1936"}} bytes=0
+{ "group": "DrawPage", "index": 0, "slideHash": "2489767883312", "type": "animated", "content": { "hash": "2490516772432", "initVisible": false, "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}, "bounds": { "x": 1369, "y": 1405, "width": 3021, "height": 3021}, "fillColor": "#235AB4", "lineColor": "#4A7EBB"}} bytes=1914404
+{ "group": "DrawPage", "index": 1, "slideHash": "2489767883312", "type": "animated", "content": { "hash": "2490516799872", "initVisible": false, "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}, "bounds": { "x": 7129, "y": 1405, "width": 3021, "height": 3021}, "fillColor": "#B43C1E", "lineColor": "#4A7EBB"}} bytes=1914404
+Render part=0 count=2 doc=14401x10801 window=960x600
+Entrance prepare part=0 image=799x600
+Entrance metadata not supported
+Render part=1 count=2 doc=14401x10801 window=960x600
+Entrance prepare part=1 image=799x600
+Entrance metadata not supported
+Morph scene slide 1 ms=254 799x600
+Morph scene slide 2 ms=255 799x600
+Morph ready slide 2 pairs=2
+Render part=0 count=1 doc=14401x10801 window=960x600
+Entrance prepare part=0 image=799x600
+Native layers 799x599 rgba=0 count=6
+{ "group": "Background", "index": 0, "slideHash": "2489767496320", "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}} bytes=1914404
+{ "group": "MasterPage", "index": 0, "slideHash": "2489767496320", "isField": true, "type": "placeholder", "content": { "type": "DateTime", "hash": "2656"}} bytes=0
+{ "group": "MasterPage", "index": 1, "slideHash": "2489767496320", "isField": true, "type": "placeholder", "content": { "type": "Footer", "hash": "2657"}} bytes=0
+{ "group": "MasterPage", "index": 2, "slideHash": "2489767496320", "isField": true, "type": "placeholder", "content": { "type": "SlideNumber", "hash": "2658"}} bytes=0
+{ "group": "DrawPage", "index": 0, "slideHash": "2489767496320", "type": "animated", "content": { "hash": "2490492692784", "initVisible": false, "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}, "bounds": { "x": 1369, "y": 1405, "width": 3021, "height": 3021}, "fillColor": "#235AB4", "lineColor": "#4A7EBB"}} bytes=1914404
+{ "group": "DrawPage", "index": 1, "slideHash": "2489767496320", "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}} bytes=1914404
+Render part=0 count=1 doc=14401x10801 window=960x600
+Entrance prepare part=0 image=799x600
+Native layers 799x599 rgba=0 count=6
+{ "group": "Background", "index": 0, "slideHash": "2489767501312", "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}} bytes=1914404
+{ "group": "MasterPage", "index": 0, "slideHash": "2489767501312", "isField": true, "type": "placeholder", "content": { "type": "DateTime", "hash": "2834"}} bytes=0
+{ "group": "MasterPage", "index": 1, "slideHash": "2489767501312", "isField": true, "type": "placeholder", "content": { "type": "Footer", "hash": "2835"}} bytes=0
+{ "group": "MasterPage", "index": 2, "slideHash": "2489767501312", "isField": true, "type": "placeholder", "content": { "type": "SlideNumber", "hash": "2836"}} bytes=0
+{ "group": "DrawPage", "index": 0, "slideHash": "2489767501312", "type": "animated", "content": { "hash": "2490511591344", "initVisible": false, "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}, "bounds": { "x": 1369, "y": 1405, "width": 3021, "height": 3021}, "fillColor": "#235AB4", "lineColor": "#4A7EBB"}} bytes=1914404
+{ "group": "DrawPage", "index": 1, "slideHash": "2489767501312", "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}} bytes=1914404

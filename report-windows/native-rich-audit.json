@@ -1,0 +1,280 @@
+{
+    "effects": 18,
+    "failedSlides": 0,
+    "mode": "structural-only",
+    "morphSlides": 10,
+    "morphSlidesWithPairs": 10,
+    "scheduledEffects": 18,
+    "slideCount": 11,
+    "slides": [
+        {
+            "complexObjects": 0,
+            "effectClasses": [
+            ],
+            "effects": 0,
+            "fallbackSupported": true,
+            "fallbackTransition": "",
+            "groups": 0,
+            "missingGeometry": 0,
+            "morphDurationMs": -1,
+            "nestedObjects": 0,
+            "objects": 7,
+            "parseMs": 2,
+            "part": "ppt/slides/slide1.xml",
+            "sceneWarnings": [
+            ],
+            "scheduledEffects": 0,
+            "slide": 1,
+            "timingCompiled": true,
+            "timingPresent": false,
+            "unresolvedGroups": 0
+        },
+        {
+            "complexObjects": 2,
+            "effectClasses": [
+                "entr"
+            ],
+            "effects": 1,
+            "fallbackSupported": true,
+            "fallbackTransition": "fade",
+            "groups": 2,
+            "missingGeometry": 0,
+            "morphDurationMs": 2000,
+            "morphMatchedPairs": 7,
+            "morphMovingPairs": 7,
+            "nestedObjects": 3,
+            "objects": 10,
+            "parseMs": 3,
+            "part": "ppt/slides/slide2.xml",
+            "sceneWarnings": [
+            ],
+            "scheduledEffects": 1,
+            "slide": 2,
+            "timingCompiled": true,
+            "timingPresent": true,
+            "unresolvedGroups": 0
+        },
+        {
+            "complexObjects": 2,
+            "effectClasses": [
+                "entr"
+            ],
+            "effects": 5,
+            "fallbackSupported": true,
+            "fallbackTransition": "fade",
+            "groups": 2,
+            "missingGeometry": 0,
+            "morphDurationMs": 2000,
+            "morphMatchedPairs": 9,
+            "morphMovingPairs": 8,
+            "nestedObjects": 3,
+            "objects": 14,
+            "parseMs": 4,
+            "part": "ppt/slides/slide3.xml",
+            "sceneWarnings": [
+            ],
+            "scheduledEffects": 5,
+            "slide": 3,
+            "timingCompiled": true,
+            "timingPresent": true,
+            "unresolvedGroups": 0
+        },
+        {
+            "complexObjects": 0,
+            "effectClasses": [
+                "entr"
+            ],
+            "effects": 1,
+            "fallbackSupported": true,
+            "fallbackTransition": "fade",
+            "groups": 0,
+            "missingGeometry": 0,
+            "morphDurationMs": 2000,
+            "morphMatchedPairs": 7,
+            "morphMovingPairs": 6,
+            "nestedObjects": 0,
+            "objects": 12,
+            "parseMs": 3,
+            "part": "ppt/slides/slide4.xml",
+            "sceneWarnings": [
+            ],
+            "scheduledEffects": 1,
+            "slide": 4,
+            "timingCompiled": true,
+            "timingPresent": true,
+            "unresolvedGroups": 0
+        },
+        {
+            "complexObjects": 0,
+            "effectClasses": [
+            ],
+            "effects": 0,
+            "fallbackSupported": true,
+            "fallbackTransition": "fade",
+            "groups": 0,
+            "missingGeometry": 0,
+            "morphDurationMs": 2000,
+            "morphMatchedPairs": 10,
+            "morphMovingPairs": 9,
+            "nestedObjects": 0,
+            "objects": 10,
+            "parseMs": 2,
+            "part": "ppt/slides/slide5.xml",
+            "sceneWarnings": [
+            ],
+            "scheduledEffects": 0,
+            "slide": 5,
+            "timingCompiled": true,
+            "timingPresent": false,
+            "unresolvedGroups": 0
+        },
+        {
+            "complexObjects": 0,
+            "effectClasses": [
+                "entr"
+            ],
+            "effects": 2,
+            "fallbackSupported": true,
+            "fallbackTransition": "fade",
+            "groups": 0,
+            "missingGeometry": 0,
+            "morphDurationMs": 2000,
+            "morphMatchedPairs": 9,
+            "morphMovingPairs": 8,
+            "nestedObjects": 0,
+            "objects": 11,
+            "parseMs": 3,
+            "part": "ppt/slides/slide6.xml",
+            "sceneWarnings": [
+            ],
+            "scheduledEffects": 2,
+            "slide": 6,
+            "timingCompiled": true,
+            "timingPresent": true,
+            "unresolvedGroups": 0
+        },
+        {
+            "complexObjects": 2,
+            "effectClasses": [
+                "entr"
+            ],
+            "effects": 6,
+            "fallbackSupported": true,
+            "fallbackTransition": "fade",
+            "groups": 2,
+            "missingGeometry": 0,
+            "morphDurationMs": 2000,
+            "morphMatchedPairs": 4,
+            "morphMovingPairs": 3,
+            "nestedObjects": 3,
+            "objects": 13,
+            "parseMs": 4,
+            "part": "ppt/slides/slide7.xml",
+            "sceneWarnings": [
+            ],
+            "scheduledEffects": 6,
+            "slide": 7,
+            "timingCompiled": true,
+            "timingPresent": true,
+            "unresolvedGroups": 0
+        },
+        {
+            "complexObjects": 0,
+            "effectClasses": [
+            ],
+            "effects": 0,
+            "fallbackSupported": true,
+            "fallbackTransition": "fade",
+            "groups": 0,
+            "missingGeometry": 0,
+            "morphDurationMs": 2000,
+            "morphMatchedPairs": 4,
+            "morphMovingPairs": 3,
+            "nestedObjects": 0,
+            "objects": 7,
+            "parseMs": 2,
+            "part": "ppt/slides/slide8.xml",
+            "sceneWarnings": [
+            ],
+            "scheduledEffects": 0,
+            "slide": 8,
+            "timingCompiled": true,
+            "timingPresent": false,
+            "unresolvedGroups": 0
+        },
+        {
+            "complexObjects": 0,
+            "effectClasses": [
+                "entr"
+            ],
+            "effects": 3,
+            "fallbackSupported": true,
+            "fallbackTransition": "fade",
+            "groups": 0,
+            "missingGeometry": 0,
+            "morphDurationMs": 2000,
+            "morphMatchedPairs": 6,
+            "morphMovingPairs": 5,
+            "nestedObjects": 0,
+            "objects": 12,
+            "parseMs": 4,
+            "part": "ppt/slides/slide9.xml",
+            "sceneWarnings": [
+            ],
+            "scheduledEffects": 3,
+            "slide": 9,
+            "timingCompiled": true,
+            "timingPresent": true,
+            "unresolvedGroups": 0
+        },
+        {
+            "complexObjects": 0,
+            "effectClasses": [
+            ],
+            "effects": 0,
+            "fallbackSupported": true,
+            "fallbackTransition": "fade",
+            "groups": 0,
+            "missingGeometry": 0,
+            "morphDurationMs": 2000,
+            "morphMatchedPairs": 9,
+            "morphMovingPairs": 8,
+            "nestedObjects": 0,
+            "objects": 10,
+            "parseMs": 3,
+            "part": "ppt/slides/slide10.xml",
+            "sceneWarnings": [
+            ],
+            "scheduledEffects": 0,
+            "slide": 10,
+            "timingCompiled": true,
+            "timingPresent": false,
+            "unresolvedGroups": 0
+        },
+        {
+            "complexObjects": 0,
+            "effectClasses": [
+            ],
+            "effects": 0,
+            "fallbackSupported": true,
+            "fallbackTransition": "fade",
+            "groups": 0,
+            "missingGeometry": 0,
+            "morphDurationMs": 2000,
+            "morphMatchedPairs": 5,
+            "morphMovingPairs": 4,
+            "nestedObjects": 0,
+            "objects": 5,
+            "parseMs": 2,
+            "part": "ppt/slides/slide11.xml",
+            "sceneWarnings": [
+            ],
+            "scheduledEffects": 0,
+            "slide": 11,
+            "timingCompiled": true,
+            "timingPresent": false,
+            "unresolvedGroups": 0
+        }
+    ],
+    "totalParseMs": 38
+}

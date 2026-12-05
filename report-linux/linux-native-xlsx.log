@@ -1,0 +1,86 @@
+PASS Excel coordinate limits
+PASS Reject out-of-range and invalid addresses
+PASS Internal relationship paths only
+Workbook catalog ms 0
+PASS Ordered worksheets and hidden state
+Sparse worksheet ms 0 stored cells 4
+PASS Sparse sheet does not allocate empty grid cells
+PASS Read native worksheet geometry without dense row allocation
+PASS Shared rich text and Vietnamese
+PASS Preserve formula and cached result separately
+PASS Inline text
+PASS Far cell and empty cell lookup
+PASS Native numeric patch preserves every other XML byte
+PASS Native text patch escapes markup and preserves sheet structure
+PASS Reject formulas and absent cells
+PASS Reject formula edits and dependency-bearing worksheet saves
+PASS Keep valid 15-digit numbers and scientific notation numeric
+PASS Preserve long integer identifiers and overprecision decimals as text
+PASS Refuse precision loss in type-preserving numeric edit
+PASS Scalar conversion retains original cell style
+PASS Missing cell inserted in address order; leading zero identifier stays text
+PASS Existing empty styled cell becomes numeric
+PASS Expand dimension for a new column
+PASS Append a sparse row and expand dimension
+PASS Populate empty sheet without allocating intermediate rows
+PASS Expand self-closing row and spans
+PASS Insert new row in sorted order
+PASS Reject out-of-range and formula input
+PASS Parse rectangular quoted TSV and CRLF clipboard
+PASS Reject ragged, formula and overflowing clipboard batches
+PASS Validate multiple cells before publishing a batch
+PASS Native clipboard batch retains exact long identifier and adjacent numeric value
+PASS Failed batch never publishes partial worksheet
+PASS Reject duplicate cell in one batch
+PASS AutoFill ascending numbers
+PASS AutoFill descending numbers
+PASS AutoFill fractional step
+PASS AutoFill leap-day ISO dates
+PASS AutoFill identifier prefix and padding
+PASS AutoFill leading-zero codes
+PASS Refuse ambiguous and oversized series atomically
+PASS Geometry edits split column ranges and preserve original cells
+PASS Geometry edits create missing metadata in empty sheets
+PASS Invalid geometry does not publish a partial result
+PASS Apply workbook styles without altering shared string reference or numeric content
+PASS Reject missing style target atomically
+PASS One-pass batch creates 2048 sparse cells in ordered rows
+2048-cell batch ms 6
+PASS Mixed existing cell replacement and new row insertion preserve style and order
+PASS Parse native style-to-number-format catalogue
+PASS Display grouped decimal and percent
+PASS Preserve Excel 1900 leap-day compatibility
+PASS VND format and unknown format fallback
+PASS Excel time serial
+PASS 1904 date system
+PASS Parse native font and fill catalogue
+PASS Read font attributes, explicit colors and alignment
+PASS Native delegate receives cell-specific wrap and four-sided borders
+PASS Native grid paints explicit colors and alignment
+PASS Formatted display does not change stored editing or clipboard value
+PASS Contextual style preview changes only the sample, never the selected cell
+PASS Invalid style preview safely refused
+PASS Virtual grid exposes Excel dimensions
+PASS Undo newly inserted cell removes sparse allocation
+PASS Virtual grid accesses sparse cells
+PASS Native grid stages and restores scalar edits
+PASS Formula bar separates formula from cached display value
+PASS Excel grid headers and far-cell navigation
+PASS 400-cell native edit is atomic and emits one exact repaint rectangle
+PASS Batch Undo removes inserted sparse cells
+PASS Invalid batch rejected before changing any cell
+PASS Duplicate cell batch rejected atomically
+PASS Distant cells never invalidate the whole spreadsheet
+PASS Load only requested second sheet
+PASS Prepare formula-free workbook using existing ZIP writer
+PASS Save expanded sparse row as verified XLSX copy
+PASS Reopen saved cells with correct value and type
+PASS Unrelated package parts retain original size and CRC
+PASS Refuse overwriting an existing XLSX copy
+PASS Geometry-only XLSX save passes reopen verification
+PASS Style-only XLSX save passes reopen verification
+PASS Format painter preserves values on disk
+PASS Actual native dialog respects read-only access and saved geometry
+PASS Actual native dialog routes in-grid edits through native validation
+PASS Native save never modifies source
+PASS Source unchanged

@@ -1,0 +1,23 @@
+Defender signature refresh attempt 1/3
+Defender engine=1.1.26100.4, signatures=1.463.608.0, age=0 days
+Scanning: D:\a\DUngoff\DUngoff\build\dist\DungOffice
+Scan starting...
+Scan finished.
+Scanning D:\a\DUngoff\DUngoff\build\dist\DungOffice found no threats.
+MpCmdRun exit: 0
+Scanning: D:\a\DUngoff\DUngoff\build\dist\dict-vi
+Scan starting...
+Scan finished.
+Scanning D:\a\DUngoff\DUngoff\build\dist\dict-vi found no threats.
+MpCmdRun exit: 0
+Scanning: D:\a\DUngoff\DUngoff\installer\Output
+Scan starting...
+Scan finished.
+Scanning D:\a\DUngoff\DUngoff\installer\Output found no threats.
+MpCmdRun exit: 0
+Scanning: D:\a\DUngoff\DUngoff\installer\Optional
+Scan starting...
+Scan finished.
+Scanning D:\a\DUngoff\DUngoff\installer\Optional found no threats.
+MpCmdRun exit: 0
+PASS: Defender completed every requested scan with zero exit codes and no new recorded detections.

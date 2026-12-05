@@ -1,0 +1,153 @@
+D:\a\DUngoff\DUngoff\build\dist\DungOffice\DungOffice.exe 64 bit, release executable
+Adding in plugin type generic for module: Qt6Gui
+Adding in plugin type iconengines for module: Qt6Gui
+Adding Qt6Svg for qsvgicon.dll from plugin type: iconengines
+Adding in plugin type imageformats for module: Qt6Gui
+Adding in plugin type networkinformation for module: Qt6Network
+Adding in plugin type platforms for module: Qt6Gui
+Adding in plugin type styles for module: Qt6Widgets
+Adding in plugin type tls for module: Qt6Network
+Skipping plugin qopensslbackend.dll. Use -force-openssl or specify -openssl-root if you want to use it.
+Direct dependencies: Qt6Core Qt6Gui Qt6Network Qt6Pdf Qt6PrintSupport Qt6Widgets
+All dependencies   : Qt6Core Qt6Gui Qt6Network Qt6Pdf Qt6PrintSupport Qt6Widgets
+To be deployed     : Qt6Core Qt6Gui Qt6Network Qt6Pdf Qt6PrintSupport Qt6Svg Qt6Widgets
+Updating Qt6Core.dll.
+Updating Qt6Gui.dll.
+Updating Qt6Network.dll.
+Updating Qt6Pdf.dll.
+Updating Qt6PrintSupport.dll.
+Updating Qt6Svg.dll.
+Updating Qt6Widgets.dll.
+Updating dxcompiler.dll.
+Updating dxil.dll.
+Creating directory D:/a/DUngoff/DUngoff/build/dist/DungOffice/generic.
+Updating qtuiotouchplugin.dll.
+Creating directory D:/a/DUngoff/DUngoff/build/dist/DungOffice/iconengines.
+Updating qsvgicon.dll.
+Creating directory D:/a/DUngoff/DUngoff/build/dist/DungOffice/imageformats.
+Updating qgif.dll.
+Updating qicns.dll.
+Updating qico.dll.
+Updating qjpeg.dll.
+Updating qpdf.dll.
+Updating qsvg.dll.
+Updating qtga.dll.
+Updating qtiff.dll.
+Updating qwbmp.dll.
+Updating qwebp.dll.
+Creating directory D:/a/DUngoff/DUngoff/build/dist/DungOffice/networkinformation.
+Updating qnetworklistmanager.dll.
+Creating directory D:/a/DUngoff/DUngoff/build/dist/DungOffice/platforms.
+Updating qwindows.dll.
+Creating directory D:/a/DUngoff/DUngoff/build/dist/DungOffice/styles.
+Updating qmodernwindowsstyle.dll.
+Creating directory D:/a/DUngoff/DUngoff/build/dist/DungOffice/tls.
+Updating qcertonlybackend.dll.
+Updating qschannelbackend.dll.
+D:\a\DUngoff\DUngoff\build\dist\DungOffice\ppt-native\dung-pptnativeprobe.exe 64 bit, release executable [QML]
+Adding in plugin type generic for module: Qt6Gui
+Adding in plugin type iconengines for module: Qt6Gui
+Adding Qt6Svg for qsvgicon.dll from plugin type: iconengines
+Adding in plugin type imageformats for module: Qt6Gui
+Adding Qt6Pdf for qpdf.dll from plugin type: imageformats
+Adding in plugin type networkinformation for module: Qt6Network
+Adding in plugin type platforms for module: Qt6Gui
+Adding in plugin type qmltooling for module: Qt6Qml
+Adding in plugin type tls for module: Qt6Network
+Skipping plugin qopensslbackend.dll. Use -force-openssl or specify -openssl-root if you want to use it.
+Direct dependencies: Qt6Core Qt6Gui Qt6Network Qt6OpenGL Qt6Qml Qt6QmlMeta Qt6QmlModels Qt6QmlWorkerScript Qt6Quick
+All dependencies   : Qt6Core Qt6Gui Qt6Network Qt6OpenGL Qt6Qml Qt6QmlMeta Qt6QmlModels Qt6QmlWorkerScript Qt6Quick
+To be deployed     : Qt6Core Qt6Gui Qt6Network Qt6OpenGL Qt6Pdf Qt6Qml Qt6QmlMeta Qt6QmlModels Qt6QmlWorkerScript Qt6Quick Qt6Svg
+Updating Qt6Core.dll.
+Updating Qt6Gui.dll.
+Updating Qt6Network.dll.
+Updating Qt6OpenGL.dll.
+Updating Qt6Pdf.dll.
+Updating Qt6Qml.dll.
+Updating Qt6QmlMeta.dll.
+Updating Qt6QmlModels.dll.
+Updating Qt6QmlWorkerScript.dll.
+Updating Qt6Quick.dll.
+Updating Qt6Svg.dll.
+Updating opengl32sw.dll.
+Updating d3dcompiler_47.dll.
+Updating dxcompiler.dll.
+Updating dxil.dll.
+Updating vc_redist.x64.exe.
+Creating directory D:/a/DUngoff/DUngoff/build/dist/DungOffice/ppt-native/generic.
+Updating qtuiotouchplugin.dll.
+Creating directory D:/a/DUngoff/DUngoff/build/dist/DungOffice/ppt-native/iconengines.
+Updating qsvgicon.dll.
+Creating directory D:/a/DUngoff/DUngoff/build/dist/DungOffice/ppt-native/imageformats.
+Updating qgif.dll.
+Updating qicns.dll.
+Updating qico.dll.
+Updating qjpeg.dll.
+Updating qpdf.dll.
+Updating qsvg.dll.
+Updating qtga.dll.
+Updating qtiff.dll.
+Updating qwbmp.dll.
+Updating qwebp.dll.
+Creating directory D:/a/DUngoff/DUngoff/build/dist/DungOffice/ppt-native/networkinformation.
+Updating qnetworklistmanager.dll.
+Creating directory D:/a/DUngoff/DUngoff/build/dist/DungOffice/ppt-native/platforms.
+Updating qwindows.dll.
+Creating directory D:/a/DUngoff/DUngoff/build/dist/DungOffice/ppt-native/qmltooling.
+Updating qmldbg_debugger.dll.
+Updating qmldbg_inspector.dll.
+Updating qmldbg_local.dll.
+Updating qmldbg_messages.dll.
+Updating qmldbg_native.dll.
+Updating qmldbg_nativedebugger.dll.
+Updating qmldbg_preview.dll.
+Updating qmldbg_profiler.dll.
+Updating qmldbg_quickprofiler.dll.
+Updating qmldbg_server.dll.
+Updating qmldbg_tcp.dll.
+Creating directory D:/a/DUngoff/DUngoff/build/dist/DungOffice/ppt-native/tls.
+Updating qcertonlybackend.dll.
+Updating qschannelbackend.dll.
+Creating D:\a\DUngoff\DUngoff\build\dist\DungOffice\ppt-native\qml...
+D:\a\DUngoff\DUngoff\build\dist\DungOffice\update-helper\DungOfficeUpdateHelper.exe 64 bit, release executable
+Adding in plugin type networkinformation for module: Qt6Network
+Adding in plugin type tls for module: Qt6Network
+Skipping plugin qopensslbackend.dll. Use -force-openssl or specify -openssl-root if you want to use it.
+Direct dependencies: Qt6Core Qt6Network
+All dependencies   : Qt6Core Qt6Network
+To be deployed     : Qt6Core Qt6Network
+Updating Qt6Core.dll.
+Updating Qt6Network.dll.
+Creating directory D:/a/DUngoff/DUngoff/build/dist/DungOffice/update-helper/networkinformation.
+Updating qnetworklistmanager.dll.
+Creating directory D:/a/DUngoff/DUngoff/build/dist/DungOffice/update-helper/tls.
+Updating qcertonlybackend.dll.
+Updating qschannelbackend.dll.
+Sao chép engine…
+Verified OCR runtime: D:\a\DUngoff\DUngoff\build\ocr-runtime
+Verified OCR runtime: D:\a\DUngoff\DUngoff\build\dist\DungOffice\tesseract
+Từ điển tiếng Việt (thành phần riêng): build\dist\dict-vi
+Từ điển tiếng Việt gỡ khỏi engine: 1 mục
+PASS 01_Bao_cao_van_hanh_hien_dai.pptx: 23 native entrance effects, 0 slides updated
+PASS 02_De_xuat_du_an_ky_thuat.pptx: 23 native entrance effects, 0 slides updated
+PASS 03_Thuyet_trinh_nhom_sinh_vien.pptx: 20 native entrance effects, 0 slides updated
+PASS 04_Bao_ve_do_an_khoa_luan.pptx: 20 native entrance effects, 0 slides updated
+PASS 05_Infographic_so_do_timeline.pptx: 20 native entrance effects, 0 slides updated
+PASS 01_Bai_giang.pptx: 11 native entrance effects, 5 slides updated
+PASS 02_Thuyet_trinh_sinh_vien.pptx: 11 native entrance effects, 5 slides updated
+PASS 03_Gioi_thieu_du_an.pptx: 11 native entrance effects, 5 slides updated
+PASS 01_PowerPoint/01_Bai_giang.pptx 5 editable slides and preview
+PASS 01_PowerPoint/02_Thuyet_trinh_sinh_vien.pptx 5 editable slides and preview
+PASS 01_PowerPoint/03_Gioi_thieu_du_an.pptx 5 editable slides and preview
+PASS 01_Bao_cao_van_hanh_hien_dai.pptx: 23 native entrance effects, 0 slides updated
+PASS 02_De_xuat_du_an_ky_thuat.pptx: 23 native entrance effects, 0 slides updated
+PASS 03_Thuyet_trinh_nhom_sinh_vien.pptx: 20 native entrance effects, 0 slides updated
+PASS 04_Bao_ve_do_an_khoa_luan.pptx: 20 native entrance effects, 0 slides updated
+PASS 05_Infographic_so_do_timeline.pptx: 20 native entrance effects, 0 slides updated
+PASS 01_PowerPoint/01_Bai_giang.pptx 5 editable slides and preview
+PASS 01_PowerPoint/02_Thuyet_trinh_sinh_vien.pptx 5 editable slides and preview
+PASS 01_PowerPoint/03_Gioi_thieu_du_an.pptx 5 editable slides and preview
+PASS: five editable Word layouts, previews and native columns
+BUILD-INFO: checkout=f6d09678113c8f9f3b1a31d72b3eafcc92151cee, run=47456505651, exe=eb64c3bcb8e96f9dca8e53ce4588421d583271c6209001164320c6e39ad019ca
+Program binary inventory: 514 files
+Thư mục chạy được: build\dist\DungOffice  (839 MB)

@@ -1,0 +1,26 @@
+APP_VERSION 0.1.0
+PASS stop before engine startup
+COLD_FIRST_OPEN_MS 596
+PASS first document starts deferred engine
+ENGINE_READY 1
+PASS startup progress initial state
+PASS Word progress phase
+PASS Word first native warmup returned
+PASS Word first_ms=18 repeat_ms=17 no_hidden_documents=1
+PASS Excel progress phase
+PASS Excel first native warmup returned
+PASS Excel first_ms=48 repeat_ms=18 no_hidden_documents=1
+PASS PowerPoint progress phase
+PASS PowerPoint first native warmup returned
+PASS PowerPoint first_ms=45 repeat_ms=23 no_hidden_documents=1
+PASS PDF progress phase
+PASS PDF first native warmup returned
+PASS PDF first_ms=5 repeat_ms=2 no_hidden_documents=1
+PASS startup progress completed state
+PASS skip individual optional tool
+PASS stop optional preload without false completion
+PASS open skipped Word through actual document action
+PASS Excel opens after stop
+PASS PowerPoint opens after stop
+PASS PDF opens after stop
+PASS strict recovery health report published

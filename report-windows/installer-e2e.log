@@ -1,0 +1,227 @@
+
+Bộ cài: D:\a\DUngoff\DUngoff\installer\Output\DungOffice-Setup-0.1.0-x64.exe (249 MB)
+Nguồn: 5562 tệp ứng dụng, 9 tệp từ điển
+[ĐẠT] nguồn đóng gói có đủ tệp
+== Cài [full]: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /LOG="D:\a\DUngoff\DUngoff\report\setup-full.log" /COMPONENTS="main,dict_vi" /TASKS="desktopicon,startmenu,assoc_docx,assoc_xlsx,assoc_pptx,assoc_pdf"
+[ĐẠT] [full] bộ cài thoát mã 0 (thực tế 0)
+[ĐẠT] [full] replacement main and native executables verified before cleanup
+[ĐẠT] [full] actual dictionary memo Unicode round-trip
+[ĐẠT] [full] mục gỡ cài đặt có InstallLocation: C:\Users\runneradmin\AppData\Local\Programs\DungOffice\
+[ĐẠT] [full] cài vào thư mục mặc định (C:\Users\runneradmin\AppData\Local\Programs\DungOffice)
+[ĐẠT] [full] có DungOffice.exe
+[ĐẠT] [full] không đóng gói player trình duyệt đã gỡ
+[ĐẠT] [full] không cài player trình duyệt đã gỡ
+[ĐẠT] [full] đủ mọi tệp ứng dụng (thiếu 0)
+[ĐẠT] [full] nguồn bộ cài không chứa kho biểu mẫu tùy chọn
+[ĐẠT] [full] kho biểu mẫu lớn không cài bắt buộc
+[ĐẠT] [full] 10 KiotViet XLSX templates bundled
+[ĐẠT] [full] KiotViet provenance included
+[ĐẠT] [full] có engine\program\*.dll
+[ĐẠT] [full] có qpdf\*
+[ĐẠT] [full] có Qt6Core.dll
+[ĐẠT] [full] có thành phần Basic qt6printsupport.dll
+[ĐẠT] [full] có thành phần Basic qt6pdf.dll
+[ĐẠT] [full] có thành phần Basic platforms\qwindows.dll
+[ĐẠT] [full] có thành phần Basic qpdf\qpdf.exe
+[ĐẠT] [full] có thành phần Basic build-info.json
+[ĐẠT] [full] có thành phần Basic ppt-native\dung-pptnativeprobe.exe
+[ĐẠT] [full] có thành phần Basic ppt-native\Qt6Quick.dll
+[ĐẠT] [full] có thành phần Basic ppt-native\platforms\qwindows.dll
+[ĐẠT] [full] có thành phần Basic ppt-native\BUILD-COMMIT.txt
+[ĐẠT] [full] manifest khớp bản đóng gói
+[ĐẠT] [full] app/package/installer filename version aligned
+[ĐẠT] [full] Windows registry version matches build metadata
+[ĐẠT] [full] SHA256 ứng dụng đã cài khớp manifest
+[ĐẠT] [full] Native PPTX executable installed byte-for-byte
+[ĐẠT] [full] Native PPTX and Office are built from the same commit
+[ĐẠT] [full] bản cài đúng commit và lượt CI
+[ĐẠT] [full] dictionaries\vi có 9/9 tệp, gồm giấy phép GPL
+[ĐẠT] [full] có GPL-2.0.txt và GPL-3.0.txt
+[ĐẠT] [full] không có tệp từ điển vi nằm ngoài dictionaries\vi
+[ĐẠT] [full] mục gỡ cài: DisplayName = Dũng Office phiên bản 0.1.0
+[ĐẠT] [full] mục gỡ cài có UninstallString: "C:\Users\runneradmin\AppData\Local\Programs\DungOffice\unins000.exe"
+[ĐẠT] [full] Applications\DungOffice.exe\shell\open\command = "C:\Users\runneradmin\AppData\Local\Programs\DungOffice\DungOffice.exe" "%1"
+[ĐẠT] [full] .docx\OpenWithList\DungOffice.exe
+[ĐẠT] [full] ProgID DungOffice.docx có lệnh mở: "C:\Users\runneradmin\AppData\Local\Programs\DungOffice\DungOffice.exe" "%1"
+[ĐẠT] [full] .docx\OpenWithProgids có DungOffice.docx
+[ĐẠT] [full] .xlsx\OpenWithList\DungOffice.exe
+[ĐẠT] [full] ProgID DungOffice.xlsx có lệnh mở: "C:\Users\runneradmin\AppData\Local\Programs\DungOffice\DungOffice.exe" "%1"
+[ĐẠT] [full] .xlsx\OpenWithProgids có DungOffice.xlsx
+[ĐẠT] [full] .pptx\OpenWithList\DungOffice.exe
+[ĐẠT] [full] ProgID DungOffice.pptx có lệnh mở: "C:\Users\runneradmin\AppData\Local\Programs\DungOffice\DungOffice.exe" "%1"
+[ĐẠT] [full] .pptx\OpenWithProgids có DungOffice.pptx
+[ĐẠT] [full] .pdf\OpenWithList\DungOffice.exe
+[ĐẠT] [full] ProgID DungOffice.pdf có lệnh mở: "C:\Users\runneradmin\AppData\Local\Programs\DungOffice\DungOffice.exe" "%1"
+[ĐẠT] [full] .pdf\OpenWithProgids có DungOffice.pdf
+[ĐẠT] [full] giá trị mặc định .docx = DungOffice.docx (đuôi chưa có phần mềm khác) -> DungOffice.docx
+[ĐẠT] [full] giá trị mặc định .xlsx = DungOffice.xlsx (đuôi chưa có phần mềm khác) -> DungOffice.xlsx
+[ĐẠT] [full] giá trị mặc định .pptx = DungOffice.pptx (đuôi chưa có phần mềm khác) -> DungOffice.pptx
+[ĐẠT] [full] .pdf đã có phần mềm khác: KHÔNG bị đè (giá trị = OtherApp.pdf)
+[ĐẠT] [full] lối tắt Start Menu
+    (WScript.Shell trả TargetPath rỗng; đọc lại bằng Shell.Application -> 'C:\Users\runneradmin\AppData\Local\Programs\DungOffice\DungOffice.exe')
+    (WScript.Shell trả TargetPath rỗng; đọc lại bằng Shell.Application -> 'C:\Users\runneradmin\AppData\Local\Programs\DungOffice\DungOffice.exe')
+[ĐẠT] [full] lối tắt Start Menu trỏ đúng: C:\Users\runneradmin\AppData\Local\Programs\DungOffice\DungOffice.exe
+[ĐẠT] [full] lối tắt màn hình nền
+    (WScript.Shell trả TargetPath rỗng; đọc lại bằng Shell.Application -> 'C:\Users\runneradmin\AppData\Local\Programs\DungOffice\DungOffice.exe')
+[ĐẠT] [full] lối tắt màn hình nền trỏ đúng
+== Chạy app đã cài [full] với tệp .docx mẫu
+[ĐẠT] [full] app vẫn chạy sau 20 giây (nếu thiếu DLL sẽ thoát ngay; mã thoát nếu chết: -)
+[ĐẠT] [full] app nạp 70 mô-đun từ thư mục cài (Qt/engine nằm trong thư mục cài)
+[ĐẠT] [full] Qt6Core.dll được nạp
+    [full] cửa sổ chính: handle=2752678 tiêu đề='mau-van-ban.docx — Dũng Office v0.1.0 · f6d09678 - Dũng Office' phản hồi=True luồng=19
+    [full] CloseMainWindow trả về True
+    [full] nhật ký điểm thoát (DUNG_TRACE_EXIT):
+      [+0ms] main: vào vòng lặp sự kiện
+      [+18707ms] main: app.exec() trả về
+      [+18720ms] main: cửa sổ và các tab đã đóng
+      [+18720ms] main: recovery đã kết thúc phiên
+      [+18727ms] main: QSettings đã ghi
+      [+18727ms] main: thoát cứng (không còn tài liệu mở)
+[ĐẠT] [full] app thoát sạch, mã 0
+== Chạy app đã cài [fulldiag] với tệp .docx mẫu (CHẨN ĐOÁN: DUNG_EXIT_CLEAN=1, không thoát cứng)
+[ĐẠT] [fulldiag] app vẫn chạy sau 20 giây (nếu thiếu DLL sẽ thoát ngay; mã thoát nếu chết: -)
+[ĐẠT] [fulldiag] app nạp 70 mô-đun từ thư mục cài (Qt/engine nằm trong thư mục cài)
+[ĐẠT] [fulldiag] Qt6Core.dll được nạp
+    [fulldiag] cửa sổ chính: handle=1311208 tiêu đề='mau-van-ban.docx — Dũng Office v0.1.0 · f6d09678 - Dũng Office' phản hồi=True luồng=19
+    [fulldiag] CloseMainWindow trả về True
+    [fulldiag] sau 8 giây chưa thoát; các cửa sổ cấp cao của tiến trình:
+      hiện=False lớp='MtaOleReqWnd###' tiêu đề=''
+      hiện=False lớp='DDEMLEvent' tiêu đề=''
+      hiện=False lớp='DDEMLMom' tiêu đề=''
+      hiện=False lớp='IME' tiêu đề='Default IME'
+      hiện=False lớp='IME' tiêu đề='Default IME'
+    [fulldiag] nhật ký điểm thoát (DUNG_TRACE_EXIT):
+      [+0ms] main: vào vòng lặp sự kiện
+      [+19191ms] main: app.exec() trả về
+      [+19203ms] main: cửa sổ và các tab đã đóng
+      [+19205ms] main: recovery đã kết thúc phiên
+      [+19208ms] main: QSettings đã ghi
+      [+19208ms] main: DUNG_EXIT_CLEAN=1, thoát bình thường
+      [+19216ms] EngineHost: bắt đầu huỷ engine (lok destroy)
+[GHI CHÚ] [fulldiag] CHẨN ĐOÁN: đường thoát bình thường (không thoát cứng) treo - xem nhật ký trên để biết bước cuối; buộc dừng
+[ĐẠT] [update-helper] isolated installed helper and TLS backend start
+[ĐẠT] [warmup] installed executable exits successfully
+    APP_VERSION 0.1.0
+    PASS stop before engine startup
+    COLD_FIRST_OPEN_MS 416
+    PASS first document starts deferred engine
+    ENGINE_READY 1
+    PASS startup progress initial state
+    PASS Word progress phase
+    PASS Word first native warmup returned
+    PASS Word first_ms=16 repeat_ms=14 no_hidden_documents=1
+    PASS Excel progress phase
+    PASS Excel first native warmup returned
+    PASS Excel first_ms=41 repeat_ms=19 no_hidden_documents=1
+    PASS PowerPoint progress phase
+    PASS PowerPoint first native warmup returned
+    PASS PowerPoint first_ms=47 repeat_ms=26 no_hidden_documents=1
+    PASS PDF progress phase
+    PASS PDF first native warmup returned
+    PASS PDF first_ms=5 repeat_ms=2 no_hidden_documents=1
+    PASS startup progress completed state
+    PASS skip individual optional tool
+    PASS stop optional preload without false completion
+    PASS open skipped Word through actual document action
+    PASS Excel opens after stop
+    PASS PowerPoint opens after stop
+    PASS PDF opens after stop
+    PASS strict recovery health report published
+[ĐẠT] [warmup] PASS stop before engine startup
+[ĐẠT] [warmup] PASS PDF opens after stop
+[ĐẠT] [warmup] PASS strict recovery health report published
+    APP_VERSION 0.1.0
+    ENGINE_START_MS 416
+    PASS Word first_ms=16 repeat_ms=14 no_hidden_documents=1
+    PASS Excel first_ms=41 repeat_ms=19 no_hidden_documents=1
+    PASS PowerPoint first_ms=47 repeat_ms=26 no_hidden_documents=1
+    PASS PDF first_ms=5 repeat_ms=2 no_hidden_documents=1
+[ĐẠT] [warmup] Word measured twice without hidden documents
+[ĐẠT] [warmup] Excel measured twice without hidden documents
+[ĐẠT] [warmup] PowerPoint measured twice without hidden documents
+[ĐẠT] [warmup] PDF measured twice without hidden documents
+[ĐẠT] [repair] installed program inventory exists
+[ĐẠT] [repair] real Windows recovery adapter, startup gate and health probe (exit 0)
+[ĐẠT] [repair] removes unchanged obsolete inventoried binary
+[ĐẠT] [repair] preserves modified obsolete binary
+[ĐẠT] [repair] preserves unlisted binary
+[ĐẠT] [repair] obsolete binary cleanup logged
+[ĐẠT] [repair] removed retired browser player directory
+[ĐẠT] [repair] cleanup logged
+[ĐẠT] [repair] user document unchanged
+[ĐẠT] [repair] native OOXML retained
+== Cài [repair-invalid-inventory]: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /LOG="D:\a\DUngoff\DUngoff\report\setup-repair-invalid-inventory.log" /COMPONENTS="main,dict_vi" /TASKS="desktopicon,startmenu,assoc_docx,assoc_xlsx,assoc_pptx,assoc_pdf" /DIR="C:\Users\runneradmin\AppData\Local\Programs\DungOffice"
+[ĐẠT] [repair-invalid-inventory] bộ cài thoát mã 0 (thực tế 0)
+[ĐẠT] [repair-invalid-inventory] replacement main and native executables verified before cleanup
+[ĐẠT] [repair-invalid-inventory] actual dictionary memo Unicode round-trip
+[ĐẠT] [repair] malformed old inventory prevents deletion
+[ĐẠT] [repair] invalid inventory refusal logged
+[ĐẠT] [rollback] failed target health triggers actual full previous installer (exit 0)
+[ĐẠT] [rollback] user document unchanged
+[ĐẠT] [rollback] actual previous executable restored
+[ĐẠT] [full] có unins000.exe
+== Gỡ [full]
+[ĐẠT] [full] trình gỡ thoát mã 0 (thực tế 0)
+[ĐẠT] [full] mục gỡ cài đặt đã xoá
+[ĐẠT] [full] thư mục cài sạch sau khi gỡ (còn 0 tệp)
+[ĐẠT] [full] lối tắt Start Menu đã xoá
+[ĐẠT] [full] lối tắt màn hình nền đã xoá
+[ĐẠT] [full] khoá Applications\DungOffice.exe đã xoá
+[ĐẠT] [full] ProgID DungOffice.docx đã xoá
+[ĐẠT] [full] .docx\OpenWithList đã xoá
+[ĐẠT] [full] .docx\OpenWithProgids sạch
+[ĐẠT] [full] ProgID DungOffice.xlsx đã xoá
+[ĐẠT] [full] .xlsx\OpenWithList đã xoá
+[ĐẠT] [full] .xlsx\OpenWithProgids sạch
+[ĐẠT] [full] ProgID DungOffice.pptx đã xoá
+[ĐẠT] [full] .pptx\OpenWithList đã xoá
+[ĐẠT] [full] .pptx\OpenWithProgids sạch
+[ĐẠT] [full] ProgID DungOffice.pdf đã xoá
+[ĐẠT] [full] .pdf\OpenWithList đã xoá
+[ĐẠT] [full] .pdf\OpenWithProgids sạch
+[ĐẠT] [full] giá trị mặc định .docx đã gỡ
+[ĐẠT] [full] giá trị mặc định .xlsx đã gỡ
+[ĐẠT] [full] giá trị mặc định .pptx đã gỡ
+[ĐẠT] [full] .pdf vẫn là OtherApp.pdf sau khi gỡ
+[ĐẠT] [full] không còn khoá registry nào do bộ cài tạo (thừa 0)
+== Cài [compact]: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /LOG="D:\a\DUngoff\DUngoff\report\setup-compact.log" /COMPONENTS="main" /TASKS="startmenu,assoc_docx" /DIR="D:\a\_temp\Thư mục có dấu cách\Dũng Office Cài đặt"
+[ĐẠT] [compact] bộ cài thoát mã 0 (thực tế 0)
+[ĐẠT] [compact] replacement main and native executables verified before cleanup
+[ĐẠT] [compact] actual dictionary memo Unicode round-trip
+[ĐẠT] [compact] có DungOffice.exe trong đường dẫn có dấu cách và tiếng Việt: D:\a\_temp\Thư mục có dấu cách\Dũng Office Cài đặt
+[ĐẠT] [compact] đủ mọi tệp ứng dụng (thiếu 0)
+[ĐẠT] [compact] KHÔNG có thư mục dictionaries\vi khi không chọn từ điển
+[ĐẠT] [compact] không có tệp từ điển vi nào
+[ĐẠT] [compact] lệnh mở .docx đúng và có ngoặc kép quanh đường dẫn: "D:\a\_temp\Thư mục có dấu cách\Dũng Office Cài đặt\DungOffice.exe" "%1"
+[ĐẠT] [compact] không tạo liên kết .xlsx khi không chọn
+[ĐẠT] [compact] không có lối tắt màn hình nền khi không chọn
+    (WScript.Shell trả TargetPath rỗng; đọc lại bằng Shell.Application -> 'D:\a\_temp\Thư mục có dấu cách\Dũng Office Cài đặt\DungOffice.exe')
+    (WScript.Shell trả TargetPath rỗng; đọc lại bằng Shell.Application -> 'D:\a\_temp\Thư mục có dấu cách\Dũng Office Cài đặt\DungOffice.exe')
+[ĐẠT] [compact] lối tắt Start Menu trỏ đúng đường dẫn có dấu: D:\a\_temp\Thư mục có dấu cách\Dũng Office Cài đặt\DungOffice.exe
+== Chạy app đã cài [compact] với tệp .docx mẫu
+[ĐẠT] [compact] app vẫn chạy sau 20 giây (nếu thiếu DLL sẽ thoát ngay; mã thoát nếu chết: -)
+[ĐẠT] [compact] app nạp 70 mô-đun từ thư mục cài (Qt/engine nằm trong thư mục cài)
+[ĐẠT] [compact] Qt6Core.dll được nạp
+    [compact] cửa sổ chính: handle=2621592 tiêu đề='mau-van-ban.docx — Dũng Office v0.1.0 · f6d09678 - Dũng Office' phản hồi=True luồng=19
+    [compact] CloseMainWindow trả về True
+    [compact] nhật ký điểm thoát (DUNG_TRACE_EXIT):
+      [+0ms] main: vào vòng lặp sự kiện
+      [+19004ms] main: app.exec() trả về
+      [+19017ms] main: cửa sổ và các tab đã đóng
+      [+19018ms] main: recovery đã kết thúc phiên
+      [+19026ms] main: QSettings đã ghi
+      [+19026ms] main: thoát cứng (không còn tài liệu mở)
+[ĐẠT] [compact] app thoát sạch, mã 0
+[ĐẠT] [compact] có unins000.exe
+== Gỡ [compact]
+[ĐẠT] [compact] trình gỡ thoát mã 0 (thực tế 0)
+[ĐẠT] [compact] mục gỡ cài đặt đã xoá
+[ĐẠT] [compact] thư mục cài sạch sau khi gỡ (còn 0 tệp)
+[ĐẠT] [compact] lối tắt Start Menu đã xoá
+[ĐẠT] [compact] không còn khoá registry thừa (0)
+[GHI CHÚ] dữ liệu người dùng còn lại sau khi gỡ (bộ cài không xoá, có chủ ý?): C:\Users\runneradmin\AppData\Roaming\DungOffice (229 tệp)
+[GHI CHÚ] dữ liệu người dùng còn lại sau khi gỡ (bộ cài không xoá, có chủ ý?): C:\Users\runneradmin\AppData\Local\DungOffice (48 tệp)
+[GHI CHÚ] khoá cài đặt của app còn lại: HKEY_CURRENT_USER\Software\DungOffice
+[GHI CHÚ] khoá cài đặt của app còn lại: HKEY_CURRENT_USER\Software\DungOfficeQA
+
+TỔNG KẾT: 0 lỗi

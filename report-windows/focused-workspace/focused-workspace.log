@@ -1,0 +1,159 @@
+PASS Global Open visible without document menu
+PASS Donation external links
+PASS MISA hidden; general and KiotViet library available
+PASS Ten bundled KiotViet templates seeded and verified
+PASS KiotViet connection catalog has ten files
+PASS Home file-open button 0
+PASS Home file-open button 1
+PASS Home file-open button 2
+PASS Pinned tool appears exactly once
+PASS Toolbox accent-insensitive search
+PASS Toolbox no-match state
+PASS Responsive toolbox columns
+PASS Registered auxiliary tool dong_ho
+PASS Registered auxiliary tool dien_ten_hang_loat
+PASS Registered auxiliary tool chup_man_hinh
+PASS Registered auxiliary tool tim_trong_thu_muc
+PASS Registered auxiliary tool doi_ten_hang_loat
+PASS Registered auxiliary tool tim_file_trung
+PASS Registered auxiliary tool so_sanh_thu_muc
+PASS Registered auxiliary tool dung_luong_thu_muc
+PASS Registered auxiliary tool lam_sach_link
+PASS Registered auxiliary tool sap_xep_tep
+PASS Registered auxiliary tool duong_dan_tep
+PASS Registered auxiliary tool quet_lien_ket
+PASS Registered auxiliary tool fx_toi_muon
+PASS Registered auxiliary tool cong_cu_vung
+PASS Registered auxiliary tool xuat_theo_mau
+PASS Registered auxiliary tool kho_luat
+PASS Registered auxiliary tool chuyen_doi_tep
+PASS Open actual toolbox card cong_cu_vung
+PASS Return safely from cong_cu_vung
+PASS Open actual toolbox card fx_toi_muon
+PASS Return safely from fx_toi_muon
+PASS Open actual toolbox card xuat_theo_mau
+PASS Return safely from xuat_theo_mau
+PASS Open actual toolbox card lam_sach_link
+PASS Return safely from lam_sach_link
+PASS Open actual toolbox card quet_lien_ket
+PASS Return safely from quet_lien_ket
+PASS Open actual toolbox card doi_ten_hang_loat
+PASS Return safely from doi_ten_hang_loat
+PASS Open actual toolbox card dung_luong_thu_muc
+PASS Return safely from dung_luong_thu_muc
+PASS Open actual toolbox card duong_dan_tep
+PASS Return safely from duong_dan_tep
+PASS Open actual toolbox card sap_xep_tep
+PASS Return safely from sap_xep_tep
+PASS Open actual toolbox card so_sanh_thu_muc
+PASS Return safely from so_sanh_thu_muc
+PASS Open actual toolbox card tim_file_trung
+PASS Return safely from tim_file_trung
+PASS Open actual toolbox card tim_trong_thu_muc
+PASS Return safely from tim_trong_thu_muc
+PASS Open actual toolbox card kho_luat
+PASS Return safely from kho_luat
+PASS Open actual toolbox card chup_man_hinh
+PASS Screenshot insertion visible but disabled before capture
+PASS Return safely from chup_man_hinh
+PASS Open actual toolbox card dong_ho
+PASS Return safely from dong_ho
+PASS Open actual toolbox card chuyen_doi_tep
+PASS Return safely from chuyen_doi_tep
+PASS Open actual toolbox card dien_ten_hang_loat
+PASS Mail merge export disabled before input
+PASS Mail merge loads real pasted rows
+PASS Changed mail merge source invalidates old records
+PASS Mail merge reload reads replacement source
+PASS Return safely from dien_ten_hang_loat
+PASS Timer real controls available
+PASS Timer quick preset available
+PASS Timer preset fills duration without starting
+PASS Reject zero-duration countdown
+PASS Countdown disables conflicting stopwatch
+PASS Countdown finishes once while away from toolbox
+PASS Completed countdown shows empty progress
+PASS Stopwatch hides old countdown progress without reset
+PASS Stopwatch pauses without elapsed drift
+PASS Stopwatch resumes from previous elapsed time
+PASS Timer reset clears completion state
+PASS word right panel opens
+PASS word-1366x768 real editor screenshot
+PASS word-1366x768 contextual inspector visible
+PASS word-1366x768 utility trigger visible
+PASS word-1366x768 real four-action utility popup screenshot
+PASS word-1366x768 popup dismissal preserves document
+PASS word-1100x700 real editor screenshot
+PASS word-1100x700 contextual inspector visible
+PASS word-1100x700 utility trigger visible
+PASS word-1100x700 real four-action utility popup screenshot
+PASS word-1100x700 popup dismissal preserves document
+PASS word right panel closes
+PASS word right panel reopens
+PASS Screenshot image ready for Office insertion
+PASS word screenshot returns to chosen document
+PASS word screenshot document export: 
+word media word/media/image1.png 137x83
+PASS word saved package contains screenshot pixels; media count 1; 
+PASS word fixture unchanged
+PASS Excel add-sheet and sheet navigation always visible
+PASS excel right panel opens
+PASS excel-1366x768 real editor screenshot
+PASS excel-1366x768 contextual inspector visible
+PASS excel-1366x768 utility trigger visible
+PASS excel-1366x768 real four-action utility popup screenshot
+PASS excel-1366x768 popup dismissal preserves document
+PASS excel-1100x700 real editor screenshot
+PASS excel-1100x700 contextual inspector visible
+PASS excel-1100x700 utility trigger visible
+PASS excel-1100x700 real four-action utility popup screenshot
+PASS excel-1100x700 popup dismissal preserves document
+PASS excel utility command opens actual tool
+PASS excel right panel closes
+PASS excel right panel reopens
+PASS Screenshot image ready for Office insertion
+PASS excel screenshot returns to chosen document
+PASS excel screenshot document export: 
+excel media xl/media/image1.png 138x84
+PASS excel saved package contains screenshot pixels; media count 1; 
+PASS excel fixture unchanged
+PASS ppt right panel opens
+PASS ppt-1366x768 real editor screenshot
+PASS ppt-1366x768 contextual inspector visible
+PASS ppt-1366x768 utility trigger visible
+PASS ppt-1366x768 real four-action utility popup screenshot
+PASS ppt-1366x768 popup dismissal preserves document
+PASS ppt-1100x700 real editor screenshot
+PASS ppt-1100x700 contextual inspector visible
+PASS ppt-1100x700 utility trigger visible
+PASS ppt-1100x700 real four-action utility popup screenshot
+PASS ppt-1100x700 popup dismissal preserves document
+PASS ppt right panel closes
+PASS ppt right panel reopens
+PASS Screenshot image ready for Office insertion
+PASS ppt screenshot returns to chosen document
+PASS ppt screenshot document export: 
+ppt media ppt/media/image1.png 139x85
+PASS ppt saved package contains screenshot pixels; media count 1; 
+PASS ppt fixture unchanged
+PASS pdf native embedded reader
+PASS pdf right panel opens
+PASS pdf-1366x768 real editor screenshot
+PASS pdf-1366x768 contextual inspector visible
+PASS pdf-1366x768 utility trigger visible
+PASS pdf-1366x768 real four-action utility popup screenshot
+PASS pdf-1366x768 popup dismissal preserves document
+PASS pdf-1100x700 real editor screenshot
+PASS pdf-1100x700 contextual inspector visible
+PASS pdf-1100x700 utility trigger visible
+PASS pdf-1100x700 real four-action utility popup screenshot
+PASS pdf-1100x700 popup dismissal preserves document
+PASS pdf utility command opens actual tool
+PASS pdf right panel closes
+PASS pdf right panel reopens
+PASS pdf fixture unchanged
+PASS Switch back to PDF
+PASS Switch back to PowerPoint
+PASS Switch back to Excel
+PASS Switch back to Word
+Failures: 0

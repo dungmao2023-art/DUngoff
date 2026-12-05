@@ -1,0 +1,6 @@
+Fontconfig error: Cannot load default config file: No such file: (null)
+Fontconfig: Successfully opened file C:\Users\runneradmin\AppData\Local\Programs\DungOffice\engine\program\../share/fonts/truetype/fc_local.conf
+Fontconfig warning: using without calling FcInit()
+PASS installed normal startup blocked by transaction lock
+REAL_SETUP_EXIT 0
+PASS installed same-version repair via Windows adapter and four-tool health

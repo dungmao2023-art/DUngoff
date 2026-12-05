@@ -1,0 +1,223 @@
+PASS connector follows moved endpoint
+PASS reject dangling connector
+PASS reject duplicate connector
+PASS native model mutation
+PASS saved revision
+PASS move marks unsaved
+PASS undo returns exact saved revision
+PASS redo exact position
+PASS atomic save
+PASS round-trip text geometry embedded image and mode
+PASS reject duplicate IDs
+PASS reject unknown format
+This plugin does not support propagateSizeHints()
+PASS real canvas initialized
+PASS workspace panel controls
+PASS collapsed panels expand the real canvas
+PASS panel collapse retains scene
+PASS restore both working panels
+PASS insert text through visible action
+PASS text rendered as retained canvas item
+PASS insert shape through visible action
+PASS undo actual canvas edit
+PASS redo actual canvas edit
+PASS render workspace
+This plugin does not support propagateSizeHints()
+PASS open real diagram workspace
+PASS connector rendered as retained path
+PASS live connector follows drag before commit
+PASS multi-selection shows alignment
+PASS align real canvas shapes
+PASS template has valid editable objects
+PASS template roundtrip retains editable nodes and links
+PASS template produces real preview pixels
+PASS template has valid editable objects
+PASS template roundtrip retains editable nodes and links
+PASS template produces real preview pixels
+PASS template has valid editable objects
+PASS template roundtrip retains editable nodes and links
+PASS template produces real preview pixels
+PASS template has valid editable objects
+PASS template roundtrip retains editable nodes and links
+PASS template produces real preview pixels
+PASS template has valid editable objects
+PASS template roundtrip retains editable nodes and links
+PASS template produces real preview pixels
+PASS template has valid editable objects
+PASS template roundtrip retains editable nodes and links
+PASS template produces real preview pixels
+PASS template has valid editable objects
+PASS template roundtrip retains editable nodes and links
+PASS template produces real preview pixels
+PASS template has valid editable objects
+PASS template roundtrip retains editable nodes and links
+PASS template produces real preview pixels
+This plugin does not support propagateSizeHints()
+PASS apply editable banner template to clean workspace
+PASS template actual canvas items
+PASS reject template from wrong workspace
+PASS export vector diagram PDF
+PASS PDF output header and content
+This plugin does not support propagateSizeHints()
+PASS open rotated resize fixture
+PASS drag actual corner handle resizes rotated object
+PASS resize keeps rotated opposite corner fixed
+PASS undo committed resize
+PASS redo committed resize
+PASS non-destructive crop grayscale and alpha actual pixels
+PASS source photo unchanged
+PASS photo source and editable adjustment roundtrip
+PASS reject out of range photo adjustments
+PASS cache separates image settings
+PASS undo redo non-destructive image settings
+This plugin does not support propagateSizeHints()
+PASS open image editing fixture
+PASS contextual image tools hide irrelevant fill action
+PASS standalone image source
+PASS standalone crop rotate grayscale
+This plugin does not support propagateSizeHints()
+PASS open standalone image workspace
+PASS apply image history
+PASS standalone image undo
+PASS standalone image redo
+PASS export resized PNG
+PASS export PNG exact dimensions and adjusted pixels
+PASS refuse overwriting source image
+PASS original file byte-identical
+PASS export JPEG with selected dimensions
+PASS reject excessive image allocation
+PASS standalone image workspace rendered
+PASS warmup waits while workspace is busy
+PASS warmup defers after user input
+PASS warmup completes one step per idle slice
+PASS warmup timer stops after completing all work
+PASS ellipse link anchors on actual outline
+PASS diamond link anchors on actual outline
+This plugin does not support propagateSizeHints()
+PASS open distribution fixture
+PASS three selected shapes expose distribution tool
+PASS equal gaps preserve outer endpoints and different widths
+This plugin does not support propagateSizeHints()
+PASS open grouping fixture
+PASS group real selected shapes
+PASS group ID assigned to both shapes
+PASS persist grouping through roundtrip
+PASS reject incomplete group
+PASS click group member selects entire group
+PASS drag group preserves relative position
+PASS ungroup real selected shapes
+PASS ungroup preserves individual nodes
+PASS undo ungroup
+PASS undo restores group membership
+This plugin does not support propagateSizeHints()
+PASS open smart alignment fixture
+PASS smart snap matches nearby horizontal edge and draws guide
+PASS disabled snap preserves free movement
+This plugin does not support propagateSizeHints()
+PASS open grouped layer fixture
+PASS layer navigator top-to-bottom order
+PASS layer selection expands group
+PASS lock group from layer navigator
+PASS locked group cannot be selected or dragged
+PASS persist group lock in design file
+PASS reject inconsistent group locks
+PASS unlock group restores canvas selection
+PASS unlock restores movable objects
+PASS undo unlock
+PASS undo restores locked state
+PASS typography roundtrip
+PASS styled text changes actual rendering
+PASS reject out of range text spacing
+This plugin does not support propagateSizeHints()
+PASS open typography fixture
+PASS font control visible for selected text
+PASS apply bold and italic via actual inspector
+PASS create batch output directory
+PASS create batch source image
+PASS create pre-existing batch destination
+PASS write existing destination sentinel
+PASS batch never chooses occupied destination
+PASS batch leaves occupied destination unchanged
+PASS batch preserves aspect ratio inside size limit
+PASS batch collision creates separate file
+PASS batch default does not upscale
+PASS batch applies shared rotation and color settings
+PASS batch reports unreadable input
+PASS batch rejects excessive dimensions
+PASS batch leaves original bytes unchanged
+PASS auto layout respects directed ranks
+PASS layout separates parallel branches
+PASS connector routes roundtrip
+PASS three actual connector paths
+PASS orthogonal route uses axis aligned segments
+PASS cyclic layout refused without mutation
+PASS auto layout respects locked objects
+This plugin does not support propagateSizeHints()
+PASS open routed diagram in real workspace
+PASS diagram auto layout command available
+PASS routed layout renders in workspace
+PASS shape effects persist through roundtrip
+PASS gradient renders two ends correctly
+PASS shadow renders beyond object geometry
+PASS rounded corner clips fill
+PASS reject excessive outline width
+PASS paint bounds include shadow without shifting rotation origin
+This plugin does not support propagateSizeHints()
+PASS open styled shape workspace
+PASS contextual shape effect editor available
+PASS styled shape workspace paints
+PASS export styled shape PDF
+PASS mouse crop maps through letterboxed image coordinates
+PASS selected crop produces exact pixels and preserves original
+PASS reverse drag produces same crop
+PASS crop drag clamps to image edges
+PASS reset crop restores full image
+PASS crop overlay renders
+PASS watermark changes actual image pixels
+PASS watermark preserves source
+PASS zero opacity watermark leaves pixels unchanged
+PASS watermark anchor changes rendered position
+PASS reject invalid watermark settings
+PASS watermark rendered at final export size
+PASS batch watermark writes new image and preserves source
+This plugin does not support propagateSizeHints()
+PASS open canvas text editing fixture
+This plugin does not support propagateSizeHints()
+PASS double click opens canvas editor and cancel preserves content
+This plugin does not support propagateSizeHints()
+PASS double click edit commits multiline text without changing typography or geometry
+PASS undo canvas text edit restores original text
+PASS logo watermark respects alpha and opacity
+PASS watermark history identity and shared original logo
+PASS reject oversized watermark logo
+PASS logo positioned relative to final output
+PASS batch logo watermark
+PASS object opacity blends with page
+PASS object opacity persisted
+PASS zero opacity hides painted object
+PASS reject invalid object opacity
+PASS layer name and visibility persist
+PASS hidden layer and incident connector excluded from render
+PASS auto layout preserves hidden layers
+This plugin does not support propagateSizeHints()
+PASS open named layers document
+PASS named layer controls available
+PASS layer search filters list
+PASS hidden layer accessible from list
+PASS show layer restores canvas visibility
+PASS move layer to bottom updates stacking order
+PASS obstacle route detours inside page
+PASS orthogonal detour avoids intervening object
+PASS unblocked connector keeps direct route
+PASS curved connector unaffected by orthogonal routing
+PASS obstacle routing renders in design export
+PASS design Office transfer command enabled
+PASS design transfers rendered document without UI chrome
+PASS photo transfer uses current edited image
+This plugin does not support propagateSizeHints()
+PASS paste actual clipboard image into Design
+PASS Design clipboard preserves image dimensions and alpha
+This plugin does not support propagateSizeHints()
+PASS open actual clipboard image in Image
+PASS clipboard image exports without a source path
+PASS nonimage clipboard rejected

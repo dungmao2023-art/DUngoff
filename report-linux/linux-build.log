@@ -1,0 +1,1394 @@
+[1/268] Automatic MOC and UIC for target dung-levenshtein
+[2/268] Building CXX object app/CMakeFiles/dung-levenshtein.dir/dung-levenshtein_autogen/mocs_compilation.cpp.o
+[3/268] Building C object app/CMakeFiles/dung-levenshtein.dir/__/third_party/levenshtein/levenshtein.c.o
+[4/268] Building C object CMakeFiles/dung-miniz.dir/third_party/miniz/miniz_tinfl.c.o
+[5/268] Building CXX object CMakeFiles/dungengine.dir/engine/src/FormatPolicy.cpp.o
+[6/268] Building CXX object CMakeFiles/dung-tinyxml2.dir/third_party/tinyxml2/tinyxml2.cpp.o
+[7/268] Automatic MOC and UIC for target dung-projecttest
+[8/268] Automatic MOC and UIC for target dung-workspacetest
+[9/268] Automatic UIC for target dung-mailmergetest
+[10/268] Building CXX object CMakeFiles/dungengine.dir/engine/src/FeatureScan.cpp.o
+[11/268] Automatic UIC for target dung-recoverytest
+[12/268] Automatic UIC for target dung-vntexttest
+[13/268] Automatic UIC for target dung-syllabletest
+[14/268] Automatic UIC for target dung-keymaptest
+[15/268] Automatic UIC for target dung-printtest
+[16/268] Automatic MOC and UIC for target dung-updatetest
+[17/268] Automatic UIC for target dung-icontest
+[18/268] Automatic MOC and UIC for target dung-toolboxtest
+[19/268] Automatic UIC for target dung-shottest
+[20/268] Automatic MOC and UIC for target dung-ribbonicontest
+[21/268] Automatic UIC for target dung-pdftest
+[22/268] Automatic UIC for target dung-ocrtest
+[23/268] Automatic MOC and UIC for target dung-shotwidgettest
+[24/268] Automatic MOC and UIC for target dung-pdfuitest
+[25/268] Building CXX object CMakeFiles/dung-featurescan-test.dir/tests/featurescan/featurescan_tests.cpp.o
+[26/268] Building CXX object CMakeFiles/dung-featurescan-test.dir/engine/src/FeatureScan.cpp.o
+[27/268] Building CXX object CMakeFiles/dung-smoketest.dir/tools/smoketest/ppt_tests.cpp.o
+[28/268] Building CXX object CMakeFiles/dung-smoketest.dir/tools/smoketest/main.cpp.o
+[29/268] Building CXX object CMakeFiles/dung-smoketest.dir/tools/smoketest/template_fidelity.cpp.o
+[30/268] Building CXX object CMakeFiles/dung-smoketest.dir/tools/smoketest/excel_tests.cpp.o
+[31/268] Building CXX object CMakeFiles/dungengine.dir/engine/src/Engine.cpp.o
+[32/268] Building CXX object CMakeFiles/dung-smoketest.dir/tools/smoketest/preedit_tests.cpp.o
+[33/268] Building CXX object CMakeFiles/dung-smoketest.dir/tools/smoketest/recover_tests.cpp.o
+[34/268] Building CXX object CMakeFiles/dung-smoketest.dir/app/src/word/WordCommands.cpp.o
+[35/268] Building CXX object CMakeFiles/dung-spelldicttest.dir/tests/spell/dict_tests.cpp.o
+[36/268] Building CXX object CMakeFiles/dung-smoketest.dir/tools/smoketest/sweep_tests.cpp.o
+[37/268] Linking CXX static library app/libdung-levenshtein.a
+[38/268] Automatic UIC for target dung-dataassisttest
+[39/268] Linking C static library libdung-miniz.a
+[40/268] Linking CXX static library libdung-tinyxml2.a
+[41/268] Automatic UIC for target dung-ppttransitiontest
+[42/268] Automatic UIC for target dung-templatetest
+[43/268] Automatic UIC for target dung-tabletest
+[44/268] Automatic UIC for target dung-filesearchtest
+[45/268] Automatic UIC for target dung-filetest
+[46/268] Linking CXX static library libdungengine.a
+[47/268] Building CXX object CMakeFiles/dung-spellprobe.dir/tools/probe/spellprobe.cpp.o
+[48/268] Building CXX object CMakeFiles/dung-repaintprobe.dir/tools/probe/repaint.cpp.o
+[49/268] Automatic MOC and UIC for target dung-pptplaybacktest
+[50/268] Automatic MOC and UIC for target dung-carettest
+[51/268] Building CXX object CMakeFiles/dung-smoketest.dir/tools/smoketest/word_tests.cpp.o
+[52/268] Building CXX object CMakeFiles/dung-nativexlsxtest.dir/app/src/tools/filetools/ZipLite.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp: In member function ‘bool ft::ZipReader::open(const QString&, QString*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:121:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  121 |     if(err)err->clear();return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:121:25: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  121 |     if(err)err->clear();return true;
+      |                         ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp: In member function ‘bool ft::ZipReader::read(const ft::ZipEntryInfo&, QByteArray*, QString*, qint64) const’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:172:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  172 |     if(err)err->clear();return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:172:25: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  172 |     if(err)err->clear();return true;
+      |                         ^~~~~~
+[53/268] Automatic MOC and UIC for target DungOffice
+[54/268] Building CXX object CMakeFiles/dung-datatest.dir/app/src/tools/dataassist/DataChecks.cpp.o
+[55/268] Building CXX object CMakeFiles/dung-nativexlsxtest.dir/app/src/word/PageMargins.cpp.o
+[56/268] Building CXX object CMakeFiles/dung-datatest.dir/app/src/tools/filetools/ZipLite.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp: In member function ‘bool ft::ZipReader::open(const QString&, QString*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:121:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  121 |     if(err)err->clear();return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:121:25: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  121 |     if(err)err->clear();return true;
+      |                         ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp: In member function ‘bool ft::ZipReader::read(const ft::ZipEntryInfo&, QByteArray*, QString*, qint64) const’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:172:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  172 |     if(err)err->clear();return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:172:25: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  172 |     if(err)err->clear();return true;
+      |                         ^~~~~~
+[57/268] Building CXX object CMakeFiles/dung-datatest.dir/tests/data/data_tests.cpp.o
+In file included from /home/runner/work/DUngoff/DUngoff/tests/data/data_tests.cpp:2:
+/home/runner/work/DUngoff/DUngoff/tests/data/../../app/src/data/DataPage.h: In lambda function:
+/home/runner/work/DUngoff/DUngoff/tests/data/../../app/src/data/DataPage.h:213:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  213 |             if(path.isEmpty())return;if(!path.endsWith(".dungdata",Qt::CaseInsensitive))path+=".dungdata";
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/tests/data/../../app/src/data/DataPage.h:213:38: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  213 |             if(path.isEmpty())return;if(!path.endsWith(".dungdata",Qt::CaseInsensitive))path+=".dungdata";
+      |                                      ^~
+/home/runner/work/DUngoff/DUngoff/tests/data/../../app/src/data/DataPage.h: In lambda function:
+/home/runner/work/DUngoff/DUngoff/tests/data/../../app/src/data/DataPage.h:266:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  266 |             if(path.isEmpty())return;if(!path.endsWith(".pdf",Qt::CaseInsensitive))path+=".pdf";
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/tests/data/../../app/src/data/DataPage.h:266:38: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  266 |             if(path.isEmpty())return;if(!path.endsWith(".pdf",Qt::CaseInsensitive))path+=".pdf";
+      |                                      ^~
+/home/runner/work/DUngoff/DUngoff/tests/data/../../app/src/data/DataPage.h: In member function ‘bool dung::data::DataPage::importWorksheet(const QString&, const tbl::XlsxSheet&, QString*)’:
+/home/runner/work/DUngoff/DUngoff/tests/data/../../app/src/data/DataPage.h:281:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  281 |             if(why)*why=error;return false;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/tests/data/../../app/src/data/DataPage.h:281:31: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  281 |             if(why)*why=error;return false;
+      |                               ^~~~~~
+/home/runner/work/DUngoff/DUngoff/tests/data/../../app/src/data/DataPage.h:284:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  284 |             if(why)*why=QStringLiteral("Cần bảng có dữ liệu, tối đa 128 cột và 2 triệu ô.");return false;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/tests/data/../../app/src/data/DataPage.h:284:93: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  284 |             if(why)*why=QStringLiteral("Cần bảng có dữ liệu, tối đa 128 cột và 2 triệu ô.");return false;
+      |                                                                                             ^~~~~~
+/home/runner/work/DUngoff/DUngoff/tests/data/data_tests.cpp: In function ‘int main(int, char**)’:
+/home/runner/work/DUngoff/DUngoff/tests/data/data_tests.cpp:71:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+   71 |     if(filter)filter->clear();if(second)second->setCurrentIndex(0);
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/tests/data/data_tests.cpp:71:31: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+   71 |     if(filter)filter->clear();if(second)second->setCurrentIndex(0);
+      |                               ^~
+[58/268] Building CXX object CMakeFiles/dung-datatest.dir/app/src/tableutil/XlsxSource.cpp.o
+In file included from /home/runner/work/DUngoff/DUngoff/app/src/tableutil/XlsxSource.cpp:3:
+/home/runner/work/DUngoff/DUngoff/app/src/tableutil/../excel/NativeWorkbook.h: In member function ‘bool dung::excel::NativeWorkbook::readSheet(int, dung::excel::NativeSheetData*, QString*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/tableutil/../excel/NativeWorkbook.h:185:17: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  185 |                 if(depth==3)inRow=false;if(depth==2)inData=false;--depth;
+      |                 ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tableutil/../excel/NativeWorkbook.h:185:41: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  185 |                 if(depth==3)inRow=false;if(depth==2)inData=false;--depth;
+      |                                         ^~
+[59/268] Building CXX object CMakeFiles/dung-margintest.dir/app/src/tools/filetools/ZipLite.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp: In member function ‘bool ft::ZipReader::open(const QString&, QString*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:121:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  121 |     if(err)err->clear();return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:121:25: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  121 |     if(err)err->clear();return true;
+      |                         ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp: In member function ‘bool ft::ZipReader::read(const ft::ZipEntryInfo&, QByteArray*, QString*, qint64) const’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:172:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  172 |     if(err)err->clear();return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:172:25: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  172 |     if(err)err->clear();return true;
+      |                         ^~~~~~
+[60/268] Building CXX object CMakeFiles/dung-margintest.dir/tests/word/margin_tests.cpp.o
+[61/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/Theme.cpp.o
+[62/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/main.cpp.o
+[63/268] Building CXX object app/CMakeFiles/DungOffice.dir/DungOffice_autogen/mocs_compilation.cpp.o
+[64/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/KeyMap.cpp.o
+[65/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/EngineHost.cpp.o
+[66/268] Building CXX object CMakeFiles/dung-margintest.dir/app/src/word/PageMargins.cpp.o
+[67/268] Building CXX object CMakeFiles/dung-nativexlsxtest.dir/tests/excel/native_workbook_tests.cpp.o
+In file included from /home/runner/work/DUngoff/DUngoff/tests/excel/../../app/src/excel/NativeCellEdit.h:3,
+                 from /home/runner/work/DUngoff/DUngoff/tests/excel/../../app/src/excel/NativeGrid.h:3,
+                 from /home/runner/work/DUngoff/DUngoff/tests/excel/native_workbook_tests.cpp:2:
+/home/runner/work/DUngoff/DUngoff/tests/excel/../../app/src/excel/NativeWorkbook.h: In member function ‘bool dung::excel::NativeWorkbook::readSheet(int, dung::excel::NativeSheetData*, QString*)’:
+/home/runner/work/DUngoff/DUngoff/tests/excel/../../app/src/excel/NativeWorkbook.h:185:17: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  185 |                 if(depth==3)inRow=false;if(depth==2)inData=false;--depth;
+      |                 ^~
+/home/runner/work/DUngoff/DUngoff/tests/excel/../../app/src/excel/NativeWorkbook.h:185:41: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  185 |                 if(depth==3)inRow=false;if(depth==2)inData=false;--depth;
+      |                                         ^~
+In file included from /home/runner/work/DUngoff/DUngoff/tests/excel/native_workbook_tests.cpp:3:
+/home/runner/work/DUngoff/DUngoff/tests/excel/../../app/src/excel/NativeGridBatch.h: In function ‘bool dung::excel::extendGridSeries(const QString&, const QString&, int, QStringList*, QString*)’:
+/home/runner/work/DUngoff/DUngoff/tests/excel/../../app/src/excel/NativeGridBatch.h:82:69: warning: suggest parentheses around ‘&&’ within ‘||’ [-Wparentheses]
+   82 |             (!a.captured(1).isEmpty()||a.captured(2).startsWith('0')&&a.captured(2).size()>1||
+      |                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/tests/excel/../../app/src/excel/NativeGridBatch.h:83:43: warning: suggest parentheses around ‘&&’ within ‘||’ [-Wparentheses]
+   83 |              b.captured(2).startsWith('0')&&b.captured(2).size()>1);
+      |              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/runner/work/DUngoff/DUngoff/tests/excel/../../app/src/excel/NativeCellSave.h:3,
+                 from /home/runner/work/DUngoff/DUngoff/tests/excel/native_workbook_tests.cpp:4:
+/home/runner/work/DUngoff/DUngoff/tests/excel/../../app/src/excel/NativeStyleEdit.h: In function ‘bool dung::excel::patchNativeStyles(const QByteArray&, const NativeStyleChanges&, int, QByteArray*, QString*)’:
+/home/runner/work/DUngoff/DUngoff/tests/excel/../../app/src/excel/NativeStyleEdit.h:44:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+   44 |             if(depth==3)inRow=false;if(depth==2)inData=false;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/tests/excel/../../app/src/excel/NativeStyleEdit.h:44:37: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+   44 |             if(depth==3)inRow=false;if(depth==2)inData=false;--depth;
+      |                                     ^~
+/home/runner/work/DUngoff/DUngoff/tests/excel/../../app/src/excel/NativeCellSave.h: In function ‘bool dung::excel::savePlainCellCopy(const QString&, const QByteArray&, int, QVector<PlainCellChange>&, const QString&, QString*, const NativeGeometryChanges&, const NativeStyleChanges&)’:
+/home/runner/work/DUngoff/DUngoff/tests/excel/../../app/src/excel/NativeCellSave.h:96:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+   96 |     if(error)error->clear();return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/tests/excel/../../app/src/excel/NativeCellSave.h:96:29: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+   96 |     if(error)error->clear();return true;
+      |                             ^~~~~~
+In file included from /home/runner/work/DUngoff/DUngoff/tests/excel/native_workbook_tests.cpp:5:
+/home/runner/work/DUngoff/DUngoff/tests/excel/../../app/src/excel/NativeGridDialog.h: In member function ‘bool dung::excel::NativeGridDialog::loadSheet(int, QString*)’:
+/home/runner/work/DUngoff/DUngoff/tests/excel/../../app/src/excel/NativeGridDialog.h:457:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  457 |         if(error)error->clear();return true;
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/tests/excel/../../app/src/excel/NativeGridDialog.h:457:33: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  457 |         if(error)error->clear();return true;
+      |                                 ^~~~~~
+[68/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/shell/ShellIcons.cpp.o
+[69/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/TileView.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/TileView.cpp: In member function ‘virtual void TileView::mouseReleaseEvent(QMouseEvent*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/TileView.cpp:837:17: warning: this ‘while’ clause does not guard... [-Wmisleading-indentation]
+  837 |                 while(degrees>180)degrees-=360;while(degrees< -180)degrees+=360;
+      |                 ^~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/TileView.cpp:837:48: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘while’
+  837 |                 while(degrees>180)degrees-=360;while(degrees< -180)degrees+=360;
+      |                                                ^~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/TileView.cpp:860:17: warning: this ‘while’ clause does not guard... [-Wmisleading-indentation]
+  860 |                 while(delta>18000)delta-=36000;while(delta< -18000)delta+=36000;
+      |                 ^~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/TileView.cpp:860:48: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘while’
+  860 |                 while(delta>18000)delta-=36000;while(delta< -18000)delta+=36000;
+      |                                                ^~~~~
+[70/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/HomePage.cpp.o
+[71/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/shell/TopBar.cpp.o
+[72/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/Ribbon.cpp.o
+[73/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/shell/QuickPalette.cpp.o
+[74/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/ppt/SlideThumbs.cpp.o
+[75/268] Building CXX object CMakeFiles/dung-designtest.dir/tests/design/design_tests.cpp.o
+In file included from /home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignPage.h:3,
+                 from /home/runner/work/DUngoff/DUngoff/tests/design/design_tests.cpp:2:
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignDocument.h: In function ‘bool dung::design::valid(const Document&)’:
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignDocument.h:88:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+   88 |         if(pairs.contains(key))return false;pairs.insert(key);
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignDocument.h:88:45: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+   88 |         if(pairs.contains(key))return false;pairs.insert(key);
+      |                                             ^~~~~
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignDocument.h: In function ‘bool dung::design::decode(const QByteArray&, Document*)’:
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignDocument.h:193:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  193 |         if(!value.isObject())return false;const auto e=value.toObject();
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignDocument.h:193:43: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  193 |         if(!value.isObject())return false;const auto e=value.toObject();
+      |                                           ^~~~~
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignDocument.h:198:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  198 |     if(!valid(d))return false;*out=std::move(d);return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignDocument.h:198:31: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  198 |     if(!valid(d))return false;*out=std::move(d);return true;
+      |                               ^
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignDocument.h: In static member function ‘static void dung::design::History::trim(QVector<State>&)’:
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignDocument.h:234:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  234 |             if(pixels>24000000)break;++keep;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignDocument.h:234:38: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  234 |             if(pixels>24000000)break;++keep;
+      |                                      ^~
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignPage.h: In lambda function:
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignPage.h:200:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  200 |         if(!clear(points))return;double length=0;
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignPage.h:200:34: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  200 |         if(!clear(points))return;double length=0;
+      |                                  ^~~~~~
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignPage.h: In member function ‘virtual QVariant dung::design::Item::itemChange(QGraphicsItem::GraphicsItemChange, const QVariant&)’:
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignPage.h:316:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  316 |         if(change==ItemPositionHasChanged&&moved)moved();return result;
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignPage.h:316:58: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  316 |         if(change==ItemPositionHasChanged&&moved)moved();return result;
+      |                                                          ^~~~~~
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignPage.h: In member function ‘void dung::design::DesignPage::insertImage()’:
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignPage.h:738:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  738 |         if(path.isEmpty())return;QFile f(path);
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignPage.h:738:34: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  738 |         if(path.isEmpty())return;QFile f(path);
+      |                                  ^~~~~
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignPage.h: In member function ‘void dung::design::DesignPage::filterLayers()’:
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignPage.h:804:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  804 |         if(layers->currentItem()&&layers->currentItem()->isHidden())layers->setCurrentRow(-1);updateLockButton();
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/design/DesignPage.h:804:95: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  804 |         if(layers->currentItem()&&layers->currentItem()->isHidden())layers->setCurrentRow(-1);updateLockButton();
+      |                                                                                               ^~~~~~~~~~~~~~~~
+In file included from /home/runner/work/DUngoff/DUngoff/tests/design/design_tests.cpp:3:
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/graphics/ImagePage.h: In member function ‘void dung::graphics::ImagePage::exportDialog()’:
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/graphics/ImagePage.h:520:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  520 |         if(path.isEmpty())return;if(!path.endsWith("."+suffix,Qt::CaseInsensitive))path+="."+suffix;
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/tests/design/../../app/src/graphics/ImagePage.h:520:34: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  520 |         if(path.isEmpty())return;if(!path.endsWith("."+suffix,Qt::CaseInsensitive))path+="."+suffix;
+      |                                  ^~
+/home/runner/work/DUngoff/DUngoff/tests/design/design_tests.cpp: In function ‘int main(int, char**)’:
+/home/runner/work/DUngoff/DUngoff/tests/design/design_tests.cpp:310:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  310 |     if(applyType)applyType->click();app.processEvents();
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/tests/design/design_tests.cpp:310:37: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  310 |     if(applyType)applyType->click();app.processEvents();
+      |                                     ^~~
+[76/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/ppt/PptTransition.cpp.o
+In file included from /home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:5:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/NativeTransition.h: In function ‘dung::pptmodel::NativeTransition dung::pptmodel::readNativeTransition(const QByteArray&)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/NativeTransition.h:86:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+   86 |             if(depth==fallback)fallback=0;if(depth==alternate)alternate=0;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/NativeTransition.h:86:43: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+   86 |             if(depth==fallback)fallback=0;if(depth==alternate)alternate=0;--depth;
+      |                                           ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp: In function ‘ppttransition::Result ppttransition::createDuplicateSlideCopy(const QString&, const QString&, int, const QByteArray&)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:210:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  210 |             if(depth==listDepth)listDepth=0;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:210:45: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  210 |             if(depth==listDepth)listDepth=0;--depth;
+      |                                             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp: In function ‘ppttransition::Result ppttransition::readAnimationSequenceXml(const QByteArray&, QList<AnimationOptions>*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:914:17: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  914 |                 if(!ok||amount%60000)return unsupported();o.spinDegrees=amount/60000;
+      |                 ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:914:59: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  914 |                 if(!ok||amount%60000)return unsupported();o.spinDegrees=amount/60000;
+      |                                                           ^
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp: In function ‘ppttransition::Result ppttransition::patchNativeAutomaticTiming(const QByteArray&, unsigned int, int, int, int, int, QByteArray*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1280:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1280 |             if(depth==conditions)conditions=0;if(depth==effect)effect=0;if(depth==timing)timing=0;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1280:47: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1280 |             if(depth==conditions)conditions=0;if(depth==effect)effect=0;if(depth==timing)timing=0;--depth;
+      |                                               ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp: In function ‘ppttransition::Result ppttransition::{anonymous}::scanNativeGeometry(const QString&, QList<GeometrySpan>*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1399:72: warning: ignoring return value of ‘qint64 QStringView::toLongLong(bool*, int) const’, declared with attribute ‘nodiscard’ [-Wunused-result]
+ 1399 |                         attributes.value(QLatin1String("x")).toLongLong(&first);
+      |                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~
+In file included from /usr/include/x86_64-linux-gnu/qt6/QtCore/QString:1,
+                 from /home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.h:4,
+                 from /home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:2:
+/usr/include/x86_64-linux-gnu/qt6/QtCore/qstring.h:1197:8: note: declared here
+ 1197 | qint64 QStringView::toLongLong(bool *ok, int base) const
+      |        ^~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1400:72: warning: ignoring return value of ‘qint64 QStringView::toLongLong(bool*, int) const’, declared with attribute ‘nodiscard’ [-Wunused-result]
+ 1400 |                         attributes.value(QLatin1String("y")).toLongLong(&second);
+      |                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~
+/usr/include/x86_64-linux-gnu/qt6/QtCore/qstring.h:1197:8: note: declared here
+ 1197 | qint64 QStringView::toLongLong(bool *ok, int base) const
+      |        ^~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1412:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1412 |             if(depth==nv)nv=0;if(depth==props)props=0;if(depth==xfrm)xfrm=0;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1412:31: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1412 |             if(depth==nv)nv=0;if(depth==props)props=0;if(depth==xfrm)xfrm=0;
+      |                               ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1421:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1421 |             if(depth==tree)tree=0;if(depth==common)common=0;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1421:35: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1421 |             if(depth==tree)tree=0;if(depth==common)common=0;--depth;
+      |                                   ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp: In function ‘ppttransition::Result ppttransition::{anonymous}::scanNativeLayers(const QString&, QList<LayerSpan>*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1508:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1508 |             if(depth==tree)tree=0;if(depth==common)common=0;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1508:35: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1508 |             if(depth==tree)tree=0;if(depth==common)common=0;--depth;
+      |                                   ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp: In function ‘ppttransition::Result ppttransition::{anonymous}::scanNativeText(const QString&, QList<TextRunSpan>*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1666:17: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1666 |                 if(!unsupportedLeaf)found.append(current);leaf=0;
+      |                 ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1666:59: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1666 |                 if(!unsupportedLeaf)found.append(current);leaf=0;
+      |                                                           ^~~~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1668:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1668 |             if(depth==run)run=0;if(depth==paragraph)paragraph=0;if(depth==body)body=0;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1668:33: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1668 |             if(depth==run)run=0;if(depth==paragraph)paragraph=0;if(depth==body)body=0;
+      |                                 ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1669:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1669 |             if(depth==nv)nv=0;if(depth==shape)shape=0;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1669:31: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1669 |             if(depth==nv)nv=0;if(depth==shape)shape=0;
+      |                               ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1671:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1671 |             if(depth==tree)tree=0;if(depth==common)common=0;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1671:35: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1671 |             if(depth==tree)tree=0;if(depth==common)common=0;
+      |                                   ^~
+[77/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/excel/ExcelUi.cpp.o
+In file included from /home/runner/work/DUngoff/DUngoff/app/src/excel/NativeCellEdit.h:3,
+                 from /home/runner/work/DUngoff/DUngoff/app/src/excel/NativeGrid.h:3,
+                 from /home/runner/work/DUngoff/DUngoff/app/src/excel/NativeGridDialog.h:3,
+                 from /home/runner/work/DUngoff/DUngoff/app/src/excel/ExcelUi.cpp:8:
+/home/runner/work/DUngoff/DUngoff/app/src/excel/NativeWorkbook.h: In member function ‘bool dung::excel::NativeWorkbook::readSheet(int, dung::excel::NativeSheetData*, QString*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/excel/NativeWorkbook.h:185:17: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  185 |                 if(depth==3)inRow=false;if(depth==2)inData=false;--depth;
+      |                 ^~
+/home/runner/work/DUngoff/DUngoff/app/src/excel/NativeWorkbook.h:185:41: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  185 |                 if(depth==3)inRow=false;if(depth==2)inData=false;--depth;
+      |                                         ^~
+In file included from /home/runner/work/DUngoff/DUngoff/app/src/excel/NativeGridDialog.h:4:
+/home/runner/work/DUngoff/DUngoff/app/src/excel/NativeGridBatch.h: In function ‘bool dung::excel::extendGridSeries(const QString&, const QString&, int, QStringList*, QString*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/excel/NativeGridBatch.h:82:69: warning: suggest parentheses around ‘&&’ within ‘||’ [-Wparentheses]
+   82 |             (!a.captured(1).isEmpty()||a.captured(2).startsWith('0')&&a.captured(2).size()>1||
+      |                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/excel/NativeGridBatch.h:83:43: warning: suggest parentheses around ‘&&’ within ‘||’ [-Wparentheses]
+   83 |              b.captured(2).startsWith('0')&&b.captured(2).size()>1);
+      |              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/runner/work/DUngoff/DUngoff/app/src/excel/NativeCellSave.h:3,
+                 from /home/runner/work/DUngoff/DUngoff/app/src/excel/NativeGridDialog.h:6:
+/home/runner/work/DUngoff/DUngoff/app/src/excel/NativeStyleEdit.h: In function ‘bool dung::excel::patchNativeStyles(const QByteArray&, const NativeStyleChanges&, int, QByteArray*, QString*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/excel/NativeStyleEdit.h:44:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+   44 |             if(depth==3)inRow=false;if(depth==2)inData=false;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/excel/NativeStyleEdit.h:44:37: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+   44 |             if(depth==3)inRow=false;if(depth==2)inData=false;--depth;
+      |                                     ^~
+/home/runner/work/DUngoff/DUngoff/app/src/excel/NativeCellSave.h: In function ‘bool dung::excel::savePlainCellCopy(const QString&, const QByteArray&, int, QVector<PlainCellChange>&, const QString&, QString*, const NativeGeometryChanges&, const NativeStyleChanges&)’:
+/home/runner/work/DUngoff/DUngoff/app/src/excel/NativeCellSave.h:96:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+   96 |     if(error)error->clear();return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/app/src/excel/NativeCellSave.h:96:29: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+   96 |     if(error)error->clear();return true;
+      |                             ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/excel/NativeGridDialog.h: In member function ‘bool dung::excel::NativeGridDialog::loadSheet(int, QString*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/excel/NativeGridDialog.h:457:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  457 |         if(error)error->clear();return true;
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/excel/NativeGridDialog.h:457:33: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  457 |         if(error)error->clear();return true;
+      |                                 ^~~~~~
+[78/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/extras/WorkspaceStore.cpp.o
+[79/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/ppt/SlideShow.cpp.o
+[80/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/extras/ProjectsPage.cpp.o
+[81/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/DocumentTab.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/DocumentTab.cpp: In lambda function:
+/home/runner/work/DUngoff/DUngoff/app/src/DocumentTab.cpp:1927:25: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1927 |                         if(spin)o.spinDegrees=inlineSpin->value();if(scale)o.scalePercent=inlineScale->value();
+      |                         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/DocumentTab.cpp:1927:67: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1927 |                         if(spin)o.spinDegrees=inlineSpin->value();if(scale)o.scalePercent=inlineScale->value();
+      |                                                                   ^~
+In file included from /home/runner/work/DUngoff/DUngoff/app/src/DocumentTab.cpp:37:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/AnimationPaneModel.h: In instantiation of ‘pptpane::inspect(const QJsonObject&)::<lambda(auto:38&&, const QJsonObject&, int, int, int)> [with auto:38 = pptpane::inspect(const QJsonObject&)::<lambda(auto:38&&, const QJsonObject&, int, int, int)>&]’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/AnimationPaneModel.h:179:29:   required from here
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/AnimationPaneModel.h:128:20: warning: missing initializer for member ‘pptpane::Effect::authorPath’ [-Wmissing-field-initializers]
+  128 |             Effect e{preset,node.value("presetClass").toString(),node.value("nodeType").toString(),node.value("title").toString()};
+      |                    ^
+[82/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/templates/TemplatesPage.cpp.o
+[83/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/templates/TemplateLibrary.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/templates/TemplateLibrary.cpp: In function ‘bool tpl::makeWorkingCopy(const QString&, const QString&, QString*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/templates/TemplateLibrary.cpp:478:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  478 |         if(error)*error=QObject::tr("Nguồn mẫu không phải tệp thường an toàn.");return false;
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/templates/TemplateLibrary.cpp:478:81: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  478 |         if(error)*error=QObject::tr("Nguồn mẫu không phải tệp thường an toàn.");return false;
+      |                                                                                 ^~~~~~
+[84/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/extras/SidePanel.cpp.o
+[85/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/tableutil/TableOps.cpp.o
+[86/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/tableutil/XlsxSource.cpp.o
+In file included from /home/runner/work/DUngoff/DUngoff/app/src/tableutil/XlsxSource.cpp:3:
+/home/runner/work/DUngoff/DUngoff/app/src/tableutil/../excel/NativeWorkbook.h: In member function ‘bool dung::excel::NativeWorkbook::readSheet(int, dung::excel::NativeSheetData*, QString*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/tableutil/../excel/NativeWorkbook.h:185:17: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  185 |                 if(depth==3)inRow=false;if(depth==2)inData=false;--depth;
+      |                 ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tableutil/../excel/NativeWorkbook.h:185:41: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  185 |                 if(depth==3)inRow=false;if(depth==2)inData=false;--depth;
+      |                                         ^~
+[87/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/tableutil/TableToolsDialog.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/tableutil/TableToolsDialog.cpp: In member function ‘void {anonymous}::CsvPicker::setPath(const QString&)’:
+/home/runner/work/DUngoff/DUngoff/app/src/tableutil/TableToolsDialog.cpp:108:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  108 |             if(onLoaded)onLoaded();return;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tableutil/TableToolsDialog.cpp:108:36: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  108 |             if(onLoaded)onLoaded();return;
+      |                                    ^~~~~~
+[88/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/tools/mailmerge/MailMergeWidget.cpp.o
+[89/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/tools/dataassist/DataChecks.cpp.o
+[90/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/tools/dataassist/FormulaCatalog.cpp.o
+[91/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/MainWindow.cpp.o
+In file included from /home/runner/work/DUngoff/DUngoff/app/src/design/DesignPage.h:3,
+                 from /home/runner/work/DUngoff/DUngoff/app/src/MainWindow.cpp:4:
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignDocument.h: In function ‘bool dung::design::valid(const Document&)’:
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignDocument.h:88:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+   88 |         if(pairs.contains(key))return false;pairs.insert(key);
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignDocument.h:88:45: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+   88 |         if(pairs.contains(key))return false;pairs.insert(key);
+      |                                             ^~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignDocument.h: In function ‘bool dung::design::decode(const QByteArray&, Document*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignDocument.h:193:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  193 |         if(!value.isObject())return false;const auto e=value.toObject();
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignDocument.h:193:43: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  193 |         if(!value.isObject())return false;const auto e=value.toObject();
+      |                                           ^~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignDocument.h:198:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  198 |     if(!valid(d))return false;*out=std::move(d);return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignDocument.h:198:31: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  198 |     if(!valid(d))return false;*out=std::move(d);return true;
+      |                               ^
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignDocument.h: In static member function ‘static void dung::design::History::trim(QVector<State>&)’:
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignDocument.h:234:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  234 |             if(pixels>24000000)break;++keep;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignDocument.h:234:38: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  234 |             if(pixels>24000000)break;++keep;
+      |                                      ^~
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignPage.h: In lambda function:
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignPage.h:200:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  200 |         if(!clear(points))return;double length=0;
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignPage.h:200:34: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  200 |         if(!clear(points))return;double length=0;
+      |                                  ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignPage.h: In member function ‘virtual QVariant dung::design::Item::itemChange(QGraphicsItem::GraphicsItemChange, const QVariant&)’:
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignPage.h:316:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  316 |         if(change==ItemPositionHasChanged&&moved)moved();return result;
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignPage.h:316:58: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  316 |         if(change==ItemPositionHasChanged&&moved)moved();return result;
+      |                                                          ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignPage.h: In member function ‘void dung::design::DesignPage::insertImage()’:
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignPage.h:738:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  738 |         if(path.isEmpty())return;QFile f(path);
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignPage.h:738:34: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  738 |         if(path.isEmpty())return;QFile f(path);
+      |                                  ^~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignPage.h: In member function ‘void dung::design::DesignPage::filterLayers()’:
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignPage.h:804:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  804 |         if(layers->currentItem()&&layers->currentItem()->isHidden())layers->setCurrentRow(-1);updateLockButton();
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/design/DesignPage.h:804:95: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  804 |         if(layers->currentItem()&&layers->currentItem()->isHidden())layers->setCurrentRow(-1);updateLockButton();
+      |                                                                                               ^~~~~~~~~~~~~~~~
+In file included from /home/runner/work/DUngoff/DUngoff/app/src/MainWindow.cpp:5:
+/home/runner/work/DUngoff/DUngoff/app/src/graphics/ImagePage.h: In member function ‘void dung::graphics::ImagePage::exportDialog()’:
+/home/runner/work/DUngoff/DUngoff/app/src/graphics/ImagePage.h:520:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  520 |         if(path.isEmpty())return;if(!path.endsWith("."+suffix,Qt::CaseInsensitive))path+="."+suffix;
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/graphics/ImagePage.h:520:34: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  520 |         if(path.isEmpty())return;if(!path.endsWith("."+suffix,Qt::CaseInsensitive))path+="."+suffix;
+      |                                  ^~
+In file included from /home/runner/work/DUngoff/DUngoff/app/src/MainWindow.cpp:6:
+/home/runner/work/DUngoff/DUngoff/app/src/data/DataPage.h: In lambda function:
+/home/runner/work/DUngoff/DUngoff/app/src/data/DataPage.h:213:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  213 |             if(path.isEmpty())return;if(!path.endsWith(".dungdata",Qt::CaseInsensitive))path+=".dungdata";
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/data/DataPage.h:213:38: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  213 |             if(path.isEmpty())return;if(!path.endsWith(".dungdata",Qt::CaseInsensitive))path+=".dungdata";
+      |                                      ^~
+/home/runner/work/DUngoff/DUngoff/app/src/data/DataPage.h: In lambda function:
+/home/runner/work/DUngoff/DUngoff/app/src/data/DataPage.h:266:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  266 |             if(path.isEmpty())return;if(!path.endsWith(".pdf",Qt::CaseInsensitive))path+=".pdf";
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/data/DataPage.h:266:38: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  266 |             if(path.isEmpty())return;if(!path.endsWith(".pdf",Qt::CaseInsensitive))path+=".pdf";
+      |                                      ^~
+/home/runner/work/DUngoff/DUngoff/app/src/data/DataPage.h: In member function ‘bool dung::data::DataPage::importWorksheet(const QString&, const tbl::XlsxSheet&, QString*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/data/DataPage.h:281:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  281 |             if(why)*why=error;return false;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/data/DataPage.h:281:31: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  281 |             if(why)*why=error;return false;
+      |                               ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/data/DataPage.h:284:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  284 |             if(why)*why=QStringLiteral("Cần bảng có dữ liệu, tối đa 128 cột và 2 triệu ô.");return false;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/data/DataPage.h:284:93: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  284 |             if(why)*why=QStringLiteral("Cần bảng có dữ liệu, tối đa 128 cột và 2 triệu ô.");return false;
+      |                                                                                             ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/MainWindow.cpp: In lambda function:
+/home/runner/work/DUngoff/DUngoff/app/src/MainWindow.cpp:285:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  285 |             if (msg) *msg = tr("Cần mở một bảng tính có thể chỉnh sửa."); return false;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/MainWindow.cpp:285:75: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  285 |             if (msg) *msg = tr("Cần mở một bảng tính có thể chỉnh sửa."); return false;
+      |                                                                           ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/MainWindow.cpp: In member function ‘void MainWindow::runCommand(const QString&)’:
+/home/runner/work/DUngoff/DUngoff/app/src/MainWindow.cpp:908:10: warning: variable ‘sideBtn’ set but not used [-Wunused-but-set-variable]
+  908 |     auto sideBtn = [this](const char* prop) -> QPushButton* {
+      |          ^~~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/MainWindow.cpp: In member function ‘QWidget* MainWindow::ensureCreativePage(int)’:
+/home/runner/work/DUngoff/DUngoff/app/src/MainWindow.cpp:984:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  984 |             if(index==1)design->newDocument(true);created=true;}
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/MainWindow.cpp:984:51: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  984 |             if(index==1)design->newDocument(true);created=true;}
+      |                                                   ^~~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/MainWindow.cpp: In member function ‘int MainWindow::captureFocusedWorkspace(const QStringList&, const QString&)’:
+/home/runner/work/DUngoff/DUngoff/app/src/MainWindow.cpp:2915:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 2915 |             if(back&&back->isVisible())back->click();showDocuments();pump(80);
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/MainWindow.cpp:2915:54: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 2915 |             if(back&&back->isVisible())back->click();showDocuments();pump(80);
+      |                                                      ^~~~~~~~~~~~~
+[92/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/tools/mailmerge/MailMergeCore.cpp.o
+[93/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/toolbox/tools/DataAssistTool.cpp.o
+[94/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/recovery/RecoveryStore.cpp.o
+[95/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/recovery/RecoveryDialog.cpp.o
+[96/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/print/PrintLogic.cpp.o
+[97/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/tools/dataassist/TemplateExport.cpp.o
+[98/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/update/UpdateChecker.cpp.o
+[99/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/print/PrintDialog.cpp.o
+[100/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/print/PrintRender.cpp.o
+[101/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/tools/dataassist/DataAssistWidgets.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/tools/dataassist/DataAssistWidgets.cpp: In constructor ‘{anonymous}::RangeTools::RangeTools(QWidget*, std::function<QString()>, std::function<bool()>)’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/dataassist/DataAssistWidgets.cpp:521:30: warning: ‘{anonymous}::RangeTools::readSelection_’ will be initialized after [-Wreorder]
+  521 |     std::function<QString()> readSelection_;
+      |                              ^~~~~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/dataassist/DataAssistWidgets.cpp:520:27: warning:   ‘std::function<bool()> {anonymous}::RangeTools::inputIdle_’ [-Wreorder]
+  520 |     std::function<bool()> inputIdle_;
+      |                           ^~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/dataassist/DataAssistWidgets.cpp:346:14: warning:   when initialized here [-Wreorder]
+  346 |     explicit RangeTools(QWidget *p, std::function<QString()> readSelection = {}, std::function<bool()> inputIdle = {}) : QWidget(p), readSelection_(std::move(readSelection)), inputIdle_(std::move(inputIdle))
+      |              ^~~~~~~~~~
+[102/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/update/UpdateCore.cpp.o
+[103/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/SingleInstance.cpp.o
+[104/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/update/UpdateDialog.cpp.o
+[105/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/toolbox/ToolRegistry.cpp.o
+[106/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/toolbox/ExternalToolWidget.cpp.o
+[107/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/toolbox/ExternalTool.cpp.o
+[108/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/toolbox/tools/TimerTool.cpp.o
+[109/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/ppt/PptActions.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptActions.cpp: In lambda function:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptActions.cpp:2762:17: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 2762 |                 if(objects->item(k)->checkState()==Qt::Checked)result.append(objects->item(k)->data(Qt::UserRole).toUInt());return result;};
+      |                 ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptActions.cpp:2762:125: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 2762 |                 if(objects->item(k)->checkState()==Qt::Checked)result.append(objects->item(k)->data(Qt::UserRole).toUInt());return result;};
+      |                                                                                                                             ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptActions.cpp:2761:53: warning: this ‘for’ clause does not guard... [-Wmisleading-indentation]
+ 2761 |             auto checked=[&]{QList<unsigned> result;for(int k=0;k<objects->count();++k)
+      |                                                     ^~~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptActions.cpp:2762:125: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘for’
+ 2762 |                 if(objects->item(k)->checkState()==Qt::Checked)result.append(objects->item(k)->data(Qt::UserRole).toUInt());return result;};
+      |                                                                                                                             ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptActions.cpp: In lambda function:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptActions.cpp:3043:17: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 3043 |                 if(button)button->setEnabled(true);if(groupButton)groupButton->setEnabled(true);
+      |                 ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptActions.cpp:3043:52: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 3043 |                 if(button)button->setEnabled(true);if(groupButton)groupButton->setEnabled(true);
+      |                                                    ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptActions.cpp: In lambda function:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptActions.cpp:3051:17: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 3051 |                 if(button)button->setEnabled(true);if(groupButton)groupButton->setEnabled(true);
+      |                 ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptActions.cpp:3051:52: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 3051 |                 if(button)button->setEnabled(true);if(groupButton)groupButton->setEnabled(true);
+      |                                                    ^~
+[110/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/toolbox/ToolboxPage.cpp.o
+[111/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/toolbox/tools/FileSearchTool.cpp.o
+[112/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/ui/IconData.cpp.o
+[113/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/toolbox/tools/MailMergeTool.cpp.o
+[114/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/toolbox/tools/ScreenshotTool.cpp.o
+[115/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/toolbox/tools/FileToolsTool.cpp.o
+[116/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/toolbox/tools/ConvertTool.cpp.o
+[117/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/ui/CommandIcons.cpp.o
+[118/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/ui/Icons.cpp.o
+[119/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/tools/screenshot/ScreenshotCore.cpp.o
+[120/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/tools/screenshot/ScreenshotWidget.cpp.o
+[121/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/tools/filetools/ZipLite.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp: In member function ‘bool ft::ZipReader::open(const QString&, QString*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:121:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  121 |     if(err)err->clear();return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:121:25: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  121 |     if(err)err->clear();return true;
+      |                         ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp: In member function ‘bool ft::ZipReader::read(const ft::ZipEntryInfo&, QByteArray*, QString*, qint64) const’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:172:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  172 |     if(err)err->clear();return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:172:25: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  172 |     if(err)err->clear();return true;
+      |                         ^~~~~~
+[122/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/tools/filesearch/FileSearchWidget.cpp.o
+[123/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/tools/filetools/LinkScan.cpp.o
+[124/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/tools/filesearch/FileSearchCore.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filesearch/FileSearchCore.cpp: In function ‘bool filesearch::buildIndex(const QString&, const QString&, bool, std::atomic_bool*, QString*, qint64*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filesearch/FileSearchCore.cpp:777:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  777 |         if(error)*error=QObject::tr("Đã huỷ hoặc không ghi được chỉ mục.");return false;
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filesearch/FileSearchCore.cpp:777:76: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  777 |         if(error)*error=QObject::tr("Đã huỷ hoặc không ghi được chỉ mục.");return false;
+      |                                                                            ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filesearch/FileSearchCore.cpp: In function ‘bool filesearch::loadIndex(const QString&, const QString&, Index*, QString*, std::atomic_bool*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filesearch/FileSearchCore.cpp:791:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  791 |         if(error)*error=QObject::tr("Chỉ mục không hợp lệ, quá lớn hoặc đã huỷ.");return false;
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filesearch/FileSearchCore.cpp:791:83: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  791 |         if(error)*error=QObject::tr("Chỉ mục không hợp lệ, quá lớn hoặc đã huỷ.");return false;
+      |                                                                                   ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filesearch/FileSearchCore.cpp:795:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  795 |         if(error)*error=QObject::tr("Chỉ mục hỏng hoặc không đúng phiên bản.");return false;
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filesearch/FileSearchCore.cpp:795:80: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  795 |         if(error)*error=QObject::tr("Chỉ mục hỏng hoặc không đúng phiên bản.");return false;
+      |                                                                                ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filesearch/FileSearchCore.cpp:799:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  799 |         if(error)*error=QObject::tr("Chỉ mục giải nén quá lớn hoặc đã huỷ.");return false;
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filesearch/FileSearchCore.cpp:799:78: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  799 |         if(error)*error=QObject::tr("Chỉ mục giải nén quá lớn hoặc đã huỷ.");return false;
+      |                                                                              ^~~~~~
+[125/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/pdf/PdfOcr.cpp.o
+[126/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/tools/filetools/FileOps.cpp.o
+[127/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/word/WordCommands.cpp.o
+[128/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/tools/filetools/FileToolsWidgets.cpp.o
+[129/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/word/WordRibbon.cpp.o
+[130/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/vntext/VnText.cpp.o
+[131/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/pdf/PdfOps.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfOps.cpp:700:12: warning: ‘QByteArray dungpdf::{anonymous}::num(qint64)’ defined but not used [-Wunused-function]
+  700 | QByteArray num(qint64 v) { return QByteArray::number(v); }
+      |            ^~~
+[132/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/vntext/SyllableCheck.cpp.o
+[133/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/pdf/PdfTextEdit.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp: In function ‘dungpdf::Result pdfedit::replaceObjects(const QString&, QVector<TextChange>&, const QString&, const QByteArray&)’:
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp:1098:27: warning: missing initializer for member ‘pdfedit::ObjectChanges::deletedImages’ [-Wmissing-field-initializers]
+ 1098 |     return changeTextBatch(source,{changes,{}},dest,expectedSource);
+      |            ~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp:1098:27: warning: missing initializer for member ‘pdfedit::ObjectChanges::assets’ [-Wmissing-field-initializers]
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp: In function ‘pdfedit::TextPreview pdfedit::previewTextChanges(const QString&, QVector<TextChange>&, int, QSize, const QByteArray&)’:
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp:1103:38: warning: missing initializer for member ‘pdfedit::ObjectChanges::deletedImages’ [-Wmissing-field-initializers]
+ 1103 |     const auto status=changeTextBatch(source,{changes,{}},{},expectedSource,page,pixels,&result.image);
+      |                       ~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp:1103:38: warning: missing initializer for member ‘pdfedit::ObjectChanges::assets’ [-Wmissing-field-initializers]
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp: In function ‘dungpdf::Result pdfedit::replaceObject(const QString&, int, const QString&, const QString&, const QString&, const QByteArray&, std::optional<QPointF>)’:
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp:1107:27: warning: missing initializer for member ‘pdfedit::TextChange::fillColor’ [-Wmissing-field-initializers]
+ 1107 |     return changeTextBatch(source,{{{page,oldText,replacement,selected}},{}},dest,expectedSource);
+      |            ~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp:1107:27: warning: missing initializer for member ‘pdfedit::ObjectChanges::deletedImages’ [-Wmissing-field-initializers]
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp:1107:27: warning: missing initializer for member ‘pdfedit::ObjectChanges::assets’ [-Wmissing-field-initializers]
+[134/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/word/WordActions.cpp.o
+[135/268] Building CXX object app/CMakeFiles/dung-ppttransitiontest.dir/src/tools/filetools/ZipLite.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp: In member function ‘bool ft::ZipReader::open(const QString&, QString*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:121:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  121 |     if(err)err->clear();return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:121:25: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  121 |     if(err)err->clear();return true;
+      |                         ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp: In member function ‘bool ft::ZipReader::read(const ft::ZipEntryInfo&, QByteArray*, QString*, qint64) const’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:172:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  172 |     if(err)err->clear();return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:172:25: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  172 |     if(err)err->clear();return true;
+      |                         ^~~~~~
+[136/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/word/PageMargins.cpp.o
+[137/268] Building CXX object app/CMakeFiles/dung-pptplaybacktest.dir/dung-pptplaybacktest_autogen/mocs_compilation.cpp.o
+[138/268] Building CXX object app/CMakeFiles/dung-ppttransitiontest.dir/src/word/PageMargins.cpp.o
+[139/268] Building CXX object app/CMakeFiles/DungOffice.dir/src/pdf/PdfToolsDialog.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfToolsDialog.cpp: In member function ‘void {anonymous}::PdfTextCanvas::closeInline()’:
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfToolsDialog.cpp:193:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  193 |         if(inlineDraftChanged)inlineDraftChanged();if(inlineNativePreviewChanged)inlineNativePreviewChanged();
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfToolsDialog.cpp:193:52: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  193 |         if(inlineDraftChanged)inlineDraftChanged();if(inlineNativePreviewChanged)inlineNativePreviewChanged();
+      |                                                    ^~
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfToolsDialog.cpp: In member function ‘bool {anonymous}::PdfTextCanvas::beginInline(const QString&, const QRectF&, QColor, double, std::function<bool(QString, QColor, double)>)’:
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfToolsDialog.cpp:213:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  213 |         if(inlineDraftChanged)inlineDraftChanged();if(inlineNativePreviewChanged)inlineNativePreviewChanged();
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfToolsDialog.cpp:213:52: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  213 |         if(inlineDraftChanged)inlineDraftChanged();if(inlineNativePreviewChanged)inlineNativePreviewChanged();
+      |                                                    ^~
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfToolsDialog.cpp: In lambda function:
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfToolsDialog.cpp:2635:94: warning: missing initializer for member ‘pdfedit::ObjectChanges::ImageAsset::overrideBounds’ [-Wmissing-field-initializers]
+ 2635 |         pdfedit::ObjectChanges::ImageAsset asset{page,selected,center,width,std::move(pixels)};
+      |                                                                                              ^
+[140/268] Building CXX object app/CMakeFiles/dung-ppttransitiontest.dir/src/ppt/PptTransition.cpp.o
+In file included from /home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:5:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/NativeTransition.h: In function ‘dung::pptmodel::NativeTransition dung::pptmodel::readNativeTransition(const QByteArray&)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/NativeTransition.h:86:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+   86 |             if(depth==fallback)fallback=0;if(depth==alternate)alternate=0;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/NativeTransition.h:86:43: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+   86 |             if(depth==fallback)fallback=0;if(depth==alternate)alternate=0;--depth;
+      |                                           ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp: In function ‘ppttransition::Result ppttransition::createDuplicateSlideCopy(const QString&, const QString&, int, const QByteArray&)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:210:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  210 |             if(depth==listDepth)listDepth=0;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:210:45: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  210 |             if(depth==listDepth)listDepth=0;--depth;
+      |                                             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp: In function ‘ppttransition::Result ppttransition::readAnimationSequenceXml(const QByteArray&, QList<AnimationOptions>*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:914:17: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  914 |                 if(!ok||amount%60000)return unsupported();o.spinDegrees=amount/60000;
+      |                 ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:914:59: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  914 |                 if(!ok||amount%60000)return unsupported();o.spinDegrees=amount/60000;
+      |                                                           ^
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp: In function ‘ppttransition::Result ppttransition::patchNativeAutomaticTiming(const QByteArray&, unsigned int, int, int, int, int, QByteArray*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1280:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1280 |             if(depth==conditions)conditions=0;if(depth==effect)effect=0;if(depth==timing)timing=0;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1280:47: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1280 |             if(depth==conditions)conditions=0;if(depth==effect)effect=0;if(depth==timing)timing=0;--depth;
+      |                                               ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp: In function ‘ppttransition::Result ppttransition::{anonymous}::scanNativeGeometry(const QString&, QList<GeometrySpan>*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1399:72: warning: ignoring return value of ‘qint64 QStringView::toLongLong(bool*, int) const’, declared with attribute ‘nodiscard’ [-Wunused-result]
+ 1399 |                         attributes.value(QLatin1String("x")).toLongLong(&first);
+      |                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~
+In file included from /usr/include/x86_64-linux-gnu/qt6/QtCore/QString:1,
+                 from /home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.h:4,
+                 from /home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:2:
+/usr/include/x86_64-linux-gnu/qt6/QtCore/qstring.h:1197:8: note: declared here
+ 1197 | qint64 QStringView::toLongLong(bool *ok, int base) const
+      |        ^~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1400:72: warning: ignoring return value of ‘qint64 QStringView::toLongLong(bool*, int) const’, declared with attribute ‘nodiscard’ [-Wunused-result]
+ 1400 |                         attributes.value(QLatin1String("y")).toLongLong(&second);
+      |                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~
+/usr/include/x86_64-linux-gnu/qt6/QtCore/qstring.h:1197:8: note: declared here
+ 1197 | qint64 QStringView::toLongLong(bool *ok, int base) const
+      |        ^~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1412:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1412 |             if(depth==nv)nv=0;if(depth==props)props=0;if(depth==xfrm)xfrm=0;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1412:31: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1412 |             if(depth==nv)nv=0;if(depth==props)props=0;if(depth==xfrm)xfrm=0;
+      |                               ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1421:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1421 |             if(depth==tree)tree=0;if(depth==common)common=0;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1421:35: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1421 |             if(depth==tree)tree=0;if(depth==common)common=0;--depth;
+      |                                   ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp: In function ‘ppttransition::Result ppttransition::{anonymous}::scanNativeLayers(const QString&, QList<LayerSpan>*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1508:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1508 |             if(depth==tree)tree=0;if(depth==common)common=0;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1508:35: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1508 |             if(depth==tree)tree=0;if(depth==common)common=0;--depth;
+      |                                   ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp: In function ‘ppttransition::Result ppttransition::{anonymous}::scanNativeText(const QString&, QList<TextRunSpan>*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1666:17: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1666 |                 if(!unsupportedLeaf)found.append(current);leaf=0;
+      |                 ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1666:59: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1666 |                 if(!unsupportedLeaf)found.append(current);leaf=0;
+      |                                                           ^~~~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1668:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1668 |             if(depth==run)run=0;if(depth==paragraph)paragraph=0;if(depth==body)body=0;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1668:33: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1668 |             if(depth==run)run=0;if(depth==paragraph)paragraph=0;if(depth==body)body=0;
+      |                                 ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1669:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1669 |             if(depth==nv)nv=0;if(depth==shape)shape=0;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1669:31: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1669 |             if(depth==nv)nv=0;if(depth==shape)shape=0;
+      |                               ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1671:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1671 |             if(depth==tree)tree=0;if(depth==common)common=0;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1671:35: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1671 |             if(depth==tree)tree=0;if(depth==common)common=0;
+      |                                   ^~
+[141/268] Building CXX object app/CMakeFiles/dung-pptplaybacktest.dir/src/tools/filetools/ZipLite.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp: In member function ‘bool ft::ZipReader::open(const QString&, QString*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:121:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  121 |     if(err)err->clear();return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:121:25: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  121 |     if(err)err->clear();return true;
+      |                         ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp: In member function ‘bool ft::ZipReader::read(const ft::ZipEntryInfo&, QByteArray*, QString*, qint64) const’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:172:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  172 |     if(err)err->clear();return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:172:25: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  172 |     if(err)err->clear();return true;
+      |                         ^~~~~~
+[142/268] Building CXX object app/CMakeFiles/dung-pptplaybacktest.dir/__/tests/ppt/playback_tests.cpp.o
+In file included from /home/runner/work/DUngoff/DUngoff/tests/ppt/playback_tests.cpp:6:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/AnimationPaneModel.h: In instantiation of ‘pptpane::inspect(const QJsonObject&)::<lambda(auto:40&&, const QJsonObject&, int, int, int)> [with auto:40 = pptpane::inspect(const QJsonObject&)::<lambda(auto:40&&, const QJsonObject&, int, int, int)>&]’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/AnimationPaneModel.h:179:29:   required from here
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/AnimationPaneModel.h:128:20: warning: missing initializer for member ‘pptpane::Effect::authorPath’ [-Wmissing-field-initializers]
+  128 |             Effect e{preset,node.value("presetClass").toString(),node.value("nodeType").toString(),node.value("title").toString()};
+      |                    ^
+[143/268] Building CXX object app/CMakeFiles/dung-projecttest.dir/dung-projecttest_autogen/mocs_compilation.cpp.o
+[144/268] Building CXX object app/CMakeFiles/dung-projecttest.dir/__/tests/ui/project_page_tests.cpp.o
+[145/268] Building CXX object app/CMakeFiles/dung-projecttest.dir/src/extras/ProjectsPage.cpp.o
+[146/268] Building CXX object app/CMakeFiles/dung-pptplaybacktest.dir/src/word/PageMargins.cpp.o
+[147/268] Building CXX object app/CMakeFiles/dung-pptplaybacktest.dir/src/ppt/SlideShow.cpp.o
+[148/268] Building CXX object app/CMakeFiles/dung-projecttest.dir/src/extras/WorkspaceStore.cpp.o
+[149/268] Building CXX object app/CMakeFiles/dung-workspacetest.dir/dung-workspacetest_autogen/mocs_compilation.cpp.o
+[150/268] Building CXX object app/CMakeFiles/dung-pptplaybacktest.dir/src/ppt/PptTransition.cpp.o
+In file included from /home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:5:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/NativeTransition.h: In function ‘dung::pptmodel::NativeTransition dung::pptmodel::readNativeTransition(const QByteArray&)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/NativeTransition.h:86:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+   86 |             if(depth==fallback)fallback=0;if(depth==alternate)alternate=0;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/NativeTransition.h:86:43: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+   86 |             if(depth==fallback)fallback=0;if(depth==alternate)alternate=0;--depth;
+      |                                           ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp: In function ‘ppttransition::Result ppttransition::createDuplicateSlideCopy(const QString&, const QString&, int, const QByteArray&)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:210:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  210 |             if(depth==listDepth)listDepth=0;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:210:45: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  210 |             if(depth==listDepth)listDepth=0;--depth;
+      |                                             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp: In function ‘ppttransition::Result ppttransition::readAnimationSequenceXml(const QByteArray&, QList<AnimationOptions>*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:914:17: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  914 |                 if(!ok||amount%60000)return unsupported();o.spinDegrees=amount/60000;
+      |                 ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:914:59: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  914 |                 if(!ok||amount%60000)return unsupported();o.spinDegrees=amount/60000;
+      |                                                           ^
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp: In function ‘ppttransition::Result ppttransition::patchNativeAutomaticTiming(const QByteArray&, unsigned int, int, int, int, int, QByteArray*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1280:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1280 |             if(depth==conditions)conditions=0;if(depth==effect)effect=0;if(depth==timing)timing=0;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1280:47: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1280 |             if(depth==conditions)conditions=0;if(depth==effect)effect=0;if(depth==timing)timing=0;--depth;
+      |                                               ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp: In function ‘ppttransition::Result ppttransition::{anonymous}::scanNativeGeometry(const QString&, QList<GeometrySpan>*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1399:72: warning: ignoring return value of ‘qint64 QStringView::toLongLong(bool*, int) const’, declared with attribute ‘nodiscard’ [-Wunused-result]
+ 1399 |                         attributes.value(QLatin1String("x")).toLongLong(&first);
+      |                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~
+In file included from /usr/include/x86_64-linux-gnu/qt6/QtCore/QString:1,
+                 from /home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.h:4,
+                 from /home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:2:
+/usr/include/x86_64-linux-gnu/qt6/QtCore/qstring.h:1197:8: note: declared here
+ 1197 | qint64 QStringView::toLongLong(bool *ok, int base) const
+      |        ^~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1400:72: warning: ignoring return value of ‘qint64 QStringView::toLongLong(bool*, int) const’, declared with attribute ‘nodiscard’ [-Wunused-result]
+ 1400 |                         attributes.value(QLatin1String("y")).toLongLong(&second);
+      |                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~
+/usr/include/x86_64-linux-gnu/qt6/QtCore/qstring.h:1197:8: note: declared here
+ 1197 | qint64 QStringView::toLongLong(bool *ok, int base) const
+      |        ^~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1412:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1412 |             if(depth==nv)nv=0;if(depth==props)props=0;if(depth==xfrm)xfrm=0;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1412:31: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1412 |             if(depth==nv)nv=0;if(depth==props)props=0;if(depth==xfrm)xfrm=0;
+      |                               ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1421:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1421 |             if(depth==tree)tree=0;if(depth==common)common=0;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1421:35: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1421 |             if(depth==tree)tree=0;if(depth==common)common=0;--depth;
+      |                                   ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp: In function ‘ppttransition::Result ppttransition::{anonymous}::scanNativeLayers(const QString&, QList<LayerSpan>*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1508:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1508 |             if(depth==tree)tree=0;if(depth==common)common=0;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1508:35: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1508 |             if(depth==tree)tree=0;if(depth==common)common=0;--depth;
+      |                                   ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp: In function ‘ppttransition::Result ppttransition::{anonymous}::scanNativeText(const QString&, QList<TextRunSpan>*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1666:17: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1666 |                 if(!unsupportedLeaf)found.append(current);leaf=0;
+      |                 ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1666:59: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1666 |                 if(!unsupportedLeaf)found.append(current);leaf=0;
+      |                                                           ^~~~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1668:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1668 |             if(depth==run)run=0;if(depth==paragraph)paragraph=0;if(depth==body)body=0;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1668:33: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1668 |             if(depth==run)run=0;if(depth==paragraph)paragraph=0;if(depth==body)body=0;
+      |                                 ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1669:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1669 |             if(depth==nv)nv=0;if(depth==shape)shape=0;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1669:31: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1669 |             if(depth==nv)nv=0;if(depth==shape)shape=0;
+      |                               ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1671:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1671 |             if(depth==tree)tree=0;if(depth==common)common=0;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/PptTransition.cpp:1671:35: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1671 |             if(depth==tree)tree=0;if(depth==common)common=0;
+      |                                   ^~
+[151/268] Building CXX object app/CMakeFiles/dung-workspacetest.dir/src/extras/WorkspaceStore.cpp.o
+[152/268] Building CXX object app/CMakeFiles/dung-templatetest.dir/src/extras/WorkspaceStore.cpp.o
+[153/268] Building CXX object app/CMakeFiles/dung-workspacetest.dir/__/tests/ui/workspace_store_tests.cpp.o
+[154/268] Building CXX object app/CMakeFiles/dung-templatetest.dir/src/tools/filetools/ZipLite.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp: In member function ‘bool ft::ZipReader::open(const QString&, QString*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:121:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  121 |     if(err)err->clear();return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:121:25: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  121 |     if(err)err->clear();return true;
+      |                         ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp: In member function ‘bool ft::ZipReader::read(const ft::ZipEntryInfo&, QByteArray*, QString*, qint64) const’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:172:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  172 |     if(err)err->clear();return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:172:25: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  172 |     if(err)err->clear();return true;
+      |                         ^~~~~~
+[155/268] Building CXX object app/CMakeFiles/dung-templatetest.dir/__/tests/templates/template_tests.cpp.o
+[156/268] Building CXX object app/CMakeFiles/dung-templatetest.dir/src/templates/TemplateLibrary.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/templates/TemplateLibrary.cpp: In function ‘bool tpl::makeWorkingCopy(const QString&, const QString&, QString*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/templates/TemplateLibrary.cpp:478:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  478 |         if(error)*error=QObject::tr("Nguồn mẫu không phải tệp thường an toàn.");return false;
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/templates/TemplateLibrary.cpp:478:81: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  478 |         if(error)*error=QObject::tr("Nguồn mẫu không phải tệp thường an toàn.");return false;
+      |                                                                                 ^~~~~~
+[157/268] Building CXX object app/CMakeFiles/dung-workspacetest.dir/src/extras/SidePanel.cpp.o
+[158/268] Building CXX object app/CMakeFiles/dung-tabletest.dir/src/tools/filetools/ZipLite.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp: In member function ‘bool ft::ZipReader::open(const QString&, QString*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:121:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  121 |     if(err)err->clear();return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:121:25: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  121 |     if(err)err->clear();return true;
+      |                         ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp: In member function ‘bool ft::ZipReader::read(const ft::ZipEntryInfo&, QByteArray*, QString*, qint64) const’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:172:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  172 |     if(err)err->clear();return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:172:25: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  172 |     if(err)err->clear();return true;
+      |                         ^~~~~~
+[159/268] Building CXX object app/CMakeFiles/dung-tabletest.dir/src/tableutil/XlsxSource.cpp.o
+In file included from /home/runner/work/DUngoff/DUngoff/app/src/tableutil/XlsxSource.cpp:3:
+/home/runner/work/DUngoff/DUngoff/app/src/tableutil/../excel/NativeWorkbook.h: In member function ‘bool dung::excel::NativeWorkbook::readSheet(int, dung::excel::NativeSheetData*, QString*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/tableutil/../excel/NativeWorkbook.h:185:17: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  185 |                 if(depth==3)inRow=false;if(depth==2)inData=false;--depth;
+      |                 ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tableutil/../excel/NativeWorkbook.h:185:41: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  185 |                 if(depth==3)inRow=false;if(depth==2)inData=false;--depth;
+      |                                         ^~
+[160/268] Building CXX object app/CMakeFiles/dung-mailmergetest.dir/__/tests/mailmerge/mailmerge_tests.cpp.o
+/home/runner/work/DUngoff/DUngoff/tests/mailmerge/mailmerge_tests.cpp: In function ‘int main(int, char**)’:
+/home/runner/work/DUngoff/DUngoff/tests/mailmerge/mailmerge_tests.cpp:88:25: warning: loop variable ‘n’ of type ‘const QString&’ binds to a temporary constructed from type ‘const char* const’ [-Wrange-loop-construct]
+   88 |     for (const QString &n : {"An", "Bình", "Cường"}) { Values x; x["Họ tên"] = n; x["Chức vụ"] = "CV " + n; x["Đơn vị"] = "ĐV"; x["Ghi chú"] = ""; recs << x; }
+      |                         ^
+/home/runner/work/DUngoff/DUngoff/tests/mailmerge/mailmerge_tests.cpp:88:25: note: use non-reference type ‘const QString’ to make the copy explicit or ‘const char* const&’ to prevent copying
+/home/runner/work/DUngoff/DUngoff/tests/mailmerge/mailmerge_tests.cpp:221:45: warning: loop variable ‘n’ of type ‘const QString&’ binds to a temporary constructed from type ‘const char* const’ [-Wrange-loop-construct]
+  221 |     QVector<Values> nr; for (const QString &n : {"An", "An", "B/C"}) { Values x; x["Họ tên"] = n; nr << x; }
+      |                                             ^
+/home/runner/work/DUngoff/DUngoff/tests/mailmerge/mailmerge_tests.cpp:221:45: note: use non-reference type ‘const QString’ to make the copy explicit or ‘const char* const&’ to prevent copying
+[161/268] Building CXX object app/CMakeFiles/dung-tabletest.dir/src/tableutil/TableOps.cpp.o
+[162/268] Building CXX object app/CMakeFiles/dung-dataassisttest.dir/src/tools/dataassist/DataChecks.cpp.o
+[163/268] Building CXX object app/CMakeFiles/dung-ppttransitiontest.dir/__/tests/ppt/transition_tests.cpp.o
+In file included from /home/runner/work/DUngoff/DUngoff/tests/ppt/transition_tests.cpp:3:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/PresentationModel.h: In member function ‘bool dung::pptmodel::PresentationModel::slideXml(int, QByteArray*, QString*) const’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/PresentationModel.h:78:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+   78 |             if(error)error->clear();return true;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/PresentationModel.h:78:37: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+   78 |             if(error)error->clear();return true;
+      |                                     ^~~~~~
+In file included from /home/runner/work/DUngoff/DUngoff/app/src/ppt/model/SceneModel.h:4,
+                 from /home/runner/work/DUngoff/DUngoff/tests/ppt/transition_tests.cpp:4:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/ThemeModel.h: In function ‘void dung::pptmodel::readColorMap(const QByteArray&, QHash<QString, QString>*, bool)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/ThemeModel.h:67:17: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+   67 |                 if(found)return;found=true;
+      |                 ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/ThemeModel.h:67:33: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+   67 |                 if(found)return;found=true;
+      |                                 ^~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/ThemeModel.h: In function ‘dung::pptmodel::ThemeContext dung::pptmodel::loadTheme(const PresentationModel&, int)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/ThemeModel.h:146:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  146 |             if(depth==fonts)fonts=0;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/ThemeModel.h:146:37: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  146 |             if(depth==fonts)fonts=0;--depth;
+      |                                     ^~
+In file included from /home/runner/work/DUngoff/DUngoff/app/src/ppt/model/SceneModel.h:5:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/PictureEffects.h: In function ‘QColor dung::pptmodel::readDrawingColor(QXmlStreamReader&, const ThemeContext&, bool*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/PictureEffects.h:38:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+   38 |             if(unsupported)*unsupported=true;r.skipCurrentElement();continue;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/PictureEffects.h:38:46: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+   38 |             if(unsupported)*unsupported=true;r.skipCurrentElement();continue;
+      |                                              ^
+In file included from /home/runner/work/DUngoff/DUngoff/app/src/ppt/model/SceneModel.h:6:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/PlaceholderModel.h: In function ‘QVector<dung::pptmodel::PlaceholderPose> dung::pptmodel::placeholderPoses(const QByteArray&)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/PlaceholderModel.h:62:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+   62 |             if(depth==xf)xf=0;if(depth==props)props=0;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/PlaceholderModel.h:62:31: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+   62 |             if(depth==xf)xf=0;if(depth==props)props=0;
+      |                               ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/PlaceholderModel.h:67:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+   67 |             if(depth==tree)tree=0;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/PlaceholderModel.h:67:35: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+   67 |             if(depth==tree)tree=0;--depth;
+      |                                   ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/SceneModel.h: In function ‘QString dung::pptmodel::simpleBackgroundImageId(const QByteArray&, const ThemeContext*, QVector<PictureEffect>*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/SceneModel.h:230:17: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  230 |                 if(hasStretch)valid=false;hasStretch=true;stretch=depth;
+      |                 ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/SceneModel.h:230:43: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  230 |                 if(hasStretch)valid=false;hasStretch=true;stretch=depth;
+      |                                           ^~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/SceneModel.h:240:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  240 |             if(depth==stretch)stretch=0;if(depth==fill)fill=0;if(depth==props)props=0;if(depth==bg)bg=0;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/SceneModel.h:240:41: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  240 |             if(depth==stretch)stretch=0;if(depth==fill)fill=0;if(depth==props)props=0;if(depth==bg)bg=0;--depth;
+      |                                         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/SceneModel.h: In lambda function:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/SceneModel.h:328:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  328 |         if(!ok||!std::isfinite(v)||qAbs(v)>1e9)return false;*n=v;return true;
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/SceneModel.h:328:61: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  328 |         if(!ok||!std::isfinite(v)||qAbs(v)>1e9)return false;*n=v;return true;
+      |                                                             ^
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/SceneModel.h: In function ‘bool dung::pptmodel::readScene(const PresentationModel&, int, SlideScene*, QString*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/SceneModel.h:506:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  506 |             if(depth==textDepth)textDepth=0;if(depth==textProps)textProps=0;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/SceneModel.h:506:45: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  506 |             if(depth==textDepth)textDepth=0;if(depth==textProps)textProps=0;
+      |                                             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/SceneModel.h:507:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  507 |             if(depth==paragraph)paragraph=0;if(depth==xf)xf=0;if(depth==props)props=0;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/SceneModel.h:507:45: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  507 |             if(depth==paragraph)paragraph=0;if(depth==xf)xf=0;if(depth==props)props=0;
+      |                                             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/SceneModel.h:508:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  508 |             if(depth==fillDepth)fillDepth=0;if(depth==lineDepth)lineDepth=0;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/SceneModel.h:508:45: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  508 |             if(depth==fillDepth)fillDepth=0;if(depth==lineDepth)lineDepth=0;
+      |                                             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/SceneModel.h:542:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  542 |             if(depth==tree)tree=0;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/SceneModel.h:542:35: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  542 |             if(depth==tree)tree=0;--depth;
+      |                                   ^~
+In file included from /home/runner/work/DUngoff/DUngoff/tests/ppt/transition_tests.cpp:8:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/NativeTransition.h: In function ‘dung::pptmodel::NativeTransition dung::pptmodel::readNativeTransition(const QByteArray&)’:
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/NativeTransition.h:86:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+   86 |             if(depth==fallback)fallback=0;if(depth==alternate)alternate=0;--depth;
+      |             ^~
+/home/runner/work/DUngoff/DUngoff/app/src/ppt/model/NativeTransition.h:86:43: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+   86 |             if(depth==fallback)fallback=0;if(depth==alternate)alternate=0;--depth;
+      |                                           ^~
+/home/runner/work/DUngoff/DUngoff/tests/ppt/transition_tests.cpp: In function ‘int main(int, char**)’:
+/home/runner/work/DUngoff/DUngoff/tests/ppt/transition_tests.cpp:643:73: warning: missing initializer for member ‘ppttransition::AnimationOptions::motionPath’ [-Wmissing-field-initializers]
+  643 |     check(patchAnimationXml(nativeMorphSlide,AnimationOptions{2,true,500},&morphWithAnimation).ok&&
+      |                                                                         ^
+/home/runner/work/DUngoff/DUngoff/tests/ppt/transition_tests.cpp:1991:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+ 1991 |         if(id.isEmpty()||pairIds.contains(id))pairUnique=false;pairIds.insert(id);
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/tests/ppt/transition_tests.cpp:1991:64: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+ 1991 |         if(id.isEmpty()||pairIds.contains(id))pairUnique=false;pairIds.insert(id);
+      |                                                                ^~~~~~~
+In file included from /home/runner/work/DUngoff/DUngoff/tests/ppt/transition_tests.cpp:14:
+/home/runner/work/DUngoff/DUngoff/tests/ppt/../../app/src/ppt/AnimationPaneModel.h: In instantiation of ‘pptpane::inspect(const QJsonObject&)::<lambda(auto:38&&, const QJsonObject&, int, int, int)> [with auto:38 = pptpane::inspect(const QJsonObject&)::<lambda(auto:38&&, const QJsonObject&, int, int, int)>&]’:
+/home/runner/work/DUngoff/DUngoff/tests/ppt/../../app/src/ppt/AnimationPaneModel.h:179:29:   required from here
+/home/runner/work/DUngoff/DUngoff/tests/ppt/../../app/src/ppt/AnimationPaneModel.h:128:20: warning: missing initializer for member ‘pptpane::Effect::authorPath’ [-Wmissing-field-initializers]
+  128 |             Effect e{preset,node.value("presetClass").toString(),node.value("nodeType").toString(),node.value("title").toString()};
+      |                    ^
+[164/268] Building CXX object app/CMakeFiles/dung-mailmergetest.dir/src/tools/mailmerge/MailMergeCore.cpp.o
+[165/268] Building CXX object app/CMakeFiles/dung-dataassisttest.dir/src/tools/dataassist/FormulaCatalog.cpp.o
+[166/268] Building CXX object app/CMakeFiles/dung-tabletest.dir/__/tests/tableutil/table_tests.cpp.o
+[167/268] Building CXX object app/CMakeFiles/dung-dataassisttest.dir/src/tools/dataassist/TemplateExport.cpp.o
+[168/268] Building CXX object app/CMakeFiles/dung-recoverytest.dir/__/tests/recovery/recovery_tests.cpp.o
+/home/runner/work/DUngoff/DUngoff/tests/recovery/recovery_tests.cpp: In function ‘int main(int, char**)’:
+/home/runner/work/DUngoff/DUngoff/tests/recovery/recovery_tests.cpp:32:86: warning: comparison of unsigned expression in ‘< 0’ is always false [-Wtype-limits]
+   32 |         if (a[3] == QLatin1String("live")) { char c; if (std::fread(&c, 1, 1, stdin) < 0) {} s.end(); return 0; }
+      |                                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~
+[169/268] Building CXX object app/CMakeFiles/dung-recoverytest.dir/src/extras/WorkspaceStore.cpp.o
+[170/268] Building CXX object app/CMakeFiles/dung-vntexttest.dir/__/tests/vntext/vntext_tests.cpp.o
+[171/268] Building CXX object app/CMakeFiles/dung-dataassisttest.dir/__/tests/dataassist/dataassist_tests.cpp.o
+[172/268] Building CXX object app/CMakeFiles/dung-recoverytest.dir/src/recovery/RecoveryStore.cpp.o
+[173/268] Building CXX object app/CMakeFiles/dung-syllabletest.dir/__/tests/vntext/syllable_tests.cpp.o
+[174/268] Building CXX object app/CMakeFiles/dung-vntexttest.dir/src/vntext/VnText.cpp.o
+[175/268] Building CXX object app/CMakeFiles/dung-keymaptest.dir/__/tests/keymap/keymap_tests.cpp.o
+[176/268] Building CXX object app/CMakeFiles/dung-keymaptest.dir/src/KeyMap.cpp.o
+[177/268] Building CXX object app/CMakeFiles/dung-carettest.dir/dung-carettest_autogen/mocs_compilation.cpp.o
+[178/268] Building CXX object app/CMakeFiles/dung-carettest.dir/src/KeyMap.cpp.o
+[179/268] Building CXX object app/CMakeFiles/dung-carettest.dir/src/Theme.cpp.o
+[180/268] Building CXX object app/CMakeFiles/dung-syllabletest.dir/src/vntext/SyllableCheck.cpp.o
+[181/268] Building CXX object app/CMakeFiles/dung-printtest.dir/src/print/PrintLogic.cpp.o
+[182/268] Building CXX object app/CMakeFiles/dung-updatetest.dir/dung-updatetest_autogen/mocs_compilation.cpp.o
+[183/268] Building CXX object app/CMakeFiles/dung-carettest.dir/__/tests/caret/caret_tests.cpp.o
+[184/268] Building CXX object app/CMakeFiles/dung-printtest.dir/__/tests/print/print_tests.cpp.o
+[185/268] Building CXX object app/CMakeFiles/dung-toolboxtest.dir/dung-toolboxtest_autogen/mocs_compilation.cpp.o
+[186/268] Building CXX object app/CMakeFiles/dung-printtest.dir/src/print/PrintRender.cpp.o
+[187/268] Building CXX object app/CMakeFiles/dung-carettest.dir/src/TileView.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/TileView.cpp: In member function ‘virtual void TileView::mouseReleaseEvent(QMouseEvent*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/TileView.cpp:837:17: warning: this ‘while’ clause does not guard... [-Wmisleading-indentation]
+  837 |                 while(degrees>180)degrees-=360;while(degrees< -180)degrees+=360;
+      |                 ^~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/TileView.cpp:837:48: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘while’
+  837 |                 while(degrees>180)degrees-=360;while(degrees< -180)degrees+=360;
+      |                                                ^~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/TileView.cpp:860:17: warning: this ‘while’ clause does not guard... [-Wmisleading-indentation]
+  860 |                 while(delta>18000)delta-=36000;while(delta< -18000)delta+=36000;
+      |                 ^~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/TileView.cpp:860:48: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘while’
+  860 |                 while(delta>18000)delta-=36000;while(delta< -18000)delta+=36000;
+      |                                                ^~~~~
+[188/268] Building CXX object app/CMakeFiles/dung-updatetest.dir/src/SingleInstance.cpp.o
+[189/268] Building CXX object app/CMakeFiles/dung-toolboxtest.dir/src/extras/WorkspaceStore.cpp.o
+[190/268] Building CXX object app/CMakeFiles/dung-updatetest.dir/src/update/UpdateCore.cpp.o
+[191/268] Building CXX object app/CMakeFiles/dung-updatetest.dir/__/tests/update/update_tests.cpp.o
+[192/268] Building CXX object app/CMakeFiles/dung-icontest.dir/src/ui/IconData.cpp.o
+[193/268] Building CXX object app/CMakeFiles/dung-toolboxtest.dir/src/toolbox/ToolRegistry.cpp.o
+[194/268] Building CXX object app/CMakeFiles/dung-toolboxtest.dir/src/toolbox/ExternalTool.cpp.o
+[195/268] Building CXX object app/CMakeFiles/dung-toolboxtest.dir/__/tests/toolbox/toolbox_tests.cpp.o
+[196/268] Building CXX object app/CMakeFiles/dung-icontest.dir/src/ui/Icons.cpp.o
+[197/268] Building CXX object app/CMakeFiles/dung-ribbonicontest.dir/src/ui/IconData.cpp.o
+[198/268] Building CXX object app/CMakeFiles/dung-icontest.dir/__/tests/ui/icon_tests.cpp.o
+[199/268] Building CXX object app/CMakeFiles/dung-ribbonicontest.dir/dung-ribbonicontest_autogen/mocs_compilation.cpp.o
+[200/268] Building CXX object app/CMakeFiles/dung-icontest.dir/src/ui/CommandIcons.cpp.o
+[201/268] Building CXX object app/CMakeFiles/dung-ribbonicontest.dir/__/tests/ui/ribbon_icon_tests.cpp.o
+[202/268] Building CXX object app/CMakeFiles/dung-ribbonicontest.dir/src/ui/Icons.cpp.o
+[203/268] Building CXX object app/CMakeFiles/dung-ribbonicontest.dir/src/Theme.cpp.o
+[204/268] Building CXX object app/CMakeFiles/dung-ribbonicontest.dir/src/ui/CommandIcons.cpp.o
+[205/268] Building CXX object app/CMakeFiles/dung-shotwidgettest.dir/dung-shotwidgettest_autogen/mocs_compilation.cpp.o
+[206/268] Building CXX object app/CMakeFiles/dung-ribbonicontest.dir/src/word/WordCommands.cpp.o
+[207/268] Building CXX object app/CMakeFiles/dung-shottest.dir/__/tests/screenshot/shot_tests.cpp.o
+[208/268] Building CXX object app/CMakeFiles/dung-ribbonicontest.dir/src/word/WordRibbon.cpp.o
+[209/268] Building CXX object app/CMakeFiles/dung-shotwidgettest.dir/__/tests/screenshot/shot_widget_tests.cpp.o
+[210/268] Building CXX object app/CMakeFiles/dung-shottest.dir/src/tools/screenshot/ScreenshotCore.cpp.o
+[211/268] Building CXX object app/CMakeFiles/dung-shotwidgettest.dir/src/tools/screenshot/ScreenshotCore.cpp.o
+[212/268] Building CXX object app/CMakeFiles/dung-shotwidgettest.dir/src/tools/screenshot/ScreenshotWidget.cpp.o
+[213/268] Building CXX object app/CMakeFiles/dung-ribbonicontest.dir/src/Ribbon.cpp.o
+[214/268] Building CXX object app/CMakeFiles/dung-filesearchtest.dir/__/tests/filesearch/filesearch_tests.cpp.o
+[215/268] Building CXX object app/CMakeFiles/dung-filetest.dir/src/tools/filetools/ZipLite.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp: In member function ‘bool ft::ZipReader::open(const QString&, QString*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:121:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  121 |     if(err)err->clear();return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:121:25: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  121 |     if(err)err->clear();return true;
+      |                         ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp: In member function ‘bool ft::ZipReader::read(const ft::ZipEntryInfo&, QByteArray*, QString*, qint64) const’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:172:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  172 |     if(err)err->clear();return true;
+      |     ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filetools/ZipLite.cpp:172:25: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  172 |     if(err)err->clear();return true;
+      |                         ^~~~~~
+[216/268] Building CXX object app/CMakeFiles/dung-filesearchtest.dir/src/tools/filesearch/FileSearchCore.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filesearch/FileSearchCore.cpp: In function ‘bool filesearch::buildIndex(const QString&, const QString&, bool, std::atomic_bool*, QString*, qint64*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filesearch/FileSearchCore.cpp:777:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  777 |         if(error)*error=QObject::tr("Đã huỷ hoặc không ghi được chỉ mục.");return false;
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filesearch/FileSearchCore.cpp:777:76: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  777 |         if(error)*error=QObject::tr("Đã huỷ hoặc không ghi được chỉ mục.");return false;
+      |                                                                            ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filesearch/FileSearchCore.cpp: In function ‘bool filesearch::loadIndex(const QString&, const QString&, Index*, QString*, std::atomic_bool*)’:
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filesearch/FileSearchCore.cpp:791:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  791 |         if(error)*error=QObject::tr("Chỉ mục không hợp lệ, quá lớn hoặc đã huỷ.");return false;
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filesearch/FileSearchCore.cpp:791:83: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  791 |         if(error)*error=QObject::tr("Chỉ mục không hợp lệ, quá lớn hoặc đã huỷ.");return false;
+      |                                                                                   ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filesearch/FileSearchCore.cpp:795:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  795 |         if(error)*error=QObject::tr("Chỉ mục hỏng hoặc không đúng phiên bản.");return false;
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filesearch/FileSearchCore.cpp:795:80: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  795 |         if(error)*error=QObject::tr("Chỉ mục hỏng hoặc không đúng phiên bản.");return false;
+      |                                                                                ^~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filesearch/FileSearchCore.cpp:799:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  799 |         if(error)*error=QObject::tr("Chỉ mục giải nén quá lớn hoặc đã huỷ.");return false;
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/tools/filesearch/FileSearchCore.cpp:799:78: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  799 |         if(error)*error=QObject::tr("Chỉ mục giải nén quá lớn hoặc đã huỷ.");return false;
+      |                                                                              ^~~~~~
+[217/268] Building CXX object app/CMakeFiles/dung-filetest.dir/src/tools/filetools/LinkScan.cpp.o
+[218/268] Building CXX object app/CMakeFiles/dung-filetest.dir/src/tools/filetools/FileOps.cpp.o
+[219/268] Building CXX object app/CMakeFiles/dung-pdftest.dir/src/pdf/PdfOcr.cpp.o
+[220/268] Building CXX object app/CMakeFiles/dung-ocrtest.dir/__/tests/pdf/ocr_tests.cpp.o
+[221/268] Building CXX object app/CMakeFiles/dung-pdfuitest.dir/dung-pdfuitest_autogen/mocs_compilation.cpp.o
+[222/268] Building CXX object app/CMakeFiles/dung-ocrtest.dir/src/pdf/PdfOcr.cpp.o
+[223/268] Building CXX object app/CMakeFiles/dung-filetest.dir/__/tests/filetools/file_tests.cpp.o
+[224/268] Building CXX object app/CMakeFiles/dung-pdftest.dir/src/pdf/PdfTextEdit.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp: In function ‘dungpdf::Result pdfedit::replaceObjects(const QString&, QVector<TextChange>&, const QString&, const QByteArray&)’:
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp:1098:27: warning: missing initializer for member ‘pdfedit::ObjectChanges::deletedImages’ [-Wmissing-field-initializers]
+ 1098 |     return changeTextBatch(source,{changes,{}},dest,expectedSource);
+      |            ~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp:1098:27: warning: missing initializer for member ‘pdfedit::ObjectChanges::assets’ [-Wmissing-field-initializers]
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp: In function ‘pdfedit::TextPreview pdfedit::previewTextChanges(const QString&, QVector<TextChange>&, int, QSize, const QByteArray&)’:
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp:1103:38: warning: missing initializer for member ‘pdfedit::ObjectChanges::deletedImages’ [-Wmissing-field-initializers]
+ 1103 |     const auto status=changeTextBatch(source,{changes,{}},{},expectedSource,page,pixels,&result.image);
+      |                       ~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp:1103:38: warning: missing initializer for member ‘pdfedit::ObjectChanges::assets’ [-Wmissing-field-initializers]
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp: In function ‘dungpdf::Result pdfedit::replaceObject(const QString&, int, const QString&, const QString&, const QString&, const QByteArray&, std::optional<QPointF>)’:
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp:1107:27: warning: missing initializer for member ‘pdfedit::TextChange::fillColor’ [-Wmissing-field-initializers]
+ 1107 |     return changeTextBatch(source,{{{page,oldText,replacement,selected}},{}},dest,expectedSource);
+      |            ~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp:1107:27: warning: missing initializer for member ‘pdfedit::ObjectChanges::deletedImages’ [-Wmissing-field-initializers]
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp:1107:27: warning: missing initializer for member ‘pdfedit::ObjectChanges::assets’ [-Wmissing-field-initializers]
+[225/268] Building CXX object app/CMakeFiles/dung-pdfuitest.dir/__/tests/pdf/pdf_ui_tests.cpp.o
+/home/runner/work/DUngoff/DUngoff/tests/pdf/pdf_ui_tests.cpp: In lambda function:
+/home/runner/work/DUngoff/DUngoff/tests/pdf/pdf_ui_tests.cpp:497:71: warning: missing initializer for member ‘pdfedit::TextChange::fillColor’ [-Wmissing-field-initializers]
+  497 |                     pdfedit::ObjectChanges changes;changes.text.append({1,"PAGE ONE",longer,sourceBounds.center()});
+      |                                                    ~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[226/268] Building CXX object app/CMakeFiles/dung-pdftest.dir/src/pdf/PdfOps.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfOps.cpp:700:12: warning: ‘QByteArray dungpdf::{anonymous}::num(qint64)’ defined but not used [-Wunused-function]
+  700 | QByteArray num(qint64 v) { return QByteArray::number(v); }
+      |            ^~~
+[227/268] Building CXX object app/CMakeFiles/dung-pdfuitest.dir/src/pdf/PdfOcr.cpp.o
+[228/268] Building CXX object app/CMakeFiles/dung-pdfuitest.dir/src/print/PrintRender.cpp.o
+[229/268] Building CXX object app/CMakeFiles/dung-pdfuitest.dir/src/print/PrintLogic.cpp.o
+[230/268] Linking CXX executable dung-featurescan-test
+[231/268] Linking CXX executable dung-smoketest
+[232/268] Linking CXX executable dung-spelldicttest
+[233/268] Linking CXX executable dung-spellprobe
+[234/268] Linking CXX executable dung-repaintprobe
+[235/268] Linking CXX executable dung-nativexlsxtest
+[236/268] Linking CXX executable dung-designtest
+[237/268] Linking CXX executable dung-margintest
+[238/268] Linking CXX executable dung-datatest
+[239/268] Linking CXX executable app/dung-ppttransitiontest
+[240/268] Linking CXX executable app/DungOffice
+[241/268] Linking CXX executable app/dung-pptplaybacktest
+[242/268] Linking CXX executable app/dung-projecttest
+[243/268] Linking CXX executable app/dung-templatetest
+[244/268] Linking CXX executable app/dung-tabletest
+[245/268] Linking CXX executable app/dung-workspacetest
+[246/268] Linking CXX executable app/dung-mailmergetest
+[247/268] Linking CXX executable app/dung-dataassisttest
+[248/268] Linking CXX executable app/dung-recoverytest
+[249/268] Linking CXX executable app/dung-vntexttest
+[250/268] Linking CXX executable app/dung-syllabletest
+[251/268] Linking CXX executable app/dung-carettest
+[252/268] Linking CXX executable app/dung-keymaptest
+[253/268] Linking CXX executable app/dung-updatetest
+[254/268] Linking CXX executable app/dung-printtest
+[255/268] Building CXX object app/CMakeFiles/dung-pdfuitest.dir/src/pdf/PdfOps.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfOps.cpp:700:12: warning: ‘QByteArray dungpdf::{anonymous}::num(qint64)’ defined but not used [-Wunused-function]
+  700 | QByteArray num(qint64 v) { return QByteArray::number(v); }
+      |            ^~~
+[256/268] Linking CXX executable app/dung-toolboxtest
+[257/268] Linking CXX executable app/dung-icontest
+[258/268] Linking CXX executable app/dung-shotwidgettest
+[259/268] Linking CXX executable app/dung-shottest
+[260/268] Linking CXX executable app/dung-ribbonicontest
+[261/268] Linking CXX executable app/dung-filetest
+[262/268] Linking CXX executable app/dung-ocrtest
+[263/268] Linking CXX executable app/dung-filesearchtest
+[264/268] Building CXX object app/CMakeFiles/dung-pdftest.dir/__/tests/pdf/pdf_tests.cpp.o
+/home/runner/work/DUngoff/DUngoff/tests/pdf/pdf_tests.cpp: In function ‘int main(int, char**)’:
+/home/runner/work/DUngoff/DUngoff/tests/pdf/pdf_tests.cpp:964:34: warning: missing initializer for member ‘pdfedit::TextChange::fillColor’ [-Wmissing-field-initializers]
+  964 |                 mixed.text.append({1,"ORIGINAL 1","REPLACED 1",std::nullopt});
+      |                 ~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/tests/pdf/pdf_tests.cpp:1145:41: warning: missing initializer for member ‘pdfedit::ObjectChanges::ImageAsset::overrideBounds’ [-Wmissing-field-initializers]
+ 1145 |                 assetDraft.assets.append({1,std::nullopt,QPointF(.6,.6),20,pixels});
+      |                 ~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/tests/pdf/pdf_tests.cpp:1146:41: warning: missing initializer for member ‘pdfedit::ObjectChanges::ImageAsset::overrideBounds’ [-Wmissing-field-initializers]
+ 1146 |                 assetDraft.assets.append({2,picked.bounds.center(),picked.bounds.center(),30,pixels});
+      |                 ~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/tests/pdf/pdf_tests.cpp:1262:92: warning: missing initializer for member ‘pdfedit::TextChange::fillColor’ [-Wmissing-field-initializers]
+ 1262 |                                                  {2,"ORIGINAL 2","REPLACED 2",std::nullopt}};
+      |                                                                                            ^
+/home/runner/work/DUngoff/DUngoff/tests/pdf/pdf_tests.cpp:1262:92: warning: missing initializer for member ‘pdfedit::TextChange::fillColor’ [-Wmissing-field-initializers]
+/home/runner/work/DUngoff/DUngoff/tests/pdf/pdf_tests.cpp:1313:32: warning: missing initializer for member ‘pdfedit::TextChange::fillColor’ [-Wmissing-field-initializers]
+ 1313 |             journal.text.append({1,"SAME","SECOND",second.bounds.center()});
+      |             ~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/tests/pdf/pdf_tests.cpp:1314:32: warning: missing initializer for member ‘pdfedit::TextChange::fillColor’ [-Wmissing-field-initializers]
+ 1314 |             journal.text.append({1,"SAME","FIRST",first.bounds.center()});
+      |             ~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[265/268] Linking CXX executable app/dung-pdftest
+[266/268] Building CXX object app/CMakeFiles/dung-pdfuitest.dir/src/pdf/PdfTextEdit.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp: In function ‘dungpdf::Result pdfedit::replaceObjects(const QString&, QVector<TextChange>&, const QString&, const QByteArray&)’:
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp:1098:27: warning: missing initializer for member ‘pdfedit::ObjectChanges::deletedImages’ [-Wmissing-field-initializers]
+ 1098 |     return changeTextBatch(source,{changes,{}},dest,expectedSource);
+      |            ~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp:1098:27: warning: missing initializer for member ‘pdfedit::ObjectChanges::assets’ [-Wmissing-field-initializers]
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp: In function ‘pdfedit::TextPreview pdfedit::previewTextChanges(const QString&, QVector<TextChange>&, int, QSize, const QByteArray&)’:
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp:1103:38: warning: missing initializer for member ‘pdfedit::ObjectChanges::deletedImages’ [-Wmissing-field-initializers]
+ 1103 |     const auto status=changeTextBatch(source,{changes,{}},{},expectedSource,page,pixels,&result.image);
+      |                       ~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp:1103:38: warning: missing initializer for member ‘pdfedit::ObjectChanges::assets’ [-Wmissing-field-initializers]
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp: In function ‘dungpdf::Result pdfedit::replaceObject(const QString&, int, const QString&, const QString&, const QString&, const QByteArray&, std::optional<QPointF>)’:
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp:1107:27: warning: missing initializer for member ‘pdfedit::TextChange::fillColor’ [-Wmissing-field-initializers]
+ 1107 |     return changeTextBatch(source,{{{page,oldText,replacement,selected}},{}},dest,expectedSource);
+      |            ~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp:1107:27: warning: missing initializer for member ‘pdfedit::ObjectChanges::deletedImages’ [-Wmissing-field-initializers]
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfTextEdit.cpp:1107:27: warning: missing initializer for member ‘pdfedit::ObjectChanges::assets’ [-Wmissing-field-initializers]
+[267/268] Building CXX object app/CMakeFiles/dung-pdfuitest.dir/src/pdf/PdfToolsDialog.cpp.o
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfToolsDialog.cpp: In member function ‘void {anonymous}::PdfTextCanvas::closeInline()’:
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfToolsDialog.cpp:193:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  193 |         if(inlineDraftChanged)inlineDraftChanged();if(inlineNativePreviewChanged)inlineNativePreviewChanged();
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfToolsDialog.cpp:193:52: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  193 |         if(inlineDraftChanged)inlineDraftChanged();if(inlineNativePreviewChanged)inlineNativePreviewChanged();
+      |                                                    ^~
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfToolsDialog.cpp: In member function ‘bool {anonymous}::PdfTextCanvas::beginInline(const QString&, const QRectF&, QColor, double, std::function<bool(QString, QColor, double)>)’:
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfToolsDialog.cpp:213:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  213 |         if(inlineDraftChanged)inlineDraftChanged();if(inlineNativePreviewChanged)inlineNativePreviewChanged();
+      |         ^~
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfToolsDialog.cpp:213:52: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  213 |         if(inlineDraftChanged)inlineDraftChanged();if(inlineNativePreviewChanged)inlineNativePreviewChanged();
+      |                                                    ^~
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfToolsDialog.cpp: In lambda function:
+/home/runner/work/DUngoff/DUngoff/app/src/pdf/PdfToolsDialog.cpp:2635:94: warning: missing initializer for member ‘pdfedit::ObjectChanges::ImageAsset::overrideBounds’ [-Wmissing-field-initializers]
+ 2635 |         pdfedit::ObjectChanges::ImageAsset asset{page,selected,center,width,std::move(pixels)};
+      |                                                                                              ^
+[268/268] Linking CXX executable app/dung-pdfuitest

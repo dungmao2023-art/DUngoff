@@ -1,0 +1,57 @@
+{
+    "allScheduledGroupsSampled": false,
+    "animationFrameSampling": false,
+    "captureSpace": "slide-pixels",
+    "completed": true,
+    "coverageComplete": true,
+    "elapsedMs": 39,
+    "mode": "rendered-snapshots-not-reference-comparison",
+    "omittedObjects": 0,
+    "sampledAnimationGroups": 0,
+    "slideCount": 1,
+    "slides": [
+        {
+            "animationGroups": 0,
+            "automaticEntrances": 0,
+            "frames": [
+                {
+                    "captureMs": 18,
+                    "file": "slide-001-entrance-start.png",
+                    "height": 565,
+                    "saved": true,
+                    "slideCropX": 12,
+                    "slideCropY": 92,
+                    "width": 1004,
+                    "windowHeight": 749,
+                    "windowWidth": 1028
+                },
+                {
+                    "captureMs": 15,
+                    "file": "slide-001-final.png",
+                    "height": 565,
+                    "saved": true,
+                    "slideCropX": 12,
+                    "slideCropY": 92,
+                    "width": 1004,
+                    "windowHeight": 749,
+                    "windowWidth": 1028
+                }
+            ],
+            "loadMs": 4,
+            "loaded": true,
+            "morphPairs": 0,
+            "omittedObjects": 0,
+            "playedEffects": 0,
+            "retainedObjects": 5,
+            "scheduledEffects": 0,
+            "slide": 1,
+            "totalMs": 39,
+            "transitionActive": false,
+            "warnings": [
+            ]
+        }
+    ],
+    "unsampledAnimationGroups": 0,
+    "visualReviewStillRequired": true,
+    "warningSlides": 0
+}

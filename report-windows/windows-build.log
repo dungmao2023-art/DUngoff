@@ -1,0 +1,293 @@
+[1/279] Automatic MOC and UIC for target dung-levenshtein
+[2/279] Building C object CMakeFiles\dung-miniz.dir\third_party\miniz\miniz_tinfl.c.obj
+[3/279] Building CXX object CMakeFiles\dung-tinyxml2.dir\third_party\tinyxml2\tinyxml2.cpp.obj
+[4/279] Automatic MOC and UIC for target DungOfficeUpdateHelper
+[5/279] Linking C static library dung-miniz.lib
+[6/279] Building CXX object app\CMakeFiles\dung-levenshtein.dir\dung-levenshtein_autogen\mocs_compilation.cpp.obj
+[7/279] Linking CXX static library dung-tinyxml2.lib
+[8/279] Building C object app\CMakeFiles\dung-levenshtein.dir\__\third_party\levenshtein\levenshtein.c.obj
+[9/279] Building CXX object app\CMakeFiles\DungOfficeUpdateHelper.dir\DungOfficeUpdateHelper_autogen\mocs_compilation.cpp.obj
+[10/279] Building CXX object CMakeFiles\dungengine.dir\engine\src\FeatureScan.cpp.obj
+[11/279] Building CXX object CMakeFiles\dungengine.dir\engine\src\FormatPolicy.cpp.obj
+[12/279] Building CXX object app\CMakeFiles\DungOfficeUpdateHelper.dir\src\update\UpdateCore.cpp.obj
+[13/279] Building CXX object app\CMakeFiles\DungOfficeUpdateHelper.dir\src\update\RecoveryHelperMain.cpp.obj
+[14/279] Linking CXX static library app\dung-levenshtein.lib
+[15/279] Building CXX object app\CMakeFiles\DungOfficeUpdateHelper.dir\src\update\UpdateChecker.cpp.obj
+[16/279] Building CXX object CMakeFiles\dungengine.dir\engine\src\Engine.cpp.obj
+[17/279] Automatic UIC for target dung-ppttransitiontest
+[18/279] Automatic UIC for target dung-templatetest
+[19/279] Linking CXX static library dungengine.lib
+[20/279] Automatic MOC and UIC for target dung-projecttest
+[21/279] Automatic UIC for target dung-tabletest
+[22/279] Automatic MOC and UIC for target dung-workspacetest
+[23/279] Automatic UIC for target dung-mailmergetest
+[24/279] Automatic UIC for target dung-dataassisttest
+[25/279] Automatic UIC for target dung-recoverytest
+[26/279] Linking CXX executable app\DungOfficeUpdateHelper.exe
+[27/279] Automatic UIC for target dung-vntexttest
+[28/279] Automatic UIC for target dung-syllabletest
+[29/279] Automatic UIC for target dung-keymaptest
+[30/279] Automatic UIC for target dung-printtest
+[31/279] Automatic MOC and UIC for target dung-pptplaybacktest
+[32/279] Automatic MOC and UIC for target dung-carettest
+[33/279] Automatic MOC and UIC for target dung-updatetest
+[34/279] Automatic MOC and UIC for target dung-toolboxtest
+[35/279] Automatic UIC for target dung-icontest
+[36/279] Automatic UIC for target dung-shottest
+[37/279] Automatic UIC for target dung-filetest
+[38/279] Automatic UIC for target dung-filesearchtest
+[39/279] Automatic MOC and UIC for target dung-ribbonicontest
+[40/279] Automatic UIC for target dung-pdftest
+[41/279] Automatic MOC and UIC for target dung-shotwidgettest
+[42/279] Automatic UIC for target dung-ocrtest
+[43/279] Automatic MOC and UIC for target dung-pdfuitest
+[44/279] Building CXX object CMakeFiles\dung-featurescan-test.dir\engine\src\FeatureScan.cpp.obj
+[45/279] Building CXX object CMakeFiles\dung-featurescan-test.dir\tests\featurescan\featurescan_tests.cpp.obj
+[46/279] Building CXX object CMakeFiles\dung-smoketest.dir\tools\smoketest\ppt_tests.cpp.obj
+D:\a\DUngoff\DUngoff\tools\smoketest\ppt_tests.cpp(146): warning C4267: 'argument': conversion from 'size_t' to '_Ty', possible loss of data
+        with
+        [
+            _Ty=uint8_t
+        ]
+[47/279] Building CXX object CMakeFiles\dung-smoketest.dir\tools\smoketest\main.cpp.obj
+[48/279] Building CXX object CMakeFiles\dung-smoketest.dir\tools\smoketest\excel_tests.cpp.obj
+[49/279] Building CXX object CMakeFiles\dung-smoketest.dir\tools\smoketest\template_fidelity.cpp.obj
+[50/279] Building CXX object CMakeFiles\dung-smoketest.dir\tools\smoketest\recover_tests.cpp.obj
+[51/279] Building CXX object CMakeFiles\dung-smoketest.dir\app\src\word\WordCommands.cpp.obj
+[52/279] Automatic MOC and UIC for target DungOffice
+[53/279] Building CXX object CMakeFiles\dung-smoketest.dir\tools\smoketest\preedit_tests.cpp.obj
+[54/279] Building CXX object CMakeFiles\dung-spelldicttest.dir\tests\spell\dict_tests.cpp.obj
+[55/279] Building CXX object CMakeFiles\dung-spellprobe.dir\tools\probe\spellprobe.cpp.obj
+[56/279] Building CXX object CMakeFiles\dung-repaintprobe.dir\tools\probe\repaint.cpp.obj
+[57/279] Building CXX object CMakeFiles\dung-smoketest.dir\tools\smoketest\word_tests.cpp.obj
+[58/279] Building CXX object CMakeFiles\dung-pptnativeprobe.dir\app\src\tools\filetools\ZipLite.cpp.obj
+[59/279] Building CXX object CMakeFiles\dung-smoketest.dir\tools\smoketest\sweep_tests.cpp.obj
+[60/279] Building CXX object CMakeFiles\dung-pptnativeprobe.dir\app\src\word\PageMargins.cpp.obj
+[61/279] Building CXX object CMakeFiles\dung-nativexlsxtest.dir\app\src\tools\filetools\ZipLite.cpp.obj
+[62/279] Building CXX object CMakeFiles\dung-nativexlsxtest.dir\app\src\word\PageMargins.cpp.obj
+[63/279] Building CXX object CMakeFiles\dung-pptnativeprobe.dir\app\src\ppt\PptTransition.cpp.obj
+D:\a\DUngoff\DUngoff\app\src\ppt\PptTransition.cpp(1399): warning C4834: discarding return value of function with [[nodiscard]] attribute
+D:\a\DUngoff\DUngoff\app\src\ppt\PptTransition.cpp(1400): warning C4834: discarding return value of function with [[nodiscard]] attribute
+[64/279] Building CXX object CMakeFiles\dung-pptnativeprobe.dir\tools\pptx-native-probe\main.cpp.obj
+[65/279] Building CXX object CMakeFiles\dung-datatest.dir\app\src\tools\dataassist\DataChecks.cpp.obj
+[66/279] Building CXX object CMakeFiles\dung-datatest.dir\tests\data\data_tests.cpp.obj
+[67/279] Building CXX object CMakeFiles\dung-nativexlsxtest.dir\tests\excel\native_workbook_tests.cpp.obj
+[68/279] Building CXX object CMakeFiles\dung-datatest.dir\app\src\tableutil\XlsxSource.cpp.obj
+[69/279] Building CXX object CMakeFiles\dung-datatest.dir\app\src\tools\filetools\ZipLite.cpp.obj
+[70/279] Building CXX object CMakeFiles\dung-margintest.dir\app\src\tools\filetools\ZipLite.cpp.obj
+[71/279] Building CXX object CMakeFiles\dung-margintest.dir\tests\word\margin_tests.cpp.obj
+[72/279] Building CXX object app\CMakeFiles\DungOffice.dir\DungOffice_autogen\mocs_compilation.cpp.obj
+[73/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\main.cpp.obj
+[74/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\Theme.cpp.obj
+[75/279] Building CXX object CMakeFiles\dung-margintest.dir\app\src\word\PageMargins.cpp.obj
+[76/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\KeyMap.cpp.obj
+[77/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\EngineHost.cpp.obj
+[78/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\TileView.cpp.obj
+[79/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\shell\ShellIcons.cpp.obj
+[80/279] Building CXX object CMakeFiles\dung-designtest.dir\tests\design\design_tests.cpp.obj
+[81/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\HomePage.cpp.obj
+[82/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\shell\TopBar.cpp.obj
+[83/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\Ribbon.cpp.obj
+[84/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\shell\QuickPalette.cpp.obj
+[85/279] Building RC object app\CMakeFiles\DungOffice.dir\resources\app.rc.res
+[86/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\ppt\SlideThumbs.cpp.obj
+[87/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\extras\WorkspaceStore.cpp.obj
+[88/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\excel\ExcelUi.cpp.obj
+[89/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\ppt\PptTransition.cpp.obj
+D:\a\DUngoff\DUngoff\app\src\ppt\PptTransition.cpp(1399): warning C4834: discarding return value of function with [[nodiscard]] attribute
+D:\a\DUngoff\DUngoff\app\src\ppt\PptTransition.cpp(1400): warning C4834: discarding return value of function with [[nodiscard]] attribute
+[90/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\extras\SidePanel.cpp.obj
+[91/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\extras\ProjectsPage.cpp.obj
+[92/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\MainWindow.cpp.obj
+[93/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\templates\TemplateLibrary.cpp.obj
+[94/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\templates\TemplatesPage.cpp.obj
+[95/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\tableutil\TableOps.cpp.obj
+[96/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\tableutil\TableToolsDialog.cpp.obj
+[97/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\tableutil\XlsxSource.cpp.obj
+[98/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\tools\mailmerge\MailMergeCore.cpp.obj
+[99/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\tools\dataassist\DataChecks.cpp.obj
+[100/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\tools\mailmerge\MailMergeWidget.cpp.obj
+[101/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\tools\dataassist\TemplateExport.cpp.obj
+[102/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\toolbox\tools\DataAssistTool.cpp.obj
+[103/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\tools\dataassist\FormulaCatalog.cpp.obj
+[104/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\tools\dataassist\DataAssistWidgets.cpp.obj
+[105/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\recovery\RecoveryStore.cpp.obj
+[106/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\recovery\RecoveryDialog.cpp.obj
+[107/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\print\PrintLogic.cpp.obj
+[108/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\print\PrintRender.cpp.obj
+[109/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\print\PrintDialog.cpp.obj
+[110/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\update\UpdateCore.cpp.obj
+[111/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\update\UpdateChecker.cpp.obj
+[112/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\toolbox\ToolRegistry.cpp.obj
+[113/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\SingleInstance.cpp.obj
+[114/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\update\UpdateDialog.cpp.obj
+[115/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\toolbox\ExternalTool.cpp.obj
+[116/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\toolbox\ExternalToolWidget.cpp.obj
+[117/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\toolbox\ToolboxPage.cpp.obj
+[118/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\toolbox\tools\TimerTool.cpp.obj
+[119/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\toolbox\tools\ConvertTool.cpp.obj
+[120/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\toolbox\tools\MailMergeTool.cpp.obj
+[121/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\toolbox\tools\ScreenshotTool.cpp.obj
+[122/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\toolbox\tools\FileToolsTool.cpp.obj
+[123/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\toolbox\tools\FileSearchTool.cpp.obj
+[124/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\ui\IconData.cpp.obj
+[125/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\ui\Icons.cpp.obj
+[126/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\ui\CommandIcons.cpp.obj
+[127/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\tools\screenshot\ScreenshotCore.cpp.obj
+[128/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\tools\screenshot\ScreenshotWidget.cpp.obj
+[129/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\tools\filesearch\FileSearchWidget.cpp.obj
+[130/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\tools\filetools\ZipLite.cpp.obj
+[131/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\tools\filesearch\FileSearchCore.cpp.obj
+[132/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\DocumentTab.cpp.obj
+[133/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\tools\filetools\FileOps.cpp.obj
+[134/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\tools\filetools\LinkScan.cpp.obj
+[135/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\pdf\PdfOcr.cpp.obj
+[136/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\tools\filetools\FileToolsWidgets.cpp.obj
+[137/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\pdf\PdfOps.cpp.obj
+[138/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\word\WordCommands.cpp.obj
+[139/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\word\WordRibbon.cpp.obj
+[140/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\vntext\VnText.cpp.obj
+[141/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\pdf\PdfTextEdit.cpp.obj
+[142/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\vntext\SyllableCheck.cpp.obj
+[143/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\word\PageMargins.cpp.obj
+[144/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\pdf\PdfToolsDialog.cpp.obj
+[145/279] Building CXX object app\CMakeFiles\dung-ppttransitiontest.dir\src\tools\filetools\ZipLite.cpp.obj
+[146/279] Building CXX object app\CMakeFiles\dung-ppttransitiontest.dir\src\word\PageMargins.cpp.obj
+[147/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\word\WordActions.cpp.obj
+[148/279] Building CXX object app\CMakeFiles\dung-ppttransitiontest.dir\src\ppt\PptTransition.cpp.obj
+D:\a\DUngoff\DUngoff\app\src\ppt\PptTransition.cpp(1399): warning C4834: discarding return value of function with [[nodiscard]] attribute
+D:\a\DUngoff\DUngoff\app\src\ppt\PptTransition.cpp(1400): warning C4834: discarding return value of function with [[nodiscard]] attribute
+[149/279] Building CXX object app\CMakeFiles\dung-pptplaybacktest.dir\dung-pptplaybacktest_autogen\mocs_compilation.cpp.obj
+[150/279] Building CXX object app\CMakeFiles\dung-pptplaybacktest.dir\src\word\PageMargins.cpp.obj
+[151/279] Building CXX object app\CMakeFiles\dung-pptplaybacktest.dir\src\ppt\SlideShow.cpp.obj
+[152/279] Building CXX object app\CMakeFiles\dung-pptplaybacktest.dir\src\tools\filetools\ZipLite.cpp.obj
+[153/279] Building CXX object app\CMakeFiles\dung-pptplaybacktest.dir\src\ppt\PptTransition.cpp.obj
+D:\a\DUngoff\DUngoff\app\src\ppt\PptTransition.cpp(1399): warning C4834: discarding return value of function with [[nodiscard]] attribute
+D:\a\DUngoff\DUngoff\app\src\ppt\PptTransition.cpp(1400): warning C4834: discarding return value of function with [[nodiscard]] attribute
+[154/279] Building CXX object app\CMakeFiles\dung-projecttest.dir\dung-projecttest_autogen\mocs_compilation.cpp.obj
+[155/279] Building CXX object app\CMakeFiles\dung-projecttest.dir\__\tests\ui\project_page_tests.cpp.obj
+[156/279] Building CXX object app\CMakeFiles\dung-projecttest.dir\src\extras\ProjectsPage.cpp.obj
+[157/279] Building CXX object app\CMakeFiles\dung-projecttest.dir\src\extras\WorkspaceStore.cpp.obj
+[158/279] Building CXX object app\CMakeFiles\dung-pptplaybacktest.dir\__\tests\ppt\playback_tests.cpp.obj
+[159/279] Building CXX object app\CMakeFiles\dung-workspacetest.dir\dung-workspacetest_autogen\mocs_compilation.cpp.obj
+[160/279] Building CXX object app\CMakeFiles\dung-workspacetest.dir\src\extras\WorkspaceStore.cpp.obj
+[161/279] Building CXX object app\CMakeFiles\dung-workspacetest.dir\__\tests\ui\workspace_store_tests.cpp.obj
+[162/279] Building CXX object app\CMakeFiles\dung-templatetest.dir\src\templates\TemplateLibrary.cpp.obj
+[163/279] Building CXX object app\CMakeFiles\dung-workspacetest.dir\src\extras\SidePanel.cpp.obj
+[164/279] Building CXX object app\CMakeFiles\dung-templatetest.dir\__\tests\templates\template_tests.cpp.obj
+[165/279] Building CXX object app\CMakeFiles\DungOffice.dir\src\ppt\PptActions.cpp.obj
+[166/279] Building CXX object app\CMakeFiles\dung-templatetest.dir\src\tools\filetools\ZipLite.cpp.obj
+[167/279] Building CXX object app\CMakeFiles\dung-templatetest.dir\src\extras\WorkspaceStore.cpp.obj
+[168/279] Building CXX object app\CMakeFiles\dung-tabletest.dir\src\tools\filetools\ZipLite.cpp.obj
+[169/279] Building CXX object app\CMakeFiles\dung-tabletest.dir\src\tableutil\XlsxSource.cpp.obj
+[170/279] Building CXX object app\CMakeFiles\dung-tabletest.dir\src\tableutil\TableOps.cpp.obj
+[171/279] Building CXX object app\CMakeFiles\dung-mailmergetest.dir\__\tests\mailmerge\mailmerge_tests.cpp.obj
+[172/279] Building CXX object app\CMakeFiles\dung-mailmergetest.dir\src\tools\mailmerge\MailMergeCore.cpp.obj
+[173/279] Building CXX object app\CMakeFiles\dung-dataassisttest.dir\src\tools\dataassist\DataChecks.cpp.obj
+[174/279] Building CXX object app\CMakeFiles\dung-dataassisttest.dir\src\tools\dataassist\FormulaCatalog.cpp.obj
+[175/279] Building CXX object app\CMakeFiles\dung-dataassisttest.dir\src\tools\dataassist\TemplateExport.cpp.obj
+[176/279] Building CXX object app\CMakeFiles\dung-recoverytest.dir\__\tests\recovery\recovery_tests.cpp.obj
+[177/279] Building CXX object app\CMakeFiles\dung-recoverytest.dir\src\recovery\RecoveryStore.cpp.obj
+[178/279] Building CXX object app\CMakeFiles\dung-recoverytest.dir\src\extras\WorkspaceStore.cpp.obj
+[179/279] Building CXX object app\CMakeFiles\dung-dataassisttest.dir\__\tests\dataassist\dataassist_tests.cpp.obj
+[180/279] Building CXX object app\CMakeFiles\dung-vntexttest.dir\src\vntext\VnText.cpp.obj
+[181/279] Building CXX object app\CMakeFiles\dung-vntexttest.dir\__\tests\vntext\vntext_tests.cpp.obj
+[182/279] Building CXX object app\CMakeFiles\dung-syllabletest.dir\__\tests\vntext\syllable_tests.cpp.obj
+[183/279] Building CXX object app\CMakeFiles\dung-keymaptest.dir\src\KeyMap.cpp.obj
+[184/279] Building CXX object app\CMakeFiles\dung-keymaptest.dir\__\tests\keymap\keymap_tests.cpp.obj
+[185/279] Building CXX object app\CMakeFiles\dung-syllabletest.dir\src\vntext\SyllableCheck.cpp.obj
+[186/279] Building CXX object app\CMakeFiles\dung-carettest.dir\dung-carettest_autogen\mocs_compilation.cpp.obj
+[187/279] Building CXX object app\CMakeFiles\dung-ppttransitiontest.dir\__\tests\ppt\transition_tests.cpp.obj
+[188/279] Building CXX object app\CMakeFiles\dung-carettest.dir\src\TileView.cpp.obj
+[189/279] Building CXX object app\CMakeFiles\dung-carettest.dir\src\KeyMap.cpp.obj
+[190/279] Building CXX object app\CMakeFiles\dung-carettest.dir\src\Theme.cpp.obj
+[191/279] Building CXX object app\CMakeFiles\dung-tabletest.dir\__\tests\tableutil\table_tests.cpp.obj
+[192/279] Building CXX object app\CMakeFiles\dung-printtest.dir\src\print\PrintLogic.cpp.obj
+[193/279] Building CXX object app\CMakeFiles\dung-updatetest.dir\dung-updatetest_autogen\mocs_compilation.cpp.obj
+[194/279] Building CXX object app\CMakeFiles\dung-printtest.dir\src\print\PrintRender.cpp.obj
+[195/279] Building CXX object app\CMakeFiles\dung-carettest.dir\__\tests\caret\caret_tests.cpp.obj
+D:\a\DUngoff\DUngoff\tests\caret\caret_tests.cpp(443): warning C4996: 'QApplication::setActiveWindow': Use QWidget::activateWindow() instead.
+[196/279] Building CXX object app\CMakeFiles\dung-toolboxtest.dir\dung-toolboxtest_autogen\mocs_compilation.cpp.obj
+[197/279] Building CXX object app\CMakeFiles\dung-updatetest.dir\src\update\UpdateCore.cpp.obj
+[198/279] Building CXX object app\CMakeFiles\dung-printtest.dir\__\tests\print\print_tests.cpp.obj
+[199/279] Building CXX object app\CMakeFiles\dung-updatetest.dir\src\SingleInstance.cpp.obj
+[200/279] Building CXX object app\CMakeFiles\dung-toolboxtest.dir\src\toolbox\ToolRegistry.cpp.obj
+[201/279] Building CXX object app\CMakeFiles\dung-toolboxtest.dir\src\extras\WorkspaceStore.cpp.obj
+[202/279] Building CXX object app\CMakeFiles\dung-icontest.dir\src\ui\IconData.cpp.obj
+[203/279] Building CXX object app\CMakeFiles\dung-toolboxtest.dir\src\toolbox\ExternalTool.cpp.obj
+[204/279] Building CXX object app\CMakeFiles\dung-updatetest.dir\__\tests\update\update_tests.cpp.obj
+[205/279] Building CXX object app\CMakeFiles\dung-icontest.dir\__\tests\ui\icon_tests.cpp.obj
+[206/279] Building CXX object app\CMakeFiles\dung-icontest.dir\src\ui\Icons.cpp.obj
+[207/279] Building CXX object app\CMakeFiles\dung-ribbonicontest.dir\src\ui\IconData.cpp.obj
+[208/279] Building CXX object app\CMakeFiles\dung-icontest.dir\src\ui\CommandIcons.cpp.obj
+[209/279] Building CXX object app\CMakeFiles\dung-toolboxtest.dir\__\tests\toolbox\toolbox_tests.cpp.obj
+[210/279] Building CXX object app\CMakeFiles\dung-ribbonicontest.dir\src\ui\Icons.cpp.obj
+[211/279] Building CXX object app\CMakeFiles\dung-ribbonicontest.dir\dung-ribbonicontest_autogen\mocs_compilation.cpp.obj
+[212/279] Building CXX object app\CMakeFiles\dung-ribbonicontest.dir\src\ui\CommandIcons.cpp.obj
+[213/279] Building CXX object app\CMakeFiles\dung-ribbonicontest.dir\src\word\WordCommands.cpp.obj
+[214/279] Building CXX object app\CMakeFiles\dung-ribbonicontest.dir\src\Theme.cpp.obj
+[215/279] Building CXX object app\CMakeFiles\dung-shotwidgettest.dir\dung-shotwidgettest_autogen\mocs_compilation.cpp.obj
+[216/279] Building CXX object app\CMakeFiles\dung-ribbonicontest.dir\src\word\WordRibbon.cpp.obj
+[217/279] Building CXX object app\CMakeFiles\dung-ribbonicontest.dir\__\tests\ui\ribbon_icon_tests.cpp.obj
+[218/279] Building CXX object app\CMakeFiles\dung-shottest.dir\src\tools\screenshot\ScreenshotCore.cpp.obj
+[219/279] Building CXX object app\CMakeFiles\dung-shottest.dir\__\tests\screenshot\shot_tests.cpp.obj
+[220/279] Building CXX object app\CMakeFiles\dung-ribbonicontest.dir\src\Ribbon.cpp.obj
+[221/279] Building CXX object app\CMakeFiles\dung-shotwidgettest.dir\__\tests\screenshot\shot_widget_tests.cpp.obj
+[222/279] Building CXX object app\CMakeFiles\dung-shotwidgettest.dir\src\tools\screenshot\ScreenshotCore.cpp.obj
+[223/279] Building CXX object app\CMakeFiles\dung-shotwidgettest.dir\src\tools\screenshot\ScreenshotWidget.cpp.obj
+[224/279] Building CXX object app\CMakeFiles\dung-filetest.dir\src\tools\filetools\ZipLite.cpp.obj
+[225/279] Building CXX object app\CMakeFiles\dung-filesearchtest.dir\src\tools\filesearch\FileSearchCore.cpp.obj
+[226/279] Building CXX object app\CMakeFiles\dung-filesearchtest.dir\__\tests\filesearch\filesearch_tests.cpp.obj
+[227/279] Building CXX object app\CMakeFiles\dung-filetest.dir\src\tools\filetools\FileOps.cpp.obj
+[228/279] Building CXX object app\CMakeFiles\dung-filetest.dir\src\tools\filetools\LinkScan.cpp.obj
+[229/279] Building CXX object app\CMakeFiles\dung-pdftest.dir\src\pdf\PdfOcr.cpp.obj
+[230/279] Building CXX object app\CMakeFiles\dung-ocrtest.dir\__\tests\pdf\ocr_tests.cpp.obj
+[231/279] Building CXX object app\CMakeFiles\dung-pdftest.dir\src\pdf\PdfOps.cpp.obj
+[232/279] Building CXX object app\CMakeFiles\dung-pdftest.dir\__\tests\pdf\pdf_tests.cpp.obj
+[233/279] Building CXX object app\CMakeFiles\dung-ocrtest.dir\src\pdf\PdfOcr.cpp.obj
+[234/279] Building CXX object app\CMakeFiles\dung-pdfuitest.dir\dung-pdfuitest_autogen\mocs_compilation.cpp.obj
+[235/279] Building CXX object app\CMakeFiles\dung-pdftest.dir\src\pdf\PdfTextEdit.cpp.obj
+[236/279] Building CXX object app\CMakeFiles\dung-pdfuitest.dir\__\tests\pdf\pdf_ui_tests.cpp.obj
+[237/279] Building CXX object app\CMakeFiles\dung-pdfuitest.dir\src\pdf\PdfOcr.cpp.obj
+[238/279] Building CXX object app\CMakeFiles\dung-pdfuitest.dir\src\pdf\PdfOps.cpp.obj
+[239/279] Building CXX object app\CMakeFiles\dung-filetest.dir\__\tests\filetools\file_tests.cpp.obj
+[240/279] Building CXX object app\CMakeFiles\dung-pdfuitest.dir\src\print\PrintRender.cpp.obj
+[241/279] Building CXX object app\CMakeFiles\dung-pdfuitest.dir\src\print\PrintLogic.cpp.obj
+[242/279] Linking CXX executable dung-featurescan-test.exe
+[243/279] Linking CXX executable dung-spellprobe.exe
+[244/279] Linking CXX executable dung-spelldicttest.exe
+[245/279] Linking CXX executable dung-smoketest.exe
+[246/279] Linking CXX executable dung-repaintprobe.exe
+[247/279] Linking CXX executable dung-nativexlsxtest.exe
+[248/279] Linking CXX executable dung-designtest.exe
+[249/279] Linking CXX executable dung-pptnativeprobe.exe
+[250/279] Linking CXX executable dung-datatest.exe
+[251/279] Linking CXX executable dung-margintest.exe
+[252/279] Linking CXX executable app\dung-ppttransitiontest.exe
+[253/279] Linking CXX executable app\dung-projecttest.exe
+[254/279] Linking CXX executable app\dung-pptplaybacktest.exe
+[255/279] Linking CXX executable app\dung-workspacetest.exe
+[256/279] Linking CXX executable app\dung-templatetest.exe
+[257/279] Linking CXX executable app\dung-tabletest.exe
+[258/279] Linking CXX executable app\dung-mailmergetest.exe
+[259/279] Linking CXX executable app\DungOffice.exe
+[260/279] Linking CXX executable app\dung-dataassisttest.exe
+[261/279] Linking CXX executable app\dung-recoverytest.exe
+[262/279] Linking CXX executable app\dung-vntexttest.exe
+[263/279] Linking CXX executable app\dung-syllabletest.exe
+[264/279] Linking CXX executable app\dung-keymaptest.exe
+[265/279] Linking CXX executable app\dung-printtest.exe
+[266/279] Linking CXX executable app\dung-carettest.exe
+[267/279] Linking CXX executable app\dung-updatetest.exe
+[268/279] Linking CXX executable app\dung-toolboxtest.exe
+[269/279] Linking CXX executable app\dung-icontest.exe
+[270/279] Linking CXX executable app\dung-ribbonicontest.exe
+[271/279] Linking CXX executable app\dung-shottest.exe
+[272/279] Linking CXX executable app\dung-shotwidgettest.exe
+[273/279] Linking CXX executable app\dung-filesearchtest.exe
+[274/279] Linking CXX executable app\dung-filetest.exe
+[275/279] Linking CXX executable app\dung-ocrtest.exe
+[276/279] Linking CXX executable app\dung-pdftest.exe
+[277/279] Building CXX object app\CMakeFiles\dung-pdfuitest.dir\src\pdf\PdfToolsDialog.cpp.obj
+[278/279] Building CXX object app\CMakeFiles\dung-pdfuitest.dir\src\pdf\PdfTextEdit.cpp.obj
+[279/279] Linking CXX executable app\dung-pdfuitest.exe

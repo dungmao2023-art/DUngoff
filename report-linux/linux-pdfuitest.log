@@ -1,0 +1,122 @@
+PASS Single native PDF page preview returns raster, text and match geometry
+PASS Ordinary page reading returns text without a search query
+PASS Reader cache preserves page raster and extracted text
+PASS Cached preview is isolated from caller changes
+PASS Search overlays are not reused as plain page previews
+PASS Page cache evicts old raster under byte budget
+PASS Page cache invalidation removes prior revision
+PASS reader test has real PDFium editing backend
+PASS PDF reader embedded in document host
+This plugin does not support propagateSizeHints()
+PASS Embedded PDF contextual sidebar visible by default
+PASS PDF contextual sidebar collapses
+PASS PDF contextual sidebar reopens
+PASS PDF sidebar reuses native actions and hides text styling without an active edit
+PASS embedded reader starts private edit session
+PASS embedded PDF opens with native text editing active
+PASS shell edit action activates native PDF text mode
+PASS Inline PDF properties hidden until native text is selected
+PASS Native text selection exposes inline sidebar properties
+PASS 125 percent size preset available
+PASS Sidebar size change remains an unapplied draft without file mutation
+PASS Esc discards styling draft and hides sidebar properties
+PASS embedded reader page navigation
+PASS embedded zoom control present
+PASS native zoom in one step
+PASS native zoom out one step
+PASS embedded reader clean close protects original
+PASS Create real PDF image drag fixture
+PASS Open native image gesture fixture
+This plugin does not support propagateSizeHints()
+PASS Native image gesture controls exist
+PASS Direct edit mode ready for image recognition
+PASS Direct click selects native PDF image without changing PDF
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+PASS Actual PDF drag preview rendered before release without editing file
+PASS Escape cancels native live image gesture
+PASS Mouse release commits image gesture only to RAM journal
+PASS Undo image gesture restores clean PDF reader
+This plugin does not support propagateSizeHints()
+PASS automatically open first page
+PASS compact reading layout by default
+PASS image tools hidden by default
+PASS image tools open on demand
+PASS image test can verify page and qpdf readiness
+PASS image mode reflects loaded page and actual PDFium/qpdf capabilities
+PASS real SDK build must enable image editing on loaded page with qpdf
+PASS image placement mode activated
+PASS closing image tools cancels hidden edit mode
+PASS show page list on demand
+PASS hide page list without losing document
+PASS navigate to real second page
+PASS direct page jump control present
+PASS same-page jump preserves reader text selection
+PASS jump back to first page
+PASS direct in-window jumps reuse page list without resets
+PASS OCR opens current page only
+PASS return from OCR preserves reader page
+PASS typing search does not clear reading page
+PASS search submit control present
+This plugin does not support propagateSizeHints()
+PASS Enter submits exactly once
+PASS search miss keeps reading page
+PASS search hits reveal results list
+PASS changing query keeps current reading page
+PASS toggle extracted text panel
+PASS session snapshot and lock other tools
+PASS cancel returns to original without changing it
+PASS placement mode focuses page
+PASS Escape cancels placement without closing or modifying PDF
+PASS keyboard navigates document pages
+PASS keyboard returns to previous page
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+PASS find shortcut opens and focuses search
+PASS Inline PDF edit control and real text bounds
+PASS Selected PDF text enables direct editor
+PASS Text field is embedded over selected PDF line
+PASS Typing inline draft does not rewrite PDF
+PASS Uncommitted inline draft enables Save
+PASS Unapplied text temporarily locks navigation and destructive mode switches
+PASS Programmatic page selection cannot discard unapplied text
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+PASS Cancel closing retains unapplied text draft
+This plugin does not support raise()
+PASS Invalid empty replacement retains the inline editor
+PASS Save refuses invalid unapplied draft instead of silently exporting old content
+PASS Escape discards inline draft without mutating source or history
+PASS Discarding local text restores navigation and original tool availability
+PASS Real PDFium object available for canvas double click
+PASS Double click edits whole native text object
+PASS Direct PDF edit mode exposed on toolbar before text selection
+PASS One click opens native PDF text in direct editing mode
+PASS Escape exits direct editing mode without modifying PDF
+PASS Stage first page in RAM without a PDF rewrite
+PASS Edited PDF text has native bounds beyond original glyphs
+PASS Double click newly extended glyphs reopens current RAM text
+PASS Page navigation stays enabled with RAM edits
+PASS Stage second page in same RAM session
+PASS Revisit first draft page without rewriting PDF
+PASS Undo second draft preserves first draft
+PASS Undo all drafts returns to clean source
+PASS Redo restores both RAM edits
+PASS RAM edit history leaves source and working PDF bytes untouched
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+PASS place real note and stage modified PDF
+PASS undo real note
+PASS redo real note
+This plugin does not support propagateSizeHints()
+PASS cancel close preserves unsaved changes
+This plugin does not support propagateSizeHints()
+PASS Cancel export preserves current revision and undo history
+This plugin does not support propagateSizeHints()
+PASS save dialog resolves requested final filename
+PASS save dialog completed
+PASS final PDF exists at chosen path
+PASS final PDF bytes match edited revision
+PASS original PDF bytes unchanged
+PASS reader switches to exported PDF
+PASS session exits and tools unlock

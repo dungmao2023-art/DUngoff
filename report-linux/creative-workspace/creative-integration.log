@@ -1,0 +1,30 @@
+PASS Warmup creates and reuses page 0 without changing current view
+creationMs 0 12
+PASS Warmup creates and reuses page 1 without changing current view
+creationMs 1 9
+PASS Warmup creates and reuses page 2 without changing current view
+creationMs 2 3
+PASS Warmup creates and reuses page 3 without changing current view
+creationMs 3 3
+PASS All four workspaces are available
+PASS Populate independent editable templates
+PASS Image workspace opens synthetic source
+switchMs design 14
+PASS Navigate design
+PASS Capture design
+switchMs diagram 8
+PASS Navigate diagram
+PASS Capture diagram
+switchMs image 5
+PASS Navigate image
+PASS Capture image
+switchMs data 7
+PASS Navigate data
+PASS Capture data
+PASS Switch back retains original Design page
+PASS Original Design content retained
+PASS Data state retained across navigation
+PASS Design-to-Office image route ready
+PASS Design-to-Office image route ready
+PASS Image-to-Office route ready
+PASS Dashboard-to-Office route ready

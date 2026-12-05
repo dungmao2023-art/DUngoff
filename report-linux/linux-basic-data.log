@@ -1,0 +1,46 @@
+PASS parse Vietnamese UTF-8 delimited table
+PASS aggregate with ambiguous number excluded
+PASS exact grouped totals including negative values
+PASS filtered row counts
+PASS quoted embedded newline and escaped quote
+PASS reject irregular column count
+PASS reject malformed quoted input
+PASS TSV preserves leading zeros
+This plugin does not support propagateSizeHints()
+PASS actual dashboard default grouping
+PASS virtualized grouped view
+PASS chart metric changes reuse aggregation
+PASS sort grouped table by numeric total
+PASS export flushes pending filter
+PASS summary labels quoted
+PASS summary export has exact filtered values
+PASS read formula-looking text without execution
+PASS CSV export escapes formula-like labels
+PASS dashboard paints real table and chart
+PASS export real chart as PNG
+PASS catalog real XLSX worksheet parts
+PASS read XLSX directly and aggregate exact stored values
+PASS reject formulas without discarding current dashboard
+PASS protect imported XLSX source file
+PASS dual dashboard visible
+PASS second chart uses cached aggregation
+PASS save dashboard preset
+PASS restore filter and secondary metric from preset
+PASS export combined dashboard
+PASS reject incompatible preset without replacing current data
+PASS PDF report flushes pending filter and uses exact totals
+PASS actual PDF file signature
+PASS PDF export reuses cached summary
+PASS export every group in multipage PDF report
+PASS PDF has multiple physical pages
+PASS PDF report cannot overwrite imported XLSX
+PASS independent chart type controls
+PASS pie rejects negative totals
+PASS chart type changes reuse aggregation
+PASS valid filtered pie and line PDF
+PASS save chart type preset
+PASS restore independent chart types
+PASS pie includes remaining groups as tenth slice
+PASS pie chart paints
+PASS Excel transfer includes filtered exact summary
+PASS Excel table escapes HTML and formula-like labels

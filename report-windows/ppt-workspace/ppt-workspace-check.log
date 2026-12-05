@@ -1,0 +1,32 @@
+PASS assistant visible by default
+PASS ppt-assistant-default screenshot
+PASS four contextual suggestions group 3
+PASS expanded catalog group 3
+PASS collapsed catalog group 3
+PASS ppt-context-3 screenshot
+PASS four contextual suggestions group 4
+PASS expanded catalog group 4
+PASS collapsed catalog group 4
+PASS ppt-context-4 screenshot
+PASS four contextual suggestions group 5
+PASS expanded catalog group 5
+PASS collapsed catalog group 5
+PASS ppt-context-5 screenshot
+PASS four contextual suggestions group 7
+PASS expanded catalog group 7
+PASS collapsed catalog group 7
+PASS ppt-context-7 screenshot
+PASS four contextual suggestions group 9
+PASS expanded catalog group 9
+PASS collapsed catalog group 9
+PASS ppt-context-9 screenshot
+PASS contextual search available
+PASS global inspector search deduplicates shared resize command
+PASS clearing inspector search restores compact object group
+PASS Animation ribbon tab
+PASS visible Animation dock
+PASS real animation timeline inventory
+PASS ppt-animation-timeline screenshot
+PASS Transition ribbon tab
+PASS Transition assistant visible
+PASS ppt-transition screenshot
