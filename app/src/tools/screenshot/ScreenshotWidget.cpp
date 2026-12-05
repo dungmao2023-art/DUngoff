@@ -15,6 +15,8 @@
 #include <QFileDialog>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QGridLayout>
+#include <QFrame>
 #include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
@@ -186,7 +188,7 @@ enum Tool { TRect, TArrow, TPen, THighlight, TText, TStep, TBlur, TMosaic, TCrop
 class Canvas : public QWidget {
     Q_OBJECT
 public:
-    explicit Canvas(QWidget* parent) : QWidget(parent) { setMouseTracking(true); setMinimumSize(480, 300); setObjectName("canvas"); }
+    explicit Canvas(QWidget* parent) : QWidget(parent) { setMouseTracking(true); setMinimumSize(300, 200); setObjectName("canvas"); }
     void setDoc(Document* d) { m_doc = d; m_press = false; update(); emit changed(); }
     void setTool(int t) { m_tool = Tool(t); }
     void setColor(const QColor& c) { m_color = c; }
@@ -201,7 +203,7 @@ protected:
         p.fillRect(rect(), QColor(236, 241, 249));
         if (!m_doc) {
             p.setPen(QColor(100, 116, 139));
-            p.drawText(rect(), Qt::AlignCenter, tr("Chưa có ảnh. Bấm \"Vùng\", \"Cửa sổ\" hoặc \"Toàn màn hình\" để chụp."));
+            p.drawText(rect().adjusted(20,20,-20,-20), Qt::AlignCenter | Qt::TextWordWrap, tr("Chưa có ảnh.\nChọn Vùng, Cửa sổ hoặc Toàn màn hình để bắt đầu."));
             return;
         }
         QImage img = m_doc->render();
@@ -317,21 +319,32 @@ public:
     explicit ScreenshotWidget(QWidget* parent) : QWidget(parent) {
         setObjectName("screenshotWidget");
         auto* lay = new QVBoxLayout(this);
+        lay->setContentsMargins(0,8,0,0);
+        lay->setSpacing(8);
         // hàng chụp
         auto* cap = new QHBoxLayout;
         auto mk = [&](const QString& text, const char* name) { auto* b = new QPushButton(text, this); b->setObjectName(name); cap->addWidget(b); return b; };
         auto* bRegion = mk(tr("Vùng"), "capRegion");
         m_bWindow = mk(tr("Cửa sổ"), "capWindow");
         auto* bFull = mk(tr("Toàn màn hình"), "capFull");
-        cap->addWidget(new QLabel(tr("Hẹn giờ (giây):"), this));
-        m_delay = new QSpinBox(this); m_delay->setRange(0, 30); cap->addWidget(m_delay);
+        cap->addStretch(1);
+        lay->addLayout(cap);
+        auto* options=new QHBoxLayout;
+        options->addWidget(new QLabel(tr("Hẹn giờ (giây):"), this));
+        m_delay = new QSpinBox(this); m_delay->setRange(0, 30); options->addWidget(m_delay);
         m_hotkey = new QCheckBox(tr("Phím tắt toàn cục"), this);
         m_hotkeyKind = new QComboBox(this);
         m_hotkeyKind->addItems({QStringLiteral("Ctrl+Alt+S"), QStringLiteral("Ctrl+Shift+X"), QStringLiteral("Ctrl+Alt+PrtSc")});
-        cap->addWidget(m_hotkey); cap->addWidget(m_hotkeyKind); cap->addStretch();
-        lay->addLayout(cap);
+        options->addWidget(m_hotkey); options->addWidget(m_hotkeyKind); options->addStretch();
+        lay->addLayout(options);
         // hàng công cụ
-        auto* tools = new QHBoxLayout;
+        auto* toolbar = new QFrame(this);
+        toolbar->setObjectName(QStringLiteral("ScreenshotToolbar"));
+        toolbar->setStyleSheet(QStringLiteral("QFrame#ScreenshotToolbar{background:#F4F7FC;border:1px solid #DCE5F2;border-radius:9px;} QToolButton{padding:5px 9px;border:1px solid transparent;border-radius:5px;} QToolButton:checked{background:#DCEAFF;border-color:#90B6EF;color:#164C91;} QToolButton:hover:enabled{background:#E7EFFB;}"));
+        auto* tools = new QGridLayout(toolbar);
+        tools->setContentsMargins(8,6,8,6);
+        tools->setSpacing(4);
+        int toolIndex=0;
         m_group = new QButtonGroup(this); m_group->setExclusive(true);
         struct T { Tool t; const char* label; const char* name; } list[] = {
             {TRect, "Khung", "tool_rect"}, {TArrow, "Mũi tên", "tool_arrow"}, {TPen, "Bút", "tool_pen"}, {THighlight, "Tô sáng", "tool_highlight"},
@@ -339,13 +352,15 @@ public:
             {TCrop, "Cắt", "tool_crop"}, {TRuler, "Thước px", "tool_ruler"}};
         for (const auto& t : list) {
             auto* b = new QToolButton(this); b->setText(QString::fromUtf8(t.label)); b->setCheckable(true); b->setObjectName(t.name);
-            b->setToolButtonStyle(Qt::ToolButtonTextOnly); m_group->addButton(b, t.t); tools->addWidget(b);
+            b->setToolButtonStyle(Qt::ToolButtonTextOnly); m_group->addButton(b, t.t); b->setToolTip(b->text());
+            tools->addWidget(b,toolIndex/5,toolIndex%5);++toolIndex;
             if (t.t == TRect) b->setChecked(true);
         }
         m_colorBtn = new QPushButton(tr("Màu"), this); m_colorBtn->setObjectName("colorBtn"); setBtnColor(QColor(220, 38, 38));
         m_width = new QSpinBox(this); m_width->setRange(1, 24); m_width->setValue(4); m_width->setPrefix(tr("Nét ")); m_width->setObjectName("widthSpin");
-        tools->addWidget(m_colorBtn); tools->addWidget(m_width); tools->addStretch();
-        lay->addLayout(tools);
+        tools->addWidget(m_colorBtn,2,0); tools->addWidget(m_width,2,1);
+        for(int col=0;col<5;++col)tools->setColumnStretch(col,1);
+        lay->addWidget(toolbar);
         // khung vẽ
         m_canvas = new Canvas(this); lay->addWidget(m_canvas, 1);
         // hàng lưu
@@ -354,15 +369,21 @@ public:
         m_redo = new QPushButton(tr("Làm lại"), this); m_redo->setObjectName("redoBtn");
         m_copy = new QPushButton(tr("Sao chép"), this);
         m_fmt = new QComboBox(this); m_fmt->addItems({QStringLiteral("PNG"), QStringLiteral("JPG"), QStringLiteral("PDF")});
-        m_save = new QPushButton(tr("Lưu vào thư mục mặc định"), this); m_save->setObjectName("saveBtn");
+        m_save = new QPushButton(tr("Lưu nhanh"), this);
+        m_save->setToolTip(tr("Lưu vào thư mục mặc định, không ghi đè ảnh có sẵn.")); m_save->setObjectName("saveBtn");
         m_saveAs = new QPushButton(tr("Lưu thành…"), this);
         auto* openDir = new QPushButton(tr("Mở thư mục"), this);
-        m_insert = new QPushButton(tr("Chèn vào tài liệu đang mở"), this); m_insert->setObjectName("insertBtn");
+        m_insert = new QPushButton(tr("Chèn vào Office"), this); m_insert->setObjectName("insertBtn");
         m_insert->setVisible(false);   // chỉ hiện khi nơi nhúng đăng ký hàm chèn (setInsertHandler)
-        for (QWidget* w : {static_cast<QWidget*>(m_undo), static_cast<QWidget*>(m_redo), static_cast<QWidget*>(m_copy), static_cast<QWidget*>(m_fmt),
-                           static_cast<QWidget*>(m_save), static_cast<QWidget*>(m_saveAs), static_cast<QWidget*>(openDir), static_cast<QWidget*>(m_insert)}) act->addWidget(w);
-        act->addStretch();
+        act->addWidget(m_undo);act->addWidget(m_redo);act->addWidget(m_copy);act->addStretch(1);
+        m_imageSize=new QLabel(this);
+        m_imageSize->setObjectName(QStringLiteral("ScreenshotImageSize"));
+        act->addWidget(m_imageSize);
         lay->addLayout(act);
+        auto* output=new QHBoxLayout;
+        output->addWidget(m_fmt);output->addWidget(m_save);output->addWidget(m_saveAs);
+        output->addWidget(openDir);output->addStretch(1);output->addWidget(m_insert);
+        lay->addLayout(output);
         m_status = new QLabel(tr("Sẵn sàng. Ảnh chỉ được lưu khi bạn bấm Lưu; không bao giờ ghi đè tệp có sẵn."), this);
         m_status->setWordWrap(true); m_status->setObjectName("statusLbl");
         lay->addWidget(m_status);
@@ -424,13 +445,19 @@ private:
     void refresh() {
         m_undo->setEnabled(m_doc && m_doc->canUndo()); m_redo->setEnabled(m_doc && m_doc->canRedo());
         const bool has = bool(m_doc);
+        for(auto* button:m_group->buttons())button->setEnabled(has);
+        m_colorBtn->setEnabled(has);m_width->setEnabled(has);
+        const auto size=has?m_doc->currentCrop().size():QSize();
+        m_imageSize->setText(has?tr("%1 × %2 px").arg(size.width()).arg(size.height()):tr("Chưa có ảnh"));
         m_copy->setEnabled(has); m_save->setEnabled(has); m_saveAs->setEnabled(has);
         m_insert->setEnabled(has&&bool(m_insertFn));
     }
-    void restoreHost() { QWidget* top = window(); top->show(); top->raise(); top->activateWindow(); }
+    void restoreHost() { m_capturing=false; QWidget* top = window(); top->show(); top->raise(); top->activateWindow(); }
     void closeOverlays() { for (auto* o : m_overlays) { o->hide(); o->deleteLater(); } m_overlays.clear(); }
 
     void startCapture(CaptureOverlay::Mode mode, bool full) {
+        if(m_capturing)return;
+        m_capturing=true;
         QWidget* top = window();
         m_hadHost = top->isVisible();
         const int ms = 250 + m_delay->value() * 1000;     // 250 ms để cửa sổ này kịp ẩn khỏi ảnh chụp
@@ -516,7 +543,8 @@ private:
     QSpinBox *m_delay = nullptr, *m_width = nullptr;
     QCheckBox* m_hotkey = nullptr; QComboBox *m_hotkeyKind = nullptr, *m_fmt = nullptr;
     QButtonGroup* m_group = nullptr; QLabel* m_status = nullptr; QColor m_color;
-    QVector<CaptureOverlay*> m_overlays; bool m_hadHost = false;
+    QLabel* m_imageSize=nullptr;
+    QVector<CaptureOverlay*> m_overlays; bool m_hadHost = false; bool m_capturing=false;
 #ifdef Q_OS_WIN
     bool m_hkRegistered = false;
     std::unique_ptr<HotkeyFilter> m_filter;

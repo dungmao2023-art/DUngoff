@@ -1,6 +1,7 @@
 // Dũng Office — điểm vào ứng dụng.
 // SPDX-License-Identifier: MPL-2.0
 #include "MainWindow.h"
+#include "toolbox/tools/ConvertTool.h"
 #include "EngineHost.h"
 #include "ExitTrace.h"
 #include "recovery/RecoveryStore.h"
@@ -10,6 +11,7 @@
 #include "update/UpdateDialog.h"
 #include "update/RecoveryStartupGate.h"
 #include <QDebug>
+#include <cstdlib>
 
 #include <QApplication>
 #include <QFont>
@@ -48,10 +50,16 @@ int main(int argc, char* argv[]) {
             result=w.checkOfficeWarmup(qEnvironmentVariable("DUNG_OFFICE_WARMUP_TEST_DIR"));
         }
         QSettings().sync();
+        // This isolated health probe owns only synthetic documents. The window
+        // and report streams are already destroyed, and settings are flushed.
+        // Linux LOK also has a process-global teardown race (observed after
+        // every warmup and open-after-stop assertion passed). Match the
+        // existing Windows probe exit policy, not the ordinary app lifecycle.
+        if(dung::liveDocumentCount()!=0)return 1;
 #ifdef Q_OS_WIN
-        if(dung::liveDocumentCount()==0)TerminateProcess(GetCurrentProcess(),static_cast<UINT>(result));
+        TerminateProcess(GetCurrentProcess(),static_cast<UINT>(result));
 #endif
-        return result;
+        std::_Exit(result);
     }
 
 #ifdef Q_OS_WIN
@@ -68,6 +76,9 @@ int main(int argc, char* argv[]) {
         return 6;
     }
 #endif
+
+    if(QApplication::arguments().value(1)==QLatin1String("--convert-copy"))
+        return runOfficeConversionWorker(QApplication::arguments().mid(2));
 
     // Integrated creative workspace QA uses synthetic files and never starts the engine.
     if(qEnvironmentVariableIsSet("DUNG_CREATIVE_TEST_DIR")){

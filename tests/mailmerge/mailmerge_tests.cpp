@@ -9,6 +9,7 @@
 #include <QTemporaryDir>
 #include <iostream>
 #include <private/qzipreader_p.h>
+#include <private/qzipwriter_p.h>
 
 using namespace mailmerge;
 static int g_fail = 0, g_pass = 0;
@@ -45,7 +46,12 @@ int main(int argc, char **argv)
 
     Values v; v["Họ tên"] = QStringLiteral("Nguyễn Văn <An> & Co\x01"); v["Chức vụ"] = "Giám đốc"; v["Đơn vị"] = "Phòng A"; v["Ghi chú"] = "d1\nd2";
     const QString o1 = out + "/docx-1.docx";
+    QFile existingTemp(o1+QStringLiteral(".dang-ghi"));
+    const QByteArray sentinel("unrelated user file");
+    CHECK(existingTemp.open(QIODevice::WriteOnly|QIODevice::NewOnly),"create unrelated old temporary-name file");
+    existingTemp.write(sentinel);existingTemp.close();
     OpResult r1 = renderOne(docx, o1, v);
+    CHECK(bytes(existingTemp.fileName())==sentinel,"merge never deletes unrelated file at legacy temporary path");
     CHECK(r1.ok && r1.replaced == 5, QString("docx: renderOne thay 5 chỗ (thực tế %1) %2").arg(r1.replaced).arg(r1.error));
     CHECK(anyContains(r1.warnings, "Thiếu"), "docx: trường thiếu dữ liệu có cảnh báo");
     const QString x1 = entry(o1, "word/document.xml");
@@ -128,6 +134,24 @@ int main(int argc, char **argv)
     CHECK(back.ok() && back.rows.size() >= 2 && back.rows[0].value(0) == "Kính gửi Lê Văn Cường", "xlsx: đọc lại tệp xuất ra đúng nội dung");
     CHECK(bytes(xlsxT) == xlsxBefore, "xlsx: mẫu gốc không đổi");
     CHECK(!renderOne(xlsxT, out + "/x.xlsm", xv).ok, "xlsx: xuất đổi đuôi khác loại bị từ chối");
+
+    // Create a real OOXML copy with an oversized worksheet. A partial table
+    // must never be usable for generation of recipient documents.
+    const QString tooMany=out+"/too-many-rows.xlsx";
+    {
+        QZipReader src(fx+"/danh-sach.xlsx");
+        QZipWriter dst(tooMany);
+        QByteArray sheet("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>");
+        sheet+="<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>Header</t></is></c></row>";
+        for(int n=2;n<=50001;++n)sheet+="<row r=\""+QByteArray::number(n)+"\"/>";
+        sheet+="</sheetData></worksheet>";
+        for(const auto &e:src.fileInfoList())if(!e.isDir)
+            dst.addFile(e.filePath,e.filePath==QStringLiteral("xl/worksheets/sheet1.xml")?sheet:src.fileData(e.filePath));
+        dst.close();
+        CHECK(dst.status()==QZipWriter::NoError,"create oversized worksheet fixture");
+    }
+    const auto oversized=readXlsxFile(tooMany,0,true);
+    CHECK(!oversized.ok()&&oversized.rows.isEmpty()&&oversized.error.contains("50000"),"xlsx rejects truncated recipient list instead of exporting partial records");
 
     // ================= Loại tệp không hỗ trợ =================
     QFile(out + "/macro.xlsm").open(QIODevice::WriteOnly);

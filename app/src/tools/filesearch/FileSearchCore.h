@@ -75,7 +75,7 @@ struct Index {
     bool includeHidden = false;
 };
 bool buildIndex(const QString &root, const QString &indexDir, bool includeHidden, std::atomic_bool *cancel, QString *error, qint64 *count = nullptr);
-bool loadIndex(const QString &root, const QString &indexDir, Index *out, QString *error);
+bool loadIndex(const QString &root, const QString &indexDir, Index *out, QString *error, std::atomic_bool *cancel = nullptr);
 bool removeIndex(const QString &root, const QString &indexDir);
 QString indexFilePath(const QString &root, const QString &indexDir);
 

@@ -267,7 +267,8 @@ try {
 $warmReport = Join-Path $Report "office-warmup"
 New-Item -ItemType Directory -Force -Path $warmReport | Out-Null
 $warmLog = Join-Path $warmReport "office-warmup.log"
-Remove-Item -LiteralPath $warmLog -ErrorAction SilentlyContinue
+$warmDetail = Join-Path $warmReport "office-warmup-detail.log"
+Remove-Item -LiteralPath $warmLog,$warmDetail -ErrorAction SilentlyContinue
 $previousWarm = $env:DUNG_OFFICE_WARMUP_TEST_DIR
 try {
   $env:DUNG_OFFICE_WARMUP_TEST_DIR = (Resolve-Path -LiteralPath $warmReport).Path
@@ -279,6 +280,12 @@ try {
   } else {
     Ok ($warmProcess.ExitCode -eq 0) "[warmup] installed executable exits successfully"
   }
+  if (Test-Path -LiteralPath $warmDetail) {
+    Get-Content -LiteralPath $warmDetail | ForEach-Object { Say "    $_" }
+    foreach ($marker in @("PASS stop before engine startup","PASS PDF opens after stop","PASS strict recovery health report published")) {
+      Ok (Select-String -LiteralPath $warmDetail -SimpleMatch $marker -Quiet) "[warmup] $marker"
+    }
+  } else { Ok $false "[warmup] missing detailed acceptance log" }
   if (Test-Path -LiteralPath $warmLog) {
     Get-Content -LiteralPath $warmLog | ForEach-Object { Say "    $_" }
     foreach ($kind in @("Word","Excel","PowerPoint","PDF")) {

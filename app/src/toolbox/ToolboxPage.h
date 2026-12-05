@@ -10,6 +10,7 @@ class QLineEdit;
 class QScrollArea;
 class QStackedWidget;
 class QVBoxLayout;
+class QTimer;
 
 class ToolboxPage : public QWidget {
     Q_OBJECT
@@ -18,7 +19,11 @@ public:
     void reload(); // quét lại tool ngoài và vẽ lại danh sách
     void setScreenshotInsertHandler(std::function<QString(const QImage&)> handler) { m_screenshotInsert=std::move(handler); }
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
+    int columnsForWidth() const;
     void rebuild();
     void openTool(const QString& id);
     void closeTool();
@@ -34,5 +39,8 @@ private:
     QWidget* m_toolWidget = nullptr;
     QWidget* m_timerWidget = nullptr; // preserve stopwatch/countdown while navigating
     QLabel* m_errors;
+    QLabel* m_resultCount;
+    QTimer* m_resizeDebounce;
+    int m_columns = 0;
     std::function<QString(const QImage&)> m_screenshotInsert;
 };

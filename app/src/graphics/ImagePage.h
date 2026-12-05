@@ -8,6 +8,8 @@
 #include <QImageReader>
 #include <QImageWriter>
 #include <QSaveFile>
+#include <QTemporaryDir>
+#include <filesystem>
 #include <QFileInfo>
 #include <QFile>
 #include <QProgressBar>
@@ -151,19 +153,32 @@ inline BatchResult convertBatchPhoto(const QString& source,const QDir& output,co
     if(opt.resize&&(opt.allowUpscale||size.width()>opt.limit.width()||size.height()>opt.limit.height()))size.scale(opt.limit,Qt::KeepAspectRatio);
     const auto base=QFileInfo(source).completeBaseName()+QStringLiteral("-edited");
     const auto suffix=opt.format=="jpeg"?QStringLiteral(".jpg"):QStringLiteral(".")+QString::fromLatin1(opt.format);
-    // Reserve a new output atomically. Never overwrite another file or the source.
+    // Render completely in a private sibling directory first. A zero-byte
+    // reservation in the final directory may be visible to other applications
+    // and can be replaced externally before QSaveFile commits over it.
+    QTemporaryDir staging(output.filePath(QStringLiteral(".dung-image-XXXXXX")));
+    if(!staging.isValid()){result.error=QStringLiteral("Không tạo được thư mục xuất tạm.");return result;}
+    const auto staged=staging.filePath(QStringLiteral("image")+suffix);
+    if(!exportPhoto(image,s,size,staged,opt.format,opt.quality)){
+        result.error=QStringLiteral("Không xuất được ảnh hoặc vượt giới hạn kích thước.");return result;
+    }
+    // Publish the completed image without replacing an existing path.
+    // No copy fallback: on a filesystem without hard links, fail safely.
+    auto nativePath=[](const QString& p){
+#ifdef Q_OS_WIN
+        return std::filesystem::path(p.toStdWString());
+#else
+        return std::filesystem::path(QFile::encodeName(p).constData());
+#endif
+    };
     for(int i=0;i<10000;++i){
         const auto path=output.filePath(base+(i?QStringLiteral("-%1").arg(i):QString())+suffix);
-        QFile reserve(path);
-        if(!reserve.open(QIODevice::WriteOnly|QIODevice::NewOnly)){
-            if(QFileInfo::exists(path)||QFileInfo(path).isSymLink())continue;
-            result.error=QStringLiteral("Không tạo được tệp đích.");return result;
-        }
-        reserve.close();
-        if(!exportPhoto(image,s,size,path,opt.format,opt.quality)){
-            QFile::remove(path);result.error=QStringLiteral("Không xuất được ảnh hoặc vượt giới hạn kích thước.");return result;
-        }
-        result.output=path;result.size=size;return result;
+        std::error_code ec;
+        std::filesystem::create_hard_link(nativePath(staged),nativePath(path),ec);
+        if(!ec){result.output=path;result.size=size;return result;}
+        if(ec==std::errc::file_exists||QFileInfo::exists(path)||QFileInfo(path).isSymLink())continue;
+        result.error=QStringLiteral("Không xuất an toàn vào thư mục đích. Hãy chọn ổ đĩa hỗ trợ liên kết cứng (NTFS hoặc hệ tệp Linux tương thích).");
+        return result;
     }
     result.error=QStringLiteral("Quá nhiều tệp trùng tên.");return result;
 }
@@ -232,16 +247,18 @@ public:
             connect(b,&QPushButton::clicked,this,[action=std::move(action)]{action();});return b;
         };
         auto* bar=new QHBoxLayout;
+        auto* editBar=new QHBoxLayout;
         button(bar,tr("Mở ảnh"),[this]{const auto path=QFileDialog::getOpenFileName(this,tr("Mở ảnh"),{},tr("Ảnh (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"));if(!path.isEmpty())openFile(path);});
         auto* pasteImage=button(bar,tr("Dán ảnh"),[this]{if(!pasteClipboardImage()&&QApplication::clipboard()->image().isNull())QMessageBox::information(this,tr("Dán ảnh"),tr("Clipboard chưa có ảnh hợp lệ."));});pasteImage->setObjectName("ImagePasteClipboard");
         button(bar,tr("Xử lý hàng loạt"),[this]{batchDialog();});
-        undoBtn=button(bar,tr("Hoàn tác"),[this]{undo();});redoBtn=button(bar,tr("Làm lại"),[this]{redo();});
-        resetBtn=button(bar,tr("Khôi phục"),[this]{apply(PhotoSettings{});});
-        cropBtn=button(bar,tr("Cắt bằng chuột"),[this]{cropDialog();});
-        watermarkBtn=button(bar,tr("Watermark"),[this]{watermarkDialog();});
-        original=new QCheckBox(tr("Xem ảnh gốc"),this);bar->addWidget(original);bar->addStretch();
+        undoBtn=button(editBar,tr("Hoàn tác"),[this]{undo();});redoBtn=button(editBar,tr("Làm lại"),[this]{redo();});
+        resetBtn=button(editBar,tr("Khôi phục"),[this]{apply(PhotoSettings{});});
+        cropBtn=button(editBar,tr("Cắt bằng chuột"),[this]{cropDialog();});
+        watermarkBtn=button(editBar,tr("Watermark"),[this]{watermarkDialog();});
+        original=new QCheckBox(tr("Xem ảnh gốc"),this);editBar->addWidget(original);editBar->addStretch();
+        bar->addStretch();
         exportBtn=button(bar,tr("Xuất ảnh"),[this]{exportDialog();});
-        sendOffice=button(bar,tr("Sang Office"),[this]{if(officeImageTarget)officeImageTarget(renderForOffice());});sendOffice->setObjectName("ImageSendOffice");sendOffice->setToolTip(tr("Chèn ảnh đã chỉnh sửa vào tài liệu Office đang mở"));root->addLayout(bar);
+        sendOffice=button(bar,tr("Sang Office"),[this]{if(officeImageTarget)officeImageTarget(renderForOffice());});sendOffice->setObjectName("ImageSendOffice");sendOffice->setToolTip(tr("Chèn ảnh đã chỉnh sửa vào tài liệu Office đang mở"));root->addLayout(bar);root->addLayout(editBar);
         auto* body=new QHBoxLayout;root->addLayout(body,1);
         preview=new QLabel(tr("Mở ảnh để bắt đầu chỉnh sửa"),this);preview->setObjectName("ImagePreview");
         preview->setAlignment(Qt::AlignCenter);preview->setMinimumSize(180,160);preview->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);

@@ -69,6 +69,7 @@
 #include <QHash>
 #include <QTabBar>
 #include <QTemporaryDir>
+#include <QProgressBar>
 #include <QTemporaryFile>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -95,6 +96,7 @@
 #include <exception>
 #include "tableutil/TableToolsDialog.h"
 #include <QTabWidget>
+#include <QTableWidget>
 #include <QTimer>
 #include <QStyle>
 #include <QToolButton>
@@ -399,6 +401,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(m_home, &HomePage::openPath, this, &MainWindow::openPath);
     connect(m_home, &HomePage::openTemplates, this, &MainWindow::showTemplates);
     connect(m_home, &HomePage::openToolbox, this, &MainWindow::showToolbox);
+    connect(m_home, &HomePage::skipPreloadTool, this, [this]{skipOfficePreload(false);});
+    connect(m_home, &HomePage::stopPreload, this, [this]{skipOfficePreload(true);});
     connect(m_top, &shell::TopBar::tabClicked, this, &MainWindow::activateKind);
     connect(m_top, &shell::TopBar::searchRequested, this, &MainWindow::showPalette);
     connect(m_top, &shell::TopBar::quickLinkClicked, this, &MainWindow::runCommand);
@@ -467,17 +471,53 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     showHome();
     startCreativeWarmup();
 
-    // Khởi động engine sau khi cửa sổ đã hiện (màn hình Home xuất hiện ngay).
-    if (qEnvironmentVariableIsSet("DUNG_NO_ENGINE")) return; // chế độ chụp giao diện: không cần engine
-    QTimer::singleShot(50, this, [this] {
-        QApplication::setOverrideCursor(Qt::BusyCursor);
-        const bool ok = EngineHost::instance().start();
-        QApplication::restoreOverrideCursor();
-        m_home->setEngineStatus(ok ? EngineHost::instance().versionText() + tr(" — sẵn sàng")
-                                   : tr("Lỗi engine: ") + EngineHost::instance().lastError());
-        m_top->setReadyText(ok ? tr("Sẵn sàng") : tr("Engine lỗi"));
-        if (ok) QTimer::singleShot(0, this, [this] { offerRecovery(); });
-    });
+    // Let Home paint and remain usable before any expensive native call.
+    if(qEnvironmentVariableIsSet("DUNG_NO_ENGINE"))return;
+    connect(&EngineHost::instance(),&EngineHost::started,this,&MainWindow::onEngineReady);
+    if(m_creativeWarmup){
+        m_home->setPreloadActions({},true);
+        m_home->setPreloadStatus(0,tr("Chuẩn bị engine khi rảnh · có thể dừng nạp trước."));
+        m_top->setReadyText(tr("Chờ nạp"));
+    }else{
+        // Preserve dedicated acceptance modes, which explicitly disable idle warmup.
+        m_home->setPreloadActions({},false);
+        m_home->setPreloadStatus(0,tr("Đang khởi động engine tài liệu…"));
+        QTimer::singleShot(50,this,[this]{startEngineForPreload();});
+    }
+}
+
+bool MainWindow::startEngineForPreload(){
+    if(m_preloadStopped)return false;
+    auto& host=EngineHost::instance();
+    if(host.isReady()){onEngineReady();return true;}
+    m_home->setPreloadStatus(0,tr("Đang khởi động engine tài liệu…"));
+    QApplication::setOverrideCursor(Qt::BusyCursor);
+    const bool ok=host.start();
+    QApplication::restoreOverrideCursor();
+    if(ok)onEngineReady();
+    else{
+        m_home->setEngineStatus(tr("Lỗi engine: ")+host.lastError());
+        m_top->setReadyText(tr("Engine lỗi"));
+        m_home->setPreloadActions({},false);
+        m_home->setPreloadStatus(0,tr("Không khởi động được engine. Có thể thử mở tài liệu lại."));
+    }
+    return ok;
+}
+
+void MainWindow::onEngineReady(){
+    if(m_engineReadyNotified)return;
+    m_engineReadyNotified=true;
+    m_home->setEngineStatus(EngineHost::instance().versionText()+tr(" — sẵn sàng"));
+    m_top->setReadyText(tr("Sẵn sàng"));
+    if(m_preloadStopped){
+        m_home->setPreloadActions({},false);
+        m_home->setPreloadStatus(1+m_officeWarmStep,tr("Đã dừng nạp trước · công cụ sẽ nạp khi mở."));
+    }else if(!m_creativeWarmup){
+        m_home->setPreloadActions({},false);
+        m_home->setPreloadStatus(1,tr("Engine sẵn sàng · chế độ không nạp trước."));
+    }else showNextOfficePreload();
+    // Do not block Home or the user-initiated open action with a recovery dialog.
+    QTimer::singleShot(0,this,[this]{offerRecovery();});
 }
 
 void MainWindow::offerRecovery() {
@@ -1044,23 +1084,75 @@ void MainWindow::noteOfficeToolUsed(DocKind kind){
     }
 }
 
-bool MainWindow::warmNextOfficeTool(){
-    // Only run when there is no user document, so initializing a disposable
-    // LOK view cannot steal the active view of a real document.
-    if(m_tabs->count()!=0)return false;
+void MainWindow::showNextOfficePreload(){
+    if(m_preloadStopped)return;
+    const char* names[]={"Word","Excel","PowerPoint","PDF"};
     while(m_officeWarmStep<4&&(m_officeUsedMask&(1u<<m_officeWarmStep)))++m_officeWarmStep;
-    if(m_officeWarmStep>=4)return false;
+    if(m_officeWarmStep>=4){
+        m_home->setPreloadActions({},false);
+        if(m_officeWarmFailures||m_officeWarmSkipped)
+            m_home->setPreloadStatus(5,tr("Đã kết thúc chuẩn bị · bỏ qua %1, chưa nạp được %2. Các công cụ sẽ nạp khi mở.").arg(m_officeWarmSkipped).arg(m_officeWarmFailures));
+        else m_home->setPreloadStatus(5,tr("Đã chuẩn bị Word, Excel, PowerPoint và PDF."));
+        return;
+    }
+    const auto next=QString::fromLatin1(names[m_officeWarmStep]);
+    m_home->setPreloadActions(next,true);
+    m_home->setPreloadStatus(1+m_officeWarmStep,m_tabs->count()!=0
+        ?tr("Tạm hoãn nạp trước %1 vì đang có tài liệu mở.").arg(next)
+        :tr("Tiếp theo: %1 · có thể bỏ qua và nạp khi mở.").arg(next));
+}
+
+void MainWindow::skipOfficePreload(bool all){
+    if(m_preloadStopped||m_officeWarmStep>=4)return;
+    if(all){
+        m_preloadStopped=true;
+        if(m_creativeWarmup)m_creativeWarmup->stop();
+        m_home->setPreloadActions({},false);
+        const bool ready=EngineHost::instance().isReady();
+        if(!ready){
+            m_top->setReadyText(tr("Nạp khi mở"));
+            m_home->setEngineStatus(tr("Engine sẽ khởi động khi mở tài liệu."));
+        }
+        m_home->setPreloadStatus((ready?1:0)+m_officeWarmStep,
+            tr("Đã dừng nạp trước · công cụ sẽ nạp khi mở."));
+        return;
+    }
+    if(!EngineHost::instance().isReady())return;
+    ++m_officeWarmSkipped;
+    ++m_officeWarmStep;
+    showNextOfficePreload();
+}
+
+bool MainWindow::warmNextOfficeTool(){
     auto& host=EngineHost::instance();
-    if(!host.isReady())return false;
-    const int step=m_officeWarmStep++;
+    if(m_preloadStopped||!host.isReady()||m_officeWarmStep>=4)return false;
+    showNextOfficePreload();
+    if(m_officeWarmStep>=4||m_tabs->count()!=0)return false;
+    const char* names[]={"Word","Excel","PowerPoint","PDF"};
+    const int step=m_officeWarmStep;
+    // PDF's native reader is independent from LOK. Do not repeatedly import
+    // synthetic PDFs through Draw merely to warm an optional tool.
+    if(step==3&&!pdfedit::available()){
+        ++m_officeWarmSkipped;++m_officeWarmStep;
+        showNextOfficePreload();
+        return true;
+    }
+    // Native calls are synchronous and must not be aborted by destroying LOK.
+    // Only queued phases can be skipped; stop cancels remaining optional phases.
+    m_home->setPreloadActions({},true);
+    m_home->setPreloadStatus(1+step,tr("Đang chuẩn bị %1…").arg(QString::fromLatin1(names[step])));
+    bool ok=false;
     try{
-        warmOfficeTool(step);
+        ok=warmOfficeTool(step);
     }catch(const std::exception&){
         qWarning()<<"OFFICE_WARMUP_FAILED step="<<step;
     }catch(...){
         qWarning()<<"OFFICE_WARMUP_FAILED step="<<step;
     }
-    return true; // optional warmup failure must not prevent normal opening
+    if(!ok)++m_officeWarmFailures;
+    ++m_officeWarmStep;
+    showNextOfficePreload();
+    return true;
 }
 
 bool MainWindow::warmOfficeTool(int step){
@@ -1094,27 +1186,21 @@ bool MainWindow::warmOfficeTool(int step){
                 }
             }
             if(written){
-                auto scratch=host.open(path,&error);
-                if(scratch&&scratch->kind()==DocKind::Drawing){
-                    std::vector<unsigned char> tile(128*128*4);
-                    scratch->setClientView(128,128,1920,1920,0,0,1920,1920);
-                    scratch->paintTile(tile.data(),128,128,0,0,1920,1920);
-                    ok=true;
-                }
+                // Only exercise PDFium here. Importing a PDF twice through
+                // the shared LOK Draw instance caused an application abort
+                // on Linux CI. Leave any fallback PDF import to explicit open.
                 if(pdfedit::available()){
                     QFile source(path);
                     pdfedit::PreviewSource preview;
                     if(source.open(QIODevice::ReadOnly)){
                         const auto digest=QCryptographicHash::hash(source.readAll(),QCryptographicHash::Sha256);
                         source.close();
-                        // PDF editor uses one-based page numbers, unlike LOK
-                        // part indices. Exercise the actual first page.
                         const bool loaded=preview.load(path,digest,&error);
                         const auto rendered=loaded?preview.render({},1,QSize(128,128)):pdfedit::TextPreview{};
                         if(loaded&&!rendered.error.isEmpty())error=rendered.error;
-                        ok=loaded&&!rendered.image.isNull()&&ok;
-                    }else ok=false;
-                }
+                        ok=loaded&&rendered.error.isEmpty()&&!rendered.image.isNull();
+                    }
+                }else error=tr("Không có PDFium; PDF sẽ nạp khi người dùng mở.");
             }
         }
     }
@@ -1125,27 +1211,152 @@ bool MainWindow::warmOfficeTool(int step){
 
 int MainWindow::checkOfficeWarmup(const QString& dir){
     if(!QDir().mkpath(dir))return 1;
-    QFile file(QDir(dir).filePath(QStringLiteral("office-warmup.log")));
+    const QDir reportDir(dir);
+    const auto protocolPath=reportDir.filePath(QStringLiteral("office-warmup.log"));
+    // Never retain a stale successful report after an interrupted probe.
+    if(QFileInfo::exists(protocolPath)&&!QFile::remove(protocolPath))return 1;
+    QFile file(reportDir.filePath(QStringLiteral("office-warmup-detail.log")));
     if(!file.open(QIODevice::WriteOnly|QIODevice::Text))return 1;
     QTextStream log(&file);
+    QString protocol;
+    QTextStream health(&protocol);
+    health<<"APP_VERSION "<<QCoreApplication::applicationVersion()<<'\n';
     log<<"APP_VERSION "<<QCoreApplication::applicationVersion()<<'\n';log.flush();
+    // Before any engine initialization, stopping from the real Home button
+    // must prevent the scheduled native startup. The first explicit document
+    // creation must still be able to start the engine normally.
+    int scheduledSteps=0;
+    m_creativeWarmup=new shell::IdleWarmup(this,[]{return true;},[&scheduledSteps]{
+        ++scheduledSteps;
+        return true;
+    },10,10);
+    m_home->setPreloadActions({},true);
+    m_home->setPreloadStatus(0,tr("Chuẩn bị engine khi rảnh."));
+    auto* initialStop=m_home->findChild<QPushButton*>(QStringLiteral("OfficePreloadStop"));
+    if(initialStop)initialStop->click();
+    // Pump only in QA, long enough for the scheduled idle timer to fire
+    // if cancellation failed. No production nested event loops.
+    QEventLoop stopProbe;
+    QTimer::singleShot(100,&stopProbe,&QEventLoop::quit);
+    stopProbe.exec();
+    const bool coldStopped=initialStop&&m_preloadStopped&&m_creativeWarmup->finished()&&scheduledSteps==0&&!startEngineForPreload()&&!EngineHost::instance().isReady();
+    delete m_creativeWarmup;
+    m_creativeWarmup=nullptr;
+    log<<(coldStopped?"PASS ":"FAIL ")<<"stop before engine startup\n";log.flush();
+    if(!coldStopped)return 1;
     QElapsedTimer elapsed;elapsed.start();
+    newDoc(DocKind::Text);
+    const auto coldFirstOpenMs=elapsed.elapsed();
+    log<<"COLD_FIRST_OPEN_MS "<<coldFirstOpenMs<<'\n';log.flush();
+    health<<"ENGINE_START_MS "<<coldFirstOpenMs<<'\n';
+    const bool coldOpened=EngineHost::instance().isReady()&&current()&&current()->kind()==DocKind::Text;
+    log<<(coldOpened?"PASS ":"FAIL ")<<"first document starts deferred engine\n";log.flush();
+    if(!coldOpened||!closeTab(m_tabs->currentIndex()))return 1;
+    m_preloadStopped=false;
+    m_officeUsedMask=0;
     if(!EngineHost::instance().start()){
         log<<"FAIL engine startup: "<<EngineHost::instance().lastError()<<'\n';log.flush();return 1;
     }
-    log<<"ENGINE_START_MS "<<elapsed.elapsed()<<'\n';log.flush();
+    log<<"ENGINE_READY "<<EngineHost::instance().isReady()<<'\n';log.flush();
     const auto initial=m_stack->currentWidget();
     const int live=dung::liveDocumentCount();
     int failures=0;
+    bool allFourMeasured=true;
+    // Assert the real Home widgets report stages, not elapsed time.
+    auto* progress=m_home->findChild<QProgressBar*>(QStringLiteral("OfficePreloadProgress"));
+    auto* phase=m_home->findChild<QLabel*>(QStringLiteral("OfficePreloadLabel"));
+    m_home->setPreloadStatus(0,tr("Đang khởi động engine tài liệu…"));
+    const bool initialProgress=progress&&phase&&progress->minimum()==0&&progress->maximum()==5&&progress->value()==0&&!phase->text().isEmpty();
+    log<<(initialProgress?"PASS ":"FAIL ")<<"startup progress initial state\n";log.flush();
+    if(!initialProgress)++failures;
     const char* names[]={"Word","Excel","PowerPoint","PDF"};
     for(int step=0;step<4;++step){
+        m_home->setPreloadStatus(1+step,tr("Đang chuẩn bị %1…").arg(QString::fromLatin1(names[step])));
+        const bool phaseCorrect=progress&&phase&&progress->value()==1+step&&phase->text().contains(QString::fromLatin1(names[step]));
+        if(!phaseCorrect)++failures;
+        log<<(phaseCorrect?"PASS ":"FAIL ")<<names[step]<<" progress phase\n";log.flush();
+        if(step==3&&!pdfedit::available()){
+            allFourMeasured=false;
+            // Exercise the real scheduling path; explicitly report a skipped
+            // optional native warmup, never count it as a successful render.
+            m_officeWarmStep=3;m_officeWarmSkipped=0;m_officeUsedMask=0;
+            const bool deferred=warmNextOfficeTool()&&m_officeWarmStep==4&&m_officeWarmSkipped==1;
+            log<<(deferred?"PASS ":"FAIL ")<<"PDF preload deferred without PDFium\n";log.flush();
+            if(!deferred)++failures;
+            continue;
+        }
         elapsed.restart();const bool first=warmOfficeTool(step);const auto cold=elapsed.elapsed();
+        log<<(first?"PASS ":"FAIL ")<<names[step]<<" first native warmup returned\n";log.flush();
         elapsed.restart();const bool second=warmOfficeTool(step);const auto warm=elapsed.elapsed();
         const bool unchanged=m_tabs->count()==0&&m_stack->currentWidget()==initial&&dung::liveDocumentCount()==live;
         const bool ok=first&&second&&unchanged;
         log<<(ok?"PASS ":"FAIL ")<<names[step]<<" first_ms="<<cold<<" repeat_ms="<<warm
            <<" no_hidden_documents="<<unchanged<<'\n';log.flush();
-        if(!ok)++failures;
+        if(ok)health<<"PASS "<<names[step]<<" first_ms="<<cold<<" repeat_ms="<<warm
+                    <<" no_hidden_documents=1\n";
+        else ++failures;
+    }
+    m_home->setPreloadStatus(5,tr("Đã kết thúc kiểm tra chuẩn bị."));
+    const bool complete=progress&&progress->value()==5;
+    log<<(complete?"PASS ":"FAIL ")<<"startup progress completed state\n";log.flush();
+    if(!complete)++failures;
+    // Click the actual controls. Skipping one phase must not mark it used;
+    // stopping all must cancel future idle work, without disabling Office.
+    m_officeWarmStep=0;
+    m_officeWarmFailures=0;
+    m_officeWarmSkipped=0;
+    m_officeUsedMask=0;
+    m_preloadStopped=false;
+    showNextOfficePreload();
+    auto* skip=m_home->findChild<QPushButton*>(QStringLiteral("OfficePreloadSkipTool"));
+    auto* stop=m_home->findChild<QPushButton*>(QStringLiteral("OfficePreloadStop"));
+    if(skip)skip->click();
+    const bool skipped=skip&&m_officeWarmStep==1&&m_officeWarmSkipped==1&&m_officeUsedMask==0&&progress&&progress->value()==2;
+    log<<(skipped?"PASS ":"FAIL ")<<"skip individual optional tool\n";log.flush();
+    if(!skipped)++failures;
+    if(stop)stop->click();
+    const bool stopped=stop&&m_preloadStopped&&!warmNextOfficeTool()&&m_officeWarmStep==1&&(!m_creativeWarmup||m_creativeWarmup->finished())&&progress&&progress->value()==2;
+    log<<(stopped?"PASS ":"FAIL ")<<"stop optional preload without false completion\n";log.flush();
+    if(!stopped)++failures;
+    newDoc(DocKind::Text);
+    const bool opened=current()&&current()->kind()==DocKind::Text&&m_tabs->count()==1;
+    log<<(opened?"PASS ":"FAIL ")<<"open skipped Word through actual document action\n";log.flush();
+    if(!opened)++failures;
+    if(opened&&!closeTab(m_tabs->currentIndex()))++failures;
+    // Every remaining core tool must retain its normal open/create route.
+    for(const auto kind:{DocKind::Spreadsheet,DocKind::Presentation}){
+        newDoc(kind);
+        const bool ready=current()&&current()->kind()==kind&&m_tabs->count()==1;
+        log<<(ready?"PASS ":"FAIL ")<<dung::kindName(kind)<<" opens after stop\n";log.flush();
+        if(!ready||!closeTab(m_tabs->currentIndex())){++failures;break;}
+    }
+    if(m_tabs->count()==0){
+        QTemporaryDir pdfDir;
+        const auto path=pdfDir.filePath(QStringLiteral("lazy-open.pdf"));
+        bool written=false;
+        if(pdfDir.isValid()){
+            QPdfWriter writer(path);
+            writer.setResolution(72);
+            QPainter painter(&writer);
+            if(painter.isActive()){
+                painter.drawText(40,60,QStringLiteral("DungOffice PDF after skip"));
+                written=painter.end();
+            }
+        }
+        if(written)openPath(path);
+        const bool pdfOpened=written&&current()&&current()->kind()==DocKind::Drawing&&m_tabs->count()==1;
+        log<<(pdfOpened?"PASS ":"FAIL ")<<"PDF opens after stop\n";log.flush();
+        if(!pdfOpened||!closeTab(m_tabs->currentIndex()))++failures;
+    }else ++failures;
+    // Protocol 1 must stay readable by old and new recovery supervisors.
+    // Only publish after every real tool measurement and action succeeds.
+    if(!failures&&allFourMeasured){
+        health.flush();
+        QSaveFile result(protocolPath);result.setDirectWriteFallback(false);
+        const auto bytes=protocol.toUtf8();
+        if(!result.open(QIODevice::WriteOnly)||result.write(bytes)!=bytes.size()||!result.commit()){
+            log<<"FAIL publish recovery health report\n";log.flush();++failures;
+        }else{log<<"PASS strict recovery health report published\n";log.flush();}
     }
     return failures?1:0;
 }
@@ -1160,7 +1371,14 @@ void MainWindow::startCreativeWarmup(){
         // Follow with the already-existing creative workspace preload.
         // Each idle tick performs at most one initialization. Skip document
         // warmup while a user tab exists, without touching its native view.
+        if(m_preloadStopped)return true;
+        if(m_tabs->count()!=0)return false;
+        // Engine initialization is its own idle slice. A failed startup is
+        // not retried forever; normal open/create still has its own retry path.
+        if(!EngineHost::instance().isReady())return !startEngineForPreload();
         if(warmNextOfficeTool())return false;
+        // Defer Basic workspaces until all four core phases have finished.
+        if(m_officeWarmStep<4)return false;
         if(!m_design)ensureCreativePage(0);
         else if(!m_diagram)ensureCreativePage(1);
         else if(!m_image)ensureCreativePage(2);
@@ -1489,11 +1707,14 @@ void MainWindow::openPath(const QString& path) {
         }
     }
     QElapsedTimer openElapsed;openElapsed.start();
+    statusBar()->showMessage(tr("Đang mở tài liệu…"));
+    statusBar()->repaint();
     QApplication::setOverrideCursor(Qt::WaitCursor);
     QString err;
     auto doc = EngineHost::instance().open(path, &err);
     const auto engineMs=openElapsed.elapsed();
     QApplication::restoreOverrideCursor();
+    statusBar()->clearMessage();
     if (!doc) {
 #ifdef Q_OS_WIN
         if(canOpenNativePptxReadOnly(path)){
@@ -1520,11 +1741,14 @@ void MainWindow::openPath(const QString& path) {
 
 void MainWindow::newDoc(DocKind kind) {
     QElapsedTimer openElapsed;openElapsed.start();
+    statusBar()->showMessage(tr("Đang tạo tài liệu…"));
+    statusBar()->repaint();
     QApplication::setOverrideCursor(Qt::WaitCursor);
     QString err;
     auto doc = EngineHost::instance().createNew(kind, &err);
     const auto engineMs=openElapsed.elapsed();
     QApplication::restoreOverrideCursor();
+    statusBar()->clearMessage();
     if (!doc) {
         QMessageBox::warning(this, tr("Không tạo được tài liệu"), err);
         return;
@@ -2439,9 +2663,33 @@ int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QStrin
     // Every registered built-in must be reachable through its real card, not just a mock factory.
     showToolbox();pump(100);
     const auto registered=toolbox::tools();
+    const bool wasPinned=toolbox::isPinned(QStringLiteral("dong_ho"));
+    toolbox::setPinned(QStringLiteral("dong_ho"),true);
+    m_toolbox->reload();pump(150);
+    int timerCards=0;
+    for(auto* card:m_toolbox->findChildren<QWidget*>(QStringLiteral("ToolCard")))
+        if(card->property("toolId").toString()==QLatin1String("dong_ho"))++timerCards;
+    check(timerCards==1,QStringLiteral("Pinned tool appears exactly once"));
+    toolbox::setPinned(QStringLiteral("dong_ho"),wasPinned);
+    m_toolbox->reload();pump(150);
+    auto* toolboxSearch=m_toolbox->findChild<QLineEdit*>(QStringLiteral("ToolboxSearch"));
+    if(toolboxSearch){
+        toolboxSearch->setText(QStringLiteral("chup man hinh"));pump(100);
+        check(m_toolbox->property("toolboxResultCount").toInt()>=1,QStringLiteral("Toolbox accent-insensitive search"));
+        toolboxSearch->setText(QStringLiteral("zzzz_not_a_tool_zzzz"));pump(100);
+        check(m_toolbox->property("toolboxResultCount").toInt()==0,QStringLiteral("Toolbox no-match state"));
+        toolboxSearch->clear();pump(100);
+    }else check(false,QStringLiteral("Toolbox search control"));
+    const auto originalSize=size();
+    resize(1100,700);pump(250);
+    const int narrowColumns=m_toolbox->property("toolboxColumns").toInt();
+    resize(1500,800);pump(250);
+    const int wideColumns=m_toolbox->property("toolboxColumns").toInt();
+    check(narrowColumns>=1&&wideColumns>=narrowColumns&&wideColumns<=4,QStringLiteral("Responsive toolbox columns"));
+    resize(originalSize);pump(250);
     const QStringList requiredTools{"dong_ho","dien_ten_hang_loat","chup_man_hinh","tim_trong_thu_muc",
         "doi_ten_hang_loat","tim_file_trung","so_sanh_thu_muc","dung_luong_thu_muc","lam_sach_link",
-        "sap_xep_tep","duong_dan_tep","quet_lien_ket","fx_toi_muon","cong_cu_vung","xuat_theo_mau","kho_luat"};
+        "sap_xep_tep","duong_dan_tep","quet_lien_ket","fx_toi_muon","cong_cu_vung","xuat_theo_mau","kho_luat","chuyen_doi_tep"};
     auto openToolCard=[&](const QString& id){
         for(auto* card:m_toolbox->findChildren<QWidget*>(QStringLiteral("ToolCard"))){
             if(card->property("toolId").toString()!=id||!card->isVisible())continue;
@@ -2454,6 +2702,20 @@ int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QStrin
     for(const auto& id:requiredTools)check(toolbox::find(id),QStringLiteral("Registered auxiliary tool ")+id);
     for(const auto& info:registered){
         check(openToolCard(info.id),QStringLiteral("Open actual toolbox card ")+info.id);
+        if(info.id==QLatin1String("dien_ten_hang_loat")){
+            auto* paste=m_toolbox->findChild<QPlainTextEdit*>(QStringLiteral("MailMergePaste"));
+            auto* load=m_toolbox->findChild<QPushButton*>(QStringLiteral("MailMergeLoad"));
+            auto* run=m_toolbox->findChild<QPushButton*>(QStringLiteral("MailMergeRun"));
+            auto* preview=m_toolbox->findChild<QTableWidget*>(QStringLiteral("MailMergeDataPreview"));
+            check(paste&&load&&run&&preview&&!run->isEnabled(),QStringLiteral("Mail merge export disabled before input"));
+            if(paste&&load&&run&&preview){
+                paste->setPlainText(QStringLiteral("Nguyen Van A\nTran Van B"));load->click();
+                check(preview->rowCount()==2,QStringLiteral("Mail merge loads real pasted rows"));
+                paste->setPlainText(QStringLiteral("Le Van C"));
+                check(preview->rowCount()==0&&!run->isEnabled(),QStringLiteral("Changed mail merge source invalidates old records"));
+                load->click();check(preview->rowCount()==1,QStringLiteral("Mail merge reload reads replacement source"));
+            }
+        }
         if(info.id==QLatin1String("chup_man_hinh")){
             auto* insert=m_toolbox->findChild<QPushButton*>(QStringLiteral("insertBtn"));
             check(insert&&insert->isVisible()&&!insert->isEnabled(),QStringLiteral("Screenshot insertion visible but disabled before capture"));
@@ -2474,6 +2736,9 @@ int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QStrin
         auto* back=m_toolbox->findChild<QPushButton*>(QStringLiteral("ToolboxBack"));
         check(input&&count&&toggle&&reset&&display&&status&&back,QStringLiteral("Timer real controls available"));
         if(input&&count&&toggle&&reset&&display&&status&&back){
+            auto* preset=m_toolbox->findChild<QPushButton*>(QStringLiteral("OfficeTimerPreset25"));
+            check(preset!=nullptr,QStringLiteral("Timer quick preset available"));
+            if(preset){preset->click();check(input->text()==QLatin1String("25"),QStringLiteral("Timer preset fills duration without starting"));}
             input->setText(QStringLiteral("0:00"));count->click();
             check(display->text()==QLatin1String("00:00:00.0")&&toggle->isEnabled(),QStringLiteral("Reject zero-duration countdown"));
             input->setText(QStringLiteral("0:01"));count->click();
@@ -2481,6 +2746,10 @@ int MainWindow::captureFocusedWorkspace(const QStringList& fixtures,const QStrin
             back->click();showHome();pump(1250);showToolbox();pump(60);
             const bool reopened=openToolCard(QStringLiteral("dong_ho"));
             check(reopened&&m_toolbox->findChild<QLabel*>(QStringLiteral("OfficeTimerDisplay"))==display&&display->text()==QLatin1String("00:00:00.0")&&toggle->isEnabled()&&status->text().contains(tr("Hết giờ")),QStringLiteral("Countdown finishes once while away from toolbox"));
+            auto* timerProgress=m_toolbox->findChild<QProgressBar*>(QStringLiteral("OfficeTimerProgress"));
+            check(timerProgress&&timerProgress->isVisible()&&timerProgress->value()==0,QStringLiteral("Completed countdown shows empty progress"));
+            toggle->click();pump(150);
+            check(timerProgress&&!timerProgress->isVisible(),QStringLiteral("Stopwatch hides old countdown progress without reset"));
             reset->click();toggle->click();pump(350);toggle->click();
             const auto paused=display->text();pump(250);
             check(paused!=QLatin1String("00:00:00.0")&&display->text()==paused,QStringLiteral("Stopwatch pauses without elapsed drift"));
